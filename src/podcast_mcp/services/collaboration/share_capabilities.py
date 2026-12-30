@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from enum import StrEnum
+from enum import Enum, StrEnum
 from typing import Any
 
 from podcast_mcp.edits.review_gate import ShareSource
@@ -235,6 +235,22 @@ class GuestWords(StrEnum):
     def of(cls, value: object) -> GuestWords:
         """*value* when it is a member, else ``NONE``: words need an explicit grant."""
         return value if isinstance(value, cls) else cls.NONE
+
+
+class GuestView(Enum):
+    """The ways a share link's page sees a project: which words, and whether cut ones too."""
+
+    VIEWER = (GuestWords.READING, False)
+    COMMENTER = (GuestWords.SELECTABLE, False)
+    EDITOR = (GuestWords.SELECTABLE, True)
+
+    @property
+    def words(self) -> GuestWords:
+        return self.value[0]
+
+    @property
+    def cut_words(self) -> bool:
+        return self.value[1]
 
 
 SHARE_ACTOR_PREFIX = SHARE_AUTHOR_PREFIX

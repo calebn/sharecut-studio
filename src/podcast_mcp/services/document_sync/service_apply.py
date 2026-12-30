@@ -43,6 +43,7 @@ from podcast_mcp.services.document_sync.commands import (
 )
 from podcast_mcp.services.document_sync.errors import names_missing_target
 from podcast_mcp.services.document_sync.expected_file import check_expected_file
+from podcast_mcp.services.document_sync.guest_deltas import GuestDeltas
 from podcast_mcp.services.document_sync.handlers import history as history_handlers
 from podcast_mcp.services.document_sync.handlers.comments import (
     attach_guest_comment_context,
@@ -379,6 +380,7 @@ class SnapshotBuildTarget:
     file_before: sr.DocumentFileWire | None
     need_snapshot: bool
     guests_read: bool
+    path: str
 
 
 @dataclass(frozen=True)
@@ -388,11 +390,10 @@ class SubmitHooks:
     existing_command: Callable[[SyncStore, DocumentCommand], JournalCommandRow | None]
     retry_snapshot: Callable[[int, bool, sr.DocumentFileWire | None], sr.DocumentSnapshot]
     history_owners: Callable[[], StepOwners]
-    guests_read: Callable[[str], bool]
-    hold_predecessor: Callable[[str, bool, str, bool], Predecessor]
+    hold_predecessor: Callable[[str, bool, str], Predecessor]
     apply_saving: Callable[..., Mapping[str, Any]]
     append_and_publish: Callable[
-        ..., tuple[sr.DocumentAppliedEvent, Mapping[str, Any] | None, StepOwners]
+        ..., tuple[sr.DocumentAppliedEvent, GuestDeltas | None, StepOwners]
     ]
 
 
@@ -444,6 +445,7 @@ def append_journal_and_build_snapshots(
             need_guest_snapshot=target.guests_read,
             delta_fn=delta_fn,
             project=target.project,
+            path=target.path,
         )
     return row, built
 
@@ -459,7 +461,11 @@ def execute_submit_under_lock(
     trusted_context: TrustedCommandContext,
     plan: SubmitPlan,
     hooks: SubmitHooks,
-) -> sr.DocumentSubmitResult:
+) -> Callable[[], sr.DocumentSubmitResult]:
+    """Apply and publish under the caller's lock; the returned call builds the reply.
+
+    Call it after the lock is released: an Editor's reply builds its guest delta.
+    """
     project = ws.project
     gate_recheck.recheck_agent_review(gate, project)
     command = history_handlers.resolve_unguarded_history_command(command, project, trusted_context)
@@ -469,19 +475,16 @@ def execute_submit_under_lock(
         if command.type == "ImportMediaBatch":
             _cleanup_committed_import_batch(project, command.payload)
         retry_snap = hooks.retry_snapshot(existing["server_seq"], plan.need_snapshot, file_before)
-        return build_retry_reply(
+        retry = build_retry_reply(
             existing, retry_snap, project, hooks.history_owners, audience=audience, actor=actor
         )
+        return lambda: retry
     guest_repeat = guest_comment_repeat(project, command, trusted_context)
     if guest_repeat is not None:
-        return guest_repeat_reply(command, guest_repeat, _journal_server_seq(store))
+        repeat = guest_repeat_reply(command, guest_repeat, _journal_server_seq(store))
+        return lambda: repeat
     check_expected_file(command.expected_file, file_before, project_path=ws.path)
-    predecessor = hooks.hold_predecessor(
-        command.type,
-        plan.need_snapshot,
-        plan.snap_proj,
-        hooks.guests_read(audience),
-    )
+    predecessor = hooks.hold_predecessor(command.type, plan.need_snapshot, plan.snap_proj)
     result_payload = plan.approved or hooks.apply_saving(
         command,
         base_server_seq=_journal_server_seq(store),
@@ -493,7 +496,7 @@ def execute_submit_under_lock(
     audit = build_command_audit(
         actor, gate, result_payload, file_before=file_before, file_after=file_after
     )
-    event, guest_snapshot, history_owners = hooks.append_and_publish(
+    event, guest_deltas, history_owners = hooks.append_and_publish(
         store,
         command,
         result_payload,
@@ -502,10 +505,10 @@ def execute_submit_under_lock(
         file_before=file_before,
         need_snapshot=plan.need_snapshot,
         audience=audience,
-        actor=actor,
         audit=audit,
     )
-    return build_applied_reply(
+    return partial(
+        build_applied_reply,
         command,
         event,
         result_payload,
@@ -513,7 +516,7 @@ def execute_submit_under_lock(
         actor=actor,
         head_before=plan.head_before,
         head_after=head_after,
-        guest_snapshot=guest_snapshot,
+        guest_deltas=guest_deltas,
         history_owners=history_owners,
         project=ws.project,
     )

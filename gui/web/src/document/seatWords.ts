@@ -324,10 +324,6 @@ export function factsByRev(words: TranscriptWords): HeldFacts {
   return new Map(recordings.map((r) => [r.rev, r.facts]));
 }
 
-/** The server's guest filter reads this key. Shells and deltas leave it out, so a page would keep a stale one. */
-type SentRow = WireRow & { unheard_word_indices?: number[] };
-const pageRow = ({ unheard_word_indices: _, ...row }: SentRow): WireRow => row;
-
 /**
  * A wire transcript as the store holds it: rows with their words and no `words`
  * key. Without one (a shell, or a link that reads no words) the rows stay as sent.
@@ -349,7 +345,7 @@ export function seatTranscript(transcript: unknown): {
   return {
     transcript: {
       ...rest,
-      utterances: seatWords((rest.utterances as SentRow[]).map(pageRow), words),
+      utterances: seatWords(rest.utterances as WireRow[], words),
     },
     facts: factsByRev(words),
   };

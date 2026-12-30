@@ -107,7 +107,7 @@ def test_snapshot_barriers_author_ids_and_host_privacy(minimal_project, monkeypa
                     "type": "Applied",
                     "command": {"client_id": "peer-document"},
                     "snapshot": {"server_seq": 99},
-                    "_guest_snapshot": {"private": "internal"},
+                    "_guest_deltas": {"private": "internal"},
                 },
             )
         return snapshot
@@ -130,7 +130,7 @@ def test_snapshot_barriers_author_ids_and_host_privacy(minimal_project, monkeypa
         assert by_plane["session"]["client_id"] == "peer-session"
         assert by_plane["session"]["author_client_id"] == "peer-session"
         assert by_plane["document"]["client_id"] == "peer-document"
-        assert "_guest_snapshot" not in by_plane["document"]
+        assert "_guest_deltas" not in by_plane["document"]
     assert hub.listener_count(session_key) == hub.listener_count(document_key) == 0
     assert not cross_process_bridge().watching(session_key)
 
@@ -543,7 +543,7 @@ def test_host_ws_subscribes_document_as_host_and_skips_guest_sanitization(
         frame = receive_host_plane(socket, "document")
         assert frame["type"] == "Applied"
         assert frame["snapshot"]["delta"]["audience"] == "host"
-        assert "_guest_snapshot" not in frame
+        assert "_guest_deltas" not in frame
         assert "_frozen_snapshot" not in frame
         assert calls == []
     assert hub.listener_count(document_key) == 0

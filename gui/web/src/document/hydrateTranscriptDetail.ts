@@ -24,6 +24,8 @@ type Attempt = {
   scope: DocumentScope;
   controller: AbortController;
   detachScope: () => void;
+  /** The server answered but a recovery refused it: nothing is in flight. */
+  spent: boolean;
 };
 
 export type TranscriptDetailSnapshot =
@@ -119,6 +121,7 @@ function beginRequest(
     scope,
     controller,
     detachScope: () => undefined,
+    spent: false,
   };
   const authoritySignal = documentAuthority.abort.signal;
   const retireOnScopeAbort = () => {
@@ -161,7 +164,8 @@ function beginRequest(
         return;
       if (documentAuthority.phase.kind === "recovering") {
         // The document is recovering from a shell: stay pending, the shell's
-        // commit schedules the detail again. Only a failed recovery fails.
+        // commit asks for the detail again. Only a failed recovery fails.
+        request.spent = true;
         void recoverDocument().catch(() => {
           if (isActiveAttempt(request))
             publish({ kind: "failed", request, recovering: false });
@@ -284,6 +288,7 @@ export function scheduleTranscriptDetailHydrate(
   };
   if (
     active.kind !== "idle" &&
+    !active.request.spent &&
     sameKey(active.request.key, key) &&
     (active.kind === "pending" || active.recovering)
   )

@@ -15,6 +15,8 @@ from podcast_mcp.services.document_sync.results import (
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
+DELTA_MAX = 2 * 1024 * 1024
+
 ROOTS = frozenset(
     [
         "project_path",
@@ -154,6 +156,36 @@ def split(view: Mapping[str, Any]) -> Mapping[Section, Any]:
     return sections
 
 
+_MEMBER_KEYS = {section: member for member, section in MEMBERS.items()}
+
+
+def join(sections: Mapping[Section, Any]) -> Mapping[str, Any]:
+    view: dict[str, Any] = {}
+    for (name, _), value in sections.items():
+        if name in PARENTS:
+            continue
+        if name in GROUPS and value is not None:
+            value = {**value, "tracks": {}} if name == "clips" and "tracks" in value else {**value}
+        view[name] = value
+    for (name, parent), value in sections.items():
+        if name not in PARENTS:
+            continue
+        root = view[PARENTS[name]]
+        if name == "effect_rows":
+            root[parent] = value
+        elif name == "clip_rows":
+            root["tracks"][parent] = value
+        elif name == "render_tracks":
+            root["tracks"] = {row["key"]: row["value"] for row in value}
+        else:
+            root[_MEMBER_KEYS[name]] = value
+    return view
+
+
+def oversized(ops: Sequence[Mapping[str, Any]]) -> bool:
+    return len(json.dumps(ops, separators=(",", ":")).encode()) > DELTA_MAX
+
+
 def fingerprint(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
@@ -193,19 +225,15 @@ def splice(before: Any, after: Any) -> SpliceOp:
 
 
 def row_update(
-    section: str, before: Mapping[str, Any], after: Mapping[str, Any], *, by_field: bool = False
+    section: str, before: Mapping[str, Any], after: Mapping[str, Any]
 ) -> Mapping[str, Any]:
     if section == "envelopes":
         return {
             "set": {k: v for k, v in after.items() if k != "points" and before.get(k) != v},
             "unset": [k for k in before if k not in after],
-            "point_edits": list_delta(
-                "points", before.get("points", []), after.get("points", []), by_field=by_field
-            ),
+            "point_edits": list_delta("points", before.get("points", []), after.get("points", [])),
         }
     if section != "utterances":
-        if not by_field:
-            return {"value": after}
         return {
             "set": {k: v for k, v in after.items() if k not in before or before[k] != v},
             "unset": [k for k in before if k not in after],
@@ -237,11 +265,7 @@ def inserted_utterance(
 
 
 def list_delta(
-    section: str,
-    before: list[dict[str, Any]],
-    after: list[dict[str, Any]],
-    *,
-    by_field: bool = False,
+    section: str, before: list[dict[str, Any]], after: list[dict[str, Any]]
 ) -> ListDelta:
     keys_before = [match_key(section, row) for row in before]
     keys_after = [match_key(section, row) for row in after]
@@ -276,7 +300,7 @@ def list_delta(
         if tag == "equal":
             for a, b in zip(range(i, j), range(x, y), strict=True):
                 if before[a] != after[b]:
-                    update = row_update(section, before[a], after[b], by_field=by_field)
+                    update = row_update(section, before[a], after[b])
                     updates.append({"index": b, **update})
         else:
             inserted: list[Any] = (
@@ -301,23 +325,18 @@ def list_delta(
     return delta
 
 
-def diff_projection(
-    before: dict[str, Any], after: dict[str, Any], *, by_field: bool = False
-) -> list[dict[str, Any]]:
+def diff_projection(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
     """The ops that turn *before* into *after*."""
-    return diff_sections(split(before), split(after), by_field=by_field)
+    return diff_sections(split(before), split(after))
 
 
-def diff_sections(
-    old: Mapping[Section, Any], new: Mapping[Section, Any], *, by_field: bool = False
-) -> list[dict[str, Any]]:
+def diff_sections(old: Mapping[Section, Any], new: Mapping[Section, Any]) -> list[dict[str, Any]]:
     """The ops that turn *old* into *new*, for every section under a root that *new* has.
 
-    ``by_field`` is the host's form: a changed row sends its changed fields, not itself,
-    and the words go only when a word or a row changed. A :data:`MIXED` old section is
-    replaced whole.
+    A changed row sends its changed fields, not itself, and the words go only when a word
+    or a row changed. A :data:`MIXED` old section is replaced whole.
     """
-    send_words = not by_field or any(old.get(k) != new.get(k) for k in (WORDS, ROWS))
+    send_words = any(old.get(k) != new.get(k) for k in (WORDS, ROWS))
     ops: list[dict[str, Any]] = []
     for key, value in new.items():
         if key == WORDS:
@@ -330,14 +349,14 @@ def diff_sections(
             continue
         section, parent = key
         # The page keeps these by track id in an object, which has its own key order.
-        whole = by_field and section == "render_tracks"
+        whole = section == "render_tracks"
         if key in old and section in COLLECTIONS and not whole and old[key] is not MIXED:
             ops.append(
                 {
                     "type": "rows",
                     "section": section,
                     "parent": parent,
-                    **list_delta(section, old[key], value, by_field=by_field),
+                    **list_delta(section, old[key], value),
                 }
             )
         else:

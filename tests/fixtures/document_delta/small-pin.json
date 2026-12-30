@@ -287,18 +287,10 @@
         "updates": [
           {
             "index": 0,
-            "value": {
-              "also": [],
-              "cam": "camA",
-              "end": 1.0,
-              "id": "s0",
-              "layout": 1,
-              "locked_by": null,
-              "reason": null,
-              "reviewed": false,
-              "source": "auto",
-              "start": 0.0
-            }
+            "set": {
+              "end": 1.0
+            },
+            "unset": []
           }
         ]
       }

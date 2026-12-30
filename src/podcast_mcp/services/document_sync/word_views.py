@@ -20,9 +20,6 @@ from podcast_mcp.models.stored_transcripts import pack_transcript
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
 
-# Only the guest filter reads it, off a view built with words.
-_FILTER_ROW_KEY = "unheard_word_indices"
-
 
 class HeldWords(NamedTuple):
     token: str
@@ -70,17 +67,6 @@ class WordViews:
 
 
 word_views = WordViews()
-
-
-def _page_rows(transcript: object) -> object:
-    """*transcript* with its rows as a host's page holds them."""
-    if not isinstance(transcript, Mapping) or "words" not in transcript:
-        return transcript
-    rows = [
-        {key: value for key, value in row.items() if key != _FILTER_ROW_KEY}
-        for row in transcript["utterances"]
-    ]
-    return {**transcript, "utterances": rows}
 
 
 def _without_words(transcript: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -163,13 +149,13 @@ def _reused_or_built(
     """*held* where its rows are the ones *shown* without words, else a fresh build."""
     if held is not None and _without_words(held) == shown:
         return held
-    return _page_rows(build())
+    return build()
 
 
 def current_transcript(ws: ProjectWorkspace, build: Callable[[], object]) -> object:
     """The project's transcript with its words, as a host's page holds it."""
     held = word_views.built_from(str(ws.path.resolve()), words_inputs(ws))
-    return held if held is not None else _page_rows(build())
+    return held if held is not None else build()
 
 
 def view_with_words(
@@ -187,7 +173,7 @@ def view_with_words(
     inputs = words_inputs(ws) if writing_shell else None
     held = None if inputs is None else word_views.built_from(path, inputs)
     view = dump(transcript_words=writing_shell and held is None)
-    words = _page_rows(view.get("transcript"))
+    words = view.get("transcript")
     if writing_shell and held is None:
         if isinstance(words, Mapping):
             view = {**view, "transcript": _without_words(words)}
@@ -212,7 +198,7 @@ def as_page_holds(snapshot: Mapping[str, Any]) -> Mapping[str, Any]:
         held = word_views.get(view["project_path"], snapshot.get("state_token"))
     hydration = {"transcript_words": True, "history_groups": True}
     seen = {
-        "transcript": _page_rows(view["transcript"]) if held is None else held,
+        "transcript": view["transcript"] if held is None else held,
         "meta": {**view.get("meta", {}), "hydration": hydration},
     }
     return {**snapshot, part: {**view, **seen}}

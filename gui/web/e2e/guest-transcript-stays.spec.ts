@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { deferred } from "../src/test/deferred";
 import { postDocumentCommand } from "./documentCommand";
 import {
+  cutInPlace,
   expectNoBlankFrame,
   frames,
   hostEdit,
@@ -29,13 +30,21 @@ for (const role of ROLES) {
       page,
     }) => {
       await withGuest(browser, page, { role, size }, async (guest) => {
-        const seen = await frames(guest, page, "cut", 1);
+        const words = guest.page.locator(WORD);
+        const before = await words.allTextContents();
+        await cutInPlace(guest, page);
+        const applied = await words.allTextContents();
+        await guest.page.reload();
+        await expect(words).toHaveText(applied);
+        await settled(guest.page);
+        const seen = await frames(guest, page, "undo", 1);
         expectNoBlankFrame(
           seen.frames,
           seen.from,
           guest.log,
-          "after a host cut",
+          "after a host Undo",
         );
+        await expect(words).toHaveText(before);
       });
     });
   }
@@ -70,18 +79,49 @@ test("a commenter keeps the transcript on screen through two quick host cuts", a
     page,
     { role: "commenter", size: WIDE },
     async (guest) => {
-      const seen = await frames(guest, page, "cut", 2);
+      const words = guest.page.locator(WORD);
+      const before = await words.allTextContents();
+      const started = await total(guest.page);
+      const asked = guest.log.length;
+      const watch = await startWatch(guest.page);
+      await hostEdit(page, guest.projectPath, "cut", 0);
+      await hostEdit(page, guest.projectPath, "cut", 1);
+      // Each cut takes 5 s off the episode: the page holds both.
+      await expect.poll(() => total(guest.page)).toBeCloseTo(started - 10, 1);
+      await expect.poll(() => words.allTextContents()).not.toEqual(before);
+      await settled(guest.page);
+      expectNoBlankFrame(
+        await stopWatch(guest.page),
+        watch.from,
+        guest.log,
+        "after two quick host cuts",
+      );
+      expect(
+        guest.log.slice(asked).filter((row) => row.includes("/document/state")),
+      ).toEqual([]);
+      const applied = await words.allTextContents();
+      await guest.page.reload();
+      await expect(words).toHaveText(applied);
+      await settled(guest.page);
+      const seen = await frames(guest, page, "undo", 2);
       expectNoBlankFrame(
         seen.frames,
         seen.from,
         guest.log,
-        "after two quick host cuts",
+        "after two quick host Undos",
       );
+      await expect(words).toHaveText(before);
     },
   );
 });
 
 const clock = (page: Page) => page.locator(".sys-player-now");
+const total = async (page: Page) =>
+  parseTimecodeSec(
+    (await page.locator(".sys-player-total").innerText())
+      .replace("/", "")
+      .trim(),
+  );
 const seconds = async (page: Page) =>
   parseTimecodeSec(await clock(page).innerText());
 
@@ -136,8 +176,9 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
       const { page: view } = guest;
       const section = view.locator(SECTION);
       const last = view.locator(WORD).last();
-      // Select before the edit: a gesture on a held word is dropped, since a
-      // cut renumbers word_index.
+      await cutInPlace(guest, page);
+      // Select before the edit: a gesture on a held word is dropped, since an
+      // Undo renumbers word_index.
       await selectWord(view, last);
       await expect(
         view.getByRole("toolbar", { name: "Selection actions" }),
@@ -151,7 +192,7 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
       const before = await seconds(view);
       const { from } = await startWatch(view);
       guest.detail.delayMs = 1_500;
-      await hostEdit(page, guest.projectPath, "cut", 0);
+      await hostEdit(page, guest.projectPath, "undo", 0);
 
       await expect(section).toHaveAttribute("aria-busy", "true", {
         timeout: 10_000,
@@ -170,8 +211,8 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
       const anchored = await seconds(view);
       expect(
         anchored,
-        "playhead anchored across the upstream ripple cut",
-      ).toBeLessThan(before);
+        "playhead anchored across the restored upstream audio",
+      ).toBeGreaterThan(before);
       expect(
         anchored,
         "anchored playhead stays past the first word",
@@ -245,8 +286,7 @@ for (const size of SIZES) {
         await selectWord(view, words.last());
         await expect(selected).toHaveCount(1);
         const picked = (await selected.innerText()).trim();
-        const firstCutDuration = 5;
-        const pickedTimeAfterCut = (await seconds(view)) - firstCutDuration;
+        const pickedTime = await seconds(view);
         const originalKey = await selected.getAttribute("data-word-key");
         if (!originalKey) throw new Error("The selected word has no key");
         const originalSection = await section.elementHandle();
@@ -264,18 +304,7 @@ for (const size of SIZES) {
           bar.getByRole("button", { name: "Comment" }),
         ).toBeEnabled();
 
-        const detail = deferred<void>();
-        guest.detail.waitFor = detail.promise;
-        try {
-          await hostEdit(page, guest.projectPath, "cut", 0);
-          await expect(section).toHaveAttribute("aria-busy", "true");
-          await expect(
-            bar.locator('button:enabled:not([aria-disabled="true"])'),
-          ).toHaveCount(0);
-        } finally {
-          detail.resolve();
-        }
-        await settled(view);
+        await cutInPlace(guest, page);
         const survivor = words.last();
         await expect(survivor).toHaveText(picked);
         await expect(survivor).not.toHaveAttribute(
@@ -287,15 +316,34 @@ for (const size of SIZES) {
         if (!survivorKey) throw new Error("The surviving word has no key");
         await expect(selected).toHaveAttribute("data-word-key", survivorKey);
 
+        const detail = deferred<void>();
+        guest.detail.waitFor = detail.promise;
+        try {
+          await hostEdit(page, guest.projectPath, "undo", 0);
+          await expect(section).toHaveAttribute("aria-busy", "true");
+          await expect(
+            bar.locator('button:enabled:not([aria-disabled="true"])'),
+          ).toHaveCount(0);
+        } finally {
+          detail.resolve();
+        }
+        await settled(view);
+        await expect(words.last()).toHaveAttribute(
+          "data-word-key",
+          originalKey,
+        );
+        await expect(selected).toHaveText(picked);
+        await expect(selected).toHaveAttribute("data-word-key", originalKey);
+
         await hostEdit(
           page,
           guest.projectPath,
           "cut",
           0,
-          Math.max(0, pickedTimeAfterCut - 1),
+          Math.max(0, pickedTime - 1),
         );
         await expect(
-          view.locator(`${WORD}[data-word-key="${survivorKey}"]`),
+          view.locator(`${WORD}[data-word-key="${originalKey}"]`),
         ).toHaveCount(0);
         await settled(view);
         await expect(words.last()).not.toHaveText(picked);
@@ -348,10 +396,15 @@ test("the guest Script keeps a cross-speaker selection announcement during refre
         return { changes, watcher };
       });
 
+      await cutInPlace(guest, page);
+      await expect.poll(() => selected.allTextContents()).toEqual(picked);
+      await painted(view);
+      expect(await status.textContent()).toBe(announcement);
+
       const held = deferred<void>();
       guest.detail.waitFor = held.promise;
       try {
-        await hostEdit(page, guest.projectPath, "cut", 0);
+        await hostEdit(page, guest.projectPath, "undo", 0);
         await expect(section).toHaveAttribute("aria-busy", "true");
         await painted(view);
         expect(await status.textContent()).toBe(announcement);
@@ -384,10 +437,11 @@ for (const size of SIZES) {
   }) => {
     await withGuest(browser, page, { role: "viewer", size }, async (guest) => {
       const { page: view } = guest;
+      await cutInPlace(guest, page);
       const { from } = await startWatch(view);
       guest.detail.status = 500;
       guest.detail.delayMs = 400;
-      await hostEdit(page, guest.projectPath, "cut", 0);
+      await hostEdit(page, guest.projectPath, "undo", 0);
 
       const retry = view.getByRole("button", { name: "Try again" });
       await expect(retry).toBeVisible({ timeout: 15_000 });
@@ -418,7 +472,9 @@ test("a failed word detail leaves the focused comment field alone", async ({
     browser,
     page,
     { role: "commenter", size: WIDE },
-    async ({ page: view, projectPath, detail }) => {
+    async (guest) => {
+      const { page: view, projectPath, detail } = guest;
+      await cutInPlace(guest, page);
       const comment = view.getByRole("textbox", {
         name: "Comment",
         exact: true,
@@ -428,7 +484,7 @@ test("a failed word detail leaves the focused comment field alone", async ({
 
       detail.status = 500;
       detail.delayMs = 400;
-      await hostEdit(page, projectPath, "cut", 0);
+      await hostEdit(page, projectPath, "undo", 0);
 
       await expect(
         view.getByRole("heading", { name: "The transcript didn't load" }),

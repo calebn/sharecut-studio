@@ -290,7 +290,7 @@ def _suppressed_only_rows(
     timeline: SessionTimeline,
     sources_with_rows: set[tuple[str, str | None]],
     recordings: LaneRecordings,
-    listed: dict[int, tuple[LaneRecording, list[int]]],
+    listed: dict[int, tuple[LaneRecording, list[int], list[int]]],
 ) -> list[dict[str, Any]]:
     """View-only rows for a track whose words are all suppressed (#758).
 
@@ -340,7 +340,7 @@ def _suppressed_only_rows(
             row["suppressed_only"] = True
             if is_unspaced(row["text"]):
                 row["word_split"] = word_split(words, shown)
-            listed[id(row)] = (recording, list(shown))
+            listed[id(row)] = (recording, list(shown), recordings.unheard(recording, words, shown))
             ignored = [i for i in shown if bool(getattr(words[i], "ignored", False))]
             if ignored:
                 row["ignored_word_indices"] = ignored
@@ -352,7 +352,8 @@ def _suppressed_only_rows(
 
 
 _MAPPED_RECORDING_CACHE: BoundedCache[
-    tuple[Any, ...], tuple[tuple[dict[str, Any], ...], tuple[tuple[int, ...], ...]]
+    tuple[Any, ...],
+    tuple[tuple[dict[str, Any], ...], tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...]],
 ] = BoundedCache(64)
 
 
@@ -364,7 +365,6 @@ def _clone_mapped_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "edge_suppressed_word_indices",
         "ignored_word_indices",
         "locked_word_indices",
-        "unheard_word_indices",
     ):
         if key in cloned:
             cloned[key] = list(cloned[key])
@@ -378,7 +378,6 @@ def _recording_cache_key(
     recordings: LaneRecordings,
     *,
     include_words: bool,
-    list_unheard: bool,
 ) -> tuple[Any, ...]:
     tr = recording.transcript
     if tr is None:
@@ -393,7 +392,6 @@ def _recording_cache_key(
         recording.span_clock_key(timeline),
         recordings.heard_spans(recording),
         include_words,
-        include_words and list_unheard,
         utterances_key,
     )
 
@@ -405,15 +403,14 @@ def _map_recording_group(
     recordings: LaneRecordings,
     *,
     include_words: bool,
-    list_unheard: bool,
-) -> tuple[list[dict[str, Any]], list[list[int]]]:
+) -> tuple[list[dict[str, Any]], list[list[int]], list[list[int]]]:
     rows, row_recordings, row_keys, row_spans, raw_words, summaries = collect_mapped_rows(
         [u for _, u, _ in entries], recordings, timeline
     )
     edge_suppressed = _edge_suppressed_word_indices(
         rows, raw_words, row_keys=row_keys, summaries_by_track=summaries
     )
-    row_ordinals = finalize_recording_rows(
+    row_ordinals, row_unheard = finalize_recording_rows(
         rows,
         row_recordings,
         row_spans,
@@ -423,9 +420,8 @@ def _map_recording_group(
         edge_suppressed=edge_suppressed,
         recordings=recordings,
         include_words=include_words,
-        list_unheard=list_unheard,
     )
-    return rows, row_ordinals
+    return rows, row_ordinals, row_unheard
 
 
 def _group_utterances_by_recording(
@@ -464,7 +460,6 @@ def map_transcript_utterances_to_timeline(
     *,
     include_words: bool = True,
     is_unsure: Callable[[Any], bool] | None = None,
-    list_unheard: bool = True,
 ) -> dict[str, Any] | None:
     """Attach timeline clocks (+ optional words) to combined transcript utterances.
 
@@ -474,7 +469,6 @@ def map_transcript_utterances_to_timeline(
 
     ``is_unsure`` decides each word's ``unsure`` flag (the document layer's one rule,
     ``TranscriptService.unsure_predicate``); without it every word reads ``unsure: false``.
-    ``list_unheard`` off leaves out ``unheard_word_indices``, which only the guest filter reads.
     """
     if transcript is None:
         return None
@@ -487,7 +481,7 @@ def map_transcript_utterances_to_timeline(
     count, groups, by_timeline = _group_utterances_by_recording(utterances, recordings)
 
     mapped_slots: list[dict[str, Any] | None] = [None] * count
-    listed: dict[int, tuple[LaneRecording, list[int]]] = {}
+    listed: dict[int, tuple[LaneRecording, list[int], list[int]]] = {}
     for words_key, entries in groups.items():
         first_rec = entries[0][2]
         uniform = all(
@@ -502,24 +496,23 @@ def map_transcript_utterances_to_timeline(
                 timeline,
                 recordings,
                 include_words=include_words,
-                list_unheard=list_unheard,
             )
             if utt_key is not None
             else None
         )
         hit = _MAPPED_RECORDING_CACHE.get(cache_key) if cache_key is not None else None
         if hit is not None:
-            cached_rows, cached_ordinals = hit
+            cached_rows, cached_ordinals, cached_unheard = hit
             rows = [_clone_mapped_row(r) for r in cached_rows]
             ordinals_list = [list(ords) for ords in cached_ordinals]
+            unheard_list = [list(ords) for ords in cached_unheard]
         else:
-            rows, ordinals_list = _map_recording_group(
+            rows, ordinals_list, unheard_list = _map_recording_group(
                 entries,
                 words_key,
                 timeline,
                 recordings,
                 include_words=include_words,
-                list_unheard=list_unheard,
             )
             if cache_key is not None:
                 _MAPPED_RECORDING_CACHE.put(
@@ -527,12 +520,15 @@ def map_transcript_utterances_to_timeline(
                     (
                         tuple(_clone_mapped_row(r) for r in rows),
                         tuple(tuple(ords) for ords in ordinals_list),
+                        tuple(tuple(ords) for ords in unheard_list),
                     ),
                 )
-        for (slot, _, recording), row, ordinals in zip(entries, rows, ordinals_list, strict=True):
+        for (slot, _, recording), row, ordinals, unheard in zip(
+            entries, rows, ordinals_list, unheard_list, strict=True
+        ):
             mapped_slots[slot] = row
             if include_words:
-                listed[id(row)] = (recording, ordinals)
+                listed[id(row)] = (recording, ordinals, unheard)
 
     mapped = [row for row in mapped_slots if row is not None]
     synthetic = _suppressed_only_rows(
@@ -554,6 +550,7 @@ def map_transcript_utterances_to_timeline(
             ordered,
             [listed[id(row)][0] for row in ordered],
             [listed[id(row)][1] for row in ordered],
+            [listed[id(row)][2] for row in ordered],
             timeline,
             is_unsure,
         )

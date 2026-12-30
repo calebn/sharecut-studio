@@ -53,7 +53,7 @@ function labelDelta(base: number, label: string): DocumentSnapshot {
           parent: null,
           before_count: 2,
           splices: [],
-          updates: [{ index: 0, value: sampleTrack({ id: "a", label }) }],
+          updates: [{ index: 0, set: { label }, unset: [] }],
         },
       ],
     },
@@ -192,9 +192,10 @@ describe("one document authority", () => {
     expect(useDawStore.getState().project?.tracks).toHaveLength(2);
     expect(currentDocumentSeq()).toBe(0);
   });
-  it("moves a word-hydrated guest's words with a guest delta computed on word-free rows", () => {
+  it("moves a guest's words with the words op that rides beside the rows", () => {
     const row = {
       track_id: "a",
+      source_id: null,
       speaker: "A",
       start: 0,
       end: 1,
@@ -204,14 +205,12 @@ describe("one document authority", () => {
       timeline_end: 3,
       timeline_spans: [{ start: 2, end: 3 }],
     };
-    const word = {
-      text: "Um.",
-      start: 0,
-      end: 1,
-      timeline_start: 2,
-      timeline_end: 3,
-      word_index: 0,
-    };
+    const recording = (rev: string, at: number) => ({
+      track_id: "a",
+      source_id: null,
+      rev,
+      clock: { kind: "clips", played: [[at, 0, 1, 1]], main: null },
+    });
     applyServerSnapshot({
       server_seq: 1,
       state_token: token,
@@ -222,9 +221,16 @@ describe("one document authority", () => {
           ...initial().meta,
           hydration: { transcript_words: true, history_groups: false },
         },
-        transcript: { utterances: [{ ...row, words: [word] }] },
+        transcript: {
+          utterances: [row],
+          words: {
+            detail: "reading",
+            recordings: [{ ...recording("r1", 2), facts: [["Um.", 0, 1]] }],
+            runs: [[[0, 0, 1]]],
+          },
+        },
       },
-    });
+    } as unknown as DocumentSnapshot);
     applyServerSnapshot({
       server_seq: 2,
       state_token: token,
@@ -233,7 +239,7 @@ describe("one document authority", () => {
       delta: {
         base_seq: 1,
         base_token: token,
-        projection: "detail",
+        projection: "shell",
         audience: "guest",
         operations: [
           {
@@ -255,12 +261,22 @@ describe("one document authority", () => {
             ],
             row_encoding: "predecessor-spans",
           },
+          {
+            type: "words",
+            section: "words",
+            parent: null,
+            detail: "reading",
+            runs: [[[0, 0, 1]]],
+            recordings: [
+              { ...recording("r1", 0), base_rev: "r1", splices: [] },
+            ],
+          },
         ],
       },
     });
     const [moved] = documentAuthority.project?.transcript?.utterances ?? [];
     expect(moved?.words).toMatchObject([
-      { ...word, timeline_start: 0, timeline_end: 1, mappable: true },
+      { text: "Um.", timeline_start: 0, timeline_end: 1, mappable: true },
     ]);
   });
 });
@@ -347,29 +363,15 @@ describe("the settled transcript", () => {
       utterances: [complete ? { ...row, words: [word] } : row],
     },
   });
-  const textDelta = (base: number): DocumentSnapshot => ({
+  const wordFreeShell = (base: number): DocumentSnapshot => ({
     server_seq: base + 1,
     state_token: token,
-    file_before: { mtime_ns: base + 1, size: 1 },
     file: { mtime_ns: base + 2, size: 1 },
-    delta: {
-      base_seq: base,
-      base_token: token,
-      projection: "detail",
-      audience: "guest",
-      operations: [
-        {
-          type: "rows",
-          section: "utterances",
-          parent: null,
-          before_count: 1,
-          splices: [],
-          updates: [
-            { index: 0, set: { ignored_word_indices: [base + 7] }, unset: [] },
-          ],
-          row_encoding: "predecessor-spans",
-        },
-      ],
+    project: {
+      ...withWords(false),
+      transcript: {
+        utterances: [{ ...row, ignored_word_indices: [base + 7] }],
+      },
     },
   });
   const openShare = () => {
@@ -398,8 +400,8 @@ describe("the settled transcript", () => {
   it("is kept across word-free commits while the project loses its words", () => {
     openShare();
     const settled = documentAuthority.settled;
-    applyServerSnapshot(textDelta(0));
-    applyServerSnapshot(textDelta(1));
+    applyServerSnapshot(wordFreeShell(0));
+    applyServerSnapshot(wordFreeShell(1));
     expect(
       documentAuthority.project?.transcript?.utterances[0]?.words,
     ).toBeUndefined();
@@ -409,7 +411,7 @@ describe("the settled transcript", () => {
   it("is replaced by the detail that follows", () => {
     openShare();
     const before = documentAuthority.settled;
-    applyServerSnapshot(textDelta(0));
+    applyServerSnapshot(wordFreeShell(0));
     applyServerSnapshot({
       server_seq: 1,
       state_token: token,

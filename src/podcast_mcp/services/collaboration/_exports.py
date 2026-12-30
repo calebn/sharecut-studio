@@ -70,12 +70,14 @@ MODULE_BY_NAME = {
     "guest_export_transcript": "guest_transcript_ops",
     "export_slot": "guest_transcript_ops",
     "guest_deliver_status_view": "guest_insight_ops",
+    "drop_private_comments": "guest_scope",
     "hidden_edit_ids": "guest_scope",
     "guest_edit_impact_view": "guest_insight_ops",
     "unlink_edits": "guest_scope",
     "refuse_unseen_comment": "guest_scope",
     "host_only_comment_ids": "guest_scope",
     "private_comment_ids": "guest_scope",
+    "unlink_hidden_in_event": "guest_scope",
     "guest_social_clip_view": "guest_insight_ops",
     "GuestRefusal": "guest_project_ops",
     "frozen_guest_event": "frozen_view",
@@ -209,6 +211,7 @@ MODULE_BY_NAME = {
     "CAP_VIDEO": "share_capabilities",
     "CAP_VIEW": "share_capabilities",
     "DEFAULT_CAPABILITIES": "share_capabilities",
+    "GuestView": "share_capabilities",
     "GuestWords": "share_capabilities",
     "ReviewRole": "share_capabilities",
     "RECORD_ROLE_PRESETS": "share_capabilities",
@@ -285,7 +288,8 @@ _SHARE_EXPORTS = {
     "share_record_mint": "RecordStaleLinksError",
     "share_sanitize": (
         "drop_absolute_path_strings guest_words sanitize_guest_document_event "
-        "sanitize_guest_session_event sanitize_guest_session_snapshot"
+        "sanitize_guest_project_view sanitize_guest_session_event "
+        "sanitize_guest_session_snapshot"
     ),
     "share_service_base": "sweep_all_pending",
     "share_views": (

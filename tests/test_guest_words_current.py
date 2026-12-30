@@ -133,6 +133,21 @@ def test_a_guest_reads_no_cut_or_muted_word_until_undo(world: AlignedShareWorld,
     assert MUTED_WORD in restored
 
 
+@pytest.mark.parametrize(
+    ("action", "word", "text"), [("mute", MUTED, MUTED_WORD), ("cut", UNCLE, CUT_WORD)]
+)
+def test_cached_rows_hide_a_word_muted_or_gap_cut_since_the_last_build(
+    world: AlignedShareWorld, action: str, word: int, text: str
+) -> None:
+    before = _surfaces(world, "viewer")
+    assert text in before["full"]
+
+    res = world.host("EditSelectedRange", {"action": action, "targets": [world.target(word)]})
+    assert res.status_code == 200, res.text
+
+    assert [name for name, shown in _surfaces(world, "viewer").items() if text in shown] == []
+
+
 def test_an_editor_still_reads_the_words_it_can_restore(world: AlignedShareWorld) -> None:
     _remove_words(world)
 
@@ -192,10 +207,26 @@ def test_a_commenter_reply_holds_no_cut_word(world: AlignedShareWorld) -> None:
 def test_published_and_paused_views_hold_no_word_the_timeline_did_not_play(
     world: AlignedShareWorld,
 ) -> None:
+    struck, suppressed = 3, 5
+    flagged = ("zyxstruck", "zyxsup")
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        ws.project.transcripts[0].words[struck].text = flagged[0]
+        ws.project.transcripts[0].words[suppressed].text = flagged[1]
+        rebuild_combined(ws.project, defaults=ws.effective_config())
+        ws.save()
+    words = {"track_id": "reference", "start_word_index": struck, "end_word_index": struck}
+    res = world.host("SetTranscriptWordsIgnored", {**words, "ignored": True})
+    assert res.status_code == 200, res.text
+    target = {"track_id": "reference", "word_index": suppressed, "suppressed": True}
+    res = world.host("SetTranscriptWordSuppressed", target)
+    assert res.status_code == 200, res.text
     _remove_words(world)
     version = _publish(world)
     directory = load_project(world.path).artifacts_dir() / "review" / version
-    assert _leaks({"published": (directory / "timeline.json").read_text()}) == {}
+    published = (directory / "timeline.json").read_text()
+    assert _leaks({"published": published}) == {}
+    assert not any(word in published for word in flagged)
     with write_grant(WriteGrantKind.DISPATCHER):
         pinned = ShareService(ProjectWorkspace.open(world.path)).create(
             review_version_id=version,
@@ -207,7 +238,9 @@ def test_published_and_paused_views_hold_no_word_the_timeline_did_not_play(
     _undo(world)
     _undo(world)
     for link in ("pinned", "paused"):
-        assert _leaks(_surfaces_of_frozen(world, link)) == {}
+        surfaces = _surfaces_of_frozen(world, link)
+        assert _leaks(surfaces) == {}
+        assert not any(word in text for word in flagged for text in surfaces.values())
 
 
 def _surfaces_of_frozen(world: AlignedShareWorld, link: str) -> dict[str, str]:
@@ -248,6 +281,10 @@ def test_a_frozen_link_receives_no_timeline_delta(world: AlignedShareWorld, link
 
     assert not {"delta", "patch", "project"} & set(frame["snapshot"])
     assert CUT_WORD not in json.dumps(frame)
+    assert '"runs"' not in json.dumps(frame) and '"clock"' not in json.dumps(frame)
+    assert {"server_seq", "state_token", "comments", "file", "file_before"} <= set(
+        frame["snapshot"]
+    )
 
 
 def test_a_frozen_event_drops_every_private_key_it_does_not_name() -> None:

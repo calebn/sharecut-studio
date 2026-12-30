@@ -170,7 +170,13 @@ def test_pushed_updates_and_pinned_links_keep_comment_visibility(
     share_add_comment(token, body="from the link", author="Sam", timeline_start=1.0)
 
     [event] = published
-    seen = str(sanitize_guest_document_event(event, private_comments=private_comment_ids(ws.path)))
+    seen = str(
+        sanitize_guest_document_event(
+            event,
+            capabilities=capabilities_for_role("viewer"),
+            private_comments=private_comment_ids(ws.path),
+        )
+    )
     assert "from the link" in seen
     assert PRIVATE not in seen
     for view in (share_views.share_project_view, share_views.share_daw_project_view):

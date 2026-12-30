@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from threading import Lock
 from typing import Any, Literal, NotRequired, cast
@@ -66,6 +66,7 @@ class TranscriptWords(TypedDict):
     detail: Literal["full", "reading"]
     recordings: list[Recording]
     runs: list[list[Run]]  # runs[i] belongs to utterances[i]
+    unheard: NotRequired[list[list[int]]]
 
 
 class Splice(TypedDict):
@@ -187,13 +188,15 @@ def word_recordings(
     rows: Sequence[dict[str, Any]],
     row_recordings: Sequence[LaneRecording],
     row_ordinals: Sequence[Sequence[int]],
+    row_unheard: Sequence[Sequence[int]],
     timeline: SessionTimeline,
     is_unsure: Callable[[Any], bool] | None = None,
 ) -> TranscriptWords:
     """The words of mapped *rows*, in their final order.
 
-    ``row_recordings[i]`` is the recording row ``i`` reads and ``row_ordinals[i]`` the word
-    indices it lists. Off-record words are left out here.
+    ``row_recordings[i]`` is the recording row ``i`` reads, ``row_ordinals[i]`` the word
+    indices it lists and ``row_unheard[i]`` those of them the timeline does not play.
+    Off-record words are left out here.
     """
     slots: dict[tuple[str, str | None, bool], int] = {}
     used: list[tuple[str, LaneRecording]] = []
@@ -259,7 +262,12 @@ def word_recordings(
                 rev=partial(_host_rev, (track_id, recording.source_id)),
             )
         )
-    return {"detail": "full", "recordings": recordings, "runs": runs}
+    return {
+        "detail": "full",
+        "recordings": recordings,
+        "runs": runs,
+        "unheard": [list(indices) for indices in row_unheard],
+    }
 
 
 class _Invalid(Exception):
@@ -344,18 +352,27 @@ def parse_transcript_words(value: object, rows: int) -> TranscriptWords | None:
     return cast(TranscriptWords, words)
 
 
+def _unheard_by_row(words: TranscriptWords) -> list[list[int]] | None:
+    listed = words.get("unheard")
+    if not isinstance(listed, list) or len(listed) != len(words["runs"]):
+        return None
+    if not all(isinstance(row, list) and all(map(_is_index, row)) for row in listed):
+        return None
+    return listed
+
+
 def guest_words_view(
     words: TranscriptWords,
     kept_rows: Sequence[int],
     grant: GuestWords,
     *,
-    hidden: Mapping[int, Collection[int]],
+    cut_words: bool,
 ) -> TranscriptWords | None:
     """*words* cut to the rows a guest keeps and to what their link may read.
 
-    ``hidden[i]`` names the word indices of row ``i`` that the link may not hear (the mapper's
-    ``unheard_word_indices``; empty for a link that reads cut words). They, suppressed words
-    and struck words become holes and ``rev`` is recomputed, since the host's hash would
+    ``cut_words`` says the link reads cut words. Any other link gets no word the ``unheard``
+    list names, and no words at all when that list is missing or does not have one entry per
+    row. Those words, suppressed words and struck words become holes and ``rev`` is recomputed, since the host's hash would
     confirm hidden words. A word that is itself a host path loses its text first. Recordings
     and clocks are rebuilt key by key, so no other key crosses. ``NONE`` gives no words.
     Words already cut for reading stay that way.
@@ -363,19 +380,22 @@ def guest_words_view(
     grant = GuestWords.of(grant)
     if grant is GuestWords.NONE:
         return None
+    unheard = None if cut_words else _unheard_by_row(words)
+    if not cut_words and unheard is None:
+        return None
     reading = grant is GuestWords.READING or words["detail"] == "reading"
     slots: dict[int, int] = {}
     facts: list[dict[int, Fact]] = []
     runs: list[list[Run]] = []
     for position in kept_rows:
         refs: list[tuple[int, int]] = []
-        unheard = hidden.get(position, ())
+        cut = () if unheard is None else unheard[position]
         for source, first, count in words["runs"][position]:
             for index in range(first, first + count):
                 fact = words["recordings"][source]["facts"][index]
                 if (
                     fact is None
-                    or index in unheard
+                    or index in cut
                     or (len(fact) > 3 and fact[4] & (SUPPRESSED | IGNORED))
                 ):
                     continue
@@ -445,10 +465,10 @@ def _splices(before: Sequence[Fact | None], after: Sequence[Fact | None]) -> lis
         old, new = before[i], after[j]
         if old == new:
             i, j = i + 1, j + 1
-        elif old is not None and new is not None and old[1] < new[1]:
+        elif old is None or (new is not None and old[1] < new[1]):
             edit(1, [])
             i += 1
-        elif old is not None and new is not None and old[1] > new[1]:
+        elif new is None or old[1] > new[1]:
             edit(0, [new])
             j += 1
         else:

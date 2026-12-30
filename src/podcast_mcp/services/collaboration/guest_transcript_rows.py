@@ -42,6 +42,7 @@ def guest_transcript(
     *,
     words: GuestWords = GuestWords.NONE,
     cut_words: bool = False,
+    built_words: bool = False,
 ) -> GuestTranscript | None:
     """A combined-transcript dict for guests: ``utterances``, and ``words`` under a grant.
 
@@ -54,7 +55,8 @@ def guest_transcript(
     Drops view-only ``suppressed_only`` rows (#758): their text is suppressed words,
     which guests never see. ``NONE`` drops the words. ``READING`` keeps text and times,
     ``SELECTABLE`` the full facts (``guest_words_view``). Words that do not match their rows
-    are dropped whole.
+    are dropped whole. ``built_words`` words are the server's own, so only their row count
+    is checked.
     """
     utterances = transcript.get("utterances") if isinstance(transcript, dict) else None
     if not isinstance(utterances, list):
@@ -86,11 +88,13 @@ def guest_transcript(
     out: GuestTranscript = {"utterances": slim}
     if words is not GuestWords.NONE:
         held = cast(dict[str, Any], transcript).get("words")
-        parsed = parse_transcript_words(held, len(utterances))
-        hidden = {
-            i: () if cut_words else utterances[i].get("unheard_word_indices", ()) for i in kept
-        }
-        view = guest_words_view(parsed, kept, words, hidden=hidden) if parsed else None
+        if not built_words:
+            parsed = parse_transcript_words(held, len(utterances))
+        elif held is not None and len(held["runs"]) == len(utterances):
+            parsed = cast(TranscriptWords, held)
+        else:
+            parsed = None
+        view = guest_words_view(parsed, kept, words, cut_words=cut_words) if parsed else None
         if view is not None:
             out["words"] = view
     return out

@@ -234,7 +234,6 @@ def _assemble_project_view_fields(
             _raw_transcript(ws),
             include_words=include_words or transcript_words,
             is_unsure=TranscriptService(ws).unsure_predicate(),
-            list_unheard=not transcript_words,
         )
 
         duration = float(timeline_duration_sec(project))
