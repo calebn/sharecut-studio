@@ -17907,9 +17907,16 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {
-          "description": "true: pipeline runs cut a room-tone bed from each dialogue track. false: they skip it.",
-          "title": "Enabled",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "true: pipeline runs cut a room-tone bed from each dialogue track. false: they skip it. null: clear the saved choice, so the default applies.",
+          "title": "Enabled"
         }
       },
       "required": [

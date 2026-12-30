@@ -50,10 +50,7 @@ from podcast_mcp.services.pipeline.config import (
 from podcast_mcp.services.pipeline.export_variant import ExportTarget
 from podcast_mcp.services.pipeline.held_export import held_audio_request, held_part_request
 from podcast_mcp.services.pipeline.models import OnnxOverrideUnsupportedError
-from podcast_mcp.services.pipeline.project_settings import (
-    room_tone_switch,
-    shipped_room_tone_switch,
-)
+from podcast_mcp.services.pipeline.project_settings import room_tone_switch
 from podcast_mcp.services.pipeline.run_result import format_export_qc_lines, format_step_lines
 from podcast_mcp.services.pipeline.service import PipelineService, stale_stream_notices
 from podcast_mcp.util.coded_error import CodedError, CodedFileExistsError, CodedValueError
@@ -511,7 +508,7 @@ def update_working_pipeline_config(
         staged_config = None if merged is None else dict(merged)
     store = config_store()
     if reset and ws.project.meta.room_tone_extract_bed is not None:
-        _save_room_tone_switch(ws, shipped_room_tone_switch())
+        _save_room_tone_switch(ws, None)
     before = store.get(ws.path, stage=False).config
     after = store.put(
         ws.path,
@@ -531,7 +528,7 @@ def update_working_pipeline_config(
     return build_config_payload(ws.path)
 
 
-def _save_room_tone_switch(ws: ProjectWorkspace, enabled: bool) -> None:
+def _save_room_tone_switch(ws: ProjectWorkspace, enabled: bool | None) -> None:
     from podcast_mcp.services.document_sync import submit_host_command_result
 
     submit_host_command_result(ws.path, "SetRoomToneExtract", {"enabled": enabled})

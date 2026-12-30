@@ -146,7 +146,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetOutputs` | — | `clear` (boolean), `outputs` (array[object]) |
 | `SetProgramMode` | `mode` (auto \| manual) | — |
 | `SetRecordSessionName` | `name` (string), `session_id` (string) | — |
-| `SetRoomToneExtract` | `enabled` (boolean) | — |
+| `SetRoomToneExtract` | `enabled` (boolean \| null) | — |
 | `SetShotAngle` | `cam` (string), `shot_id` (string) | `also` (array[string]) |
 | `SetShotFraming` | `shot_id` (string) | `camera_id` (string \| null), `clear` (16:9 \| 9:16 \| 1:1 \| null), `framing` (object \| null), `instead_of` (object \| null) |
 | `SetTrackDebleed` | `enabled` (boolean), `track_id` (string) | — |
