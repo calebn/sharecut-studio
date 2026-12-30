@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.engines import effect_filters
 from podcast_mcp.engines.audio import MixAudio, delay_frames, duration, sources
 from podcast_mcp.engines.effect_filters import graph_rate
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -83,6 +84,12 @@ def _project(root: Path, rates: dict[str, int], *, chain: bool) -> EpisodeProjec
     return project
 
 
+@pytest.fixture
+def any_noise_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests read the graph only, so the model they name isn't on disk."""
+    monkeypatch.setattr(effect_filters, "check_noise_model", lambda *_: None)
+
+
 @pytest.mark.parametrize(
     ("af", "rate"),
     [
@@ -133,6 +140,7 @@ def _captured_positions(monkeypatch: pytest.MonkeyPatch, render) -> dict[str, tu
     return found
 
 
+@pytest.mark.usefixtures("any_noise_model")
 def test_a_window_cuts_its_pieces_on_the_48k_lattice_of_the_stem(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -162,6 +170,7 @@ def test_a_window_cuts_its_pieces_on_the_48k_lattice_of_the_stem(
     assert checked > 20
 
 
+@pytest.mark.usefixtures("any_noise_model")
 def test_the_render_graph_resamples_each_recording_before_atrim_even_with_delays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

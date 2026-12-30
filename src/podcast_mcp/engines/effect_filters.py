@@ -164,9 +164,23 @@ def _afftdn(params: Mapping[str, Any]) -> str:
     return _in_time("", late, _AFFTDN_DELAY_SEC)
 
 
+def check_noise_model(effect: str, params: Mapping[str, Any]) -> None:
+    """Refuse a noise model file that isn't there, which FFmpeg only says by failing."""
+    model = params.get("model") if effect == "arnndn" else None
+    if not model:
+        return
+    try:
+        found = Path(model).is_file()
+    except OSError:  # a name that no file can have
+        found = False
+    if not found:
+        raise _invalid(effect, "model", f"there is no file at {model}")
+
+
 # The input is converted to 48 kHz float, so filters before arnndn stay float and are not
 # moved to integer samples.
 def _arnndn(params: Mapping[str, Any]) -> str:
+    check_noise_model("arnndn", params)
     model = params.get("model") or str(require_rnnoise_model())
     late = f"asetnsamples=n=480:p=1,arnndn=m={escape_ffmpeg_filter_text(str(model))}"
     return _in_time("aformat=sample_fmts=fltp:sample_rates=48000,", late, _ARNNDN_DELAY_SEC)

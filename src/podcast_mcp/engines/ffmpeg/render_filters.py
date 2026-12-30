@@ -14,6 +14,7 @@ from podcast_mcp.engines.audio import (
 )
 from podcast_mcp.engines.effect_filters import format_effect
 from podcast_mcp.models import FadeCurve, ProcessingChain, ProcessingEffect
+from podcast_mcp.util.coded_error import CodedValueError
 
 ENVELOPE_FRAME_SAMPLES = 256
 
@@ -134,7 +135,15 @@ def _effect_filter(fx: ProcessingEffect) -> str | None:
 
 def track_filter_af(chain: ProcessingChain | None) -> str:
     """The filter graph a track's chain renders to, without automation; ``anull`` when empty."""
-    rendered = (_effect_filter(fx) for fx in (chain.effects if chain else ()) if not fx.bypass)
+    if chain is None:
+        return "anull"
+    try:
+        rendered = [_effect_filter(fx) for fx in chain.effects if not fx.bypass]
+    except CodedValueError as exc:
+        raise CodedValueError(
+            f"{exc}. This effect is on track {chain.track_id}: turn it off or remove it",
+            code=exc.code,
+        ) from exc
     return ",".join(part for part in rendered if part is not None) or "anull"
 
 

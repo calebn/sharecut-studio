@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from ffmpeg_in_process_support import desktop_ffmpeg
+from podcast_mcp.engines import effect_filters
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine, runtime
 from podcast_mcp.engines.ffmpeg.diagnostics import (
     PlotAnnotationUnavailableError,
@@ -926,6 +927,13 @@ def test_build_track_filter_arnndn_resolves_model_when_unset(tmp_path: Path, mon
     assert filt == f"{ARNNDN_HEAD}{model}{ARNNDN_TAIL}"
 
 
+@pytest.fixture
+def any_noise_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests read the graph only, so the model they name isn't on disk."""
+    monkeypatch.setattr(effect_filters, "check_noise_model", lambda *_: None)
+
+
+@pytest.mark.usefixtures("any_noise_model")
 def test_build_track_filter_arnndn_escapes_colons_in_path():
     eng = FFmpegEngine()
     chain = ProcessingChain(
@@ -937,6 +945,7 @@ def test_build_track_filter_arnndn_escapes_colons_in_path():
     assert filt == f"{ARNNDN_HEAD}C\\\\:/models/rn.rnnn{ARNNDN_TAIL}"
 
 
+@pytest.mark.usefixtures("any_noise_model")
 def test_graph_rate_still_forces_48k_with_arnndn_pad_prefix():
     from podcast_mcp.engines.effect_filters import graph_rate
 
@@ -951,6 +960,7 @@ def test_graph_rate_still_forces_48k_with_arnndn_pad_prefix():
     assert graph_rate(f"highpass=f=80,{ARNNDN_HEAD}m.rnnn{ARNNDN_TAIL}") == 48_000
 
 
+@pytest.mark.usefixtures("any_noise_model")
 def test_arnndn_pad_stays_immediately_before_arnndn_in_chain():
     eng = FFmpegEngine()
     chain = ProcessingChain(
