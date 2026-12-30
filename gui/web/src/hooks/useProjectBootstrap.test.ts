@@ -476,6 +476,7 @@ describe("sequenced project bootstrap", () => {
     });
     afterEach(() => {
       vi.useRealTimers();
+      vi.unstubAllGlobals();
     });
 
     async function failedGuest(error: unknown) {
@@ -570,9 +571,39 @@ describe("sequenced project bootstrap", () => {
         expect(hook.result.current.failure).toMatchObject({
           failure: { kind },
         });
-        vi.unstubAllGlobals();
       },
     );
+
+    it("keeps a 502 unreachable though the host answers", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("{}")),
+      );
+      const hook = await failedGuest(new ApiError("x", null, 502));
+      expect(hook.result.current.failure).toMatchObject({
+        failure: { kind: "unreachable" },
+      });
+    });
+
+    it("says nothing when another document took over while it asked the host", async () => {
+      const probe = deferred<Response>();
+      const fetch = vi.fn(() => probe.promise);
+      vi.stubGlobal("fetch", fetch);
+      vi.mocked(loadDocumentState).mockRejectedValueOnce(
+        new DOMException("The server didn't answer.", "TimeoutError"),
+      );
+      const hook = renderHook(() => useProjectBootstrap(GUEST));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(fetch).toHaveBeenCalled();
+      resetDocumentAuthority("share:other");
+      await act(async () => {
+        probe.resolve(new Response("{}"));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(hook.result.current.failure).toBeNull();
+    });
 
     it("makes one attempt, not two, when the connection returns while an attempt is out", async () => {
       const onLine = vi

@@ -7,6 +7,7 @@ import {
   apiFetch,
   apiSend,
   HOST_KEY,
+  hostAnswers,
   NETWORK_ERROR_CODE,
   recordProjectKey,
 } from "./http";
@@ -501,5 +502,32 @@ describe("apiSend and the host's reach", () => {
     await expect(apiSend("share:tok-r7", { guest: "/x" })).rejects.toBe(
       failure,
     );
+  });
+});
+
+describe("hostAnswers", () => {
+  afterEach(() => resetHostReach());
+
+  it.each([
+    [200, null, true],
+    [502, null, false],
+    [504, null, false],
+    [503, null, false],
+    [503, "project_busy", true],
+  ])("reads a %s answer with code %s as %s", async (status, code, answers) => {
+    stubFetch(
+      async () =>
+        new Response("{}", {
+          status,
+          headers: code === null ? {} : { "X-Sharecut-Error-Code": code },
+        }),
+    );
+    expect(await hostAnswers("share:t")).toBe(answers);
+  });
+
+  it("asks nothing for a key that is not a share", async () => {
+    const spy = stubFetch(async () => new Response("{}"));
+    expect(await hostAnswers("/tmp/p.json")).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
   });
 });

@@ -8,6 +8,7 @@ import {
   AUDIO_WAITING_HOST,
   AUDIO_WAITING_PAUSED,
   AUDIO_WAITING_SERVER,
+  AUDIO_WAITING_SLOW,
   audioErrorLabel,
   audioErrorSentence,
   NO_PREVIEW_ERROR,
@@ -37,6 +38,7 @@ describe("audioErrorLabel", () => {
     [AUDIO_WAITING_DEVICE, "You're offline"],
     [AUDIO_WAITING_SERVER, "Can't reach the server"],
     [AUDIO_WAITING_BUSY, "Link is busy"],
+    [AUDIO_WAITING_SLOW, "Host is busy"],
   ])("has a short label for the waiting message %s", (message, label) => {
     expect(audioErrorLabel(message)).toBe(label);
     expect(audioErrorSentence(message)).toBe(message);
