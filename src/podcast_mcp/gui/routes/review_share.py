@@ -2,78 +2,102 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
-import json
 import logging
-import re
-import secrets
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
-from anyio import CancelScope
-from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, RedirectResponse, Response
-from starlette.background import BackgroundTask
+from fastapi import APIRouter, Query, Request, WebSocket
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
-from starlette.websockets import WebSocketState
+from starlette.websockets import WebSocketState as WebSocketState
 
 from podcast_mcp.gui import response_schemas_review as rr
-from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
+from podcast_mcp.gui.audio import pinned_audio_response
 from podcast_mcp.gui.routes.boundary import BoundaryContextInput
-from podcast_mcp.gui.routes.deps import NO_STORE, AskedToPlay, PlayPress, coded_http_error
+from podcast_mcp.gui.routes.deps import AskedToPlay, PlayPress
 from podcast_mcp.gui.routes.document import RangeAudioInput
-from podcast_mcp.gui.routes.feed_routes import served as served_feed
-from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_http_error, guest_ws_error
+from podcast_mcp.gui.routes.guest_errors import guest_boundary
 from podcast_mcp.gui.routes.guest_ws_common import (
-    GUEST_MALFORMED_LIMIT,
-    GUEST_WS_REVOKED_REASON,
-    GuestWsClose,
-    GuestWsGuard,
+    GUEST_MALFORMED_LIMIT as GUEST_MALFORMED_LIMIT,
+)
+from podcast_mcp.gui.routes.guest_ws_common import (
+    GUEST_WS_REVOKED_REASON as GUEST_WS_REVOKED_REASON,
+)
+from podcast_mcp.gui.routes.guest_ws_common import (
+    GuestWsClose as GuestWsClose,
+)
+from podcast_mcp.gui.routes.guest_ws_common import (
     admit_guest_ws,
     guest_ws_reject,
     guest_ws_share_row,
-    review_ws_unavailable_close,
 )
 from podcast_mcp.gui.routes.review_picture import mark_spent_picture
-from podcast_mcp.gui.routes.review_ws_guest import (
-    GuestAdmission,
-    GuestQueues,
-    GuestResources,
-    GuestSocket,
-    GuestSocketPorts,
+from podcast_mcp.gui.routes.review_share_media import (
+    ReviewMediaDeps,
+    edit_and_serve_guest_feed,
+    handle_daw_media_upload,
+    no_store_errors,
+    pinned_review_audio_response,
+    serve_daw_audio,
+    serve_daw_audition_context,
+    serve_daw_audition_context_image,
+    serve_daw_document_state,
+    serve_daw_pending_preview,
+    serve_daw_pending_preview_image,
+    serve_daw_proxy_chunk,
+    serve_daw_proxy_manifest,
+    serve_daw_waveform_snap,
+    serve_daw_waveform_status,
+    serve_daw_waveform_tiles,
+    serve_guest_feed,
+    serve_guest_range_audio,
+    serve_review_audio,
+    serve_review_peaks,
+    submit_guest_document_command,
+    write_and_serve_guest_feed,
 )
-from podcast_mcp.gui.routes.session import apply_ws_client_message
+from podcast_mcp.gui.routes.review_share_ws import (
+    GUEST_PRESENCE_FRAME_TYPES as GUEST_PRESENCE_FRAME_TYPES,
+)
+from podcast_mcp.gui.routes.review_share_ws import (
+    GuestFrameResult,
+    ReviewSocketHooks,
+    admit_review_socket,
+    check_review_ws_denial,
+    handle_guest_presence_frame,
+    resolve_review_ws_target,
+    run_review_ws,
+    serve_guest_socket,
+)
+from podcast_mcp.gui.routes.review_share_ws import (
+    _guest_client_id as _guest_client_id,
+)
+from podcast_mcp.gui.routes.review_share_ws import (
+    _guest_session_frame as _guest_session_frame,
+)
+from podcast_mcp.gui.routes.review_share_ws import (
+    _pump_guest_progress as _pump_guest_progress,
+)
+from podcast_mcp.gui.routes.review_share_ws import (
+    _restricted_principal_ok as _restricted_principal_ok,
+)
+from podcast_mcp.gui.routes.review_share_ws import (
+    guest_restricted_origin_allowed as guest_restricted_origin_allowed,
+)
+from podcast_mcp.gui.routes.review_ws_guest import GuestAdmission
 from podcast_mcp.gui.routes.share_common import audio_slot as _audio_slot
 from podcast_mcp.gui.routes.share_common import (
     check_share_token,
-    is_direct_loopback,
     rate_limit_share,
     require_guest_show_edit,
     share_features_manifest,
 )
-from podcast_mcp.gui.routes.waveform import (
-    OCTET_STREAM_RESPONSES,
-    PEAKS_RESPONSES,
-    binary_response,
-    no_store_error,
-)
-from podcast_mcp.gui.routes.ws_quiescence import (
-    WS_CLOSE_BUSY,
-    WS_CLOSE_BUSY_REASON,
-    WS_CLOSE_RELOCATING,
-    WS_CLOSE_RELOCATING_REASON,
-    WsQuiesceParticipant,
-)
+from podcast_mcp.gui.routes.waveform import OCTET_STREAM_RESPONSES, PEAKS_RESPONSES
+from podcast_mcp.gui.routes.ws_quiescence import WsQuiesceParticipant
 from podcast_mcp.gui.schemas import DocumentCommandRequest
-from podcast_mcp.services.app import (
-    ProjectWorkspace,
-    WorkspaceQuiescingError,
-    assert_workspace_admitted,
-)
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     CAP_VIEW,
     SHARE_KIND_REVIEW,
@@ -82,19 +106,12 @@ from podcast_mcp.services.collaboration import (
     ShareCommentRequest,
     ShareReplyRequest,
     admitted_share_workspace,
-    episode_peaks,
-    frozen_guest_document_state,
     guest_progress_hub,
-    has_capability,
-    lookup_share,
     open_resolved_share_workspace,
-    refuse_frozen_command,
     require_share_cap,
     require_share_edit,
     resolve_share_audio_redirect,
     review_peaks_target,
-    sanitize_guest_document_event,
-    sanitize_guest_session_event,
     share_add_comment,
     share_add_reply,
     share_audio_path,
@@ -102,7 +119,6 @@ from podcast_mcp.services.collaboration import (
     share_audition_context_image,
     share_audition_context_image_cached,
     share_audition_context_info,
-    share_author,
     share_cancel_staged_media,
     share_daw_audio_path,
     share_daw_meta,
@@ -110,10 +126,8 @@ from podcast_mcp.services.collaboration import (
     share_daw_waveform_snap,
     share_daw_waveform_status,
     share_daw_waveform_tiles,
-    share_id_of,
     share_pending_preview_image,
     share_pending_preview_image_cached,
-    share_pending_preview_span,
     share_pending_preview_wav,
     share_pending_preview_wav_cached,
     share_project_view,
@@ -129,51 +143,26 @@ from podcast_mcp.services.document import (
     PENDING_PREVIEW_PAD_MIN_SEC,
     EditService,
     FeedService,
-    PublishedFeedService,
     cross_process_lease,
 )
 from podcast_mcp.services.document_sync import (
     VIEW_PROJECTION_QUERY_DESCRIPTION,
     DocumentSyncService,
     ViewProjection,
-    command_context_for_share,
-    document_command_from_body,
-    document_hub_key,
-    guest_actor,
-    intent_from_wire,
 )
-from podcast_mcp.services.media import gui_media_chunk_max_bytes, media_type_for_path
-from podcast_mcp.services.remote_mcp import (
-    get_host_limiters,
-    host_rate_limit_enabled,
-    ws_roster_request_allowed,
-)
+from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.services.session_sync import (
-    GUEST_CLIENT_ID_PREFIX,
-    ROSTER_REQUEST,
     GuestSeat,
     SessionSyncService,
     authorize_share_token,
     get_hub,
-    strip_link_roles,
 )
 from podcast_mcp.services.share_auth import access_required
-from podcast_mcp.util.body_limits import BodyTooLarge, payload_too_large_response, read_body_capped
-from podcast_mcp.util.coded_error import (
-    CodedFileNotFoundError,
-    CodedKeyError,
-    CodedValueError,
-    GuardRefusal,
-    guest_message_for_code,
-)
-from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
-from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation
 
 router = APIRouter()
 
 log = logging.getLogger(__name__)
-
-_GUEST_CLIENT_SUFFIX_RE = re.compile(r"[^A-Za-z0-9_-]")
 
 
 def _check_token(token: str, *, kind: str = SHARE_KIND_REVIEW) -> Mapping[str, Any]:
@@ -195,20 +184,44 @@ def _audio_file_response(
     token: str, path: Path, workspace: WorkspaceRef, **kwargs: Any
 ) -> Response:
     """Pin authorized media before returning; hold the slot until streaming ends."""
-    cache_audio = kwargs.pop("cache_audio", False)
-    slot = _audio_slot(token)
-    try:
-        return pinned_audio_response(
-            path, workspace=workspace, cache=cache_audio, on_release=slot, **kwargs
-        )
-    except FileNotFoundError as exc:
-        raise guest_http_error(
-            CodedFileNotFoundError("not found", code="review_media_not_found"),
-            logger=log,
-            operation="review audio pin",
-        ) from exc
-    except Exception as exc:
-        raise guest_http_error(exc, logger=log, operation="review audio pin") from exc
+    cache_audio = bool(kwargs.pop("cache_audio", False))
+    return pinned_review_audio_response(
+        path,
+        workspace,
+        slot=_audio_slot(token),
+        media_type=kwargs.get("media_type"),
+        filename=kwargs.get("filename"),
+        content_disposition_type=kwargs.get("content_disposition_type", "inline"),
+        cache_audio=cache_audio,
+        headers=kwargs.get("headers"),
+        pinned_fn=pinned_audio_response,
+    )
+
+
+def _media_deps() -> ReviewMediaDeps:
+    return ReviewMediaDeps(
+        rate_limit_fn=_rate_limit,
+        audio_slot_fn=_audio_slot,
+        audio_response_fn=_audio_file_response,
+        audio_path_fn=share_audio_path,
+        redirect_fn=resolve_share_audio_redirect,
+        peaks_target_fn=review_peaks_target,
+        operation_fn=operation,
+        waveform_status_fn=share_daw_waveform_status,
+        tiles_fn=share_daw_waveform_tiles,
+        waveform_snap_fn=share_daw_waveform_snap,
+        daw_audio_path_fn=share_daw_audio_path,
+        audition_cached_fn=share_audition_context_cached,
+        audition_info_fn=share_audition_context_info,
+        manifest_fn=share_proxy_manifest,
+        proxy_chunk_path_fn=share_proxy_chunk_path,
+        document_sync_cls=DocumentSyncService,
+        feed_service_cls=FeedService,
+        upload_media_fn=share_upload_media,
+        pending_wav_pair=(share_pending_preview_wav_cached, share_pending_preview_wav),
+        pending_img_pair=(share_pending_preview_image_cached, share_pending_preview_image),
+        context_img_pair=(share_audition_context_image_cached, share_audition_context_image),
+    )
 
 
 @router.get("/api/review/{token}/project", response_model=rr.ReviewProjectViewResponse)
@@ -231,22 +244,7 @@ def get_review_features(token: str, request: Request) -> dict[str, Any]:
 @router.get("/api/review/{token}/audio")
 def get_review_audio(token: str, request: Request) -> Response:
     with _review_media_operation(token) as workspace:
-        with guest_boundary(log, "review request"):
-            # The loopback GUI only permits same-origin or blob URLs for media.
-            if not is_direct_loopback(request):
-                redirect = resolve_share_audio_redirect(token)
-                if redirect:
-                    return RedirectResponse(url=redirect, status_code=302)
-            path = share_audio_path(token)
-        return _audio_file_response(
-            token,
-            path,
-            workspace,
-            media_type=media_type_for_path(path),
-            filename=path.name,
-            content_disposition_type="inline",
-            headers={"Accept-Ranges": "bytes", "Cache-Control": "no-cache"},
-        )
+        return serve_review_audio(token, request, workspace, deps=_media_deps())
 
 
 @router.get(
@@ -269,29 +267,9 @@ def get_review_peaks(
     Checked for ``play`` first, like ``/audio``, then rate limited and held in an audio
     slot while it decodes; the decode runs once per version and is cached on disk.
     """
-
-    try:
+    with no_store_errors():
         _check_token(token)
-        project, vid = review_peaks_target(token, version_id)
-    except (HTTPException, GuardRefusal) as exc:
-        raise no_store_error(exc) from exc
-    except Exception as exc:
-        raise no_store_error(guest_http_error(exc, logger=log, operation="review peaks")) from exc
-    try:
-        _rate_limit(token, "audio")
-        slot = _audio_slot(token)
-    except (HTTPException, GuardRefusal) as exc:
-        raise no_store_error(exc) from exc
-    try:
-        with operation(project_ref(project)):
-            peaks = [] if vid is None else episode_peaks(project, vid)
-    except Exception as exc:
-        raise no_store_error(guest_http_error(exc, logger=log, operation="review peaks")) from exc
-    finally:
-        if slot is not None:
-            slot()
-    response.headers.update(NO_STORE)
-    return peaks
+    return serve_review_peaks(token, response, version_id=version_id, deps=_media_deps())
 
 
 @router.get(
@@ -324,20 +302,9 @@ def get_daw_meta(token: str) -> Mapping[str, Any]:
 @router.get("/api/review/{token}/daw/waveform/status", response_model=rr.WaveformStatusResult)
 def get_daw_waveform_status(token: str, response: Response) -> rr.WaveformStatusResult:
     """Raw-media pyramid status (``view``); same shape as the host status route."""
-
-    try:
+    with no_store_errors():
         _check_token(token)
-        _rate_limit(token, "read")
-    except (HTTPException, GuardRefusal) as exc:
-        raise no_store_error(exc) from exc
-    try:
-        result = share_daw_waveform_status(token)
-    except Exception as exc:
-        raise no_store_error(
-            guest_http_error(exc, logger=log, operation="review waveform status")
-        ) from exc
-    response.headers.update(NO_STORE)
-    return result
+    return serve_daw_waveform_status(token, response, deps=_media_deps())
 
 
 @router.get(
@@ -357,28 +324,11 @@ def get_daw_waveform_tiles(
 
     The audio slot is taken before any disk work, so the concurrency cap bounds it.
     """
-
-    try:
+    with no_store_errors():
         _check_token(token)
-        _rate_limit(token, "audio")
-        slot = _audio_slot(token)
-    except (HTTPException, GuardRefusal) as exc:
-        raise no_store_error(exc) from exc
-    try:
-        body = share_daw_waveform_tiles(
-            token, ref=ref, key=key, level=level, start=start, count=count
-        )
-    except Exception as exc:
-        if slot is not None:
-            slot()
-        raise no_store_error(
-            guest_http_error(exc, logger=log, operation="review waveform tiles")
-        ) from exc
-    except BaseException:
-        if slot is not None:
-            slot()
-        raise
-    return binary_response(body, background=BackgroundTask(slot) if slot is not None else None)
+    return serve_daw_waveform_tiles(
+        token, key, ref=ref, level=level, start=start, count=count, deps=_media_deps()
+    )
 
 
 @router.get("/api/review/{token}/daw/waveform-snap", response_model=rr.WaveformSnapWindow)
@@ -391,11 +341,15 @@ def get_daw_waveform_snap(
     focus: float | None = Query(None),
 ) -> rr.WaveformSnapWindow:
     _check_token(token)
-    _rate_limit(token, "read")
-    with guest_boundary(log, "review request"):
-        return share_daw_waveform_snap(
-            token, track_id=track_id, start=start, end=end, timeline=timeline, focus=focus
-        )
+    return serve_daw_waveform_snap(
+        token,
+        track_id=track_id,
+        start=start,
+        end=end,
+        timeline=timeline,
+        focus=focus,
+        deps=_media_deps(),
+    )
 
 
 @router.get("/api/review/{token}/daw/audio")
@@ -411,22 +365,14 @@ def get_daw_audio(
 ) -> Response:
     """Guest DAW audio - kind whitelist; ``rerender`` is always rejected."""
     with _review_media_operation(token) as workspace:
-        if rerender:
-            raise coded_http_error(
-                403,
-                guest_message_for_code("rerender_not_allowed"),
-                code="rerender_not_allowed",
-            )
-        with guest_boundary(log, "review request"):
-            path = share_daw_audio_path(token, kind=kind, track_id=track_id, requested_version_id=v)
-        return _audio_file_response(
+        return serve_daw_audio(
             token,
-            path,
             workspace,
-            media_type=media_type_for_path(path),
-            filename=path.name,
-            content_disposition_type="inline",
-            cache_audio=True,
+            kind=kind,
+            track_id=track_id,
+            rerender=rerender,
+            version_id=v,
+            deps=_media_deps(),
         )
 
 
@@ -446,29 +392,8 @@ def get_daw_pending_preview(
     The ``X-Preview-*`` headers say where the file sits, as on the host route.
     """
     with _review_media_operation(token) as workspace:
-        with guest_boundary(log, "review preview cache"):
-            cached = share_pending_preview_wav_cached(
-                token, edit_id=edit_id, mode=mode, pad_sec=pad_sec
-            )
-        if cached is None:
-            _rate_limit(token, "mutate")
-        with guest_boundary(log, "review request"):
-            path = share_pending_preview_wav(token, edit_id=edit_id, mode=mode, pad_sec=pad_sec)
-            span = share_pending_preview_span(
-                token, edit_id=edit_id, mode=mode, pad_sec=pad_sec, wav=path
-            )
-        return _audio_file_response(
-            token,
-            path,
-            workspace,
-            media_type="audio/wav",
-            filename=path.name,
-            content_disposition_type="inline",
-            headers={
-                "Accept-Ranges": "bytes",
-                "Cache-Control": "no-cache",
-                **pending_preview_headers(span),
-            },
+        return serve_daw_pending_preview(
+            token, workspace, edit_id=edit_id, mode=mode, pad_sec=pad_sec, deps=_media_deps()
         )
 
 
@@ -486,24 +411,14 @@ def get_daw_pending_preview_image(
 ) -> Response:
     """Waveform or spectrogram of a listen-first extract (``play`` + ``view``)."""
     with _review_media_operation(token) as workspace:
-        with guest_boundary(log, "review preview cache"):
-            cached = share_pending_preview_image_cached(
-                token, edit_id=edit_id, mode=mode, kind=kind, pad_sec=pad_sec
-            )
-        if cached is None:
-            _rate_limit(token, "mutate")
-        with guest_boundary(log, "review request"):
-            path = share_pending_preview_image(
-                token, edit_id=edit_id, mode=mode, kind=kind, pad_sec=pad_sec
-            )
-        return _audio_file_response(
+        return serve_daw_pending_preview_image(
             token,
-            path,
             workspace,
-            media_type="image/png",
-            filename=path.name,
-            content_disposition_type="inline",
-            headers={"Cache-Control": "no-cache"},
+            edit_id=edit_id,
+            mode=mode,
+            kind=kind,
+            pad_sec=pad_sec,
+            deps=_media_deps(),
         )
 
 
@@ -520,12 +435,9 @@ def get_daw_audition_context(
 ) -> Mapping[str, Any]:
     """Windowed hear context: captions + PNG URLs (``play`` + ``view``)."""
     with _review_media_operation(token):
-        with guest_boundary(log, "review context cache"):
-            cached = not visual or share_audition_context_cached(token, start=start, end=end)
-        if not cached:
-            _rate_limit(token, "mutate")
-        with guest_boundary(log, "review request"):
-            return share_audition_context_info(token, start=start, end=end, visual=visual)
+        return serve_daw_audition_context(
+            token, start=start, end=end, visual=visual, deps=_media_deps()
+        )
 
 
 @router.get("/api/review/{token}/daw/audition-context-image")
@@ -538,24 +450,8 @@ def get_daw_audition_context_image(
 ) -> Response:
     """Waveform or spectrogram of a timeline window (``play`` + ``view``)."""
     with _review_media_operation(token) as workspace:
-        with guest_boundary(log, "review preview cache"):
-            cached = share_audition_context_image_cached(
-                token, start=start, end=end, track_id=track_id, kind=kind
-            )
-        if cached is None:
-            _rate_limit(token, "mutate")
-        with guest_boundary(log, "review request"):
-            path = share_audition_context_image(
-                token, start=start, end=end, track_id=track_id, kind=kind
-            )
-        return _audio_file_response(
-            token,
-            path,
-            workspace,
-            media_type="image/png",
-            filename=path.name,
-            content_disposition_type="inline",
-            headers={"Cache-Control": "no-cache"},
+        return serve_daw_audition_context_image(
+            token, workspace, start=start, end=end, track_id=track_id, kind=kind, deps=_media_deps()
         )
 
 
@@ -568,32 +464,21 @@ def get_daw_proxy_manifest(
     token: str, request: Request, restore: AskedToPlay = False, play: PlayPress = None
 ) -> Mapping[str, Any]:
     with _review_media_operation(token):
-        _rate_limit(token, "read")
-        with guest_boundary(log, "review request"):
-            return share_proxy_manifest(
-                token, loopback_page=is_direct_loopback(request), restore=restore, play=play
-            )
+        return serve_daw_proxy_manifest(
+            token, request, restore=restore, play=play, deps=_media_deps()
+        )
 
 
 @router.get("/api/review/{token}/daw/proxy/{track_id}/{proxy_hash}/{chunk_idx}")
 def get_daw_proxy_chunk(token: str, track_id: str, proxy_hash: str, chunk_idx: int) -> Response:
     with _review_media_operation(token) as workspace:
-        _rate_limit(token, "read")
-        with guest_boundary(log, "review request"):
-            path = share_proxy_chunk_path(token, track_id, chunk_idx, proxy_hash=proxy_hash)
-        return _audio_file_response(
+        return serve_daw_proxy_chunk(
             token,
-            path,
             workspace,
-            media_type="audio/mpeg",
-            filename=path.name,
-            content_disposition_type="inline",
-            headers={
-                "Accept-Ranges": "bytes",
-                # An HTTP cache would keep the audio after the link ends, and the page
-                # cannot clear it. Replays come from Cache Storage, which the page can.
-                "Cache-Control": "private, no-store",
-            },
+            track_id=track_id,
+            proxy_hash=proxy_hash,
+            chunk_idx=chunk_idx,
+            deps=_media_deps(),
         )
 
 
@@ -609,11 +494,7 @@ def get_daw_document_state(
     _rate_limit(token, "read")
     with guest_boundary(log, "review request"):
         row, ws = require_share_cap(token, CAP_VIEW)
-        return sanitize_guest_document_event(
-            frozen_guest_document_state(row, ws, DocumentSyncService(ws), phase),
-            reading=row.get("capabilities"),
-            viewer=share_author(row),
-        )["snapshot"]
+        return serve_daw_document_state(row, ws, phase, deps=_media_deps())
 
 
 @router.get(
@@ -627,13 +508,7 @@ def get_review_feed(token: str) -> dict[str, Any]:
     _rate_limit(token, "read")
     with guest_boundary(log, "review request"):
         row, ws = require_share_cap(token, CAP_VIEW)
-        frozen = snapshot_for_share(row, ws)
-        service = (
-            FeedService(ws)
-            if frozen is None
-            else PublishedFeedService(ws, frozen["view"].get("chapters") or [])
-        )
-        return served_feed(service, guest=True)
+        return serve_guest_feed(row, ws, deps=_media_deps())
 
 
 @router.post(
@@ -647,8 +522,7 @@ def write_feed_file_as_guest(token: str) -> dict[str, Any]:
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
         _row, ws = require_share_edit(token)
-        FeedService(ws).write()
-        return served_feed(FeedService(ProjectWorkspace.open(ws.path)), guest=True)
+        return write_and_serve_guest_feed(ws, deps=_media_deps())
 
 
 @router.post(
@@ -663,8 +537,7 @@ def edit_feed_show_as_guest(token: str, body: FeedGuestEditRequest) -> dict[str,
     with guest_boundary(log, "review request"):
         _row, ws = require_share_edit(token)
         require_guest_show_edit(body.edit)
-        FeedService(ws).apply(body.edit, "guest")
-        return served_feed(FeedService(ProjectWorkspace.open(ws.path)), guest=True)
+        return edit_and_serve_guest_feed(ws, body, deps=_media_deps())
 
 
 @router.post("/api/review/{token}/daw/boundary/context", response_model=rr.BoundaryContext)
@@ -691,19 +564,7 @@ def post_daw_document_command(token: str, body: DocumentCommandRequest) -> Mappi
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
         row, ws = require_share_cap(token, CAP_VIEW)
-        cmd = document_command_from_body(body)
-        cmd.role = "guest"  # Guests always use role=guest regardless of client-supplied role.
-        caps = list(row.get("capabilities") or [])
-        viewer = share_author(row)
-        refuse_frozen_command(row, ws, cmd.type, caps)
-        event = DocumentSyncService(ws).submit(
-            cmd,
-            actor=guest_actor(row, cmd.client_id),
-            intent=intent_from_wire(body.structural_mode, "apply"),
-            audience="guest",
-            trusted_context=command_context_for_share(caps),
-        )
-        return sanitize_guest_document_event(event, capabilities=caps, viewer=viewer)
+        return submit_guest_document_command(row, ws, body, deps=_media_deps())
 
 
 @router.post("/api/review/{token}/daw/media/upload", response_model=rr.MediaUploadResponse)
@@ -721,23 +582,17 @@ async def post_daw_media_upload(
     _check_token(token)
     # The chunks of a long file leave the guest's other edits their own room.
     _rate_limit(token, "mutate" if total_chunks == 1 else "guest_video_upload")
-    limit = gui_media_chunk_max_bytes()
-    try:
-        data = await read_body_capped(request, limit)
-    except BodyTooLarge as exc:
-        return payload_too_large_response(exc.limit)
-    with guest_boundary(log, "review media upload"):
-        return await run_in_threadpool(
-            share_upload_media,
-            token,
-            filename=filename,
-            data=data,
-            upload_id=upload_id,
-            chunk_index=chunk_index,
-            total_chunks=total_chunks,
-            stage_only=stage_only,
-            batch_id=batch_id,
-        )
+    return await handle_daw_media_upload(
+        token,
+        request,
+        filename=filename,
+        upload_id=upload_id,
+        chunk_index=chunk_index,
+        total_chunks=total_chunks,
+        stage_only=stage_only,
+        batch_id=batch_id,
+        deps=_media_deps(),
+    )
 
 
 @router.delete(
@@ -789,110 +644,36 @@ def post_review_action_done(
         return share_set_action_done(token, comment_id, action_id, done=req.done, by=req.by)
 
 
-def _guest_client_id(share_id: str, client_id: str | None) -> str:
-    suffix = _GUEST_CLIENT_SUFFIX_RE.sub("", client_id or "")[:16]
-    if not suffix:
-        suffix = secrets.token_hex(4)
-    return f"{GUEST_CLIENT_ID_PREFIX}{share_id}-{suffix}"
-
-
-def guest_restricted_origin_allowed(origin: str | None) -> bool:
-    """Allow loopback / missing Origin (tests, tunnel) or the public share origin."""
-    from podcast_mcp.gui.middleware_host_binding import origin_is_loopback
-    from podcast_mcp.services.collaboration import share_public_origin
-
-    if origin_is_loopback(origin):
-        return True
-    parsed = urlparse(str(origin or "").strip())
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        return False
-    allowed = share_public_origin().rstrip("/")
-    candidate = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
-    return candidate.casefold() == allowed.casefold()
-
-
-def _restricted_principal_ok(websocket: WebSocket, token: str) -> bool:
-    from podcast_mcp.services.share_auth import resolve_principal_from_headers
-
-    principal = resolve_principal_from_headers(
-        websocket.headers,
-        websocket.cookies,
-        share_token=token,
-    )
-    return principal is not None and principal.acl_role is not None
-
-
 def _review_ws_denial(
     websocket: WebSocket, token: str, row: Mapping[str, Any], *, admission: bool
 ) -> GuestWsClose | None:
-    decision = authorize_share_token(token=token, expected_token=row.get("token"))
-    if not decision.allowed:
-        return GuestWsClose(4403, guest_message_for_code("share_token_mismatch"))
-    if access_required(row):
-        if not guest_restricted_origin_allowed(websocket.headers.get("origin")):
-            return GuestWsClose(4403, guest_message_for_code("authz_denied"))
-        if not _restricted_principal_ok(websocket, token):
-            code = "authentication_required" if admission else "authz_denied"
-            return GuestWsClose(4401 if admission else 4403, guest_message_for_code(code))
-    if not has_capability(row.get("capabilities"), CAP_VIEW):
-        return GuestWsClose(4403, guest_message_for_code("share_capability_required"))
-    return None
+    return check_review_ws_denial(
+        websocket,
+        token,
+        row,
+        admission=admission,
+        authorize_fn=authorize_share_token,
+        access_required_fn=access_required,
+        origin_allowed_fn=guest_restricted_origin_allowed,
+        principal_ok_fn=_restricted_principal_ok,
+    )
 
 
 def _resolve_review_ws(
     websocket: WebSocket, token: str, *, admission: bool
 ) -> tuple[Mapping[str, Any], ProjectWorkspace] | GuestWsClose:
-    try:
-        row = lookup_share(token, kind=SHARE_KIND_REVIEW)
-        denial = _review_ws_denial(websocket, token, row, admission=admission)
-        if denial is not None:
-            return denial
-        ws_raw = row.get("project_workspace")
-        if ws_raw:
-            assert_workspace_admitted(str(ws_raw))
-        return open_resolved_share_workspace(row)
-    except WorkspaceQuiescingError:
-        if admission:
-            raise
-        return GuestWsClose(WS_CLOSE_RELOCATING, WS_CLOSE_RELOCATING_REASON)
-    except CodedValueError as exc:
-        if (close := review_ws_unavailable_close(exc)) is None:
-            raise
-        return close
-    except (KeyError, PermissionError, FileNotFoundError) as exc:
-        if isinstance(exc, CodedKeyError) and exc.code == "review_version_not_found":
-            return GuestWsClose(1013, guest_message_for_code(exc.code))
-        if admission:
-            raise
-        return GuestWsClose(4403, GUEST_WS_REVOKED_REASON)
+    return resolve_review_ws_target(
+        websocket,
+        token,
+        admission=admission,
+        denial_fn=_review_ws_denial,
+        open_workspace_fn=open_resolved_share_workspace,
+    )
 
 
 def _recheck_review_ws(websocket: WebSocket, token: str) -> bool | GuestWsClose:
     resolved = _resolve_review_ws(websocket, token, admission=False)
     return resolved if isinstance(resolved, GuestWsClose) else True
-
-
-def _guest_session_frame(
-    event: Mapping[str, Any], *, seat: GuestSeat, frozen: bool = False
-) -> Mapping[str, Any]:
-    framed = sanitize_guest_session_event(
-        {**event, "plane": "session", "client_id": seat.client_id}, frozen=frozen
-    )
-    return strip_link_roles(framed, seat.access.get("link_role"))
-
-
-@dataclass
-class GuestFrameResult:
-    """One inbound guest frame's outcome: the next ``seq``, the malformed-frame count, an
-    optional close reason, and an optional reply to send only to this connection."""
-
-    seq: int
-    malformed: int
-    close_reason: str | None
-    reply: Mapping[str, Any] | None = None
-
-
-GUEST_PRESENCE_FRAME_TYPES = ("Presence", ROSTER_REQUEST)
 
 
 def _handle_guest_presence_frame(
@@ -908,93 +689,31 @@ def _handle_guest_presence_frame(
     is_frozen: Callable[[], bool] | None = None,
 ) -> GuestFrameResult:
     """Parse one guest inbound frame (``Presence`` or ``RosterRequest``)."""
-    if len(text) > GUEST_FRAME_MAX_BYTES:
-        log.info("guest presence rejected size share=%s", share_id)
-        return GuestFrameResult(seq, malformed + 1, None)
-    try:
-        msg = json.loads(text)
-    except ValueError:
-        log.info("guest presence rejected malformed share=%s", share_id)
-        return GuestFrameResult(seq, malformed + 1, None)
-    if not isinstance(msg, dict) or msg.get("type") not in GUEST_PRESENCE_FRAME_TYPES:
-        log.info("guest presence rejected type share=%s", share_id)
-        return GuestFrameResult(seq, malformed + 1, None)
-    if host_rate_limit_enabled():
-        lim = get_host_limiters()
-        conn_key = f"{token}:{id(websocket)}"
-        if not lim.guest_ws_presence.allow(conn_key).allowed:
-            log.info("guest presence rejected rate share=%s", share_id)
-            return GuestFrameResult(seq, malformed, None)
-        if not lim.guest_ws_presence_token.allow(token).allowed:
-            log.info("guest presence rejected token-rate share=%s", share_id)
-            return GuestFrameResult(seq, malformed, None)
-    if msg.get("type") == ROSTER_REQUEST:
-        # Keyed by the assigned guest client id (stable across reconnects, like the host
-        # socket's ``host:{client_id}``), so a reconnect does not reset the budget.
-        if not ws_roster_request_allowed(f"guest:{seat.client_id}"):
-            return GuestFrameResult(seq, malformed, None)
-        reply = _guest_session_frame(
-            session_svc.roster_event(),
-            seat=seat,
-            frozen=is_frozen() if is_frozen is not None else False,
-        )
-        return GuestFrameResult(seq, malformed, None, reply=reply)
-    try:
-        _, seq = apply_ws_client_message(
-            session_svc,
-            msg,
-            client_id=seat.client_id,
-            role="viewer",
-            label=seat.label,
-            access=seat.access,
-            seq=seq,
-        )
-    except (ValueError, TypeError, KeyError):
-        log.info("guest presence rejected validation share=%s", share_id)
-        return GuestFrameResult(seq, malformed + 1, None)
-    if malformed > GUEST_MALFORMED_LIMIT:
-        return GuestFrameResult(seq, malformed, "too many malformed frames")
-    return GuestFrameResult(seq, malformed, None)
-
-
-async def _pump_guest_progress(
-    share_id: str,
-    guard: GuestWsGuard,
-    q: asyncio.Queue[dict[str, Any]],
-) -> None:
-    try:
-        while True:
-            event = await q.get()
-            await guard.send_json(event)
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        log.exception("guest progress pump failed share=%s", share_id)
-        with contextlib.suppress(Exception):
-            await guard.close(1011, "progress pump failed")
-        raise
+    return handle_guest_presence_frame(
+        text,
+        session_svc=session_svc,
+        seat=seat,
+        seq=seq,
+        token=token,
+        share_id=share_id,
+        websocket=websocket,
+        malformed=malformed,
+        is_frozen=is_frozen,
+        rate_hooks=(host_rate_limit_enabled, get_host_limiters),
+    )
 
 
 async def _admit_review_socket(websocket: WebSocket, token: str) -> GuestAdmission | None:
     """Admit the guest, or reject the socket with its close code and return ``None``."""
-    try:
-        if await guest_ws_share_row(websocket, token, kind=SHARE_KIND_REVIEW) is None:
-            return None
-        resolved = await run_in_threadpool(_resolve_review_ws, websocket, token, admission=True)
-        if isinstance(resolved, GuestWsClose):
-            await guest_ws_reject(websocket, resolved.code, resolved.reason)
-            return None
-        row, ws_proj = resolved
-        share_id = share_id_of(row)
-        viewer = share_author(row)
-        conn = await admit_guest_ws(websocket, token, share_id=share_id, log_label="guest ws")
-        if conn is None:
-            return None
-    except Exception as exc:
-        failure = guest_ws_error(exc, logger=log, operation="review admission")
-        await guest_ws_reject(websocket, failure.close_code, failure.close_reason)
-        return None
-    return GuestAdmission(row, ws_proj, share_id, viewer, conn)
+    return await admit_review_socket(
+        websocket,
+        token,
+        share_row_fn=guest_ws_share_row,
+        resolve_fn=_resolve_review_ws,
+        admit_fn=admit_guest_ws,
+        ws_reject_fn=guest_ws_reject,
+        run_threadpool_fn=run_in_threadpool,
+    )
 
 
 async def _serve_guest_socket(
@@ -1006,61 +725,29 @@ async def _serve_guest_socket(
     client_id: str | None,
     name: str | None,
 ) -> None:
-    """Accept, subscribe and run one registered guest socket, then release all it holds."""
-    row, ws_proj, conn = admission.row, admission.ws_proj, admission.conn
-    session_key = str(ws_proj.project.workspace_path())
-    document_key = document_hub_key(ws_proj.project)
-    resources = GuestResources(conn, participant)
-    guard: GuestWsGuard | None = None
-    loop = asyncio.get_running_loop()
-    try:
-        guard = await conn.start(lambda: _recheck_review_ws(websocket, token))
-        hub = get_hub()
-        queues = GuestQueues(
-            session=resources.subscribe(hub, session_key, loop),
-            document=resources.subscribe(hub, document_key, loop),
-            progress=resources.subscribe(guest_progress_hub(), token, loop),
-        )
-        ports = GuestSocketPorts(
-            session_service=SessionSyncService,
-            handle_frame=_handle_guest_presence_frame,
-            session_frame=_guest_session_frame,
-            pump_progress=_pump_guest_progress,
-            log=log,
-        )
-        guest = GuestSocket(websocket, guard, participant, admission, token=token, ports=ports)
-        # After subscribe, before the hello snapshots (#695): a foreign write in between
-        # is in the snapshots or published by the watcher.
-        await participant.run_in_threadpool(snapshot_for_share, row, ws_proj)
-        async with cross_process_lease(ws_proj):
-            try:
-                await guest.run(queues, _guest_client_id(admission.share_id, client_id), name)
-            except WorkspaceQuiescingError:
-                pass
-            finally:
-                with CancelScope(shield=True):
-                    try:
-                        await resources.release(guard)
-                    finally:
-                        await guest.remove_presence()
-    except (WebSocketDisconnect, WorkspaceQuiescingError):
-        pass
-    except Exception as exc:
-        failure = guest_ws_error(exc, logger=log, operation="review socket")
-        with contextlib.suppress(Exception):
-            if websocket.application_state == WebSocketState.CONNECTING:
-                await guest_ws_reject(websocket, failure.close_code, failure.close_reason)
-            elif guard is not None:
-                await guard.close(failure.close_code, failure.close_reason)
-            else:
-                await websocket.close(code=failure.close_code, reason=failure.close_reason)
-    finally:
-        with CancelScope(shield=True):
-            try:
-                await resources.release(guard)
-            finally:
-                conn.release()
-                participant.mark_drained()
+    hooks = ReviewSocketHooks(
+        recheck_fn=_recheck_review_ws,
+        handle_frame_fn=_handle_guest_presence_frame,
+        session_frame_fn=_guest_session_frame,
+        pump_progress_fn=_pump_guest_progress,
+        guest_client_id_fn=_guest_client_id,
+        session_service_cls=SessionSyncService,
+        snapshot_fn=snapshot_for_share,
+        hub_fn=get_hub,
+        progress_hub_fn=guest_progress_hub,
+        lease_fn=cross_process_lease,
+        run_threadpool_fn=run_in_threadpool,
+    )
+    await serve_guest_socket(
+        websocket,
+        participant,
+        admission,
+        token=token,
+        client_id=client_id,
+        name=name,
+        hooks=hooks,
+        ws_reject_fn=guest_ws_reject,
+    )
 
 
 @router.websocket("/api/review/{token}/daw/ws")
@@ -1074,36 +761,20 @@ async def daw_ws(
     admission = await _admit_review_socket(websocket, token)
     if admission is None:
         return
-    participant = WsQuiesceParticipant(
-        participant_id=f"review-ws:{admission.share_id}:{id(websocket)}",
-        loop=asyncio.get_running_loop(),
-        threadpool_runner=lambda fn, *a, **kw: run_in_threadpool(fn, *a, **kw),
-    )
-    try:
-        participant.register(admission.ws_proj.project.workspace_path())
-    except WorkspaceQuiescingError:
-        admission.conn.release()
-        await guest_ws_reject(websocket, WS_CLOSE_BUSY, WS_CLOSE_BUSY_REASON)
-        return
-    await _serve_guest_socket(
-        websocket, participant, admission, token=token, client_id=client_id, name=name
+    await run_review_ws(
+        websocket,
+        admission,
+        token=token,
+        client_id=client_id,
+        name=name,
+        participant_cls=WsQuiesceParticipant,
+        serve_fn=_serve_guest_socket,
+        ws_reject_fn=guest_ws_reject,
+        run_threadpool_fn=run_in_threadpool,
     )
 
 
 @router.post("/api/review/{token}/daw/range-audio")
 def guest_range_audio(token: str, body: RangeAudioInput) -> Response:
     with _review_media_operation(token) as workspace:
-        _rate_limit(token, "read")
-        with guest_boundary(log, "review request"):
-            from podcast_mcp.services.collaboration import share_selected_range_audio
-
-            audio = share_selected_range_audio(token, body.target)
-        return _audio_file_response(
-            token,
-            audio,
-            workspace,
-            media_type="audio/wav",
-            filename="selected-range.wav",
-            content_disposition_type="inline",
-            cache_audio=False,
-        )
+        return serve_guest_range_audio(token, workspace, target=body.target, deps=_media_deps())
