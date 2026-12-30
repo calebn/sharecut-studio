@@ -1,5 +1,5 @@
 import type { ProjectView, Selection } from "../types/project";
-import { findTranscriptWord } from "../utils/transcript";
+import { findTranscriptWords } from "../utils/transcript";
 import type { TimingSubject } from "./TranscriptWordbar";
 
 /** Longest run the Wordbar times: past this its waveform is too coarse to place an edge. */
@@ -20,14 +20,25 @@ export function wordRunOf(
     selection.endWordIndex <= selection.startWordIndex
   )
     return null;
+  const found = findTranscriptWords(
+    project,
+    selection.trackId,
+    selection.startWordIndex,
+    selection.endWordIndex,
+    selection.sourceId,
+  );
+  const start = found.get(selection.startWordIndex)?.start;
+  const end = found.get(selection.endWordIndex)?.end;
+  if (
+    start === undefined ||
+    end === undefined ||
+    !(end > start) ||
+    end - start > WORD_RUN_MAX_SEC + 1e-9
+  )
+    return null;
   const words = [];
   for (let i = selection.startWordIndex; i <= selection.endWordIndex; i++) {
-    const word = findTranscriptWord(
-      project,
-      selection.trackId,
-      i,
-      selection.sourceId ?? null,
-    );
+    const word = found.get(i);
     if (!word?.timing_target) return null;
     words.push({ word, target: word.timing_target });
   }
@@ -40,10 +51,7 @@ export function wordRunOf(
       target.source_id === first.target.source_id &&
       target.word_index === first.target.word_index + i,
   );
-  const start = first.word.start;
-  const end = last.word.end;
-  if (!consecutive || !(end > start) || end - start > WORD_RUN_MAX_SEC + 1e-9)
-    return null;
+  if (!consecutive) return null;
   return {
     target: {
       track_id: first.target.track_id,

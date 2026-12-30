@@ -3,21 +3,39 @@ import { pendingEditTrackIds } from "../utils/edits";
 import { LANE_JUMP, orderLaneItems } from "./timelineFocusOrder";
 import type { LaneViewportWindow } from "./useLaneViewportWindow";
 
+export type PendingLaneEntry = {
+  kind: "pending";
+  id: string;
+  start: number;
+  edits: readonly PendingEditView[];
+  span: number;
+};
+
 export type LaneEntry =
-  | { kind: "clip"; id: string; start: number; index: number }
-  | {
-      kind: "pending";
-      id: string;
-      start: number;
-      edits: readonly PendingEditView[];
-      span: number;
-    };
+  { kind: "clip"; id: string; start: number; index: number } | PendingLaneEntry;
+
+/** One entry per place a suggestion marks on the lane. Kept while the suggestions are, so a drawn one stays as it is. */
+export function pendingLaneEntries(
+  pendingEdits: readonly PendingEditView[],
+  trackId: string,
+): PendingLaneEntry[] {
+  return pendingEdits.flatMap((edit) =>
+    edit.mappable && pendingEditTrackIds(edit).includes(trackId)
+      ? edit.timeline_spans.map((span, spanIndex) => ({
+          kind: "pending" as const,
+          id: `${edit.id}:${spanIndex}`,
+          start: span.start,
+          edits: [edit],
+          span: spanIndex,
+        }))
+      : [],
+  );
+}
 
 export function laneEntries(
   clips: readonly ClipRow[],
   clipIndices: readonly number[],
-  pendingEdits: readonly PendingEditView[],
-  trackId: string,
+  pendingEntries: readonly PendingLaneEntry[],
 ): LaneEntry[] {
   const clipEntries = clipIndices.flatMap((index): LaneEntry[] => {
     const clip = clips[index];
@@ -25,25 +43,12 @@ export function laneEntries(
       ? [{ kind: "clip", id: clip.id, start: clip.timeline_start, index }]
       : [];
   });
-  const pendingEntries = pendingEdits.flatMap((edit): LaneEntry[] =>
-    edit.mappable && pendingEditTrackIds(edit).includes(trackId)
-      ? edit.timeline_spans.map(
-          (span, spanIndex): LaneEntry => ({
-            kind: "pending",
-            id: `${edit.id}:${spanIndex}`,
-            start: span.start,
-            edits: [edit],
-            span: spanIndex,
-          }),
-        )
-      : [],
-  );
   return orderLaneItems([...clipEntries, ...pendingEntries]);
 }
 
 /** Where one entry's suggestion sits against the window: before it, in it or after it. */
 function sideOf(
-  entry: Extract<LaneEntry, { kind: "pending" }>,
+  entry: PendingLaneEntry,
   zoomPxPerSec: number,
   window: LaneViewportWindow,
 ): -1 | 0 | 1 {

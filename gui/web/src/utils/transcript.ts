@@ -73,6 +73,28 @@ function* trackWordsInRange(
   }
 }
 
+/** `findTranscriptWord` for every index from `lo` to `hi`, in one pass that ends once all are found. */
+export function findTranscriptWords(
+  project: Pick<ProjectView, "transcript"> | null,
+  trackId: string,
+  lo: number,
+  hi: number,
+  sourceId?: string | null,
+): ReadonlyMap<number, TranscriptWordView> {
+  const found = new Map<number, TranscriptWordView>();
+  for (const { index, word } of trackWordsInRange(
+    project,
+    trackId,
+    lo,
+    hi,
+    sourceId,
+  )) {
+    if (!found.has(index)) found.set(index, word);
+    if (found.size > hi - lo) break;
+  }
+  return found;
+}
+
 /**
  * Record `text` for `index` once: the one duplicate-index rule shared by
  * `transcriptWordRange` and `collectWordTexts` (#650). Returns false when a

@@ -195,6 +195,59 @@ describe("a transcript range while the words are refreshing", () => {
   });
 });
 
+describe("a long word selection", () => {
+  const words = Array.from({ length: 6 }, (_, i) => ({
+    text: `w${i}`,
+    start: i,
+    end: i + 1,
+    word_index: i,
+  }));
+  const spoken = (listings: readonly object[][]) => ({
+    ...project([placement("a", 0, 8, 0)]),
+    transcript: {
+      utterances: listings.map((listed) => ({
+        track_id: "speaker",
+        speaker: "Speaker",
+        start: 0,
+        end: 6,
+        text: "",
+        words: listed as typeof words,
+      })),
+    },
+  });
+  const chosen = { ...selection, startWordIndex: 0, endWordIndex: 5 } as const;
+
+  it("reads each word once, however many ask where the selection plays", () => {
+    let reads = 0;
+    const view = spoken([
+      words.map(({ word_index, ...word }) => ({
+        ...word,
+        get word_index() {
+          reads++;
+          return word_index;
+        },
+      })),
+    ]);
+    const resolved = resolveSelectionRange(view, chosen);
+    expect(resolved.targets.map((t) => t.intervals)).toEqual([
+      [{ start: 0, end: 6 }],
+    ]);
+    expect(resolveSelectionRange(view, chosen)).toBe(resolved);
+    expect(resolveTranscriptLaneTarget(view, chosen)).toBe(resolved.targets[0]);
+    expect(reads).toBe(words.length);
+  });
+
+  it("takes the first listing of a word and answers anew when the project changes", () => {
+    const again = { ...words[5]!, end: 8 };
+    const intervals = (listings: readonly object[][]) =>
+      resolveSelectionRange(spoken(listings), chosen).targets[0]?.intervals;
+    expect(intervals([words, [again]])).toEqual([{ start: 0, end: 6 }]);
+    expect(intervals([[again], words])).toEqual([{ start: 0, end: 8 }]);
+    expect(intervals([words.slice(0, 3)])).toEqual([{ start: 0, end: 3 }]);
+    expect(intervals([])).toBeUndefined();
+  });
+});
+
 describe("exact transcript range resolution", () => {
   it("includes the phrase pause", () => {
     const resolved = resolveSelectionRange(

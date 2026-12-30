@@ -51,7 +51,7 @@ import {
 import { decide } from "../test/pendingDecision";
 import type { PendingEditView } from "../types/project";
 import { PENDING_REVIEW_QUEUED_MESSAGE } from "../utils/pendingEditLabels";
-import { laneEntries } from "./laneEntries";
+import { pendingLaneEntries } from "./laneEntries";
 import { PendingEditOverlay } from "./PendingEditOverlay";
 import * as overlayStories from "./PendingEditOverlay.stories";
 import { PendingEditOverlayView } from "./PendingEditOverlayView";
@@ -982,7 +982,7 @@ describe("PendingEditOverlayView", () => {
         useDawStore.getState().pointerKind === "coarse",
       );
       const hitAreas = lanePendingHitAreas(
-        laneEntries([], [], edits, "host"),
+        pendingLaneEntries(edits, "host"),
         5,
         minPx,
         timelineWidthPx,
