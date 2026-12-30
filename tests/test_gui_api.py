@@ -3768,10 +3768,10 @@ def test_project_meta_omits_server_seq_when_document_db_is_unreadable(
     from podcast_mcp.gui.poll_meta import project_meta
     from podcast_mcp.services.document_sync import service as document_service
 
-    def _locked(_path, _workspace_ref):
+    def _locked(_path, *, workspace_ref=None, verify=False):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(document_service, "_existing_store_at", _locked)
+    monkeypatch.setattr(document_service, "cached_sync_store_if_exists", _locked)
     meta = project_meta(minimal_project)
     assert "server_seq" not in meta
     assert meta["mtime_ns"] > 0 and meta["size"] > 0
