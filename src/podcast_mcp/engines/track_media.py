@@ -10,6 +10,7 @@ from podcast_mcp.engines.clips_ops import new_clip_id, set_track_clips
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import unplayable_told
 from podcast_mcp.engines.video_identity import compute_quick_fp
+from podcast_mcp.engines.video_segment_leads import take_off_rows
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import MediaStorage
@@ -122,13 +123,24 @@ def _audio_fp(project: EpisodeProject, path: str) -> str | None:
         return None
 
 
-def record_audio(project: EpisodeProject, path: str) -> None:
+def record_audio(project: EpisodeProject, path: str) -> set[str]:
+    changed: set[str] = set()
     if (digest := _audio_fp(project, path)) is None:
-        return
+        return changed
     for source in project.sources:
         if source.path == path and source.video is None:
             storage = source.storage or MediaStorage(mode="copy")
+            if storage.quick_fp not in (None, digest):
+                changed.add(source.id)
             source.storage = storage.model_copy(update={"quick_fp": digest})
+    return changed
+
+
+def attach_audio(project: EpisodeProject, path: str) -> None:
+    stale = record_audio(project, path)
+    for camera in project.timeline.cameras:
+        for media in camera.media:
+            take_off_rows(media, stale)
 
 
 def holds_recorded_audio(
@@ -154,7 +166,7 @@ def apply_full_span_media_asset(
     set_track_clips(project, track.id, [full_span_clip(track.id, duration)])
     refresh_timeline_duration(project)
     register_media_sources(project)
-    record_audio(project, media.path)
+    attach_audio(project, media.path)
     return media
 
 

@@ -326,6 +326,37 @@ def test_a_recording_overwritten_in_place_leaves_the_camera_to_be_synced(
     assert pictures(show) == before
 
 
+@pytest.mark.parametrize("how", ["new track", "empty track"])
+def test_an_overwritten_recording_that_another_track_takes_leaves_the_camera_to_be_synced(
+    show: Path, how: str
+) -> None:
+    put(show, "wide", "wide_file", "sound", -3.0)
+    own = show.parent / "raw" / "host.wav"
+    write_wav(own, room_sound(12.0, seed=99))
+    if how == "new track":
+        EpisodeService(ProjectWorkspace.open(show)).add_track("other", str(own))
+    else:
+        edit(show, lambda project: project.tracks.append(Track(id="other", label="Other")))
+        service = EpisodeService(ProjectWorkspace.open(show))
+        assert service.set_track_media("other", str(own)).cameras_to_sync == ["wide"]
+    assert media_of(show, "wide").sync == []
+    assert swap(show, own, "tool") == []
+    assert pictures(show) == [None] * 10
+
+
+def test_an_overwritten_recording_attached_after_a_copy_does_not_bring_back_the_old_place(
+    show: Path, tmp_path: Path
+) -> None:
+    put(show, "wide", "wide_file", "sound", -3.0)
+    own = show.parent / "raw" / "host.wav"
+    write_wav(own, room_sound(12.0, seed=99))
+    copy = tmp_path / "outside" / "new.wav"
+    write_wav(copy, room_sound(12.0, seed=99))
+    assert swap(show, copy, "tool") == ["wide"]
+    swap(show, own, "tool")
+    assert media_of(show, "wide").sync == []
+
+
 @pytest.mark.parametrize("how", ["tool", "file in the folder"])
 def test_the_same_file_attached_again_leaves_the_camera_where_it_is(show: Path, how: str) -> None:
     put(show, "wide", "wide_file", "sound", -3.0)

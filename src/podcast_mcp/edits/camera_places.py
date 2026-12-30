@@ -29,7 +29,6 @@ from podcast_mcp.util.workspace_paths import resolve_under_workspace
 class PlacesBefore:
     """The cameras of a track before its audio is replaced."""
 
-    track_id: str
     #: The track's own recording.
     own: frozenset[str] = frozenset()
     #: Every recording that the track played.
@@ -55,19 +54,18 @@ def _played(project: EpisodeProject, track_id: str) -> frozenset[str]:
     return _own(project, track_id) | {source_id for source_id in used if source_id is not None}
 
 
-def _in_sync(project: EpisodeProject, track_id: str) -> frozenset[str]:
-    cameras = (c for c in project.timeline.cameras if c.follows_track_id == track_id)
+def _in_sync(project: EpisodeProject) -> frozenset[str]:
+    cameras = project.timeline.cameras
     return frozenset(media_id for camera in cameras for media_id in camera_syncs(project, camera))
 
 
 def places_before(project: EpisodeProject, track_id: str) -> PlacesBefore:
     if not project.timeline.cameras:
-        return PlacesBefore(track_id)
-    synced = _in_sync(project, track_id)
+        return PlacesBefore()
+    synced = _in_sync(project)
     heard = followed_file(project, track_id)
     auto = project.timeline.program.director.enabled
     return PlacesBefore(
-        track_id,
         _own(project, track_id),
         _played(project, track_id),
         synced,
@@ -139,9 +137,7 @@ def set_aside_places(project: EpisodeProject, before: PlacesBefore) -> None:
 
 
 def cameras_to_sync(project: EpisodeProject, before: PlacesBefore) -> list[str]:
-    """The names of the track's cameras that lost their sync since *before*. In auto, the show is
-    cut again where they were."""
-    lost = before.synced - _in_sync(project, before.track_id)
+    lost = before.synced - _in_sync(project)
     if lost:
         redirect_after_media(project, set(lost), [s for m in lost for s in before.shown.get(m, ())])
     cameras = project.timeline.cameras
