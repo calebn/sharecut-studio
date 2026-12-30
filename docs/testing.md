@@ -624,8 +624,8 @@ Transport failures include the nested underlying error instead of being reported
 as timeouts.
 Guest-share presence tests also await the lazy proxy-manifest response before
 closing their browser contexts, so a server render cannot outlive the workspace
-it reads; an HTTP 200 empty manifest is the
-documented HTMLAudio fallback when proxy generation is unavailable. Those tests
+it reads; an HTTP 200 empty manifest counts as
+a response. Those tests
 also await host-page `networkidle` after shell hydration before creating a share,
 which lets lazy host `/api/audio` stem requests settle; open WebSockets do not
 block that Playwright quiescence gate.

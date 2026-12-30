@@ -62,6 +62,8 @@ export function usePresencePublisher(
         ...(s.followingClientId
           ? {}
           : {
+              // Read the live audio clock, not the store. A delayed frame
+              // would otherwise publish as transport drift.
               playhead_sec:
                 meta.transport?.playhead_sec ??
                 (s.isPlaying

@@ -173,15 +173,6 @@ held sideways) compact the editor:
 - The tablet timeline row takes all spare height and the tool rail keeps its
   own (`grid-template-rows: minmax(0, 1fr) auto`), with 2px of block padding
   (`@container app (max-height: 40rem)`).
-- A fresh session without a saved collapsed-panel preference uses adaptive
-  layout. On a tablet with a coarse primary pointer in landscape at most
-  35rem tall, panels stow and give their row to the timeline. The transport's
-  **Panels** button opens them through `layout.default`, with the accessible
-  name **Show editor panels**. Automatic stowing has no overlaid drawer handle
-  and does not save `sharecut.tabsCollapsed`. Above that height the panels
-  return. An explicit panel or layout command ends adaptation for the session.
-  The saved collapsed preference remains binary, and entering the phone shell
-  keeps its existing reset to default. See [Responsive shells](gui-viewer.md#responsive-shells).
 - **The phone shell's Inspector is the sheet in either orientation (#2294 W3a).** The
   side column of #1696 is gone: `useInspectorColumn`, the column placement of
   the Edit stage's Inspector and its `e2e-compat/inspector-column.spec.ts` are
