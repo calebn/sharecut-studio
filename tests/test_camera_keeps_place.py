@@ -55,7 +55,6 @@ from podcast_mcp.services.document_sync.handlers.history import restore_history
 from podcast_mcp.services.document_sync.host_submit import submit_host_command_result
 from podcast_mcp.services.media import IngestService, copy_sound, list_cameras, place_camera
 from podcast_mcp.services.media.camera_sync import SyncEvidence, sync_camera_to_track
-from podcast_mcp.services.media.ingest_sources import earlier_outputs
 from podcast_mcp.services.record.upload import cached_record_upload_store
 from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.util import process
@@ -941,14 +940,6 @@ def test_tracks_made_anew_are_compared_by_their_sound(show: Path) -> None:
     told = ["wide is not in sync any more. Sync it in Video, Cameras."]
     assert consolidate(show, "host_3.wav") == told
     assert media_of(show, "wide").sync == []
-
-
-def test_a_file_that_a_camera_follows_is_not_written_over(show: Path) -> None:
-    """The new one is compared with it, also where someone changed what is extracted."""
-    consolidate(show, "host.wav")
-    assert earlier_outputs(ProjectWorkspace.open(show).project) == {"raw/host.wav"}
-    put(show, "wide", "wide_file", "sound", -3.0)
-    assert earlier_outputs(ProjectWorkspace.open(show).project) == set()
 
 
 def test_tracks_made_anew_leave_a_camera_with_the_recording_it_followed(show: Path) -> None:

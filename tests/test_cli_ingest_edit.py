@@ -176,10 +176,9 @@ def test_ingest_suggest_cmd(tmp_path, sample_wav):
         ],
     )
     assert result.exit_code == 0
-    data = json.loads(result.stdout.split("\n# Suggested manifest fragment:")[0].strip())
+    data = json.loads(result.stdout)
     assert data["reference_speaker"] == "Ref"
-    assert "yaml_snippet" in data
-    assert "Suggested manifest fragment" in result.stdout
+    assert f"# Suggested manifest fragment:\n\n{data['yaml_snippet']}" in result.stderr
 
 
 def test_ingest_suggest_reports_candidate_progress_on_stderr(tmp_path, sample_wav):
@@ -204,8 +203,7 @@ def test_ingest_suggest_reports_candidate_progress_on_stderr(tmp_path, sample_wa
         ],
     )
     assert result.exit_code == 0
-    output = result.stdout.split("\n# Suggested manifest fragment:")[0].strip()
-    assert json.loads(output)["reference_speaker"] == "Ref"
+    assert json.loads(result.stdout)["reference_speaker"] == "Ref"
     events = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]
     candidate_updates = [
         event
@@ -582,15 +580,29 @@ def test_edit_approve_reject_list(minimal_project):
     assert len(data) == 1
 
 
-def test_edit_approve_warns_when_nothing_approved(minimal_project):
+@pytest.mark.parametrize("command, done", [("approve", "Approved"), ("reject", "Removed")])
+def test_an_id_that_names_no_edit_fails_after_the_others_are_done(minimal_project, command, done):
     project = _setup_edit_project(minimal_project)
-    result = runner.invoke(
-        app,
-        ["edit", "approve", "--project", str(project), "--ids", "nonexistent-id-12345"],
-    )
-    assert result.exit_code == 0
-    assert "Approved 0 edit(s)." in result.stdout
-    assert "no edits were approved" in result.stderr
+    cut = ["--track", "host", "--start", "0.1", "--end", "0.2"]
+    assert not runner.invoke(app, ["edit", "cut-range", "--project", str(project), *cut]).exit_code
+    pending = load_project(project).edit_decisions[0].id
+    args = ["edit", command, "--project", str(project), "--ids"]
+
+    unknown = runner.invoke(app, [*args, "nope,nada"])
+    assert (unknown.exit_code, unknown.stdout) == (1, "")
+    assert "no pending edit has the id nope, nada." in unknown.stderr
+    assert [e.id for e in load_project(project).edit_decisions] == [pending]
+
+    both = runner.invoke(app, [*args, f"{pending},nope"])
+    assert both.exit_code == 1
+    assert f"{done} 1 edit(s)." in both.stdout
+    assert "no pending edit has the id nope." in both.stderr
+    assert load_project(project).edit_decisions == []
+
+
+def test_approve_all_with_nothing_waiting_is_no_error(minimal_project):
+    result = runner.invoke(app, ["edit", "approve", "--project", str(minimal_project), "--all"])
+    assert (result.exit_code, result.stdout) == (0, "Approved 0 edit(s).\n")
 
 
 @pytest.mark.parametrize("edit_type", [EditDecisionType.MUTE, EditDecisionType.REMOVE])

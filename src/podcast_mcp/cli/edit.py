@@ -330,11 +330,13 @@ def edit_approve_cmd(
         if "needs_confirmation" in result
         else []
     )
+    unknown = [] if all_pending else list(result.get("unknown_ids", []))
     summary = f"Approved {n} edit(s)."
     dropped = result.get("dropped_chapter_titles")
     if dropped:
         summary += " " + dropped_chapters_sentence(dropped)
-    typer.echo(summary)
+    if n or not unknown:
+        typer.echo(summary)
     for item in running:
         typer.echo(f"Started {item.edit_id}: {item.label}. It is running in ShareCut Studio.")
     _echo_held(held_all, asked)
@@ -354,9 +356,21 @@ def edit_approve_cmd(
             "to apply them as they are.",
             err=True,
         )
+    _refuse_unknown_ids(unknown)
     if n == 0 and not (held_all or asked or running):
         typer.echo("Warning: no edits were approved — check the edit ids.", err=True)
     if n == 0 and (held_all or asked) and not all_pending:
+        raise typer.Exit(1)
+
+
+def _refuse_unknown_ids(unknown: list[str]) -> None:
+    """Exit 1 for ids that name no edit, after the others are done and told."""
+    if unknown:
+        typer.echo(
+            f"Error: no pending edit has the id {', '.join(unknown)}. "
+            "List them with `podcast edit list --pending`.",
+            err=True,
+        )
         raise typer.Exit(1)
 
 
@@ -488,7 +502,10 @@ def edit_reject_cmd(
         {"ids": [x.strip() for x in ids.split(",") if x.strip()]},
         intent="apply",
     )
-    typer.echo(f"Removed {result['count']} edit(s).")
+    unknown = list(result.get("unknown_ids", []))
+    if result["count"] or not unknown:
+        typer.echo(f"Removed {result['count']} edit(s).")
+    _refuse_unknown_ids(unknown)
 
 
 @edit_app.command("list")

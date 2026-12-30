@@ -957,7 +957,7 @@ def test_speakers_without_latin_letters_get_ids_of_their_own(tmp_path: Path) -> 
     service = _new_ingest(tmp_path)
 
     manifest = _speakers(**{name: f"{name}.mov" for name in names})
-    for _time in range(2):  # the second time rewrites the files instead of adding more
+    for _time in range(2):
         done = service.consolidate_to_dialogue_tracks(manifest, folder)
         service.apply_consolidated_tracks(done)
         project = ProjectWorkspace.open(service.ws.path).project
@@ -971,4 +971,4 @@ def test_speakers_without_latin_letters_get_ids_of_their_own(tmp_path: Path) -> 
             ("speaker_3", "Борис", 1.0),
             ("speaker_2", "Speaker 2", 1.5),
         ]
-    assert len(list((tmp_path / "ep" / "raw").glob("*.wav"))) == 3
+    assert len(list((tmp_path / "ep" / "raw").glob("*.wav"))) == 6

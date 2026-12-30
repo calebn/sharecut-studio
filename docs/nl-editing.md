@@ -375,7 +375,7 @@ podcast edit crossfade-joins --project ...
 podcast edit low-audibility --project ...
 ```
 
-`podcast edit approve` prints the number of edits it applied. A held source REMOVE exits with `cut_scope_changed`, leaves all selected edits pending, and leaves the saved project unchanged. A stale MUTE whose source range no longer overlaps a clip stays pending; if nothing else applies, the command prints `Approved 0 edit(s).` and warns on stderr.
+`podcast edit approve` prints the number of edits it applied. A held source REMOVE exits with `cut_scope_changed`, leaves all selected edits pending, and leaves the saved project unchanged. A stale MUTE whose source range no longer overlaps a clip stays pending; if nothing else applies, the command prints `Approved 0 edit(s).` and warns on stderr. With an id that names no pending edit, `edit approve --ids` and `edit reject --ids` still do the others, then name it on stderr and exit 1.
 
 ### Audio checks and the owner override
 

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from podcast_mcp.engines.clips_ops import new_clip_id, set_track_clips
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.media_probe import unplayable_told
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.util.coded_error import CodedValueError
@@ -16,7 +17,8 @@ from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_wi
 
 def media_asset_from_path(audio_path: Path, *, store_path: str) -> MediaAsset:
     """ffprobe *audio_path* and return a MediaAsset with *store_path* as the project path."""
-    probe = FFmpegEngine().probe(Path(audio_path))
+    with unplayable_told(Path(audio_path)):
+        probe = FFmpegEngine().probe(Path(audio_path))
     return MediaAsset(
         path=store_path,
         duration_sec=probe.require_duration_sec(),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -53,6 +54,7 @@ from podcast_mcp.services.media.storage_restore import restore_local
 from podcast_mcp.services.media.storage_sync import sync_project
 from podcast_mcp.services.media.waveform import pcm_block, tile_bytes, waveform_status
 from podcast_mcp.services.pipeline import PipelineService
+from podcast_mcp.util.write_failure import ProjectWriteFailedError
 
 runner = CliRunner()
 BATCH = "beefbeefbeef"
@@ -425,13 +427,61 @@ def test_consolidate_never_overwrites_an_imported_file(
     assert _file(episode, second).read_bytes() == data
 
 
-def test_consolidate_run_again_rewrites_its_own_output(
+def test_undo_of_a_second_consolidate_plays_the_first_ones_audio(
+    episode: Path, tmp_path: Path, sample_wav: Path
+) -> None:
+    first = _consolidate(episode, _wav(tmp_path, sample_wav, "tape.wav"))
+    data = _file(episode, first).read_bytes()
+
+    other = _wav(tmp_path, sample_wav, "other.wav", tail=b"\0\0" * 800)
+    assert (first, _consolidate(episode, other)) == ("raw/alice.wav", "raw/alice_2.wav")
+
+    HistoryService(ProjectWorkspace.open(episode)).undo()
+    assert _media(episode, "alice") == first
+    assert _file(episode, first).read_bytes() == data
+
+
+@pytest.mark.parametrize(
+    ("fails", "kept"),
+    [
+        ("podcast_mcp.project.store.save_project", []),
+        ("podcast_mcp.services.media.ingest.schedule_track_waveforms", ["alice.wav"]),
+    ],
+    ids=["before the save", "after the save"],
+)
+def test_a_consolidate_that_the_project_does_not_take_leaves_no_files(
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fails: str,
+    kept: list[str],
+) -> None:
+    def full(*_a: object, **_k: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    tape = _wav(tmp_path, sample_wav, "tape.wav")
+    before = {path.name for path in (episode.parent / "raw").iterdir()}
+    monkeypatch.setattr(fails, full)
+    with pytest.raises((OSError, ProjectWriteFailedError)):
+        _consolidate(episode, tape)
+    assert sorted({p.name for p in (episode.parent / "raw").iterdir()} - before) == kept
+
+
+def test_consolidate_names_the_other_tracks_that_it_removes(
     episode: Path, tmp_path: Path, sample_wav: Path
 ) -> None:
     tape = _wav(tmp_path, sample_wav, "tape.wav")
-    first = _consolidate(episode, tape)
+    _consolidate(episode, tape)
+    _add(episode, "music", _wav(tmp_path, sample_wav, "jingle.wav", tail=b"\0\0"))
+    names = {track.label or track.id for track in load_project(episode).tracks} - {"alice"}
+    assert len(names) == 1
 
-    assert _consolidate(episode, tape) == first == "raw/alice.wav"
+    service = IngestService(ProjectWorkspace.open(episode))
+    manifest = IngestManifest(speakers=[SpeakerGroup(name="alice", sources=["tape.wav"])])
+    result = service.consolidate_to_dialogue_tracks(manifest, tape.parent)
+    warnings = service.apply_consolidated_tracks(result).warnings
+    assert f"Removed 1 other track: {names.pop()}. Undo brings it back." in warnings
 
 
 def test_consolidate_leaves_a_file_no_source_names(

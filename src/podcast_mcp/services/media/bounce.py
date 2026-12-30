@@ -17,7 +17,15 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.mix import logged_headroom_trim_db, shared_rate
 from podcast_mcp.engines.play_audit import mix_gains
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
-from podcast_mcp.export.audio import ExportFormatSpec, specs_from_extensions, write_audio_formats
+from podcast_mcp.export.audio import (
+    AUDIO_EXPORT_MEDIA,
+    EXPORT_PRESETS,
+    ExportFormatSpec,
+    can_write_format,
+    require_preset_encoder,
+    specs_from_extensions,
+    write_audio_formats,
+)
 from podcast_mcp.export.names import BOUNCES_DIRNAME, sanitize_export_stem
 from podcast_mcp.feed.audio_tags import audio_tags
 from podcast_mcp.models import EpisodeProject, Track, TrackRole
@@ -195,13 +203,39 @@ def _claim_stem(out_dir: Path, stem: str) -> tuple[str, Path]:
     raise AssertionError("count() never ends")
 
 
+def _writable_specs(formats: list[str] | None) -> list[ExportFormatSpec]:
+    """The specs of *formats*, after one that FFmpeg can't write is refused by name.
+
+    Any other extension than those of an export is tried on a moment of silence, since each
+    FFmpeg build has its own.
+    """
+    specs = specs_from_extensions(formats)
+    unwritable = []
+    for spec in specs:
+        if spec.ext in EXPORT_PRESETS:
+            require_preset_encoder(ffmpeg(), spec)
+        elif spec.ext not in AUDIO_EXPORT_MEDIA and not can_write_format(ffmpeg(), spec):
+            unwritable.append(spec.ext)
+    if unwritable:
+        raise CodedValueError(
+            f"ShareCut can't write {', '.join(unwritable)}. Choose from: "
+            f"{', '.join(AUDIO_EXPORT_MEDIA)}.",
+            code="bounce_format_unknown",
+        )
+    return specs
+
+
 class BounceService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
 
-    def validate(self, req: BounceRequest | None = None) -> list[Track]:
-        """Raise ``ValueError`` when the request cannot bounce; return tracks."""
+    def validate(self, req: BounceRequest | None = None) -> None:
+        """Raise ``ValueError`` when the request cannot bounce."""
         req = req or BounceRequest()
+        _writable_specs(req.formats)
+        self._tracks(req)
+
+    def _tracks(self, req: BounceRequest) -> list[Track]:
         project = self.ws.project
         if any(at is not None and not 0 <= at < math.inf for at in (req.start_s, req.end_s)):
             raise CodedValueError(
@@ -241,9 +275,10 @@ class BounceService:
         cancel_check: Callable[[], bool] | None = None,
     ) -> list[Path]:
         req = req or BounceRequest()
+        specs = _writable_specs(req.formats)
         restore_freed(self.ws, cancel_check=cancel_check)
         with self.ws.transaction():
-            tracks = self.validate(req)
+            tracks = self._tracks(req)
             project = snapshot_project(self.ws.project)
         tracks = [t for t in project.tracks if t.id in {track.id for track in tracks}]
 
@@ -266,7 +301,7 @@ class BounceService:
         stem_label, stem_dir = _claim_stem(out_dir, stem_label)
         mixed = out_dir / f".{stem_label}.mix.wav"
         trimmed: Path | None = None
-        formats = list(req.formats or ["wav"])
+        formats = [spec.ext for spec in specs]
         with resolve_progress_task(
             "bounce",
             "Bouncing stems",
@@ -340,7 +375,7 @@ class BounceService:
                     eng,
                     source,
                     out_dir / stem_label,
-                    _at_episode_rate(project, tracks, specs_from_extensions(req.formats)),
+                    _at_episode_rate(project, tracks, specs),
                     metadata={**tags, "title": f"{tags['title']} bounce"},
                     cancel_check=cancel_check,
                 )

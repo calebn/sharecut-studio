@@ -1,27 +1,17 @@
 """Which file name a new piece of project media may take.
 
 A name is taken when anything is at it on disk or any source or track of the project names it:
-a freed original's file is absent, not gone. Only a writer that is regenerating that same file
-takes a taken name.
+a freed original's file is absent, not gone.
 """
 
 from __future__ import annotations
 
 import unicodedata
 from collections.abc import Callable, Collection, Iterator
-from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 
 from podcast_mcp.models import EpisodeProject
-
-
-@dataclass(frozen=True)
-class NameClaims:
-    """The names a run may not take, and those of its own earlier outputs that it rewrites."""
-
-    reserved: Collection[str] = ()
-    regenerating: Collection[str] = ()
 
 
 def reserved_raw_paths(project: EpisodeProject) -> set[str]:
@@ -61,19 +51,14 @@ def claim_path(
     reserved: Collection[str],
     *,
     create: Callable[[Path], object] = create_empty,
-    regenerating: Collection[str] = (),
 ) -> Path:
     """The first candidate this caller may write, made by ``create`` so no other writer takes it.
 
-    ``reserved`` and ``regenerating`` are paths relative to ``root``. A candidate in
-    ``regenerating`` is returned as it is, to be rewritten. ``create`` must raise
-    ``FileExistsError`` rather than replace what is there.
+    ``reserved`` holds paths relative to ``root``. ``create`` must raise ``FileExistsError``
+    rather than replace what is there.
     """
-    own = {folded_path(path) for path in regenerating}
     for path in candidates:
         rel = path.relative_to(root).as_posix()
-        if folded_path(rel) in own:
-            return path
         if path.is_symlink() or path.exists() or is_reserved_raw_path(rel, reserved):
             continue
         try:

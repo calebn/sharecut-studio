@@ -1475,9 +1475,9 @@ Local MCP also supports named **tool profiles** (`edit`, `transcript`, `review`,
 ## Debugging the CLI
 
 A domain error (a busy project/render lock, `TranscriptRefineRequiredError`, a bad
-`resolve_track` call, ...) escaping any `podcast` command prints one line to stderr and
-exits 1 instead of a full traceback (`cli/busy.py`'s `BusyErrorGroup`, the CLI's one
-choke point). Set `PODCAST_DEBUG=1` to get the original traceback back instead:
+`resolve_track` call, ...), a full disk, a read-only folder, or a file that is missing or
+not allowed prints one line to stderr and exits 1 instead of a full traceback, in any
+`podcast` command (`cli/busy.py`'s `BusyErrorGroup`, the CLI's one choke point). Set `PODCAST_DEBUG=1` to get the original traceback back instead:
 
 ```bash
 podcast edit suggest-handoff-cut --project episode.sharecut --keep-left-end 10 --keep-right-start 20
@@ -1489,8 +1489,8 @@ PODCAST_DEBUG=1 podcast edit suggest-handoff-cut --project episode.sharecut --ke
 
 Accepted truthy values are `1` / `true` / `yes` / `on` (case-insensitive); anything else,
 including unset, keeps the one-line message. A bug that is not a domain condition
-(`TypeError`, a bad unpack, `NotImplementedError`) always shows its traceback — the
-one-line message only replaces `ValueError` / `RuntimeError`.
+(`TypeError`, a bad unpack, `NotImplementedError`) always shows its traceback, and
+so does a failed FFmpeg that did not run out of disk space.
 
 For a busy project commit or render lock, the host CLI reports the measured
 file-lock wait when available. This excludes CLI startup and time spent waiting

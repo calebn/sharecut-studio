@@ -126,7 +126,7 @@ function copyNotes(props: SaveIndicatorProps, desktop: boolean): string[] {
   notes.push(
     desktop
       ? "Copy the whole episode folder somewhere safe to keep this version."
-      : "To use it, unzip it into the episode folder.",
+      : "To use it, unzip it into a new, empty folder.",
   );
   return notes;
 }

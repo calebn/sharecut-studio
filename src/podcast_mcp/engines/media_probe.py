@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from functools import lru_cache
 from math import isfinite
@@ -8,6 +10,7 @@ from pathlib import Path
 
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine, LateMpegAudioError
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
 from podcast_mcp.util.project_state import FileRevision, file_revision
 
 log = logging.getLogger(__name__)
@@ -35,6 +38,26 @@ def probe_media(path: Path) -> AudioProbe | None:
     except Exception as exc:
         log.debug("probe failed for %s: %s", path, exc)
         return None
+
+
+@contextmanager
+def unplayable_told(path: Path) -> Iterator[None]:
+    """Name *path* in a plain refusal where FFprobe can't read it as audio."""
+    try:
+        yield
+    except TimeoutExpired as exc:
+        log.info("FFprobe took too long to read %s", path.name, exc_info=True)
+        raise CodedValueError(
+            f"{path.name} took too long to read. Check that its drive is connected and awake, "
+            "then try again.",
+            code="audio_read_timeout",
+        ) from exc
+    except CalledProcessError as exc:
+        # FFprobe's own error names the whole path; it stays in the log and the cause.
+        log.info("FFprobe could not read %s", path.name, exc_info=True)
+        raise CodedValueError(
+            f"{path.name} is not a playable audio file.", code="invalid_audio"
+        ) from exc
 
 
 def _is_riff_wave(path: Path) -> bool:

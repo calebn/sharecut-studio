@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -11,7 +12,9 @@ from podcast_mcp.engines.ffmpeg.runtime import ENCODE_CANCELLED
 from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.atomic_render import render_atomic_all
 from podcast_mcp.util.parallel import run_parallel
+from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.progress import raise_if_cancel_requested
+from podcast_mcp.util.write_failure import is_disk_full
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,21 @@ def require_preset_encoder(eng: FFmpegEngine, spec: ExportFormatSpec) -> None:
             f"The {spec.ext} export needs the {codec} encoder and {muxer} muxer, "
             "which this FFmpeg build does not have."
         )
+
+
+def can_write_format(eng: FFmpegEngine, spec: ExportFormatSpec) -> bool:
+    """Whether this FFmpeg build writes *spec*, tried on a moment of silence."""
+    if not spec.ext.isalnum():
+        return False
+    with tempfile.TemporaryDirectory() as folder:
+        silence = eng.silence(Path(folder) / "silence.wav", 0.1)
+        try:
+            render_audio_formats(eng, silence, [(spec, Path(folder) / f"tried.{spec.ext}")])
+        except CalledProcessError as exc:
+            if is_disk_full(exc):
+                raise
+            return False
+    return True
 
 
 def resolve_export_formats(export_cfg: dict[str, Any]) -> list[ExportFormatSpec]:

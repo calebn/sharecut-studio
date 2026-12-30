@@ -163,8 +163,8 @@ def ingest_suggest_cmd(
         typer.echo(f"Wrote {out}")
     else:
         typer.echo(json.dumps(payload, indent=2))
-    typer.echo("\n# Suggested manifest fragment:\n")
-    typer.echo(result.yaml_snippet)
+    # Beside the JSON it goes to stderr, so stdout stays one JSON document (``yaml_snippet``).
+    typer.echo(f"\n# Suggested manifest fragment:\n\n{result.yaml_snippet}", err=out is None)
 
 
 @ingest_app.command("verify")

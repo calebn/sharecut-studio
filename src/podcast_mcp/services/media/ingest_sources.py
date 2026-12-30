@@ -13,7 +13,6 @@ from podcast_mcp.ingest.consolidate import (
     ConsolidateResult,
     output_stem,
     speaker_ids,
-    speaker_slug,
 )
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.storage_carry import with_remote_copy
@@ -29,29 +28,6 @@ def _unused_id(preferred: str, taken: set[str]) -> str:
     while candidate in taken:
         candidate, n = f"{preferred}_{n}", n + 1
     return candidate
-
-
-def earlier_outputs(project: EpisodeProject) -> set[str]:
-    """The files an earlier consolidate extracted, which this run may rewrite.
-
-    One with a bucket copy is not among them, nor one that any other source also names, nor one
-    that a camera follows: the new file is compared with it.
-    """
-    sources, followed = project.sources, followed_ids(project)
-    made: set[str] = set()
-    others: set[str] = set()
-    for source in sources:
-        path = Path(source.path)
-        extracted = (
-            source.speaker is not None
-            and re.match(rf"{speaker_slug(source.speaker)}(_\d+)?_src", source.id) is not None
-            and source.label == path.name
-            and path.parent == Path("raw")
-            and not with_remote_copy([source])
-            and source.id not in followed
-        )
-        (made if extracted else others).add(source.path)
-    return made - others
 
 
 _SAME_LENGTH_SEC = 0.01

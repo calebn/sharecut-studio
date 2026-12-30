@@ -56,7 +56,7 @@ def test_silence_anullsrc_names_the_channel_count_as_nc(tmp_path: Path, kwargs: 
         eng.ffmpeg, "-y", "-f", "lavfi", "-i", source,
         "-t", "1.5", "-c:a", "pcm_s16le", str(out),
     ]  # fmt: skip
-    assert run.call_args.kwargs == {"check": True}
+    assert run.call_args.kwargs == {"check": True, "capture_output": True}
 
 
 @pytest.mark.parametrize(
