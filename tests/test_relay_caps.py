@@ -11,9 +11,11 @@ import re
 import sqlite3
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -343,9 +345,8 @@ async def test_proxied_bytes_count_both_ways_and_the_cap_pauses_the_link(
         assert (first.status_code, len(first.content)) == (200, 60)
         assert ledger.used("install:i1") == 90
 
-        second = await http.get("/r/tok/x")
-        assert second.status_code == 200
-        assert second.content == b""
+        with pytest.raises(RuntimeError, match="relay byte cap reached"):
+            await http.get("/r/tok/x")
 
         paused = await http.get("/r/tok/x", headers=NAVIGATE)
         api = await http.get("/api/review/tok/state")
@@ -554,7 +555,8 @@ async def test_a_legacy_host_gets_one_share_and_a_small_allowance(
     assert session.share_tokens == {"a"}
     assert app.state.relay.limit_kind(session) == "shares"
     async with client(app) as http:
-        assert (await http.post("/r/a/x", content=b"z" * 60)).status_code == 200
+        with pytest.raises(RuntimeError, match="relay byte cap reached"):
+            await http.post("/r/a/x", content=b"z" * 60)
         assert (await http.get("/r/a/x")).status_code == 503
 
 
@@ -567,7 +569,8 @@ async def test_legacy_hosts_behind_one_address_share_a_cap(
     await host_session(app, host_id="h2", tokens=("b",), client_ip="203.0.113.9")
     await host_session(app, host_id="h3", tokens=("c",), client_ip="203.0.113.10")
     async with client(app) as http:
-        await http.post("/r/a/x", content=b"z" * 60)
+        with pytest.raises(RuntimeError, match="relay byte cap reached"):
+            await http.post("/r/a/x", content=b"z" * 60)
 
         assert (await http.get("/r/b/x")).status_code == 503
         assert (await http.get("/r/c/x")).status_code == 200
@@ -581,7 +584,8 @@ async def test_a_legacy_token_has_one_allowance_whatever_host_ids_it_presents(
     await host_session(app, host_id="h1", tokens=("a",))
     await host_session(app, host_id="h2-fresh-id", tokens=("b",))
     async with client(app) as http:
-        await http.post("/r/a/x", content=b"z" * 60)
+        with pytest.raises(RuntimeError, match="relay byte cap reached"):
+            await http.post("/r/a/x", content=b"z" * 60)
 
         assert (await http.get("/r/b/x")).status_code == 503
 
@@ -1686,3 +1690,59 @@ def test_a_guest_socket_counts_both_directions_and_closes_when_the_month_is_used
 
     assert refused.value.rcvd is not None
     assert (refused.value.rcvd.code, refused.value.rcvd.reason) == (1013, "sharing paused")
+
+
+def _register(ws, host_id: str, secret: str, *tokens: str) -> dict[str, Any]:
+    rows = attach_share_claims(
+        [{"token": t, "capabilities": ["view", "play"]} for t in tokens],
+        host_id=host_id,
+        secret=secret,
+    )
+    ws.send(json.dumps({"type": "register", "shares": rows}))
+    return json.loads(ws.recv(timeout=5))
+
+
+def _hello(ws, **hello: str) -> None:
+    ws.send(json.dumps({"type": "hello", **hello}))
+    assert json.loads(ws.recv(timeout=5))["ok"] is True
+
+
+def _answer(ws, *frames: bytes, status: int = 200, headers: dict[str, str] | None = None) -> None:
+    """Answer the next ``http`` request on this tunnel with *frames*."""
+    while (request := json.loads(ws.recv(timeout=5)))["type"] != "http":
+        pass
+    for index, frame in enumerate(frames):
+        ws.send(
+            json.dumps(
+                {
+                    "type": "http_response",
+                    "id": request["id"],
+                    "status": status,
+                    "headers": headers or {},
+                    "body_b64": base64.b64encode(frame).decode(),
+                    "eof": index == len(frames) - 1,
+                }
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "headers"),
+    [(206, {"content-range": "bytes 0-2999/3000", "content-length": "3000"}), (200, {})],
+)
+def test_a_response_ended_by_the_monthly_cap_is_an_incomplete_transfer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int, headers: dict[str, str]
+) -> None:
+    app = signing_relay(monkeypatch, tmp_path, PODCAST_RELAY_LEGACY_MONTHLY_BYTES="1500")
+    with (
+        live_relay(monkeypatch, host_token=LEGACY_SECRET, app=app) as base,
+        ws_connect(f"{base}/tunnel") as host,
+        ThreadPoolExecutor(1) as guest,
+    ):
+        _hello(host, host_id="h1", host_token=LEGACY_SECRET)
+        _register(host, "h1", LEGACY_SECRET, "tok")
+        reply = guest.submit(httpx.get, f"http{base[2:]}/r/tok/audio", timeout=10)
+        _answer(host, *[b"x" * 1000] * 3, status=status, headers=headers)
+
+        with pytest.raises(httpx.RemoteProtocolError):
+            reply.result(timeout=10)
