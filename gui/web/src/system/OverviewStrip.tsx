@@ -1,6 +1,7 @@
 import {
   type KeyboardEvent,
   type MouseEvent,
+  memo,
   type ReactNode,
   useMemo,
   useRef,
@@ -99,6 +100,52 @@ function tickMarks(
   return { lines, dots };
 }
 
+type OverviewMarksProps = {
+  count: number;
+  drawn: readonly number[];
+  ticks: readonly OverviewTick[];
+  selectionStart: number | undefined;
+  selectionEnd: number | undefined;
+};
+
+/** Static SVG bars, selection, and tick marks; skipped completely when only the playhead moves. */
+const OverviewMarks = memo(function OverviewMarks({
+  count,
+  drawn,
+  ticks,
+  selectionStart,
+  selectionEnd,
+}: OverviewMarksProps) {
+  const bars = useMemo(() => peakBars(drawn), [drawn]);
+  const { lines, dots } = useMemo(
+    () => tickMarks(ticks, count),
+    [ticks, count],
+  );
+  return (
+    <>
+      <svg
+        viewBox={`0 0 ${count} 1`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        {selectionStart !== undefined && selectionEnd !== undefined ? (
+          <rect
+            className="sys-overview-selection"
+            x={selectionStart * count}
+            y={0}
+            width={(selectionEnd - selectionStart) * count}
+            height={1}
+          />
+        ) : null}
+        {bars}
+        {lines}
+      </svg>
+      {dots}
+    </>
+  );
+});
+
 /**
  * A whole-episode miniature. With `onSeek` it is a slider: a click or a drag
  * seeks, Escape puts a drag back, the arrows step by seconds.
@@ -145,13 +192,6 @@ export function OverviewStrip({
     [peaks, widthPx],
   );
   const count = Math.max(drawn.length, 1);
-  // Kept while only the playhead moves: a long episode has a bar for every
-  // pixel and a tick for each of a thousand suggestions.
-  const bars = useMemo(() => peakBars(drawn), [drawn]);
-  const { lines, dots } = useMemo(
-    () => tickMarks(ticks, count),
-    [ticks, count],
-  );
   const click = (event: MouseEvent<HTMLElement>) => {
     if (grab.consumeClick(event)) return;
     onSeek?.(pointerRatio(root.current, event.clientX));
@@ -200,25 +240,13 @@ export function OverviewStrip({
       {...seekProps}
     >
       <div className="sys-overview-face">
-        <svg
-          viewBox={`0 0 ${count} 1`}
-          preserveAspectRatio="none"
-          aria-hidden="true"
-          focusable="false"
-        >
-          {selection ? (
-            <rect
-              className="sys-overview-selection"
-              x={selection[0] * count}
-              y={0}
-              width={(selection[1] - selection[0]) * count}
-              height={1}
-            />
-          ) : null}
-          {bars}
-          {lines}
-        </svg>
-        {dots}
+        <OverviewMarks
+          count={count}
+          drawn={drawn}
+          ticks={ticks}
+          selectionStart={selection?.[0]}
+          selectionEnd={selection?.[1]}
+        />
         {viewport ? (
           <span
             className="sys-overview-viewport"

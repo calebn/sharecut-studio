@@ -845,4 +845,81 @@ describe("what a set of edits saves", () => {
     expect(itemVerb(proposal)).toBe("approve");
     expect(filterCounts([proposal]).suggestions).toBe(1);
   });
+
+  it("produces exact groups, held counts, bulk actions, and agent batches on 500+ mixed items", () => {
+    const items: ReviewItem[] = Array.from({ length: 600 }, (_, i) => {
+      const mod = i % 12;
+      const kind: ReviewItem["kind"] =
+        mod < 4
+          ? "filler"
+          : mod < 7
+            ? "proposal"
+            : mod < 9
+              ? "pause"
+              : mod < 11
+                ? "comment"
+                : "unsure-word";
+      return {
+        id: `q-${i}`,
+        kind,
+        at: (600 - i) * 1.5,
+        savedSeconds: kind === "comment" || kind === "unsure-word" ? 0 : 0.75,
+        spans:
+          kind === "comment" || kind === "unsure-word"
+            ? undefined
+            : [[i * 2, i * 2 + 0.75]],
+        unsure: i % 19 === 0,
+        blocked: i % 23 === 0,
+        hostOnly: i % 29 === 0,
+        running: i % 37 === 0,
+        mine: i % 43 === 0 ? true : undefined,
+        result: i % 53 === 0 ? "kept" : undefined,
+        suggested: i % 31 === 0 ? "leave" : i % 41 === 0 ? "lower" : undefined,
+        agent:
+          kind === "proposal"
+            ? { slug: `agent-${i % 2}`, name: `Agent ${i % 2}` }
+            : undefined,
+        risk:
+          i % 5 === 0
+            ? { rank: ((i % 3) + 1) as 1 | 2 | 3, reason: "r" }
+            : undefined,
+      };
+    });
+
+    const groups = groupQueue(items);
+    expect(groups.map((g) => g.label)).toEqual([
+      "Unsure words",
+      "Comments",
+      "Proposals",
+      "Fillers",
+      "Pauses",
+      "Your suggestions",
+    ]);
+    const proposals = groups.find((g) => g.kind === "proposal");
+    expect(proposals?.byAgent).toHaveLength(2);
+    expect(proposals?.byAgent?.reduce((sum, b) => sum + b.ids.length, 0)).toBe(
+      proposals?.items.filter((i) => i.agent && !i.running).length,
+    );
+    const fillers = groups.find((g) => g.kind === "filler");
+    const expectedFillerBulkIds = fillers?.items
+      .filter(
+        (i) =>
+          !i.unsure &&
+          !i.blocked &&
+          !i.running &&
+          itemVerb(i) !== "keep" &&
+          itemVerb(i) !== "lower",
+      )
+      .map((i) => i.id);
+    const expectedFillerHeld = fillers?.items.filter(
+      (i) =>
+        (i.unsure || i.blocked) &&
+        !i.hostOnly &&
+        !i.running &&
+        itemVerb(i) !== "keep" &&
+        itemVerb(i) !== "lower",
+    ).length;
+    expect(fillers?.bulk?.ids).toEqual(expectedFillerBulkIds);
+    expect(fillers?.held).toBe(expectedFillerHeld);
+  });
 });

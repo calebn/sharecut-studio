@@ -85,19 +85,26 @@ export function useTimelineClipMove({
   ): ClipMoveItem[] => {
     if (!moveGestureRef.current) {
       const selectedNow = selectedClipIdsOf(useDawStore.getState().selection);
+      const movingIds = selectedNow.includes(anchorId)
+        ? [...selectedNow]
+        : [anchorId];
       moveGestureRef.current = {
         anchorId,
-        movingIds: selectedNow.includes(anchorId)
-          ? [...selectedNow]
-          : [anchorId],
+        movingIds,
         clips: allClips,
         trackIds,
         headId: timesHead(),
+        clipById: new Map(allClips.map((c) => [c.id, c])),
+        clipByIdClips: allClips,
       };
     }
     const snap = moveGestureRef.current;
     if (snap.anchorId !== anchorId) return [];
-    const anchor = snap.clips.find((c) => c.id === anchorId);
+    if (!snap.clipById || snap.clipByIdClips !== snap.clips) {
+      snap.clipById = new Map(snap.clips.map((c) => [c.id, c]));
+      snap.clipByIdClips = snap.clips;
+    }
+    const anchor = snap.clipById.get(anchorId);
     if (!anchor) return [];
     // Commit to the ghost's lane, not a fresh hit-test: an update landing
     // under a still pointer must not change where the clip drops.
@@ -106,20 +113,36 @@ export function useTimelineClipMove({
       trackIdFromPoint(info.clientX, info.clientY) ??
       anchor.track_id;
     snap.destTrackId = destTrackId;
-    const ticks = snapActive(useDawStore.getState().snapEnabled, info.altKey)
-      ? moveSnapTicks({
+    const isSnapActive = snapActive(
+      useDawStore.getState().snapEnabled,
+      info.altKey,
+    );
+    let ticks: readonly number[] = [];
+    if (isSnapActive) {
+      if (
+        !snap.snapTicks ||
+        snap.snapTicksClips !== snap.clips ||
+        snap.snapTicksMovingIds !== snap.movingIds
+      ) {
+        snap.snapTicks = moveSnapTicks({
           clips: snap.clips,
           movingIds: new Set(snap.movingIds),
-          playheadSec: useDawStore.getState().playheadSec,
-          extraTicks: info.extraTicks,
-        })
-      : [];
+        });
+        snap.snapTicksClips = snap.clips;
+        snap.snapTicksMovingIds = snap.movingIds;
+      }
+      ticks = snap.snapTicks;
+    }
     const deltaSec = snapMoveDeltaSec({
       anchorStart: anchor.timeline_start,
       anchorEnd: anchor.timeline_end,
       deltaSec: info.deltaSec,
       ticks,
       zoomPxPerSec,
+      playheadSec: isSnapActive
+        ? useDawStore.getState().playheadSec
+        : undefined,
+      extraTicks: isSnapActive ? info.extraTicks : undefined,
     });
     return computeClipMoves({
       clips: snap.clips,
@@ -128,6 +151,7 @@ export function useTimelineClipMove({
       anchorId,
       destTrackId,
       deltaSec,
+      clipById: snap.clipById,
     });
   };
 

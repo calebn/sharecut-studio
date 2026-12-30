@@ -2,7 +2,7 @@ import { memo, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { suggestionTimesOf } from "../../review/reviewItems";
 import { useDawStore } from "../../state/dawStore";
-import { OverviewStrip } from "../../system/OverviewStrip";
+import { OverviewStrip, type OverviewTick } from "../../system/OverviewStrip";
 import { clamp } from "../../utils/math";
 import { playerTicks } from "../frame/playerModel";
 import { useSeekFraction } from "../frame/useSeekFraction";
@@ -15,6 +15,33 @@ export interface EditOverviewProps {
   guest: boolean;
 }
 
+const EditOverviewPlayheadStrip = memo(function EditOverviewPlayheadStrip({
+  height,
+  duration,
+  ticks,
+  onSeek,
+  onScrub,
+}: {
+  height: 16 | 32;
+  duration: number;
+  ticks: readonly OverviewTick[];
+  onSeek: (fraction: number) => void;
+  onScrub: (phase: "start" | "cancel") => void;
+}) {
+  const playheadSec = useDawStore((s) => s.playheadSec);
+  return (
+    <OverviewStrip
+      height={height}
+      label="Episode overview"
+      playhead={clamp(playheadSec / duration, 0, 1)}
+      duration={duration}
+      ticks={ticks}
+      onSeek={onSeek}
+      onScrub={onScrub}
+    />
+  );
+});
+
 function EditOverviewView({ height, guest }: EditOverviewProps) {
   const { comments, pendingEdits, duration } = useDawStore(
     useShallow((s) => ({
@@ -23,7 +50,6 @@ function EditOverviewView({ height, guest }: EditOverviewProps) {
       duration: s.project?.timeline_duration_sec ?? 0,
     })),
   );
-  const playheadSec = useDawStore((s) => s.playheadSec);
   const ticks = useMemo(
     () =>
       playerTicks(
@@ -38,10 +64,8 @@ function EditOverviewView({ height, guest }: EditOverviewProps) {
   if (!(duration > 0)) return null;
   return (
     <div className="edit-overview">
-      <OverviewStrip
+      <EditOverviewPlayheadStrip
         height={height}
-        label="Episode overview"
-        playhead={clamp(playheadSec / duration, 0, 1)}
         duration={duration}
         ticks={ticks}
         onSeek={onSeek}

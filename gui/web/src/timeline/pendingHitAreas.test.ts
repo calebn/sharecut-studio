@@ -95,6 +95,76 @@ describe("pendingHitAreas", () => {
     );
     expect(areas.get("a")).toEqual(areas.get("b"));
   });
+
+  it("matches brute-force across randomized overlapping, nested, and adjacent spans", () => {
+    const bruteForce = (
+      spans: readonly PendingHitSpan[],
+      minPx: number,
+      canvasWidthPx: number,
+    ) => {
+      const areas = new Map<string, { leftPx: number; rightPx: number }>();
+      const isNarrow = (s: PendingHitSpan) => s.endPx - s.startPx < minPx;
+      const centreOf = (s: PendingHitSpan) => (s.startPx + s.endPx) / 2;
+      const wide = spans.filter((s) => !isNarrow(s));
+      const centres = [...new Set(spans.filter(isNarrow).map(centreOf))].sort(
+        (a, b) => a - b,
+      );
+      const centreAt = new Map(centres.map((c, i) => [c, i]));
+      for (const s of spans) {
+        if (!isNarrow(s)) {
+          areas.set(s.key, { leftPx: s.startPx, rightPx: s.endPx });
+          continue;
+        }
+        const centre = centreOf(s);
+        const room = Math.min(minPx, canvasWidthPx);
+        let leftPx = Math.min(
+          Math.max(centre - room / 2, 0),
+          canvasWidthPx - room,
+        );
+        let rightPx = leftPx + room;
+        const at = centreAt.get(centre)!;
+        const prev = centres[at - 1];
+        const next = centres[at + 1];
+        if (prev !== undefined) leftPx = Math.max(leftPx, (prev + centre) / 2);
+        if (next !== undefined)
+          rightPx = Math.min(rightPx, (next + centre) / 2);
+        for (const w of wide) {
+          if (w.startPx <= centre && centre <= w.endPx) continue;
+          if (centreOf(w) < centre) leftPx = Math.max(leftPx, w.endPx);
+          else rightPx = Math.min(rightPx, w.startPx);
+        }
+        areas.set(s.key, { leftPx, rightPx: Math.max(leftPx, rightPx) });
+      }
+      return areas;
+    };
+
+    let seed = 0x51a7beef;
+    const next = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x1_0000_0000;
+    };
+
+    for (let trial = 0; trial < 5; trial++) {
+      const spans: PendingHitSpan[] = [];
+      for (let i = 0; i < 600; i++) {
+        const startPx = Math.floor(next() * 20_000);
+        const width =
+          i % 5 === 0 ? 44 + Math.floor(next() * 200) : Math.floor(next() * 43);
+        spans.push(span(`p${i}`, startPx, startPx + width));
+      }
+      // Include explicit nested, overlapping, and exact-boundary wide/narrow pairs.
+      spans.push(
+        span("outer-wide", 100, 400),
+        span("inner-wide", 150, 260),
+        span("overlap-wide", 240, 350),
+        span("edge-narrow", 395, 405),
+        span("inside-narrow", 270, 280),
+      );
+      const expected = bruteForce(spans, 44, 21_000);
+      const actual = pendingHitAreas(spans, 44, 21_000);
+      expect(actual).toEqual(expected);
+    }
+  });
 });
 
 describe("pendingHitBox", () => {

@@ -194,13 +194,13 @@ function clipEdgeTicks(
   return out;
 }
 
-/** `ticks` with each of `extra` that none of them already holds. */
+/** `ticks` with each of `extra` that none of them already holds, sorted ascending. */
 function mergeTicks(ticks: readonly number[], extra: number[]): number[] {
   const out = [...ticks];
   for (const sec of extra) {
     if (!ticks.some((t) => Math.abs(t - sec) <= TIME_EPS_SEC)) out.push(sec);
   }
-  return out;
+  return out.sort((a, b) => a - b);
 }
 
 function projectEdge(draft: Draft, candidate: number): Draft {

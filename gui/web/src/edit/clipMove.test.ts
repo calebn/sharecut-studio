@@ -209,6 +209,19 @@ describe("snapMoveDeltaSec", () => {
     });
     expect(2 + delta).toBeCloseTo(2.05, 5);
   });
+
+  it("snaps dynamically against playheadSec and extraTicks alongside pre-sorted ticks", () => {
+    const delta = snapMoveDeltaSec({
+      anchorStart: 1,
+      anchorEnd: 3,
+      deltaSec: 0.04,
+      ticks: [10],
+      playheadSec: 1.05,
+      extraTicks: [20],
+      zoomPxPerSec: 100,
+    });
+    expect(1 + delta).toBeCloseTo(1.05, 5);
+  });
 });
 
 describe("patchClipsMove / laneMovePreview", () => {
