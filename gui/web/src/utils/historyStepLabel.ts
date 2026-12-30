@@ -18,6 +18,7 @@ const PLAIN_SERVER_TITLES: ReadonlySet<string> = new Set([
   "select_session_take",
   "accept_session_suggestion",
   "remap_session_track",
+  "stamp_review_gate",
 ]);
 const PLAIN_OPERATIONS: Readonly<Record<string, string>> = {
   apply_auto_edits: "Applied the suggested edits",
@@ -31,6 +32,7 @@ const PLAIN_OPERATIONS: Readonly<Record<string, string>> = {
   crossfade_joins: "Smoothed the joins",
   delete_clips: "Deleted clips",
   duplicate_segment: "Duplicated a section",
+  episode_setup: "Changed a review check",
   extract_room_tone_beds: "Found the room tone",
   fade_joins: "Smoothed the joins",
   fill_gate_holes: "Filled the gaps",
@@ -66,6 +68,7 @@ const PLAIN_OPERATIONS: Readonly<Record<string, string>> = {
   ripple_delete_clips: "Deleted clips",
   ripple_delete_text: "Deleted a passage",
   roll_clip_join: "Moved a join",
+  run_review_state: "Updated the review checks",
   set_clip_fade: "Changed a fade",
   set_clips_fade: "Changed fades",
   set_clip_gain: "Changed a clip's level",
@@ -80,6 +83,7 @@ const PLAIN_OPERATIONS: Readonly<Record<string, string>> = {
   split_clip: "Split a clip",
   split_clips_at: "Split clips",
   split_speakers: "Split speakers",
+  stamp_review_gate: "Changed a review check",
   strip_silence: "Removed silence",
   trim_clip_edge: "Trimmed a clip",
   update_pending_edit: "Changed a suggested edit",

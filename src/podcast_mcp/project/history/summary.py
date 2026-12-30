@@ -3,7 +3,12 @@ from __future__ import annotations
 import contextlib
 from typing import Any
 
-from podcast_mcp.models.history import EXPORT_FACTS_OPERATION
+from podcast_mcp.models.history import (
+    EXPORT_FACTS_OPERATION,
+    RUN_REVIEW_OPERATION,
+    SETUP_OPERATION,
+    STAMP_OPERATION,
+)
 from podcast_mcp.util.timebase import clock_label
 
 
@@ -28,6 +33,18 @@ def record_land_title(
 
 _CHECK_NAMES = {"align": "Alignment check", "refine": "Transcript check"}
 _CHECK_STATES = {"pending": "waiting", "done": "done", "waived": "waived"}
+
+
+_REVIEW_CHANGED = "Changed a review check"
+
+
+def _stamp_title(params: dict[str, Any]) -> str:
+    name = _CHECK_NAMES.get(params.get("gate", ""))
+    status = params.get("status")
+    if name is None or status not in ("done", "waived"):
+        return _REVIEW_CHANGED
+    check = f"the {name.lower()}"
+    return f"Marked {check} done" if status == "done" else f"Skipped {check}"
 
 
 def _check_line(change: dict[str, Any]) -> str:
@@ -71,6 +88,12 @@ def format_history_group_title(
         return f"Added Session {int(params['session_number'])}"
     if operation == "remap_session_track" and params.get("title"):
         return str(params["title"])
+    if operation == STAMP_OPERATION:
+        return _stamp_title(params)
+    if operation == SETUP_OPERATION:
+        return _REVIEW_CHANGED
+    if operation == RUN_REVIEW_OPERATION:
+        return "Updated the review checks"
     if operation == EXPORT_FACTS_OPERATION:
         return "Saved the export's details"
     if operation == "restore_history" and params.get("to_title"):
