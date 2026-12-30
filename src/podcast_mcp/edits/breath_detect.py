@@ -10,22 +10,48 @@ import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_cache import TrackAudioCache, track_window_reader
+from podcast_mcp.edits.breath_detect_frames import (
+    _BREATH_ABOVE_FLOOR_DB as _BREATH_ABOVE_FLOOR_DB,
+)
+from podcast_mcp.edits.breath_detect_frames import (
+    _CLEAR_PITCH_PEAK,
+    _LEVEL_CONTEXT_SEC,
+    _PITCH_FMAX_HZ,
+    _PITCH_FMIN_HZ,
+    _PITCH_FRAME_SEC,
+    _PITCH_HOP_SEC,
+    DEFAULT_BREATH_BOUNDS,
+    BreathSearchBounds,
+    BreathSpan,
+    LevelBand,
+    _blocked_frames,
+    _breath_cfg,
+    _breath_run_predicate,
+    _connected_activity,
+    _first_breath_span,
+    _frame_levels,
+    _is_sibilant,
+    _search_frames,
+    breath_level_band,
+)
+from podcast_mcp.edits.breath_detect_frames import (
+    _frame_rms as _frame_rms,
+)
+from podcast_mcp.edits.breath_detect_frames import (
+    _joined_to_kept_word as _joined_to_kept_word,
+)
+from podcast_mcp.edits.breath_detect_frames import (
+    breath_level_floor as breath_level_floor,
+)
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex
 from podcast_mcp.edits.pause_air import CLOCK_EPS_SEC, pause_air_runs
-from podcast_mcp.edits.room_model import BREATH_BELOW_SPEECH_DB
 from podcast_mcp.edits.session_air import PauseAirSkip, SessionAir
-from podcast_mcp.edits.sibilant import is_sibilant_audio, use_sibilant_profile
+from podcast_mcp.edits.sibilant import use_sibilant_profile
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, LevelProfile, level_profile
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.util.dsp import (
-    DIGITAL_SILENCE_DB,
-    bool_runs,
-    db_to_amplitude,
-    frame_rms_db,
-)
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, frame_rms_db
 from podcast_mcp.util.process import CalledProcessError
-from podcast_mcp.util.voicing import DEFAULT_PROBE_SEC, F0_MAX_HZ, F0_MIN_HZ
 from podcast_mcp.util.voicing import yin_voicing_probes_array as voicing_probes
 
 if TYPE_CHECKING:
@@ -33,89 +59,6 @@ if TYPE_CHECKING:
     from podcast_mcp.models import EpisodeProject
 
 log = logging.getLogger(__name__)
-
-# A breath is unvoiced noise. Any YIN voicing probe at or above this confidence marks
-# a run as speech, never breath. Only frames at or above the band floor are probed.
-_CLEAR_PITCH_PEAK = 0.55
-_PITCH_FRAME_SEC = DEFAULT_PROBE_SEC
-_PITCH_HOP_SEC = 0.01
-_PITCH_FMIN_HZ = F0_MIN_HZ
-_PITCH_FMAX_HZ = F0_MAX_HZ
-# A breath's level is only meaningful against the track's own room tone and speech.
-# Both are read from the kept audio flanking a cut, this much on each side
-# (``level_profile``). On the lab tape breaths sit 6-39 dB below that speech level
-# and 12-45 dB above that floor (#814); a fixed audibility floor put the band at
-# -32.4 to -31 dBFS and found 1 of 26.
-_LEVEL_CONTEXT_SEC = 5.0
-_BREATH_ABOVE_FLOOR_DB = 9.5
-
-
-@dataclass(frozen=True)
-class BreathSpan:
-    start: float
-    end: float
-    side: str
-
-
-@dataclass(frozen=True)
-class LevelBand:
-    """Linear RMS interval a 10 ms frame must fall in to be part of a breath run."""
-
-    lo: float
-    hi: float
-
-
-def breath_level_floor(noise_floor_rms: float, speech_rms: float) -> float:
-    return max(
-        noise_floor_rms * db_to_amplitude(_BREATH_ABOVE_FLOOR_DB),
-        speech_rms * db_to_amplitude(-BREATH_BELOW_SPEECH_DB[1]),
-    )
-
-
-def breath_level_band(noise_floor_rms: float, speech_rms: float) -> LevelBand | None:
-    lo = breath_level_floor(noise_floor_rms, speech_rms)
-    hi = speech_rms * db_to_amplitude(-BREATH_BELOW_SPEECH_DB[0])
-    if not (0.0 < lo < hi):
-        return None
-    return LevelBand(lo=lo, hi=hi)
-
-
-def _breath_cfg(defaults: EffectiveConfig) -> dict[str, Any]:
-    cfg = defaults.get("tighten", {}).get("breath_handling", {})
-    return {
-        "enabled": bool(cfg.get("enabled", True)),
-        "search_before_ms": int(cfg.get("search_before_ms", 400)),
-        "search_after_ms": int(cfg.get("search_after_ms", 250)),
-        "min_duration_ms": int(cfg.get("min_duration_ms", 80)),
-        "max_duration_ms": int(cfg.get("max_duration_ms", 450)),
-        "attenuate_loud_breaths": bool(cfg.get("attenuate_loud_breaths", False)),
-        "attenuate_db": float(cfg.get("attenuate_db", -9.0)),
-        # "heuristic" (default, level band between the flanking room tone and speech
-        # level) or "silero" (VAD speech-probability dip). Silero is opt-in: it needs
-        # real audio to tune the probability band (see docs/audio-engineering.md), so
-        # it never changes default behavior.
-        "vad_backend": str(cfg.get("vad_backend", "heuristic")),
-    }
-
-
-def _frame_rms(samples: np.ndarray, frame: int, frame_size: int) -> float:
-    start = frame * frame_size
-    end = min(samples.size, start + frame_size)
-    if end <= start:
-        return 0.0
-    chunk = samples[start:end]
-    return float(np.sqrt(np.mean(chunk**2)))
-
-
-def _frame_levels(samples: np.ndarray, frame_size: int, count: int) -> np.ndarray:
-    levels = np.zeros(count, dtype=np.float64)
-    whole = min(count, samples.size // frame_size) if frame_size > 0 else 0
-    if whole:
-        block = samples[: whole * frame_size].reshape(whole, frame_size)
-        levels[:whole] = np.sqrt(np.mean(block**2, axis=1))
-    for frame in range(whole, count):
-        levels[frame] = _frame_rms(samples, frame, frame_size)
-    return levels
 
 
 def _is_unvoiced(samples: np.ndarray, sample_rate: int, *, min_rms: float = 0.0) -> bool:
@@ -139,169 +82,16 @@ def _is_unvoiced(samples: np.ndarray, sample_rate: int, *, min_rms: float = 0.0)
     return probes.size == 0 or float(probes.max()) < _CLEAR_PITCH_PEAK
 
 
-def _is_sibilant(samples: np.ndarray, sample_rate: int) -> bool:
-    return is_sibilant_audio(samples, sample_rate)
-
-
-def _blocked_frames(
-    keep_out: Sequence[tuple[float, float]], window_start: float, frame_duration: float, count: int
-) -> np.ndarray:
-    """Frame mask of a window: ``True`` where a frame overlaps a ``keep_out`` span."""
-    blocked = np.zeros(count, dtype=bool)
-    for start, end in keep_out:
-        lo = max(0, math.floor((start - window_start) / frame_duration + 1e-9))
-        hi = min(count, math.ceil((end - window_start) / frame_duration - 1e-9))
-        if hi > lo:
-            blocked[lo:hi] = True
-    return blocked
-
-
-def _joined_to_kept_word(
-    levels: np.ndarray, blocked: np.ndarray, start: int, end: int, cut_edge: str, floor: float
-) -> bool:
-    """Whether the run continues a kept word on its far side without a return to the floor.
-
-    Walking away from the cut from the run's far edge, a ``blocked`` frame reached
-    before any frame at or below ``floor`` makes the run that word's decay (before
-    the cut) or onset (after it), whatever its own shape.
-    """
-    walk = range(start - 1, -1, -1) if cut_edge == "end" else range(end, levels.size)
-    for i in walk:
-        if blocked[i]:
-            return True
-        if levels[i] <= floor:
-            return False
-    return False
-
-
-def _breath_run_predicate(
-    samples: np.ndarray,
-    sample_rate: int,
-    frame_size: int,
-    cut_edge: str | None,
-    *,
-    blocked: np.ndarray,
-    levels: np.ndarray | None = None,
-    band: LevelBand | None = None,
-    cut_sample: int | None = None,
-) -> Callable[[int, int], bool]:
-    """Predicate over frame runs: the run and the gap to the cut are breath-shaped and unvoiced.
-
-    ``cut_edge`` is the protected side: ``"end"`` for a window before
-    the cut, ``"start"`` for one after it, ``None`` when the window is the candidate
-    itself. The cut is extended out to the run, so audio between them is removed too:
-    nothing in the run or that gap may be a ``blocked`` frame (a kept transcript
-    word), the gap is checked for sibilance on its own (a word-final ``s`` next to a
-    loud breath would otherwise average out below the split) and for voicing together
-    with the run, over probes at or above the band floor. With per-frame ``levels``
-    and a ``band``, no gap frame may exceed the band ceiling (vocal fry between a
-    breath and the cut scores 0.1-0.4 on the pitch probe but sits at speech level),
-    and the run may not continue a kept word without the level first falling to the
-    band floor (:func:`_joined_to_kept_word`). ``cut_sample`` locates a cut inside
-    the window, where the full crossing run must be separate from kept words on
-    both sides.
-    """
-    floor = band.lo if band is not None else 0.0
-    edge = cut_sample if cut_sample is not None else (0 if cut_edge == "start" else samples.size)
-    edge_frame = edge // frame_size
-
-    def accept(start: int, end: int) -> bool:
-        run_lo, run_hi = start * frame_size, end * frame_size
-        if cut_edge == "start":
-            gap = samples[edge:run_lo]
-        elif cut_edge == "end":
-            gap = samples[run_hi:edge]
-        else:
-            gap = samples[:0]
-        lo = min(edge, run_lo) if cut_edge == "start" else run_lo
-        hi = max(edge, run_hi) if cut_edge == "end" else run_hi
-        first = min(edge_frame, start) if cut_edge == "start" else start
-        last = max(edge_frame, end) if cut_edge == "end" else end
-        if blocked[first:last].any():
-            return False
-        if levels is not None and band is not None:
-            gap_levels = levels[edge_frame:start] if cut_edge == "start" else levels[end:edge_frame]
-            if cut_edge is not None and (
-                (gap_levels > band.hi).any()
-                or _joined_to_kept_word(levels, blocked, start, end, cut_edge, band.lo)
-            ):
-                return False
-            if cut_sample is not None and any(
-                _joined_to_kept_word(levels, blocked, start, end, side, band.lo)
-                for side in ("start", "end")
-            ):
-                return False
-        return (
-            not _is_sibilant(samples[run_lo:run_hi], sample_rate)
-            and not _is_sibilant(gap, sample_rate)
-            and _is_unvoiced(samples[lo:hi], sample_rate, min_rms=floor)
-        )
-
-    return accept
-
-
-def _search_frames(
-    search_sec: tuple[float, float] | None, window_start: float, frame_duration: float, count: int
-) -> np.ndarray:
-    """Frame mask of the frames lying inside ``search_sec`` (all frames when ``None``)."""
-    if search_sec is None:
-        return np.ones(count, dtype=bool)
-    starts = window_start + np.arange(count) * frame_duration
-    return (starts >= search_sec[0] - 1e-6) & (starts + frame_duration <= search_sec[1] + 1e-6)
-
-
-def _first_breath_span(
-    active: np.ndarray,
-    window_start: float,
-    frame_duration: float,
-    min_duration_sec: float,
-    max_duration_sec: float,
-    accept: Callable[[int, int], bool],
-    *,
-    search_frames: np.ndarray,
-    crossing_sec: float | None = None,
-    crossing_refiner: Callable[[BreathSpan], BreathSpan | None] | None = None,
-) -> BreathSpan | None:
-    """First accepted run, refined before testing a requested crossing boundary."""
-    for start, end in bool_runs(active):
-        if not search_frames[start:end].any():
-            continue
-        start_sec = window_start + start * frame_duration
-        end_sec = window_start + end * frame_duration
-        duration = (end - start) * frame_duration
-        if min_duration_sec <= duration <= max_duration_sec and accept(start, end):
-            hit = BreathSpan(
-                start=start_sec,
-                end=end_sec,
-                side="detected",
-            )
-            if crossing_sec is None:
-                return hit
-            if crossing_refiner is None:
-                if start_sec < crossing_sec < end_sec:
-                    return hit
-                continue
-            refined = crossing_refiner(hit)
-            if refined is not None and refined.start < crossing_sec < refined.end:
-                return refined
-    return None
-
-
 def _find_breath_in_window(
     samples: np.ndarray,
     window_start: float,
     *,
     sample_rate: int,
     band: LevelBand,
-    min_duration_sec: float,
-    max_duration_sec: float,
-    cut_edge: str | None = None,
-    keep_out: Sequence[tuple[float, float]] = (),
-    search_sec: tuple[float, float] | None = None,
-    crossing_sec: float | None = None,
+    bounds: BreathSearchBounds = DEFAULT_BREATH_BOUNDS,
     crossing_refiner: Callable[[BreathSpan], BreathSpan | None] | None = None,
 ) -> BreathSpan | None:
-    """First complete in-band run overlapping ``search_sec`` that passes the predicate.
+    """First complete in-band run overlapping ``bounds.search_sec`` that passes the predicate.
 
     The predicate sees every frame of ``samples``, so the window may carry audio
     beyond the search span for the kept-word adjacency walk.
@@ -315,30 +105,29 @@ def _find_breath_in_window(
         return None
 
     frame_duration = frame_size / sample_rate
-    blocked = _blocked_frames(keep_out, window_start, frame_duration, levels.size)
+    blocked = _blocked_frames(bounds.keep_out, window_start, frame_duration, levels.size)
     active = (band.lo <= levels) & (levels <= band.hi)
     return _first_breath_span(
         active,
         window_start,
         frame_duration,
-        min_duration_sec,
-        max_duration_sec,
+        bounds,
         _breath_run_predicate(
             samples,
             sample_rate,
             frame_size,
-            cut_edge,
+            bounds.cut_edge,
             blocked=blocked,
+            is_unvoiced=_is_unvoiced,
             levels=levels,
             band=band,
             cut_sample=(
-                round((crossing_sec - window_start) * sample_rate)
-                if crossing_sec is not None
+                round((bounds.crossing_sec - window_start) * sample_rate)
+                if bounds.crossing_sec is not None
                 else None
             ),
         ),
-        search_frames=_search_frames(search_sec, window_start, frame_duration, levels.size),
-        crossing_sec=crossing_sec,
+        search_frames=_search_frames(bounds.search_sec, window_start, frame_duration, levels.size),
         crossing_refiner=crossing_refiner,
     )
 
@@ -347,14 +136,9 @@ def _find_breath_in_window_silero(
     samples: np.ndarray,
     window_start: float,
     *,
-    min_duration_sec: float,
-    max_duration_sec: float,
     vad: SileroVAD | None = None,
-    cut_edge: str | None = None,
-    keep_out: Sequence[tuple[float, float]] = (),
-    search_sec: tuple[float, float] | None = None,
     band: LevelBand | None = None,
-    crossing_sec: float | None = None,
+    bounds: BreathSearchBounds = DEFAULT_BREATH_BOUNDS,
     crossing_refiner: Callable[[BreathSpan], BreathSpan | None] | None = None,
 ) -> BreathSpan | None:
     from podcast_mcp.engines.vad_silero import SileroVAD, get_shared_vad
@@ -370,37 +154,32 @@ def _find_breath_in_window_silero(
     lo, hi = 0.05, 0.5
 
     frame_duration = window / SileroVAD.SAMPLE_RATE
-    blocked = _blocked_frames(keep_out, window_start, frame_duration, probs.size)
+    blocked = _blocked_frames(bounds.keep_out, window_start, frame_duration, probs.size)
     active = (lo <= probs) & (probs <= hi)
     levels = _frame_levels(samples, window, probs.size)
     return _first_breath_span(
         active,
         window_start,
         frame_duration,
-        min_duration_sec,
-        max_duration_sec,
+        bounds,
         _breath_run_predicate(
             samples,
             SileroVAD.SAMPLE_RATE,
             window,
-            cut_edge,
+            bounds.cut_edge,
             blocked=blocked,
+            is_unvoiced=_is_unvoiced,
             levels=levels,
-            band=band if cut_edge is not None else None,
+            band=band if bounds.cut_edge is not None else None,
             cut_sample=(
-                round((crossing_sec - window_start) * SileroVAD.SAMPLE_RATE)
-                if crossing_sec is not None
+                round((bounds.crossing_sec - window_start) * SileroVAD.SAMPLE_RATE)
+                if bounds.crossing_sec is not None
                 else None
             ),
         ),
-        search_frames=_search_frames(search_sec, window_start, frame_duration, probs.size),
-        crossing_sec=crossing_sec,
+        search_frames=_search_frames(bounds.search_sec, window_start, frame_duration, probs.size),
         crossing_refiner=crossing_refiner,
     )
-
-
-def _connected_activity(levels: np.ndarray, floor: float) -> list[tuple[int, int]]:
-    return list(bool_runs(levels > floor))
 
 
 def _complete_crossing_span(
@@ -411,31 +190,36 @@ def _complete_crossing_span(
     sample_rate: int,
     noise_floor_rms: float | None,
     band: LevelBand | None,
-    crossing_sec: float,
-    search_sec: tuple[float, float] | None,
-    keep_out: Sequence[tuple[float, float]],
-    max_duration_sec: float,
+    bounds: BreathSearchBounds,
 ) -> BreathSpan | None:
-    if band is None or noise_floor_rms is None or noise_floor_rms <= 0.0:
+    if (
+        band is None
+        or noise_floor_rms is None
+        or noise_floor_rms <= 0.0
+        or bounds.crossing_sec is None
+    ):
         return None
+    crossing_sec = bounds.crossing_sec
     frame_size = max(1, round(sample_rate * LEVEL_FRAME_SEC))
     frame_duration = frame_size / sample_rate
     levels = _frame_levels(samples, frame_size, samples.size // frame_size)
     floor = min(noise_floor_rms, band.lo) * (1.0 + 1e-6)
-    blocked = _blocked_frames(keep_out, window_start, frame_duration, levels.size)
+    blocked = _blocked_frames(bounds.keep_out, window_start, frame_duration, levels.size)
     accept = _breath_run_predicate(
         samples,
         sample_rate,
         frame_size,
         "start",
         blocked=blocked,
+        is_unvoiced=_is_unvoiced,
         levels=levels,
         band=LevelBand(lo=floor, hi=band.hi),
         cut_sample=round((crossing_sec - window_start) * sample_rate),
     )
-    lower = max(window_start, search_sec[0] if search_sec else window_start)
+    lower = max(window_start, bounds.search_sec[0] if bounds.search_sec else window_start)
     upper = min(
-        window_start + levels.size * frame_duration, search_sec[1] if search_sec else math.inf
+        window_start + levels.size * frame_duration,
+        bounds.search_sec[1] if bounds.search_sec else math.inf,
     )
     for start, end in _connected_activity(levels, floor):
         lo = (round(window_start * sample_rate) + start * frame_size) / sample_rate
@@ -444,7 +228,7 @@ def _complete_crossing_span(
             continue
         if start == 0 or end == levels.size or lo <= lower or hi >= upper:
             return None
-        if hi - lo > max_duration_sec + 1e-9 or (levels[start:end] > band.hi).any():
+        if hi - lo > bounds.max_duration_sec + 1e-9 or (levels[start:end] > band.hi).any():
             return None
         body_start = round((hit.start - window_start) * sample_rate)
         body_end = round((hit.end - window_start) * sample_rate)
@@ -465,28 +249,23 @@ def classify_breath_samples(
     sample_rate: int,
     vad_backend: str = "heuristic",
     defaults: EffectiveConfig,
-    min_duration_sec: float = 0.08,
-    max_duration_sec: float = 0.45,
     candidate_run: bool = False,
     speech_reference_rms: float | None = None,
     noise_floor_rms: float | None = None,
-    cut_edge: str | None = None,
-    keep_out: Sequence[tuple[float, float]] = (),
-    search_sec: tuple[float, float] | None = None,
-    crossing_sec: float | None = None,
+    bounds: BreathSearchBounds = DEFAULT_BREATH_BOUNDS,
 ) -> BreathSpan | None:
     """Classify a bounded sample window using the shared breath detectors.
 
     Callers choose the window: a hit outside that window cannot classify it, and
-    ``search_sec`` selects complete runs overlapping that interval while the rest
-    of the window still informs the checks. ``crossing_sec`` locates the cut inside
+    ``bounds.search_sec`` selects complete runs overlapping that interval while the rest
+    of the window still informs the checks. ``bounds.crossing_sec`` locates the cut inside
     the window. Each accepted run is traced back to room tone to include a quiet
     onset and tail, with measured floor separators inside the search window and
     maximum duration, before testing the complete span against that boundary.
-    ``cut_edge`` names the window edge that touches the cut
+    ``bounds.cut_edge`` names the window edge that touches the cut
     being extended (``"end"`` before it, ``"start"`` after it); a hit then also
     needs unvoiced audio below the band ceiling all the way to that edge, neither
-    the hit nor that stretch may touch a ``keep_out`` span (source seconds; the kept
+    the hit nor that stretch may touch a ``bounds.keep_out`` span (source seconds; the kept
     transcript words), and the hit may not continue a kept word on its far side
     without the level first falling to the band floor. The level band comes from
     the caller's ``speech_reference_rms`` and ``noise_floor_rms`` (see
@@ -503,11 +282,11 @@ def classify_breath_samples(
     if speech_reference_rms is not None and np.isfinite(speech_reference_rms):
         band = breath_level_band(noise_floor_rms or 0.0, speech_reference_rms)
 
-    if cut_edge is not None and band is None:
+    if bounds.cut_edge is not None and band is None:
         return None
 
     def refine_crossing(hit: BreathSpan) -> BreathSpan | None:
-        if crossing_sec is None:
+        if bounds.crossing_sec is None:
             return hit
         return _complete_crossing_span(
             samples,
@@ -516,12 +295,10 @@ def classify_breath_samples(
             sample_rate=sample_rate,
             noise_floor_rms=noise_floor_rms,
             band=band,
-            crossing_sec=crossing_sec,
-            search_sec=search_sec,
-            keep_out=keep_out,
-            max_duration_sec=max_duration_sec,
+            bounds=bounds,
         )
 
+    refiner = refine_crossing if bounds.crossing_sec is not None else None
     if vad_backend == "silero" and sample_rate == 16000:
         from podcast_mcp.engines.vad_silero import get_shared_vad
 
@@ -529,20 +306,14 @@ def classify_breath_samples(
         try:
             vad = get_shared_vad()
             if vad is not None:
-                hit = _find_breath_in_window_silero(
+                return _find_breath_in_window_silero(
                     samples,
                     window_start,
-                    min_duration_sec=min_duration_sec,
-                    max_duration_sec=max_duration_sec,
                     vad=vad,
-                    cut_edge=cut_edge,
-                    keep_out=keep_out,
-                    search_sec=search_sec,
                     band=band,
-                    crossing_sec=crossing_sec,
-                    crossing_refiner=refine_crossing if crossing_sec is not None else None,
+                    bounds=bounds,
+                    crossing_refiner=refiner,
                 )
-                return hit
         except Exception:
             log.debug("Silero breath inference failed; using RMS heuristic", exc_info=True)
 
@@ -559,20 +330,14 @@ def classify_breath_samples(
         # in it keeps the whole candidate reviewable rather than calling it breath.
         if not _is_unvoiced(samples, sample_rate, min_rms=band.lo):
             return None
-    hit = _find_breath_in_window(
+    return _find_breath_in_window(
         samples,
         window_start,
         sample_rate=sample_rate,
         band=band,
-        min_duration_sec=min_duration_sec,
-        max_duration_sec=max_duration_sec,
-        cut_edge=cut_edge,
-        keep_out=keep_out,
-        search_sec=search_sec,
-        crossing_sec=crossing_sec,
-        crossing_refiner=refine_crossing if crossing_sec is not None else None,
+        bounds=bounds,
+        crossing_refiner=refiner,
     )
-    return hit
 
 
 def detect_adjacent_breath(
@@ -615,13 +380,15 @@ def detect_adjacent_breath(
             sample_rate=sample_rate,
             vad_backend=cfg["vad_backend"],
             defaults=defaults,
-            min_duration_sec=min_dur,
-            max_duration_sec=max_dur,
             speech_reference_rms=speech_rms,
             noise_floor_rms=noise_floor_rms,
-            cut_edge=cut_edge,
-            keep_out=keep_out,
-            search_sec=search_sec,
+            bounds=BreathSearchBounds(
+                min_duration_sec=min_dur,
+                max_duration_sec=max_dur,
+                cut_edge=cut_edge,
+                keep_out=keep_out,
+                search_sec=search_sec,
+            ),
         )
 
     read = _audio_reader(project, track_id, sample_rate, audio_cache)
@@ -743,14 +510,16 @@ def _edge_evidence(
             origin,
             sample_rate=sample_rate,
             vad_backend=cfg["vad_backend"],
-            min_duration_sec=cfg["min_duration_ms"] / 1000.0,
-            max_duration_sec=max_duration,
             speech_reference_rms=profile.speech_rms,
             noise_floor_rms=profile.room_rms,
-            cut_edge="start",
-            keep_out=keep_out,
-            search_sec=(edge - max_duration, edge + max_duration),
-            crossing_sec=edge,
+            bounds=BreathSearchBounds(
+                min_duration_sec=cfg["min_duration_ms"] / 1000.0,
+                max_duration_sec=max_duration,
+                cut_edge="start",
+                keep_out=keep_out,
+                search_sec=(edge - max_duration, edge + max_duration),
+                crossing_sec=edge,
+            ),
             defaults=defaults,
         )
         if hit is None:
@@ -870,12 +639,14 @@ def _mostly_breath(
             origin,
             sample_rate=sample_rate,
             vad_backend=cfg["vad_backend"],
-            min_duration_sec=cfg["min_duration_ms"] / 1000.0,
-            max_duration_sec=cfg["max_duration_ms"] / 1000.0,
             speech_reference_rms=profile.speech_rms,
             noise_floor_rms=profile.room_rms,
-            keep_out=keep_out,
-            search_sec=(start, end),
+            bounds=BreathSearchBounds(
+                min_duration_sec=cfg["min_duration_ms"] / 1000.0,
+                max_duration_sec=cfg["max_duration_ms"] / 1000.0,
+                keep_out=keep_out,
+                search_sec=(start, end),
+            ),
             defaults=defaults,
         )
     if breath is None:
@@ -904,3 +675,19 @@ def extend_cut_for_breaths(
     if new_end <= new_start + 1e-4:
         return start, end
     return new_start, new_end
+
+
+__all__ = [
+    "DEFAULT_BREATH_BOUNDS",
+    "BreathSearchBounds",
+    "BreathSpan",
+    "LevelBand",
+    "PauseAir",
+    "PauseAirSkip",
+    "breath_level_band",
+    "breath_level_floor",
+    "classify_breath_samples",
+    "detect_adjacent_breath",
+    "extend_cut_for_breaths",
+    "pause_air_span",
+]

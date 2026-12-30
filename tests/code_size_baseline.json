@@ -8,7 +8,6 @@
     "python_params": 10
   },
   "python_files": {
-    "edits/breath_detect.py": 907,
     "edits/cut_safety.py": 1305,
     "edits/inaudible_cuts.py": 881,
     "engines/clips_ops.py": 1142,
@@ -76,9 +75,6 @@
     "edits/acoustic_gap.py::find_voiced_gap_runs": 11,
     "edits/audition_context.py::build_audition_context": 11,
     "edits/audition_visuals.py::_enrich_visuals": 12,
-    "edits/breath_detect.py::_find_breath_in_window": 11,
-    "edits/breath_detect.py::_find_breath_in_window_silero": 11,
-    "edits/breath_detect.py::classify_breath_samples": 14,
     "edits/comments.py::add_comment": 11,
     "edits/cut_holds.py::_completed_holds": 15,
     "edits/cut_quality.py::assess_cut_risk": 11,

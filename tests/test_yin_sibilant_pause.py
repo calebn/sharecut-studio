@@ -18,7 +18,11 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.audio_cache import TrackAudioCache, build_track_audio_caches
-from podcast_mcp.edits.breath_detect import LevelBand, _find_breath_in_window
+from podcast_mcp.edits.breath_detect import (
+    BreathSearchBounds,
+    LevelBand,
+    _find_breath_in_window,
+)
 from podcast_mcp.edits.inaudible_cuts import InaudibleCutConfig, _absorb_trailing_silence
 from podcast_mcp.edits.join_cost_spectral import estimate_f0
 from podcast_mcp.edits.pause_floor import (
@@ -304,21 +308,10 @@ def test_sibilant_vs_breath_calibrated_and_fallback_across_mic_profiles(
         sh_buf = np.concatenate([gap, sh_3k, gap])
         s_buf = np.concatenate([gap, s_55k, gap])
         inh_buf = np.concatenate([gap, inhale, gap])
-        assert (
-            _find_breath_in_window(
-                sh_buf, 0.0, sample_rate=sr, band=band, min_duration_sec=0.08, max_duration_sec=0.45
-            )
-            is None
-        )
-        assert (
-            _find_breath_in_window(
-                s_buf, 0.0, sample_rate=sr, band=band, min_duration_sec=0.08, max_duration_sec=0.45
-            )
-            is None
-        )
-        hit = _find_breath_in_window(
-            inh_buf, 0.0, sample_rate=sr, band=band, min_duration_sec=0.08, max_duration_sec=0.45
-        )
+        bounds = BreathSearchBounds(min_duration_sec=0.08, max_duration_sec=0.45)
+        assert _find_breath_in_window(sh_buf, 0.0, sample_rate=sr, band=band, bounds=bounds) is None
+        assert _find_breath_in_window(s_buf, 0.0, sample_rate=sr, band=band, bounds=bounds) is None
+        hit = _find_breath_in_window(inh_buf, 0.0, sample_rate=sr, band=band, bounds=bounds)
         assert hit is not None
 
 
