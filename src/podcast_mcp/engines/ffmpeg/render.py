@@ -257,7 +257,11 @@ class RenderMixin:
         requested_extent: RequestedExtent | None = None,
         clock_path: Path | None = None,
     ) -> Path:
-        """Compile prepared audio with grouped bounded inputs and continuous track FX."""
+        """Compile prepared audio with grouped bounded inputs and continuous track FX.
+
+        Track FX run once over the assembled audio, so stateful filters (compressor, gate,
+        de-esser, denoiser, loudnorm) do not reset at clip joins, which would audibly pump.
+        """
         if clock_path is None and any(
             isinstance(node, OffSpeakerAudio) for node in postorder(audio)
         ):

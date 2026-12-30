@@ -165,8 +165,7 @@ def apply_sound_actions(project: EpisodeProject, defaults: dict[str, Any]) -> St
 
     Runs on ``tighten.apply_non_speech``, not ``tighten.enabled``: filler, pause, repetition
     and restart proposals stay pending (or apply through the tighten steps when those are
-    on).  Cuts the speech guard would hold apply as the session ripple and the summary
-    counts them, so a pipeline run and Studio's Apply suggested actions agree.
+    on).  No non-speech kind suggests a cut, so this step only lowers or leaves.
     """
     return run_apply_sound_actions(
         project,
