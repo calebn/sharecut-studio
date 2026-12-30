@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import ssl
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.parse import urlencode, urlsplit
@@ -152,6 +153,7 @@ def test_background_viewer_checks_the_address_it_hands_out(monkeypatch, minimal_
     proc = MagicMock(pid=4242)
     proc.poll.return_value = None
     with (
+        patch("podcast_mcp.services.app.gui_launch._port_in_use", return_value=False),
         patch("podcast_mcp.services.app.gui_launch.popen", return_value=proc) as popen,
         patch("podcast_mcp.services.app.gui_launch.is_viewer_up", side_effect=[False, True]) as up,
     ):
@@ -181,6 +183,44 @@ def test_all_interfaces_certificate_names_the_network_address(tmp_path, network_
 
     assert OWN_ADDRESS in cert.hosts
     assert "127.0.0.1" in cert.hosts
+
+
+def _tls_handshake(cert, name: str) -> None:
+    """Handshake in memory, verifying the certificate for *name* as a client would."""
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(cert.certfile, cert.keyfile)
+    client = ssl.create_default_context(cafile=str(cert.certfile))
+    to_server, to_client = ssl.MemoryBIO(), ssl.MemoryBIO()
+    ends = [
+        client.wrap_bio(to_client, to_server, server_hostname=name),
+        server.wrap_bio(to_server, to_client, server_side=True),
+    ]
+    for _ in range(5):
+        for end in ends:
+            try:
+                end.do_handshake()
+            except ssl.SSLWantReadError:
+                pass
+    assert ends[0].version()
+
+
+@pytest.mark.parametrize("bind", ["0.0.0.0", "::"])
+def test_all_interfaces_certificate_still_verifies_for_the_bind_address(
+    tmp_path, network_interface, bind
+):
+    cert = ensure_local_tls_cert(bind, cert_dir=tmp_path / "tls")
+
+    _tls_handshake(cert, bind)
+
+
+@pytest.mark.parametrize(("bind", "named"), [("", "all interfaces"), ("0.0.0.0", "0.0.0.0")])
+def test_cli_gui_warning_names_what_it_binds(minimal_project, network_interface, bind, named):
+    with patch("podcast_mcp.gui.bind.run_gui_server"):
+        result = CliRunner().invoke(
+            app, ["gui", "--project", str(minimal_project), "--host", bind, "--no-open"]
+        )
+
+    assert f"binding to {named} enables {AUTHZ}=strict" in result.output
 
 
 @pytest.mark.parametrize("host", NETWORK_HOSTS)
