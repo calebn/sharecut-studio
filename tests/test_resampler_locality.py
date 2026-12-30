@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import os
 from pathlib import Path
 
@@ -261,3 +262,120 @@ def test_real_speech_restarts_exactly(source, rate):
         : SPEECH_SECONDS * source
     ]
     _check_locality(samples, source, rate)
+
+
+def test_resampler_locality_persists_to_disk_and_reloads_without_calibrating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_root = tmp_path / "cache"
+    monkeypatch.setenv("PODCAST_MCP_CACHE", str(cache_root))
+    monkeypatch.setattr(ungated_audio, "_LOCALITY_CACHE", {})
+
+    first = resampler_locality(SOURCE_RATE, 8000)
+    assert first is not None
+    cache_file = cache_root / "resampler_locality.json"
+    assert cache_file.is_file()
+
+    # Fresh process simulation: clear in-memory cache and forbid live calibration.
+    monkeypatch.setattr(ungated_audio, "_LOCALITY_CACHE", {})
+    monkeypatch.setattr(
+        ungated_audio,
+        "_calibrate_locality",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("should hit disk cache")),
+    )
+    second = resampler_locality(SOURCE_RATE, 8000)
+    assert second == first
+
+
+def test_resampler_locality_disk_cache_invalidates_corrupt_unwritable_and_patched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_root = tmp_path / "cache"
+    monkeypatch.setenv("PODCAST_MCP_CACHE", str(cache_root))
+    monkeypatch.setattr(ungated_audio, "_LOCALITY_CACHE", {})
+
+    # 1. Corrupt JSON falls back cleanly to live calibration and rewrites valid JSON.
+    cache_root.mkdir(parents=True, exist_ok=True)
+    cache_file = cache_root / "resampler_locality.json"
+    cache_file.write_text("{corrupt", encoding="utf-8")
+    expected = resampler_locality(SOURCE_RATE, 8000)
+    assert expected is not None
+    repaired = json.loads(cache_file.read_text(encoding="utf-8"))
+    assert repaired["version"] == ungated_audio._LOCALITY_DISK_VERSION
+
+    # 2. Different ffmpeg_build_id misses disk cache and recalibrates cleanly.
+    build = ungated_audio.ffmpeg_build_id()
+    monkeypatch.setattr(ungated_audio, "ffmpeg_build_id", lambda: (*build, "other-build"))
+    monkeypatch.setattr(ungated_audio, "_LOCALITY_CACHE", {})
+    calibrated: list[tuple[int, int]] = []
+    real_calibrate = ungated_audio._calibrate_locality
+
+    def spy_calibrate(from_rate: int, rate: int) -> tuple[int, int] | None:
+        calibrated.append((from_rate, rate))
+        return real_calibrate(from_rate, rate)
+
+    monkeypatch.setattr(ungated_audio, "_calibrate_locality", spy_calibrate)
+    assert resampler_locality(SOURCE_RATE, 8000) == expected
+    assert calibrated == [(SOURCE_RATE, 8000)]
+
+    # 3. Monkeypatched _resample_array skips disk cache read and write.
+    monkeypatch.setattr(ungated_audio, "_LOCALITY_CACHE", {})
+    real_resample = ungated_audio._resample_array
+    called_resample: list[int] = []
+
+    def patched_resample(samples: np.ndarray, from_rate: int, rate: int) -> np.ndarray:
+        called_resample.append(1)
+        return real_resample(samples, from_rate, rate)
+
+    monkeypatch.setattr(ungated_audio, "_resample_array", patched_resample)
+    before_bytes = cache_file.read_bytes()
+    assert resampler_locality(SOURCE_RATE, 8000) == expected
+    assert called_resample
+    assert cache_file.read_bytes() == before_bytes
+
+    # 4. Unwritable cache_dir blocker swallows OSError and still calibrates.
+    blocker = tmp_path / "blocker-file"
+    blocker.write_text("not a dir", encoding="utf-8")
+    monkeypatch.setenv("PODCAST_MCP_CACHE", str(blocker))
+    monkeypatch.setattr(ungated_audio, "_LOCALITY_CACHE", {})
+    assert resampler_locality(SOURCE_RATE, 8000) == expected
+
+
+def test_resampler_locality_disk_cache_round_trips_none_and_rejects_invalid_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_root = tmp_path / "cache"
+    monkeypatch.setenv("PODCAST_MCP_CACHE", str(cache_root))
+    fake_build = ("/fake/ffmpeg", "test", (1, 2))
+    monkeypatch.setattr(ungated_audio, "ffmpeg_build_id", lambda: fake_build)
+    monkeypatch.setattr(ungated_audio, "_LOCALITY_CACHE", {})
+
+    disk_key = ungated_audio._locality_disk_key(fake_build, SOURCE_RATE, 8000)
+    assert disk_key is not None
+    cache_root.mkdir(parents=True, exist_ok=True)
+    cache_file = cache_root / "resampler_locality.json"
+
+    # Explicit null round-trips as None without calibrating.
+    cache_file.write_text(
+        json.dumps({"version": ungated_audio._LOCALITY_DISK_VERSION, "entries": {disk_key: None}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        ungated_audio,
+        "_calibrate_locality",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("should read null from disk")),
+    )
+    assert resampler_locality(SOURCE_RATE, 8000) is None
+
+    # Invalid entries (bool, off-grid, over-ceiling) are rejected as misses.
+    for bad in ([True, 6], [5, 6], [99999, 6], "bad", [6]):
+        cache_file.write_text(
+            json.dumps(
+                {"version": ungated_audio._LOCALITY_DISK_VERSION, "entries": {disk_key: bad}}
+            ),
+            encoding="utf-8",
+        )
+        assert ungated_audio._read_locality_disk_cache(fake_build, SOURCE_RATE, 8000) == (
+            None,
+            False,
+        )

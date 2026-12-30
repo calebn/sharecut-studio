@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import math
 import wave
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from podcast_mcp.engines.level_profile import (
     recorded_file_profile,
     stem_profile_key,
 )
+from podcast_mcp.engines.mute_regions import IgnoredWordRegions
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.play_audit import (
     read_stem_hash,
@@ -26,15 +28,18 @@ from podcast_mcp.engines.play_audit import (
     stem_path,
     track_render_hash,
 )
-from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineClipSpan
+from podcast_mcp.engines.ungated_audio import held_mono_full
+from podcast_mcp.engines.windowed_raw_rms import wav_non_native_info, windowed_raw_track_cache
 from podcast_mcp.engines.windowed_rms import (
     TimelineWindow,
     WindowedTrackRmsCache,
     windowed_recording_rms_cache,
 )
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.hashing import short_digest
+from podcast_mcp.util.parallel import run_parallel, spare_core_workers
 from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.timebase import TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids, track_audio_path
@@ -155,10 +160,64 @@ def _stem_window(
         return None
 
 
+_MIN_RAW_WINDOW_PLAYED_FRACTION = 0.85
+
+
+def _resolve_span_paths(
+    project: EpisodeProject, track: Track, spans: Sequence[TimelineClipSpan]
+) -> list[Path]:
+    by_source: dict[str | None, Path] = {}
+    paths: list[Path] = []
+    for span in spans:
+        source_id = span.clip.source_id
+        path = by_source.get(source_id)
+        if path is None:
+            path = by_source[source_id] = resolve_clip_audio_path(project, track, span.clip)
+        paths.append(path)
+    return paths
+
+
+def _recording_duration_sec(path: Path) -> float | None:
+    held = held_mono_full(path, sample_rate=RMS_SAMPLE_RATE)
+    if held is not None:
+        return held.shape[0] / RMS_SAMPLE_RATE if held.shape[0] > 0 else None
+    info = wav_non_native_info(path, RMS_SAMPLE_RATE)
+    if info is None:
+        return None
+    in_rate, nframes = info
+    return nframes / in_rate
+
+
+def _spans_match_recording_profile(spans: Sequence[TimelineClipSpan], rec_dur: float) -> bool:
+    """True when ``spans`` play a single un-stretched recording densely enough for its profile."""
+    if rec_dur <= 0.0:
+        return False
+    ordered = sorted(spans, key=lambda span: float(span.timeline_start))
+    prev_end = 0.0
+    played_sec = 0.0
+    for span in ordered:
+        tl_start = float(span.timeline_start)
+        tl_end = float(span.timeline_end)
+        src_start = float(span.source_start)
+        src_end = float(span.source_end)
+        if span.clip.time_scale != 1.0 or tl_start < 0.0 or src_start < 0.0:
+            return False
+        if tl_start < prev_end - 1e-6:
+            return False
+        played_sec += max(0.0, src_end - src_start)
+        prev_end = max(prev_end, tl_end)
+    if prev_end <= 0.0:
+        return False
+    return (
+        played_sec >= _MIN_RAW_WINDOW_PLAYED_FRACTION * rec_dur
+        and played_sec >= _MIN_RAW_WINDOW_PLAYED_FRACTION * prev_end
+    )
+
+
 def _raw_recording_window(
     project: EpisodeProject, track_id: str, lo: float, hi: float, record_dir: Path
 ) -> WindowedTrackRmsCache | None:
-    """``[lo, hi]`` of an un-cut raw track whose recording profile is already held or recorded."""
+    """``[lo, hi]`` of a raw track whose recording profile is already held or recorded."""
     track = project.track_by_id(track_id)
     if track is None or track.timeline_empty:
         return None
@@ -166,34 +225,79 @@ def _raw_recording_window(
         spans = SessionTimeline(project).lane_clip_spans(track_id)
         if not spans:
             path = track_audio_path(project, track_id).resolve()
-            single_span_end: float | None = None
-        elif len(spans) == 1:
-            span = spans[0]
-            if (
-                float(span.timeline_start) != 0.0
-                or float(span.source_start) != 0.0
-                or float(span.timeline_end) != float(span.source_end)
-                or span.clip.time_scale != 1.0
-            ):
+            profile = recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir)
+            if profile is None:
                 return None
-            path = resolve_clip_audio_path(project, track, span.clip)
-            single_span_end = float(span.source_end)
-        else:
+            return windowed_raw_track_cache(
+                (), [path], TimelineWindow(lo, hi, {track_id: profile}), profile
+            )
+        paths = _resolve_span_paths(project, track, spans)
+        if len(set(paths)) != 1:
             return None
+        path = paths[0]
         profile = recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir)
         if profile is None:
             return None
-        window = _wav_window(path, lo, hi, profile)
-        if window is None:
+        rec_dur = _recording_duration_sec(path)
+        if rec_dur is None or not _spans_match_recording_profile(spans, rec_dur):
             return None
-        if (
-            single_span_end is not None
-            and round(single_span_end * RMS_SAMPLE_RATE) != window.total_size
-        ):
-            return None
-        return window
+        return windowed_raw_track_cache(
+            spans, paths, TimelineWindow(lo, hi, {track_id: profile}), profile
+        )
     except (OSError, EOFError, wave.Error, ValueError):
         return None
+
+
+def _known_chained_profiles(
+    project: EpisodeProject, chained: Sequence[str], record_dir: Path
+) -> dict[str, LevelProfile]:
+    """Already-recorded unprocessed profiles for chained tracks whose timeline matches one source."""
+    profiles: dict[str, LevelProfile] = {}
+    ignored_words = IgnoredWordRegions(project)
+    timeline = SessionTimeline(project)
+    for tid in chained:
+        track = project.track_by_id(tid)
+        if (
+            track is None
+            or track.timeline_empty
+            or project.volume_envelope_for(tid)
+            or track.gate_fill is not None
+            or (track.debleed is not None and not track.debleed_disabled)
+        ):
+            continue
+        try:
+            spans = timeline.lane_clip_spans(tid)
+            if not spans:
+                path = track_audio_path(project, tid).resolve()
+                source_id: str | None = None
+            else:
+                if any(
+                    span.clip.time_scale != 1.0
+                    or span.clip.gain_db != 0.0
+                    or span.clip.fade_in_ms != 0
+                    or span.clip.fade_out_ms != 0
+                    or span.clip.mute_regions
+                    or span.clip.bleed_restore is not None
+                    for span in spans
+                ):
+                    continue
+                paths = _resolve_span_paths(project, track, spans)
+                source_ids = {span.clip.source_id for span in spans}
+                if len(set(paths)) != 1 or len(source_ids) != 1:
+                    continue
+                path = paths[0]
+                rec_dur = _recording_duration_sec(path)
+                if rec_dur is None or not _spans_match_recording_profile(spans, rec_dur):
+                    continue
+                source_id = next(iter(source_ids))
+            if ignored_words.raw_for_source(tid, source_id):
+                continue
+            profile = recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir)
+            if profile is not None:
+                profiles[tid] = profile
+        except (OSError, EOFError, wave.Error, ValueError):
+            continue
+    return profiles
 
 
 class BatchBase:
@@ -387,16 +491,33 @@ class CarriedTimelineRms:
         tracks = sorted(dialogue_track_ids(project))
         chained = tuple(tid for tid in tracks if has_active_chain(project, tid))
         plain = {tid: ok for tid, ok in zip(tracks, fresh, strict=True) if tid not in chained}
-        if not plain:
+        if not plain and not chained:
             return None
         record_dir = project.artifacts_dir() / "level_profiles"
-        windows: dict[str, WindowedTrackRmsCache] = {}
-        for tid, is_fresh in plain.items():
-            window = (
+        chained_profiles = _known_chained_profiles(project, chained, record_dir) if chained else {}
+        if not plain and len(chained_profiles) != len(chained):
+            return None
+        plain_items = list(plain.items())
+
+        def load_plain(item: tuple[str, bool]) -> WindowedTrackRmsCache | None:
+            tid, is_fresh = item
+            return (
                 _stem_window(stem_path(project, tid), lo, hi, record_dir)
                 if is_fresh
                 else _raw_recording_window(project, tid, lo, hi, record_dir)
             )
+
+        plain_results = (
+            run_parallel(
+                plain_items,
+                load_plain,
+                max_workers=spare_core_workers(4, item_count=len(plain_items)),
+            )
+            if len(plain_items) > 1
+            else [load_plain(item) for item in plain_items]
+        )
+        windows: dict[str, WindowedTrackRmsCache] = {}
+        for (tid, _), window in zip(plain_items, plain_results, strict=True):
             if window is None:
                 return None
             windows[tid] = window
@@ -406,6 +527,7 @@ class CarriedTimelineRms:
                 project,
                 track_ids=chained,
                 unprocessed=True,
+                window=TimelineWindow(lo, hi, chained_profiles) if chained_profiles else None,
                 share_recording_reads=True,
                 defaults=defaults,
             ).caches

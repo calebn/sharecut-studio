@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import itertools
+import json
 import math
 import threading
 from collections import Counter
@@ -26,6 +27,7 @@ from podcast_mcp.util.batch_scope import scoped_by_file, scoped_by_file_if_held,
 from podcast_mcp.util.binaries import in_process_identity, resolve_ffmpeg_pair
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
+from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError, PcmDecodeError, array_chunks
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.tracks import track_audio_path
@@ -66,6 +68,10 @@ _LOCALITY_CEILING = 8192
 _LOCALITY_RESTART_AT = 12000
 _LOCALITY_CUT_AT = 60000
 _LOCALITY_BLOCK_EDGES = (12000, 30000, 60000, 84000)
+_LOCALITY_SEED = 1958
+_LOCALITY_DISK_VERSION = 1
+_LOCALITY_DISK_FILE = "resampler_locality.json"
+_LOCALITY_DISK_MAX_ENTRIES = 128
 _LOCALITY_CACHE: dict[tuple[object, ...], tuple[int, int] | None] = {}
 _LOCALITY_LOCK = threading.Lock()
 
@@ -161,6 +167,119 @@ def _blocks_match(
     )
 
 
+def _resampler_unpatched() -> bool:
+    return (
+        getattr(_resample_array, "__module__", "") == __name__
+        and getattr(FFmpegEngine.resample_streams, "__module__", "") == "podcast_mcp.engines.ffmpeg"
+    )
+
+
+def _locality_disk_key(build_id: tuple[object, ...], from_rate: int, rate: int) -> str | None:
+    signature = (
+        _LOCALITY_DISK_VERSION,
+        _LOCALITY_CEILING,
+        _LOCALITY_RESTART_AT,
+        _LOCALITY_CUT_AT,
+        _LOCALITY_BLOCK_EDGES,
+        _LOCALITY_SEED,
+    )
+    try:
+        return json.dumps([signature, build_id, from_rate, rate], separators=(",", ":"))
+    except TypeError:
+        return None
+
+
+def _valid_locality_entry(
+    value: object, from_rate: int, rate: int
+) -> tuple[tuple[int, int] | None, bool]:
+    if value is None:
+        return None, True
+    if not isinstance(value, list) or len(value) != 2:
+        return None, False
+    warm_up, guard = value
+    if type(warm_up) is not int or type(guard) is not int:
+        return None, False
+    inputs, _ = resampler_grid(from_rate, rate)
+    max_warm_up = min(_LOCALITY_CEILING, _LOCALITY_RESTART_AT) // inputs * inputs
+    max_guard = _LOCALITY_CEILING // inputs * inputs
+    if (
+        not (0 <= warm_up <= max_warm_up)
+        or not (0 <= guard <= max_guard)
+        or warm_up % inputs != 0
+        or guard % inputs != 0
+    ):
+        return None, False
+    return (warm_up, guard), True
+
+
+def _locality_cache_path() -> Path:
+    from podcast_mcp.config.defaults import cache_dir
+
+    return cache_dir() / _LOCALITY_DISK_FILE
+
+
+def _read_locality_disk_cache(
+    build_id: tuple[object, ...], from_rate: int, rate: int
+) -> tuple[tuple[int, int] | None, bool]:
+    disk_key = _locality_disk_key(build_id, from_rate, rate)
+    if disk_key is None:
+        return None, False
+    try:
+        path = _locality_cache_path()
+        if not path.is_file():
+            return None, False
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, False
+    if (
+        not isinstance(payload, dict)
+        or payload.get("version") != _LOCALITY_DISK_VERSION
+        or not isinstance(payload.get("entries"), dict)
+        or disk_key not in payload["entries"]
+    ):
+        return None, False
+    return _valid_locality_entry(payload["entries"][disk_key], from_rate, rate)
+
+
+def _write_locality_disk_cache(
+    build_id: tuple[object, ...],
+    from_rate: int,
+    rate: int,
+    value: tuple[int, int] | None,
+) -> None:
+    disk_key = _locality_disk_key(build_id, from_rate, rate)
+    if disk_key is None:
+        return
+    try:
+        from podcast_mcp.util.atomic_json import write_json_atomic
+
+        path = _locality_cache_path()
+        entries: dict[str, object] = {}
+        if path.is_file():
+            try:
+                existing = json.loads(path.read_text(encoding="utf-8"))
+                if (
+                    isinstance(existing, dict)
+                    and existing.get("version") == _LOCALITY_DISK_VERSION
+                    and isinstance(existing.get("entries"), dict)
+                ):
+                    entries = dict(existing["entries"])
+            except (OSError, ValueError):
+                entries = {}
+        entries.pop(disk_key, None)
+        entries[disk_key] = None if value is None else [value[0], value[1]]
+        while len(entries) > _LOCALITY_DISK_MAX_ENTRIES:
+            entries.pop(next(iter(entries)))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(
+            path,
+            {"version": _LOCALITY_DISK_VERSION, "entries": entries},
+            compact=True,
+        )
+    except (OSError, ValueError):
+        return
+
+
 def resampler_locality(from_rate: int, rate: int) -> tuple[int, int] | None:
     """Return ``(warm_up, guard)`` in input samples, or ``None`` if the resampler is not local.
 
@@ -170,31 +289,48 @@ def resampler_locality(from_rate: int, rate: int) -> tuple[int, int] | None:
     continuous run bit for bit. A period is ``resampler_grid(from_rate, rate)``: 6 input samples
     for 48 kHz into 8 kHz, 441 for 44.1 kHz; both widths are whole periods. The source rates in
     ``_LOCALITY_SOURCE_RATES`` into 8 and 16 kHz are calibrated. The result is measured on the
-    running ffmpeg build and cached per build. It is ``None`` when no width up to the ceiling
-    (8192 samples, rounded down to a whole period) works or when blocks stitched with the widths
-    found differ from the continuous run.
+    running ffmpeg build and cached per build (in memory and under ``cache_dir()``). It is ``None``
+    when no width up to the ceiling (8192 samples, rounded down to a whole period) works or when
+    blocks stitched with the widths found differ from the continuous run.
     """
     if from_rate not in _LOCALITY_SOURCE_RATES or rate not in _LOCALITY_RATES:
         return None
-    key = (*ffmpeg_build_id(), from_rate, rate)
+    build_id = ffmpeg_build_id()
+    key = (*build_id, from_rate, rate)
     with _LOCALITY_LOCK:
-        if key not in _LOCALITY_CACHE:
-            _LOCALITY_CACHE[key] = _calibrate_locality(from_rate, rate)
-        return _LOCALITY_CACHE[key]
+        if key in _LOCALITY_CACHE:
+            return _LOCALITY_CACHE[key]
+        unpatched = _resampler_unpatched()
+        if unpatched:
+            cached, hit = _read_locality_disk_cache(build_id, from_rate, rate)
+            if hit:
+                _LOCALITY_CACHE[key] = cached
+                return cached
+        measured = _calibrate_locality(from_rate, rate)
+        _LOCALITY_CACHE[key] = measured
+        if unpatched:
+            _write_locality_disk_cache(build_id, from_rate, rate, measured)
+        return measured
 
 
 def _calibrate_locality(from_rate: int, rate: int) -> tuple[int, int] | None:
     inputs, _ = resampler_grid(from_rate, rate)
-    rng = np.random.default_rng(1958)
+    rng = np.random.default_rng(_LOCALITY_SEED)
     # Two seconds, and long enough for the last block edge to be followed by a ceiling-wide guard.
     length = max(2 * from_rate, _LOCALITY_BLOCK_EDGES[-1] + _LOCALITY_CEILING)
     signal = (rng.standard_normal(length) * 0.1).astype(np.float32)
     reference = _resample_array(signal, from_rate, rate)
-    warm_up = _smallest_passing(
-        inputs, lambda width: _restart_matches(signal, reference, from_rate, rate, width)
-    )
-    guard = _smallest_passing(
-        inputs, lambda width: _truncation_matches(signal, reference, from_rate, rate, width)
+    warm_up, guard = run_parallel(
+        [
+            lambda: _smallest_passing(
+                inputs, lambda width: _restart_matches(signal, reference, from_rate, rate, width)
+            ),
+            lambda: _smallest_passing(
+                inputs, lambda width: _truncation_matches(signal, reference, from_rate, rate, width)
+            ),
+        ],
+        lambda search: search(),
+        max_workers=2,
     )
     if warm_up is None or guard is None:
         return None

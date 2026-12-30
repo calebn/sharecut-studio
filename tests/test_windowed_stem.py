@@ -762,3 +762,64 @@ def test_a_re_render_leaves_one_record_per_stem(tmp_path: Path) -> None:
 
     assert sorted(first) == sorted(second) == ["guest.json", "host.json"]
     assert all(first[name] != second[name] for name in first)
+
+
+@pytest.mark.parametrize("chained_tracks", [("host",), ("host", "guest")], ids=["mixed", "all"])
+def test_first_window_windows_chained_tracks_when_recorded_profiles_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chained_tracks: tuple[str, ...]
+) -> None:
+    from podcast_mcp.edits.audio_cache import record_track_level_profiles
+    from podcast_mcp.engines import track_evidence
+
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "0")
+    project = _one_cut(tmp_path / "win", chained=chained_tracks)
+    # Remove clip fades so the unprocessed timeline matches the raw recordings.
+    for clip in project.clips:
+        clip.fade_in_ms = 0
+        clip.fade_out_ms = 0
+    record_track_level_profiles(project)
+    whole_project = project.model_copy(deep=True)
+    _restart()
+    track_evidence._store().clear() if hasattr(track_evidence._store(), "clear") else None
+
+    windowed_tids: list[str] = []
+    real_build = track_evidence.build_window
+
+    def spy_build(plan: Any, *args: Any, **kwargs: Any) -> Any:
+        windowed_tids.append(plan.track_id)
+        return real_build(plan, *args, **kwargs)
+
+    monkeypatch.setattr(track_evidence, "build_window", spy_build)
+    monkeypatch.setattr(
+        track_evidence,
+        "_produce",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("unexpected whole evidence build")),
+    )
+    routes = _Routes(monkeypatch)
+
+    outcome_win = _approve(project, CutIntent.PROGRAMMATIC)
+    assert outcome_win == "applied"
+    assert routes.windowed == [True]
+    assert sorted(windowed_tids) == sorted(chained_tracks)
+
+    # Verify parity against whole build.
+    monkeypatch.undo()
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "0")
+    monkeypatch.setattr(cut_proof.CarriedTimelineRms, "_first_window", lambda *_a: None)
+    _restart()
+    outcome_whole = _approve(whole_project, CutIntent.PROGRAMMATIC)
+    assert outcome_whole == outcome_win
+    assert _written(project) == _written(whole_project)
+
+    # Chained tracks with fades or ignored words are excluded from _known_chained_profiles.
+    record_dir = project.artifacts_dir() / "level_profiles"
+    faded = _one_cut(tmp_path / "faded", chained=("host",))
+    record_track_level_profiles(faded)
+    assert "host" not in cut_proof._known_chained_profiles(faded, ("host",), record_dir)
+    for clip in faded.clips:
+        clip.fade_in_ms = 0
+        clip.fade_out_ms = 0
+    faded.transcripts[0].words[0].ignored = True
+    assert "host" not in cut_proof._known_chained_profiles(
+        faded, ("host",), faded.artifacts_dir() / "level_profiles"
+    )
