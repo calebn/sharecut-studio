@@ -193,10 +193,14 @@ def test_planted_keys_reach_no_event_that_carries_a_transcript(world, link):
         head = load_project(world.path).history.head_id()
         undone = world.host("UndoHistory", {"expected_head_id": head})
         assert undone.status_code == 200, undone.text
-        frames = _frames_until(
-            socket, lambda f: _is_document(f) and "project" in (f.get("snapshot") or {})
-        )
-    assert _rows(frames[-1]["snapshot"]["project"])
+        deltas: list[dict[str, Any]] = []
+
+        def both_applied(frame: dict[str, Any]) -> bool:
+            if _is_document(frame) and "delta" in (frame.get("snapshot") or {}):
+                deltas.append(frame)
+            return len(deltas) == 2
+
+        frames = _frames_until(socket, both_applied)
     served = json.dumps(frames)
     assert MARKER not in served and HIDDEN not in served
     ops = [
@@ -208,4 +212,17 @@ def test_planted_keys_reach_no_event_that_carries_a_transcript(world, link):
     assert ops
     for recording in (r for op in ops for r in op["recordings"]):
         assert "facts" not in recording
-        assert not any(fact for splice in recording["splices"] for fact in splice["insert"])
+    # The Undo brings words back; each is one the link's own read gives it.
+    own = _state(world, link, "detail")["patch"]["transcript"]["words"]["recordings"]
+    held = [fact for recording in own for fact in recording["facts"]]
+    returned = [
+        fact
+        for op in ops
+        for recording in op["recordings"]
+        for splice in recording["splices"]
+        for fact in splice["insert"]
+        if fact is not None
+    ]
+    # An editor keeps the words of a mute-cut, so only the others are given any back.
+    assert bool(returned) is (link != "live_editor")
+    assert all(fact in held for fact in returned)

@@ -146,6 +146,8 @@ class GuestDeltas:
     ``before`` and ``after`` are what the host's pages hold, ``before`` cut to the roots of
     ``after``. ``hidden`` are the edit ids guests do not see, before and after the command.
     ``envelope`` is the host delta's frame: sequences, tokens, file and projection.
+    ``words_return`` marks a history move that left every transcript's words as they were,
+    so a fact the diff adds is a word coming back.
     """
 
     path: str
@@ -153,6 +155,7 @@ class GuestDeltas:
     after: Sections
     hidden: tuple[frozenset[str], frozenset[str]]
     envelope: Mapping[str, Any]
+    words_return: bool = False
     _built: dict[GuestView, DocumentDeltaSnapshot | DocumentResyncSnapshot] = field(
         default_factory=dict, compare=False
     )
@@ -163,7 +166,8 @@ class GuestDeltas:
     def for_view(self, view: GuestView) -> DocumentDeltaSnapshot | DocumentResyncSnapshot:
         """The delta a *view* page applies, or a resync where only a reload is right.
 
-        It never carries a word's facts: a page gains no word this way.
+        It carries a word's facts only with ``words_return``, and then only facts that the
+        view's own load returns: both sides pass through that load's filter.
         """
         with _project_lock(self.path):
             built = self._built.get(view)
@@ -193,7 +197,7 @@ class GuestDeltas:
         kinds = {op["section"] for op in ops}
         if "utterances" in kinds and "words" not in kinds:
             return self.resync()
-        if _words_would_travel(ops) or oversized(ops):
+        if (not self.words_return and _words_would_travel(ops)) or oversized(ops):
             return self.resync()
         envelope = dict(self.envelope)
         delta = {

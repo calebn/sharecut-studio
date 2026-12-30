@@ -28,7 +28,9 @@ type Reads = {
 type Session = {
   start: Reads;
   /** `joined`: a page opens after this step, from `shell` when it is there. */
-  steps: (Reads & {
+  steps: (Omit<Reads, "full"> & {
+    /** Absent inside a long stack of one command: that state is not compared. */
+    full?: DocumentSnapshot;
     name: string;
     reply: DocumentSnapshot;
     joined?: boolean;
@@ -105,23 +107,32 @@ type Page = {
 };
 
 describe("a host page fed only by command replies", () => {
-  const pages = Object.entries(sessions).flatMap(([seed, { steps }]) =>
-    [-1, ...steps.flatMap((step, at) => (step.joined ? [at] : []))].flatMap(
-      (from): Page[] =>
-        from >= 0 && !steps[from]!.shell
-          ? [{ seed, from, reads: "answered" }]
-          : [
-              { seed, from, reads: "answered" },
-              { seed, from, reads: "never answered" },
-            ],
-    ),
-  );
+  const pages = Object.entries(sessions)
+    .flatMap(
+      ([seed, { steps }]) =>
+        [-1, ...steps.flatMap((step, at) => (step.joined ? [at] : []))].flatMap(
+          (from): Page[] =>
+            from >= 0 && !steps[from]!.shell
+              ? [{ seed, from, reads: "answered" }]
+              : [
+                  { seed, from, reads: "answered" },
+                  { seed, from, reads: "never answered" },
+                ],
+        ),
+      // A page that reloads needs the state of that moment, so only a page that
+      // never has to is replayed where some states were not recorded.
+    )
+    .filter(
+      ({ seed, reads }) =>
+        reads === "answered" ||
+        sessions[seed]!.steps.every((step) => step.full),
+    );
   it.each(pages)(
     "session $seed equals a fresh load, opened after step $from, its detail reads $reads",
     async ({ seed, from, reads }) => {
       const { start, steps } = sessions[seed]!;
-      const fresh = steps.map((step) => loaded(step.full));
-      let now: Reads = from < 0 ? start : steps[from]!;
+      const fresh = steps.map((step) => step.full && loaded(step.full));
+      let now = (from < 0 ? start : steps[from]!) as Reads;
       const read = vi.mocked(loadDocumentState).mockReset();
       read.mockImplementation(async (_path, phase) =>
         phase === "full" || reads === "answered"
@@ -130,7 +141,7 @@ describe("a host page fed only by command replies", () => {
       );
       open(`/tmp/${seed}.json`, now.shell ?? now.full);
       await settle();
-      let token = now.full.state_token;
+      let token = now.full!.state_token;
       let lagging: string[] = [];
       for (const [index, step] of steps.entries()) {
         if (index <= from) continue;
@@ -139,14 +150,15 @@ describe("a host page fed only by command replies", () => {
           | { base_token: string; projection: string }
           | undefined;
         const chained = !delta || delta.base_token === token;
-        token = step.reply.state_token ?? step.full.state_token;
-        now = step;
+        token = step.reply.state_token ?? step.full?.state_token;
+        if (step.full) now = step as Reads;
         applyDocumentSnapshot(structuredClone(step.reply));
         const reload = pendingDocumentRecovery(documentScope());
         if (reads === "answered")
           expect(reload === null, label).toBe(chained && !step.reply.resync);
         await reload;
         await settle();
+        if (!step.full) continue;
         const got = page();
         const hydration = (got.meta as { hydration: object }).hydration;
         const [mine, theirs]: [

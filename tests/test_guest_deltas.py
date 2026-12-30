@@ -25,10 +25,12 @@ from fastapi.testclient import TestClient
 
 from actors import HOST_AGENT, HOST_PERSON
 from aligned_share_world import MOODY, UNCLE, AlignedShareWorld, build_aligned_share_world
+from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.gui import mapper
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import load_project
+from podcast_mcp.models import EpisodeProject, load_project
+from podcast_mcp.models.editorial import RangeInterval, TimelineComment
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
@@ -37,7 +39,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     GuestView,
     capabilities_for_role,
 )
-from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync import DocumentSyncService, submit_system_mutation
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.guest_deltas import GuestDeltas, filtered_views
 from podcast_mcp.services.document_sync.page_views import page_views
@@ -58,6 +60,7 @@ HIDDEN = {
     PATH_LIKE: ("/srv/zyxpath/a.wav", "/srv/qqqpath/b.wav"),
 }
 NEVER_READ = (STRUCK, SUPPRESSED, PATH_LIKE)
+HOSTS_ONLY = "zyxhosts"
 
 
 def _mark(path: Path, variant: int, indices: tuple[int, ...]) -> None:
@@ -70,6 +73,16 @@ def _mark(path: Path, variant: int, indices: tuple[int, ...]) -> None:
             words[index].confidence = 0.11 if differs_in_facts else 0.93
             words[index].suspect_hallucination = differs_in_facts
         rebuild_combined(ws.project, defaults=ws.effective_config())
+        if not ws.project.comments:
+            note = TimelineComment(
+                id="hostsonly",
+                body=HOSTS_ONLY,
+                author="Host",
+                created_at="2026-01-01T00:00:00Z",
+                timeline_start=4.0,
+                visibility="hosts",
+            )
+            ws.project.comments.append(note)
         ws.save()
 
 
@@ -78,13 +91,14 @@ def _world(
 ) -> AlignedShareWorld:
     links = {role: capabilities_for_role(role, with_mcp=True) for role in ROLES}
     links["pinned"] = capabilities_for_role("viewer", with_mcp=True)
+    links["paused"] = capabilities_for_role("viewer", with_mcp=True)
 
     def before_publish(path: Path) -> None:
         _mark(path, 0, tuple(HIDDEN))
         _mark(path, variant, differing)
 
     world = build_aligned_share_world(
-        root, links, unpinned=set(ROLES), before_publish=before_publish
+        root, links, unpinned={*ROLES, "paused"}, before_publish=before_publish
     )
     for action, word in (("cut", UNCLE), ("mute", MOODY)):
         _host(world, "EditSelectedRange", {"action": action, "targets": [world.target(word)]})
@@ -106,6 +120,27 @@ def _ripple(world: AlignedShareWorld, word: int) -> None:
         "EditSelectedRange",
         {"action": "cut", "mode": "ripple", "targets": [world.target(word)]},
     )
+
+
+def _head(world: AlignedShareWorld) -> str:
+    return load_project(world.path).history.head_id()
+
+
+def _history(world: AlignedShareWorld, kind: str) -> None:
+    _host(world, kind, {"expected_head_id": _head(world)})
+
+
+def _go_back(world: AlignedShareWorld, entry_id: str) -> None:
+    payload = {"target": {"entry_id": entry_id}, "expected_head_id": _head(world)}
+    _host(world, "RestoreHistory", payload)
+
+
+def _ripple_over(world: AlignedShareWorld, first: int, last: int) -> None:
+    words = load_project(world.path).transcripts[0].words
+    span = RangeInterval(start=words[first].start, end=words[last].end)
+    target = build_range_target(load_project(world.path), [span], ["reference"])
+    payload = {"action": "cut", "mode": "ripple", "targets": [target.model_dump(mode="json")]}
+    _host(world, "EditSelectedRange", payload)
 
 
 def _state(world: AlignedShareWorld, link: str, phase: str) -> dict[str, Any]:
@@ -164,11 +199,12 @@ def _sent_strings(frame: Mapping[str, Any]) -> Iterator[str]:
             yield from _leaves(op["recordings"])
 
 
-def _commands(world: AlignedShareWorld) -> Iterator[None]:
+def _commands(world: AlignedShareWorld) -> Iterator[str]:
+    """One name per command applied; a history move's name starts with ``back:``."""
     _ripple(world, 10)
-    yield
+    yield "cut"
     _ripple(world, 13)
-    yield
+    yield "second cut"
     hidden = DocumentCommand(
         type="SuggestPendingEdit",
         payload={"track_id": "reference", "start": 35.38, "end": 35.53},
@@ -177,15 +213,36 @@ def _commands(world: AlignedShareWorld) -> Iterator[None]:
         client_seq=None,
     )
     DocumentSyncService.open(world.path).submit(hidden, actor=HOST_AGENT)
-    yield
+    yield "hidden edit"
     _host(
         world,
         "AddComment",
         {"body": "note", "author": "Host", "timeline_start": 3.0},
     )
-    yield
+    yield "comment"
     _ripple(world, 16)
-    yield
+    yield "third cut"
+    base = _head(world)
+    _ripple_over(world, STRUCK - 1, PATH_LIKE + 1)
+    yield "cut over hidden words"
+    over = _head(world)
+    _history(world, "UndoHistory")
+    yield "back: undo over hidden words"
+    _history(world, "RedoHistory")
+    yield "back: redo over hidden words"
+    _history(world, "UndoHistory")
+    yield "back: undo again"
+    _go_back(world, over)
+    yield "back: go back to the cut"
+    _go_back(world, base)
+    yield "back: go back before the cut"
+    _history(world, "UndoHistory")
+    yield "back: undo the go back"
+    mute = {"action": "mute", "targets": [world.target(12)]}
+    _host(world, "EditSelectedRange", mute)
+    yield "mute"
+    _history(world, "UndoHistory")
+    yield "back: undo mute"
 
 
 def test_the_hidden_words_are_there_to_leak(tmp_path: Path, tmp_workspace: Path) -> None:
@@ -201,23 +258,44 @@ def test_no_frame_or_reply_holds_what_the_links_own_read_does_not(
     tmp_path: Path, tmp_workspace: Path
 ) -> None:
     world = _world(tmp_path)
-    links = (*ROLES, "pinned")
+    links = (*ROLES, "pinned", "paused")
     applied: dict[str, int] = dict.fromkeys(ROLES, 0)
+    returned: dict[str, int] = dict.fromkeys(ROLES, 0)
+    _pause(world, "paused")
 
     with _sockets(world, links) as sockets:
         steps = _commands(world)
+        cut_over = False
         while True:
             before = {link: _state(world, link, "full") for link in links}
-            if next(steps, False) is False:
+            if (name := next(steps, None)) is None:
                 break
             after = {link: _state(world, link, "full") for link in links}
+            cut_over = cut_over or name == "cut over hidden words"
             for link, socket in sockets.items():
                 frame = _until(socket, "Applied")[-1]
                 snapshot = frame["snapshot"]
-                if link == "pinned":
+                if link in ("pinned", "paused"):
                     assert not {"delta", "patch", "project"} & snapshot.keys()
                 text = json.dumps(frame)
+                (held_edit,) = load_project(world.path).editorial.edit_decisions or [None]
+                assert HOSTS_ONLY not in text, (link, name)
+                assert held_edit is None or held_edit.id not in text, (link, name)
+                if link in ROLES and name.startswith("back:"):
+                    assert "delta" in snapshot, (link, name)
+                    own = _own_facts(world, link)
+                    for key, fact in _inserted_facts(frame):
+                        assert fact in own[key], (link, name, fact)
+                        never = [HIDDEN[i][0] for i in NEVER_READ]
+                        assert fact[0] not in never, (link, name, fact)
+                        returned[link] += 1
                 for index, (secret, _) in HIDDEN.items():
+                    # From the ripple over these words on, a link's own read holds the
+                    # path-like text in its row, and an editor's holds the struck word in
+                    # its cut-away words.
+                    read_in_row = index == PATH_LIKE or (link == "editor" and index == STRUCK)
+                    if cut_over and read_in_row and secret in json.dumps(after[link]):
+                        continue
                     if link != "editor" or index in NEVER_READ:
                         assert secret not in text, (link, secret)
                 if "delta" not in snapshot:
@@ -228,6 +306,7 @@ def test_no_frame_or_reply_holds_what_the_links_own_read_does_not(
                     assert any(sent in leaf for leaf in held), (link, sent)
 
     assert all(count >= 3 for count in applied.values()), applied
+    assert all(returned.values()), returned
 
     res = world.guest(
         "editor",
@@ -245,6 +324,7 @@ def test_no_frame_or_reply_holds_what_the_links_own_read_does_not(
 def _comparable(value: Any) -> str:
     seen: dict[str, str] = {}
     stamps = ("state_token", "base_token", "file", "file_before", "paused_at", "mtime_sec")
+    stamps += ("media_seals",)  # each copy of the episode has its own file stamps
 
     def name(match: re.Match[str]) -> str:
         return seen.setdefault(match.group(0), f"id{len(seen)}")
@@ -260,6 +340,30 @@ def _comparable(value: Any) -> str:
         return node
 
     return json.dumps(scrub(value))
+
+
+def _facts(recording: Mapping[str, Any]) -> Iterator[list[Any]]:
+    inserted = [f for splice in recording.get("splices", ()) for f in splice["insert"]]
+    yield from (fact for fact in [*recording.get("facts", ()), *inserted] if fact is not None)
+
+
+def _inserted_facts(frame: Mapping[str, Any]) -> Iterator[tuple[tuple[str, Any], list[Any]]]:
+    for op in frame["snapshot"]["delta"]["operations"]:
+        if op["type"] == "words":
+            for recording in op["recordings"]:
+                key = (recording["track_id"], recording["source_id"])
+                yield from ((key, fact) for fact in _facts(recording))
+
+
+def _own_facts(world: AlignedShareWorld, link: str) -> dict[tuple[str, Any], list[Any]]:
+    words = _state(world, link, "detail")["patch"]["transcript"]["words"]
+    return {(r["track_id"], r["source_id"]): r["facts"] for r in words["recordings"]}
+
+
+def _pause(world: AlignedShareWorld, link: str) -> None:
+    url = f"/api/shares/{world.tokens[link]}/pause"
+    res = world.client.post(url, json={"path": str(world.path), "paused": True})
+    assert res.status_code == 200, res.text
 
 
 def _run(world: AlignedShareWorld) -> dict[str, list[str]]:
@@ -279,17 +383,32 @@ def _run(world: AlignedShareWorld) -> dict[str, list[str]]:
     return out
 
 
+# Commands before the ripple over the hidden words: from there on a row holds the
+# path-like text, and an editor's cut-away words the struck one.
+BEFORE_CUT_AWAY = 5
+
+
 @pytest.mark.parametrize(
-    ("differing", "roles"), [(tuple(HIDDEN), ("viewer", "commenter")), (NEVER_READ, ROLES)]
+    ("differing", "roles", "compared"),
+    [
+        (tuple(HIDDEN), ("viewer", "commenter"), BEFORE_CUT_AWAY),
+        ((UNCLE, MOODY, STRUCK, SUPPRESSED), ("viewer", "commenter"), None),
+        (NEVER_READ, ROLES, BEFORE_CUT_AWAY),
+        ((SUPPRESSED,), ROLES, None),
+    ],
 )
 def test_words_a_view_may_not_read_change_nothing_it_is_sent(
-    differing: tuple[int, ...], roles: tuple[str, ...], tmp_path: Path, tmp_workspace: Path
+    differing: tuple[int, ...],
+    roles: tuple[str, ...],
+    compared: int | None,
+    tmp_path: Path,
+    tmp_workspace: Path,
 ) -> None:
     one = _run(_world(tmp_path / "one", differing=differing))
     other = _run(_world(tmp_path / "two", variant=1, differing=differing))
 
     for role in roles:
-        assert one[role] == other[role], role
+        assert one[role][:compared] == other[role][:compared], role
     assert any('"delta"' in frame for frame in one[roles[0]])
 
 
@@ -314,6 +433,118 @@ def test_without_the_unheard_list_a_guest_gets_no_words_and_no_delta(
     assert viewer["snapshot"]["resync"]
     assert "delta" in editor["snapshot"]
     assert "words" not in detail["patch"]["transcript"]
+
+
+def test_an_undo_without_the_unheard_list_gives_back_no_word(
+    tmp_path: Path, tmp_workspace: Path
+) -> None:
+    real = mapper.word_recordings
+
+    def unlisted(*args: Any, **kwargs: Any) -> Any:
+        words = dict(real(*args, **kwargs))
+        del words["unheard"]
+        return words
+
+    with patch.object(mapper, "word_recordings", unlisted):
+        world = _world(tmp_path)
+        _ripple(world, 10)
+        with _sockets(world, ("viewer", "commenter")) as sockets:
+            _history(world, "UndoHistory")
+            frames = {role: _until(s, "Applied")[-1] for role, s in sockets.items()}
+
+    for role, frame in frames.items():
+        assert frame["snapshot"] == {"server_seq": frame["server_seq"], "resync": True}, role
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload"),
+    [
+        (
+            "SetTranscriptWordSuppressed",
+            {"track_id": "reference", "word_index": 12, "suppressed": True},
+        ),
+        ("SuppressBleed", {"words": [{"track_id": "reference", "word_index": 12}]}),
+        (
+            "SetTranscriptWordsIgnored",
+            {
+                "track_id": "reference",
+                "start_word_index": 12,
+                "end_word_index": 12,
+                "ignored": True,
+            },
+        ),
+        (
+            "CorrectTranscriptPhrase",
+            {
+                "track_id": "reference",
+                "start_word_index": 12,
+                "end_word_index": 12,
+                "text": "nearly",
+            },
+        ),
+    ],
+    ids=["suppression", "de-bleed", "strike", "correction"],
+)
+def test_a_history_move_over_a_changed_word_is_no_delta(
+    kind: str, payload: dict[str, Any], tmp_path: Path, tmp_workspace: Path
+) -> None:
+    world = _world(tmp_path)
+    before = _head(world)
+    _host(world, kind, payload)
+    after = _head(world)
+
+    with _sockets(world, ROLES) as sockets:
+        for move in (
+            lambda: _history(world, "UndoHistory"),
+            lambda: _history(world, "RedoHistory"),
+            lambda: _go_back(world, before),
+            lambda: _go_back(world, after),
+        ):
+            move()
+            for role, socket in sockets.items():
+                snapshot = _until(socket, "Applied")[-1]["snapshot"]
+                assert "delta" not in snapshot, role
+
+
+def test_a_restored_cut_that_is_no_history_move_still_resyncs_a_guest(
+    tmp_path: Path, tmp_workspace: Path
+) -> None:
+    world = _world(tmp_path)
+    _ripple(world, 10)
+    record = load_project(world.path).editorial.edit_log[-1]
+
+    with _sockets(world, ROLES) as sockets:
+        _host(world, "RestoreAppliedEdit", {"ids": [record.id]})
+        frames = {role: _until(s, "Applied")[-1] for role, s in sockets.items()}
+
+    assert [role for role, frame in frames.items() if not frame["snapshot"].get("resync")] == []
+
+
+def test_a_system_write_that_returns_a_word_still_resyncs_a_guest(
+    tmp_path: Path, tmp_workspace: Path
+) -> None:
+    world = _world(tmp_path)
+    uncut = load_project(world.path)
+
+    def uncut_the_episode(project: EpisodeProject) -> None:
+        project.timeline = uncut.timeline
+        project.editorial = uncut.editorial
+        project.transcripts = uncut.transcripts
+
+    with _sockets(world, ROLES) as sockets:
+        _ripple(world, 10)
+        for socket in sockets.values():
+            _until(socket, "Applied")
+        submit_system_mutation(
+            ProjectWorkspace.open(world.path),
+            "uncut",
+            uncut_the_episode,
+            client_id="system:pipeline",
+            projection="full",
+        )
+        frames = {role: _until(s, "Applied")[-1] for role, s in sockets.items()}
+
+    assert [role for role, frame in frames.items() if not frame["snapshot"].get("resync")] == []
 
 
 @pytest.mark.parametrize(
@@ -350,16 +581,36 @@ def test_a_guest_who_selects_words_keeps_each_cuts_unsure_words_after_an_undo(
     staged = {"track_id": "host", "start_word_index": 6, "end_word_index": 7}
     _host(world, "StageWordsCut", {**staged, "review_required": True})
     _host(world, "AddChapter", {"time": 1.0, "title": "c"})
-    head = load_project(world.path).history.head_id()
+
+    def rows(role: str) -> list[dict[str, Any]]:
+        return _state(world, role, "full")["project"]["pending_edits"]
 
     with _sockets(world, ROLES) as sockets:
-        _host(world, "UndoHistory", {"expected_head_id": head})
-        frames = {role: _until(s, "Applied")[-1] for role, s in sockets.items()}
 
-    for role, frame in frames.items():
-        snapshot = frame["snapshot"]
-        (row,) = (snapshot.get("project") or snapshot["patch"])["pending_edits"]
-        (read,) = _state(world, role, "full")["project"]["pending_edits"]
+        def applied(kind: str) -> dict[str, list[dict[str, Any]]]:
+            _history(world, kind)
+            frames = {role: _until(s, "Applied")[-1] for role, s in sockets.items()}
+            return {
+                role: [
+                    op
+                    for op in frame["snapshot"]["delta"]["operations"]
+                    if op["section"] == "pending_edits"
+                ]
+                for role, frame in frames.items()
+            }
+
+        held = {role: rows(role) for role in ROLES}
+        # Undoing the chapter leaves each page its row, unsure words and all.
+        assert applied("UndoHistory") == {role: [] for role in ROLES}
+        for role in ROLES:
+            assert rows(role) == held[role], role
+        applied("UndoHistory")  # the staged cut leaves
+        redone = applied("RedoHistory")
+
+    for role in ROLES:
+        ((splice,),) = [op["splices"] for op in redone[role]]
+        (row,) = splice["insert"]
+        (read,) = rows(role)
         assert row.get("unsure_words") == read.get("unsure_words"), role
         assert ("unsure_words" in row) is (role != "viewer"), role
 
@@ -662,6 +913,14 @@ def _record(workspace: Path) -> dict[str, Any]:
     def reads(link: str) -> dict[str, Any]:
         return {phase: _state(world, link, phase) for phase in ("shell", "detail")}
 
+    def history(kind: str, **payload: Any) -> None:
+        host(kind, {**payload, "expected_head_id": load_project(path).history.head_id()})
+
+    def go_back() -> None:
+        # The last deep cut: undone by now, so its words leave the pages again.
+        history("RestoreHistory", target={"entry_id": deep})
+
+    deep = ""
     fix = {"track_id": "host", "start_word_index": 2, "end_word_index": 2, "text": "two words"}
     staged = {"track_id": "host", "start": 14.0, "end": 14.3}
     steps = (
@@ -677,12 +936,20 @@ def _record(workspace: Path) -> dict[str, Any]:
         ("cut while paused", lambda: ripple(8.0, 8.5)),
         ("resume", lambda: pause(False)),
         ("cut after resume", lambda: ripple(10.0, 10.5)),
+        ("undo", lambda: history("UndoHistory")),
+        ("redo", lambda: history("RedoHistory")),
+        ("undo again", lambda: history("UndoHistory")),
+        *((f"deep cut {n}", lambda n=n: ripple(0.3 + n * 0.8, 0.45 + n * 0.8)) for n in range(12)),
+        *((f"deep undo {n}", lambda: history("UndoHistory")) for n in range(12)),
+        ("go back", go_back),
     )
     boot = {link: reads(link) for link in LINKS}
     recorded: list[dict[str, Any]] = []
     with _sockets(world, LINKS) as sockets:
         for name, run in steps:
             run()
+            if name == "deep cut 11":
+                deep = load_project(path).history.head_id()
             step: dict[str, Any] = {"name": name, "frames": {}}
             for link, socket in sockets.items():
                 if name in ("pause", "resume") and link == "paused":
@@ -692,7 +959,9 @@ def _record(workspace: Path) -> dict[str, Any]:
                 else:
                     frames = [_until(socket, "Applied")[-1]]
                 step["frames"][link] = frames
-            step["reads"] = {link: reads(link) for link in LINKS}
+            # The stack is read at its two ends; every step still has to apply.
+            if not name.startswith("deep") or name.endswith(" 11"):
+                step["reads"] = {link: reads(link) for link in LINKS}
             recorded.append(step)
     return {"boot": boot, "steps": recorded}
 
@@ -717,7 +986,7 @@ def _recorded(root: Path) -> dict[str, Any]:
             bodies.append(text)
         return bodies.index(text)
 
-    for reads in (case["boot"], *(step["reads"] for step in case["steps"])):
+    for reads in (case["boot"], *(s["reads"] for s in case["steps"] if "reads" in s)):
         for link, found in reads.items():
             reads[link] = {phase: body_index(body) for phase, body in found.items()}
     return {**case, "bodies": [json.loads(text) for text in bodies]}
@@ -733,7 +1002,9 @@ def test_the_recorded_guest_session_stays_true(tmp_path: Path) -> None:
         }
         for step in case["steps"]
     }
-    for name in ("cut", "second cut", "cut after a fix"):
+    moves = [name for name in frames if "undo" in name or name in ("redo", "go back")]
+    assert len(moves) == 16
+    for name in ("cut", "second cut", "cut after a fix", *moves):
         assert all(frames[name][role] for role in ROLES), name
 
 
