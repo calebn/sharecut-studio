@@ -6,12 +6,10 @@ import type {
   ProjectView,
   TrackView,
 } from "../../../types/project";
-import { wordsForUtterance } from "../../../utils/transcript";
 import {
   buildScriptBase,
   type ScriptBase,
   type ScriptModel,
-  type ScriptWordRef,
   speakerColorIndex,
   withSuggestions,
   wordKey,
@@ -71,34 +69,40 @@ function hostBaseOf(
   const silent = new Set<number>();
   const cutAway = new Set<string>();
   for (const utterance of utterances) {
+    const words = utterance.words;
+    if (!words || words.length === 0) continue;
     const suppressedOnly = Boolean(utterance.suppressed_only);
-    for (const word of wordsForUtterance(utterance)) {
+    let prefix: string | null = null;
+    for (const word of words) {
       if (word.word_index == null) continue;
       if (word.mappable !== false && !suppressedOnly) continue;
-      const ref: ScriptWordRef = {
+      if (word.mappable === false) {
+        prefix ??= `${utterance.track_id}:${utterance.source_id ?? ""}:`;
+        cutAway.add(`${prefix}${word.word_index}`);
+      }
+      if (!suppressedOnly) continue;
+      const index = base.indexOf({
         trackId: utterance.track_id,
         sourceId: utterance.source_id ?? null,
         wordIndex: word.word_index,
-      };
-      if (word.mappable === false) cutAway.add(wordKey(ref));
-      if (!suppressedOnly) continue;
-      const index = base.indexOf(ref);
+      });
       if (index !== undefined) silent.add(index);
     }
   }
-  const texts: string[] = [];
+  const texts = new Array<string>(base.refs.length);
   const unsure: number[] = [];
+  const hasCutAway = cutAway.size > 0;
   for (const turn of base.turns) {
     for (const word of turn.words) {
       texts[word.index] = word.text;
-      const ref = base.refs[word.index];
-      if (
-        word.lowConfidence &&
-        !silent.has(word.index) &&
-        ref?.wordIndex != null &&
-        !cutAway.has(wordKey(ref))
-      ) {
-        unsure.push(word.index);
+      if (word.lowConfidence && !silent.has(word.index)) {
+        const ref = base.refs[word.index];
+        if (
+          ref?.wordIndex != null &&
+          (!hasCutAway || !cutAway.has(wordKey(ref)))
+        ) {
+          unsure.push(word.index);
+        }
       }
     }
   }

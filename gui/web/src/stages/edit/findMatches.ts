@@ -54,7 +54,161 @@ type FoundWord = {
 };
 type Found = readonly FoundWord[];
 type FindGroups = ReadonlyMap<string, Found>;
+type TurnEntry = {
+  index: number;
+  owner: string;
+  canonical: string | null;
+  key: string | null;
+  letters: string;
+};
+type TurnMeta = {
+  minIndex: number;
+  maxIndex: number;
+  strictlyIncreasing: boolean;
+  sequential: boolean;
+};
+type TurnSpan = {
+  turn: ScriptTurn;
+  min: number;
+  max: number;
+  sequential: boolean;
+};
+type WordLookup =
+  | { kind: "turns"; spans: readonly TurnSpan[] }
+  | { kind: "map"; map: ReadonlyMap<number, ScriptWord> };
+
 const indexes = new WeakMap<readonly ScriptTurn[], Map<boolean, FindGroups>>();
+const insensitiveTurns = new WeakMap<ScriptTurn, readonly TurnEntry[]>();
+const sensitiveTurns = new WeakMap<ScriptTurn, readonly TurnEntry[]>();
+const turnMetas = new WeakMap<ScriptTurn, TurnMeta>();
+const wordLookups = new WeakMap<readonly ScriptTurn[], WordLookup>();
+
+function turnEntriesOf(
+  turn: ScriptTurn,
+  caseSensitive: boolean,
+): readonly TurnEntry[] {
+  const cache = caseSensitive ? sensitiveTurns : insensitiveTurns;
+  const existing = cache.get(turn);
+  if (existing) return existing;
+  const entries: TurnEntry[] = [];
+  for (const word of turn.words) {
+    if (word.mark?.kind === "cut") continue;
+    const key = isMuted(word) ? null : matchKey(word.text, caseSensitive);
+    entries.push({
+      index: word.index,
+      owner: transcriptOf(word),
+      canonical: canonicalWordKey(word.key),
+      key,
+      letters: key === null ? "" : lettersOnly(key),
+    });
+  }
+  cache.set(turn, entries);
+  return entries;
+}
+
+function turnMetaOf(turn: ScriptTurn): TurnMeta {
+  const cached = turnMetas.get(turn);
+  if (cached) return cached;
+  const { words } = turn;
+  let meta: TurnMeta;
+  if (words.length === 0) {
+    meta = {
+      minIndex: 0,
+      maxIndex: -1,
+      strictlyIncreasing: true,
+      sequential: true,
+    };
+  } else {
+    const first = words[0]!.index;
+    let prev = first;
+    let strictlyIncreasing = true;
+    let sequential = true;
+    for (let i = 1; i < words.length; i++) {
+      const idx = words[i]!.index;
+      if (!(idx > prev)) {
+        strictlyIncreasing = false;
+        sequential = false;
+        break;
+      }
+      if (idx !== first + i) sequential = false;
+      prev = idx;
+    }
+    meta = {
+      minIndex: first,
+      maxIndex: words[words.length - 1]!.index,
+      strictlyIncreasing,
+      sequential,
+    };
+  }
+  turnMetas.set(turn, meta);
+  return meta;
+}
+
+function wordLookupOf(turns: readonly ScriptTurn[]): WordLookup {
+  const cached = wordLookups.get(turns);
+  if (cached) return cached;
+  const spans: TurnSpan[] = [];
+  let prevMax = Number.NEGATIVE_INFINITY;
+  let monotonic = true;
+  for (const turn of turns) {
+    if (turn.words.length === 0) continue;
+    const meta = turnMetaOf(turn);
+    if (!meta.strictlyIncreasing || !(meta.minIndex > prevMax)) {
+      monotonic = false;
+      break;
+    }
+    prevMax = meta.maxIndex;
+    spans.push({
+      turn,
+      min: meta.minIndex,
+      max: meta.maxIndex,
+      sequential: meta.sequential,
+    });
+  }
+  if (monotonic) {
+    const lookup: WordLookup = { kind: "turns", spans };
+    wordLookups.set(turns, lookup);
+    return lookup;
+  }
+  const map = new Map<number, ScriptWord>();
+  for (const turn of turns) {
+    for (const word of turn.words) map.set(word.index, word);
+  }
+  const lookup: WordLookup = { kind: "map", map };
+  wordLookups.set(turns, lookup);
+  return lookup;
+}
+
+function findWordInLookup(
+  lookup: WordLookup,
+  index: number,
+): ScriptWord | undefined {
+  if (lookup.kind === "map") return lookup.map.get(index);
+  const { spans } = lookup;
+  let lo = 0;
+  let hi = spans.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const span = spans[mid]!;
+    if (index < span.min) hi = mid - 1;
+    else if (index > span.max) lo = mid + 1;
+    else if (span.sequential) return span.turn.words[index - span.min];
+    else {
+      const { words } = span.turn;
+      let wLo = 0;
+      let wHi = words.length - 1;
+      while (wLo <= wHi) {
+        const wMid = (wLo + wHi) >> 1;
+        const word = words[wMid]!;
+        if (word.index < index) wLo = wMid + 1;
+        else if (word.index > index) wHi = wMid - 1;
+        else return word;
+      }
+      return undefined;
+    }
+  }
+  return undefined;
+}
 
 /** Every findable word's comparison key, by transcript. Built once per turns array and case mode. */
 function findIndexOf(
@@ -67,18 +221,19 @@ function findIndexOf(
   if (known) return known;
   const byTranscript = new Map<string, FoundWord[]>();
   const seenKeys = new Set<string>();
-  for (const word of turns.flatMap((turn) => turn.words)) {
-    if (word.mark?.kind === "cut") continue;
-    const canonical = canonicalWordKey(word.key);
-    if (canonical !== null) {
-      if (seenKeys.has(canonical)) continue;
-      seenKeys.add(canonical);
+  for (const turn of turns) {
+    for (const entry of turnEntriesOf(turn, caseSensitive)) {
+      if (entry.canonical !== null) {
+        if (seenKeys.has(entry.canonical)) continue;
+        seenKeys.add(entry.canonical);
+      }
+      let group = byTranscript.get(entry.owner);
+      if (!group) {
+        group = [];
+        byTranscript.set(entry.owner, group);
+      }
+      group.push(entry);
     }
-    const owner = transcriptOf(word);
-    const key = isMuted(word) ? null : matchKey(word.text, caseSensitive);
-    const group = byTranscript.get(owner) ?? [];
-    group.push({ index: word.index, key, letters: lettersOnly(key ?? "") });
-    byTranscript.set(owner, group);
   }
   modes.set(caseSensitive, byTranscript);
   return byTranscript;
@@ -189,21 +344,21 @@ export function replacementChanges(
   hits: readonly FindHit[],
   replacement: string,
 ): FindHit[] {
-  if (!replacementOk(replacement)) return [];
+  if (hits.length === 0 || !replacementOk(replacement)) return [];
   const next = replacement.split(/\s+/).filter((token) => token !== "");
-  const words = new Map<number, ScriptWord>();
-  for (const turn of turns) {
-    for (const word of turn.words) words.set(word.index, word);
-  }
+  const nextEdges = next.map((token) => edges(token));
+  const lookup = wordLookupOf(turns);
   return hits.filter((hit) => {
-    const old = hit.indices.map((index) => words.get(index)?.text ?? "");
+    const old = hit.indices.map(
+      (index) => findWordInLookup(lookup, index)?.text ?? "",
+    );
     const parts = old.map(edges);
     const firstBefore = parts[0]?.[0] ?? "";
     const lastAfter = parts.at(-1)?.[2] ?? "";
     const made =
       old.length === next.length
         ? next.map((token, at) => {
-            const [before, , after] = edges(token);
+            const [before, , after] = nextEdges[at]!;
             const part = parts[at];
             return (
               (before ? "" : (part?.[0] ?? "")) +
@@ -212,7 +367,7 @@ export function replacementChanges(
             );
           })
         : next.map((token, at) => {
-            const [before, , after] = edges(token);
+            const [before, , after] = nextEdges[at]!;
             return (
               (at === 0 && !before ? firstBefore : "") +
               token +

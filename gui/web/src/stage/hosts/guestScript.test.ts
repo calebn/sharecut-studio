@@ -5,6 +5,7 @@ import type {
   CombinedUtterance,
   TranscriptWordView,
 } from "../../types/project";
+import { isWordActive } from "../../utils/transcript";
 import { wordsTargetOf } from "../edit/script/scriptModel";
 import {
   guestScriptModelOf,
@@ -496,5 +497,104 @@ describe("guestScriptModelOf", () => {
       kind: "time",
       spans: [{ start: 1, end: 3.5 }],
     });
+  });
+});
+
+describe("playingWordsAt and lastStartedWordAt linear-scan parity", () => {
+  const linearPlayingWordsAt = (
+    words: readonly TranscriptWordView[],
+    seconds: number,
+  ): number[] => {
+    const playing: number[] = [];
+    words.forEach((w, index) => {
+      if (isWordActive(w, seconds)) playing.push(index);
+    });
+    return playing;
+  };
+
+  const linearLastStartedWordAt = (
+    wordStarts: readonly (number | null)[],
+    seconds: number,
+  ): number | undefined => {
+    let best: number | undefined;
+    wordStarts.forEach((start, index) => {
+      if (start === null || start > seconds) return;
+      if (best === undefined || start >= (wordStarts[best] ?? 0)) best = index;
+    });
+    return best;
+  };
+
+  it("playingWordsAt matches linear scan across overlapping, unsorted, zero-length, unmapped, and NaN cases", () => {
+    const mixed: TranscriptWordView[] = [
+      { ...word("long", 10), timeline_end: 15 },
+      { ...word("unmapped", 12), mappable: false },
+      { ...word("instant", 12), timeline_end: 12 },
+      { ...word("nullEnd", 12), timeline_end: null },
+      { ...word("inverted", 12), timeline_end: 11.5 },
+      { ...word("laterFirst", 14), timeline_end: 14.5 },
+      { ...word("earlierLater", 11), timeline_end: 13.2 },
+      { ...word("missingStart", null), timeline_end: null },
+      { ...word("nanStart", Number.NaN), timeline_end: 12 },
+      { ...word("nanEnd", 12), timeline_end: Number.NaN },
+    ];
+    const probes = [
+      -1,
+      9.99,
+      10,
+      11,
+      11.95,
+      11.950001,
+      12,
+      12.049999,
+      12.05,
+      13.2,
+      14,
+      14.5,
+      15,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      Number.NaN,
+    ];
+    for (const t of probes) {
+      expect(playingWordsAt(mixed, t), `t=${t}`).toEqual(
+        linearPlayingWordsAt(mixed, t),
+      );
+    }
+    expect(playingWordsAt([], 5)).toEqual([]);
+  });
+
+  it("lastStartedWordAt matches linear scan across unsorted, ties, nulls, and non-finite values", () => {
+    const cases: readonly (readonly (number | null)[])[] = [
+      [],
+      [null, null],
+      [1, 3, 5, 5, 7],
+      [10, 14, 12, 12, 8],
+      [null, 4, null, 4, 2, null],
+      [1, Number.NaN, 3],
+    ];
+    const probes = [
+      Number.NEGATIVE_INFINITY,
+      0,
+      1,
+      2,
+      3.999,
+      4,
+      5,
+      8,
+      10,
+      12,
+      13,
+      14,
+      99,
+      Number.POSITIVE_INFINITY,
+      Number.NaN,
+    ];
+    for (const arr of cases) {
+      for (const t of probes) {
+        expect(lastStartedWordAt(arr, t), `t=${t}`).toBe(
+          linearLastStartedWordAt(arr, t),
+        );
+      }
+    }
   });
 });

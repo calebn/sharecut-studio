@@ -97,8 +97,8 @@ export function useProxyTransport(): boolean {
     auditionMode,
     sourcePreview,
     playbackRate,
-    playheadSec,
     playheadSeekRevision,
+    pausedPlayheadSec,
     setPlayheadSec,
     playUntilSec,
     viewerMute,
@@ -111,7 +111,8 @@ export function useProxyTransport(): boolean {
     auditionMode: s.auditionMode,
     sourcePreview: s.sourcePreview,
     playbackRate: s.playbackRate,
-    playheadSec: s.playheadSec,
+    // Keep s.playheadSec reactive only while paused so 60fps playback ticks do not re-render.
+    pausedPlayheadSec: s.isPlaying ? null : s.playheadSec,
     playheadSeekRevision: s.playheadSeekRevision,
     setPlayheadSec: s.setPlayheadSec,
     playUntilSec: s.playUntilSec,
@@ -128,7 +129,7 @@ export function useProxyTransport(): boolean {
     [project],
   );
   const keyOf = isGuest ? proxyArtifactKey : proxyBasisKey;
-  const basisKey = basis ? keyOf(basis) : "";
+  const basisKey = useMemo(() => (basis ? keyOf(basis) : ""), [basis, keyOf]);
   const maskKey = useMemo(
     () => guestAudioKey(isGuest, project),
     [isGuest, project],
@@ -166,10 +167,6 @@ export function useProxyTransport(): boolean {
   const appliedSeekRevision = useRef(playheadSeekRevision);
   const deferredSeekRevision = useRef<number | null>(null);
   const layoutProjectRef = useRef(project);
-  const playheadSecRef = useRef(playheadSec);
-  useEffect(() => {
-    playheadSecRef.current = playheadSec;
-  }, [playheadSec]);
   // A frozen review plays the published MP3 through the audio element (#3605): the live
   // stem proxies would play the live edit, and the server refuses their manifest.
   const frozenReview = isFrozenReviewKey(projectPath);
@@ -690,7 +687,7 @@ export function useProxyTransport(): boolean {
     }
     let cancelled = false;
     if (isPlaying) {
-      engine.play(playheadSecRef.current);
+      engine.play(useDawStore.getState().playheadSec);
       const tick = () => {
         const state = useDawStore.getState();
         if (cancelled || !state.isPlaying || state.sourcePreview) return;
@@ -732,11 +729,11 @@ export function useProxyTransport(): boolean {
       return;
     }
     if (!isPlaying || appliedSeekRevision.current !== playheadSeekRevision) {
-      engine.seek(playheadSec);
+      engine.seek(useDawStore.getState().playheadSec);
       appliedSeekRevision.current = playheadSeekRevision;
     }
   }, [
-    playheadSec,
+    pausedPlayheadSec,
     playheadSeekRevision,
     active,
     isPlaying,

@@ -6,7 +6,11 @@ import type {
   TranscriptWordView,
 } from "../../types/project";
 import { formatTimeShort } from "../../utils/time";
-import { isWordActive, wordSeekSec } from "../../utils/transcript";
+import {
+  INSTANT_WORD_SEC,
+  isWordActive,
+  wordSeekSec,
+} from "../../utils/transcript";
 import type { ScriptModel, ScriptWordRef } from "../edit/script/scriptModel";
 import { wordKey } from "../edit/script/scriptModel";
 
@@ -199,14 +203,89 @@ export function touchesHeld(
   return false;
 }
 
+type ActiveWordEntry = {
+  index: number;
+  start: number;
+  end: number;
+  word: TranscriptWordView;
+};
+
+type ActiveWordIndex = {
+  entries: ActiveWordEntry[];
+  reach: number[];
+};
+
+const activeWordIndexes = new WeakMap<
+  readonly TranscriptWordView[],
+  ActiveWordIndex
+>();
+
+function activeWordIndexOf(
+  words: readonly TranscriptWordView[],
+): ActiveWordIndex {
+  const cached = activeWordIndexes.get(words);
+  if (cached) return cached;
+  const entries: ActiveWordEntry[] = [];
+  let sorted = true;
+  for (let index = 0; index < words.length; index++) {
+    const word = words[index]!;
+    if (word.mappable === false || word.timeline_start == null) continue;
+    const rawStart = word.timeline_start;
+    const rawEnd = word.timeline_end ?? rawStart;
+    if (Number.isNaN(rawStart) || Number.isNaN(rawEnd)) continue;
+    // Pad zero-length word bounds slightly so floating-point subtraction cannot skip
+    // a boundary word; isWordActive verifies the exact threshold on candidates.
+    const start =
+      rawEnd <= rawStart ? rawStart - INSTANT_WORD_SEC - 1e-9 : rawStart;
+    const end =
+      rawEnd <= rawStart ? rawStart + INSTANT_WORD_SEC + 1e-9 : rawEnd;
+    const prev = entries[entries.length - 1];
+    if (
+      sorted &&
+      prev !== undefined &&
+      !(prev.start < start || (prev.start === start && prev.index <= index))
+    ) {
+      sorted = false;
+    }
+    entries.push({ index, start, end, word });
+  }
+  if (!sorted) {
+    entries.sort((a, b) => a.start - b.start || a.index - b.index);
+  }
+  const reach = new Array<number>(entries.length);
+  let latest = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < entries.length; i++) {
+    latest = Math.max(latest, entries[i]!.end);
+    reach[i] = latest;
+  }
+  const built = { entries, reach };
+  activeWordIndexes.set(words, built);
+  return built;
+}
+
 export function playingWordsAt(
   words: readonly TranscriptWordView[],
   seconds: number,
 ): number[] {
+  if (Number.isNaN(seconds) || words.length === 0) return [];
+  const { entries, reach } = activeWordIndexOf(words);
+  let lo = 0;
+  let hi = entries.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (entries[mid]!.start <= seconds) lo = mid + 1;
+    else hi = mid;
+  }
   const playing: number[] = [];
-  words.forEach((word, index) => {
-    if (isWordActive(word, seconds)) playing.push(index);
-  });
+  for (
+    let at = lo - 1;
+    at >= 0 && (reach[at] ?? Number.NEGATIVE_INFINITY) > seconds;
+    at--
+  ) {
+    const entry = entries[at]!;
+    if (isWordActive(entry.word, seconds)) playing.push(entry.index);
+  }
+  playing.sort((a, b) => a - b);
   return playing;
 }
 
