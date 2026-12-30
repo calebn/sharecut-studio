@@ -162,7 +162,7 @@ For end-to-end encrypted live media (every media server room, and browser-to-bro
 
 **What is left of a guest's video.** A guest's page also tells the room how much camera video of a take is still to send (`VideoReport`, bytes, or unknown while recording or not yet read). A page that can't see device storage speaks only of takes it recorded itself, so a guest who reloads such a page with video unsent has lost it and the room goes on saying it is left. A page from before this command says nothing.
 
-Caps: `join` (be recorded), `monitor` (hear the room), `comment` (live comments, same create path as review comments [Live comments](#live-comments)), and opt-in `video`. Later: `control`, `talk` (producer push-to-talk). Guest = `join monitor comment`; producer = `monitor comment`; host = all. Capture and upload authorize from the token's caps, never from client flags. Producers advertise `build.upload: false`.
+Caps: `join` (be recorded), `monitor` (hear the room), `comment` (live comments, same create path as review comments; see [Live comments](#live-comments)), and opt-in `video`. Later: `control`, `talk` (producer push-to-talk). Guest = `join monitor comment`; producer = `monitor comment`; host = all. Capture and upload authorize from the token's caps, never from client flags. Producers advertise `build.upload: false`.
 
 **End room** lives in the Record stage header. It stops a running take after the host confirms, waits until every recording owed for the take has landed and no live comment is pending, then revokes the links with the same restorable revoke as Invite ([share-tokens.md § Restorable revoke](share-tokens.md#restorable-revoke)): the links die at once, the end-of-session work waits 10 s, and Undo brings the same links back unless another room went live (409 `record_room_conflict`). If the room can't be read the room stays open. The Invite sheet ends only an earlier room, without checking guests or unsaved takes. The server does not enforce this gate, so CLI and MCP revoke are unchanged.
 
@@ -882,8 +882,8 @@ enforced-by:
 - tests/test_record_live_comments.py::test_everyone_with_access_sees_a_host_note
 -->
 
-Anyone who can open the room or a share link sees every comment. No comment is private. This replaces
-the #2419 default.
+Everyone who has joined the room sees every live comment, and every share link sees every comment on
+the timeline. No comment is private. This replaces the #2419 default.
 
 ## Join sheet, consent, room
 

@@ -247,7 +247,7 @@ class RecordLiveCommentStore:
             ).fetchall()
         return _room_comment_rows([dict(row) for row in rows])
 
-    def list_unlanded(self, session_id: str) -> list[dict[str, Any]]:
+    def list_unlanded(self, session_id: str) -> list[LiveCommentRow]:
         with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(
                 """
@@ -259,7 +259,7 @@ class RecordLiveCommentStore:
                 """,
                 (session_id,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [cast(LiveCommentRow, dict(row)) for row in rows]
 
     def ids_for_take(self, session_id: str, take_index: int) -> list[str]:
         with store_access(self._workspace_ref, self._lock):

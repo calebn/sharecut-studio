@@ -60,6 +60,7 @@ from podcast_mcp.services.record.landing_spans import (
     detect_partial_conflict,
 )
 from podcast_mcp.services.record.landing_staging import LandingStaging
+from podcast_mcp.services.record.live_comments_results import LiveCommentRow
 from podcast_mcp.services.record.names import display_labels
 from podcast_mcp.services.record.recovery_results import (
     CONFLICT_PARTIAL_ALREADY_PLACED,
@@ -424,7 +425,7 @@ class LandingCopy(LandingMarks, LandingStaging):
         *,
         participant_id: str | None,
         take_index: int | None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[LiveCommentRow]:
         pending_comments = (
             []
             if (participant_id is not None or take_index is not None)
