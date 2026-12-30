@@ -24,6 +24,11 @@ services:
       PODCAST_RELAY_MASTER_KEY: ${PODCAST_RELAY_MASTER_KEY:-}
       PODCAST_RELAY_DENY_FILE: ${PODCAST_RELAY_DENY_FILE:-/var/lib/sharecut-relay/deny.txt}
       PODCAST_RELAY_USAGE_DB: ${PODCAST_RELAY_USAGE_DB:-/var/lib/sharecut-relay/usage.sqlite3}
+      # Which enrolled and host-token hosts are accepted; blank keeps the relay's defaults.
+      PODCAST_RELAY_MIN_BUILD: ${PODCAST_RELAY_MIN_BUILD:-}
+      PODCAST_RELAY_EPOCH: ${PODCAST_RELAY_EPOCH:-}
+      PODCAST_RELAY_LEGACY_TIER: ${PODCAST_RELAY_LEGACY_TIER:-}
+      PODCAST_RELAY_PUBLIC_KEYS: ${PODCAST_RELAY_PUBLIC_KEYS:-}
       PODCAST_RELAY_PORT: "8081"
       PODCAST_RELAY_FORWARDED_ALLOW_IPS: "*"
       PODCAST_REPORT_STORE: /var/lib/sharecut-reports
