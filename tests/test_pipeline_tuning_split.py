@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from podcast_mcp.effects.presets import resolve_presets
 from podcast_mcp.services.pipeline import config as pc
 from podcast_mcp.services.pipeline import tuning
 
@@ -77,5 +78,5 @@ def test_suggest_pipeline_tuning_combines_health_bleed_clipping_and_gate(
     assert result["patches"]["transcribe"]["vad"]["enabled"] is True
     assert "noise_reduction" in result["patches"]["effects"]
     gate_thr = result["patches"]["effects"]["gate"][0]["params"]["threshold_db"]
-    preset_thr = pc.resolve_presets(base)["gate"][0]["params"]["threshold_db"]
+    preset_thr = resolve_presets(base)["gate"][0]["params"]["threshold_db"]
     assert gate_thr == preset_thr - 6.0
