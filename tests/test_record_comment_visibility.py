@@ -89,7 +89,7 @@ def _guest_reads(token) -> str:
         [
             share_views.share_project_view(token)["comments"],
             share_views.share_daw_project_view(token)["comments"],
-            state["snapshot"].get("comments", []),
+            state["snapshot"]["comments"],
         ]
     )
 
@@ -506,6 +506,9 @@ def test_link_reads_no_comments_while_the_comment_record_is_locked(
     seen = _guest_reads(token)
     assert PRIVATE not in seen
     assert OPEN not in seen
+    _row, ws = open_share_workspace(token)
+    state = DocumentSyncService.open(ws.path).guest_document_state(projection="full")
+    assert state["snapshot"]["project"]["comments"] == []
     with pytest.raises(KeyError):
         share_add_reply(token, "live-private", body="hello", author="Sam")
 

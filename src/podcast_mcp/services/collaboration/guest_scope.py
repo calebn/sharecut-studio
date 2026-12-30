@@ -113,10 +113,12 @@ def drop_private_comments(
         if ops and (private is None or _holds_private(ops, private)):
             return {"server_seq": snapshot.get("server_seq", 0), "resync": True}
     if private is None:
-        out = {key: value for key, value in snapshot.items() if key != "comments"}
+        out = dict(snapshot)
+        if "comments" in out:
+            out["comments"] = []
         for key in ("project", "patch"):
-            if isinstance(out.get(key), Mapping):
-                out[key] = {k: v for k, v in out[key].items() if k != "comments"}
+            if isinstance(out.get(key), Mapping) and "comments" in out[key]:
+                out[key] = {**out[key], "comments": []}
         return out
     return _rewrite_snapshot_comments(
         snapshot,
