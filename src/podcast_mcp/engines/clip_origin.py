@@ -96,15 +96,10 @@ def group_clips_by_origin(clips: Sequence[Clip], origin: ClipOrigin) -> dict[str
     return {track_id: tuple(items) for track_id, items in grouped.items()}
 
 
-def lane_player(project: EpisodeProject, origin: ClipOrigin | None = None) -> LanePlayer:
-    """Whether a clip plays a track's recording, for many clips of one project state.
-
-    A clip moved to another lane keeps playing the lane it came from: its source is
-    that lane's media, or a take with a transcript on that lane. A lane that has the words of
-    the recording itself reads its own, so nobody's words are read twice. Build a new one after
-    a mutation, as with :func:`origin_resolver`, whose answers *origin* shares.
-    """
-    origin = origin or origin_resolver(project)
+def _lane_play_state(
+    project: EpisodeProject, origin: ClipOrigin | None = None
+) -> tuple[ClipOrigin, set[tuple[str, str | None]], dict[str, str], Callable[[str, str], bool]]:
+    resolved_origin = origin or origin_resolver(project)
     takes = {(tr.track_id, tr.source_id) for tr in project.transcripts}
     first: dict[str, str] = {}
     for tr in project.transcripts:
@@ -118,12 +113,45 @@ def lane_player(project: EpisodeProject, origin: ClipOrigin | None = None) -> La
             known[key] = project.transcript_for_source(track_id, source_id) is not None
         return known[key]
 
+    return resolved_origin, takes, first, has_words
+
+
+def lane_player(project: EpisodeProject, origin: ClipOrigin | None = None) -> LanePlayer:
+    """Whether a clip plays a track's recording, for many clips of one project state.
+
+    A clip moved to another lane keeps playing the lane it came from: its source is
+    that lane's media, or a take with a transcript on that lane. A lane that has the words of
+    the recording itself reads its own, so nobody's words are read twice. Build a new one after
+    a mutation, as with :func:`origin_resolver`, whose answers *origin* shares.
+    """
+    resolved_origin, takes, first, has_words = _lane_play_state(project, origin)
+
     def plays(clip: Clip, track_id: str) -> bool:
         if clip.source_id is None or (clip.track_id, clip.source_id) in takes:
             return clip.track_id == track_id
-        made_on = origin(clip)
+        made_on = resolved_origin(clip)
         if made_on != clip.track_id and has_words(made_on, clip.source_id):
             return made_on == track_id
         return track_id in (made_on, first.get(clip.source_id))
 
     return plays
+
+
+def group_clips_by_playing_lane(
+    project: EpisodeProject, origin: ClipOrigin | None = None
+) -> dict[str, tuple[Clip, ...]]:
+    """Bucket clips by every track whose recording they play, in a single pass."""
+    resolved_origin, takes, first, has_words = _lane_play_state(project, origin)
+    grouped: dict[str, list[Clip]] = {}
+    for clip in project.clips:
+        sid = clip.source_id
+        if sid is None or (clip.track_id, sid) in takes:
+            grouped.setdefault(clip.track_id, []).append(clip)
+            continue
+        made_on = resolved_origin(clip)
+        grouped.setdefault(made_on, []).append(clip)
+        if made_on == clip.track_id or not has_words(made_on, sid):
+            fallback = first.get(sid)
+            if fallback is not None and fallback != made_on:
+                grouped.setdefault(fallback, []).append(clip)
+    return {track_id: tuple(items) for track_id, items in grouped.items()}

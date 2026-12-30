@@ -24,6 +24,7 @@ from podcast_mcp.engines.clip_origin import (
     ClipOrigin,
     LanePlayer,
     group_clips_by_origin,
+    group_clips_by_playing_lane,
     lane_player,
     origin_resolver,
 )
@@ -65,6 +66,7 @@ from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 _ClipKey = tuple[float, float, float, float]  # (timeline_start, source_start, source_end, scale)
+_DEFAULT_LANE_PLAYER = lane_player
 SourceSpanMapper = Callable[[SourceSec, SourceSec], list[tuple[TimelineSec, TimelineSec]]]
 
 __all__ = [
@@ -378,8 +380,14 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
         return lane_player(self._project, self.clip_origin())
 
     @frozen_cached
+    def _lane_clips_by_track(self) -> dict[str, tuple[Clip, ...]]:
+        return group_clips_by_playing_lane(self._project, self.clip_origin())
+
+    @frozen_cached
     def lane_clips(self, track_id: str) -> tuple[Clip, ...]:
         """The clips that play ``track_id``'s recording."""
+        if self._frozen and lane_player is _DEFAULT_LANE_PLAYER:
+            return self._lane_clips_by_track().get(track_id, ())
         plays = self.lane_player()
         return tuple(c for c in self._project.clips if plays(c, track_id))
 
