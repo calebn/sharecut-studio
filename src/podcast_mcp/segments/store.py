@@ -34,6 +34,7 @@ from podcast_mcp.segments.model import (
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
+from podcast_mcp.util.fingerprint import stamped_sha256
 
 LOCK_WAIT_SEC = 15.0
 _VERSION_DIR = re.compile(r"^v([1-9][0-9]*)$")
@@ -73,6 +74,12 @@ def default_directory() -> Path:
     return settings.config_dir() / "segments"
 
 
+def _cannot_be_read(path: Path, exc: OSError) -> CodedValueError:
+    return CodedValueError(
+        f"{path.name} cannot be read: {exc.strerror or exc}.", code="segment_unreadable"
+    )
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     try:
@@ -80,10 +87,16 @@ def sha256_file(path: Path) -> str:
             while block := handle.read(_CHUNK):
                 digest.update(block)
     except OSError as exc:
-        raise CodedValueError(
-            f"{path.name} cannot be read: {exc.strerror or exc}.", code="segment_unreadable"
-        ) from exc
+        raise _cannot_be_read(path, exc) from exc
     return digest.hexdigest()
+
+
+def _stored_sha256(path: Path) -> str:
+    """The file's hash, read once while the file stays as it is: a list checks all the audio."""
+    try:
+        return stamped_sha256(path)
+    except OSError as exc:
+        raise _cannot_be_read(path, exc) from exc
 
 
 def verify_media(segment: SegmentFile, directory: Path, *, hash_content: bool = True) -> None:
@@ -103,7 +116,7 @@ def verify_media(segment: SegmentFile, directory: Path, *, hash_content: bool = 
                 f"The audio file {name} of segment {segment.name!r} does not match its recorded size.",
                 code="segment_hash_mismatch",
             )
-        if hash_content and sha256_file(path) != entry.sha256:
+        if hash_content and _stored_sha256(path) != entry.sha256:
             raise CodedValueError(
                 f"The audio file {name} of segment {segment.name!r} does not match its recorded hash.",
                 code="segment_hash_mismatch",
