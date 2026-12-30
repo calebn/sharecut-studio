@@ -18,7 +18,7 @@ import { setWordConfidence, setWordText } from "./projectWords";
 import { setRootFontSize } from "./rootFontSize";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openGuestShare } from "./shareNavigation";
-import { openHistorySheet, openPanel, openProject, phone } from "./stageNav";
+import { openPanel, openProject, phone } from "./stageNav";
 import { openScript, selectWord } from "./transcriptEdit";
 
 const LAYOUTS = [
@@ -31,7 +31,6 @@ const PROOF_DIR = process.env.UI_PROOF_DIR;
 const SUGGEST = "/api/transcript/glossary/suggest";
 const GLOSSARY = "/api/transcript/glossary";
 const ADD = "Add to word list";
-const REMOVE = "Remove from word list";
 const FIRST = "reference::3";
 const SECOND = "reference::24";
 const COMMON = "reference::17";
@@ -223,48 +222,30 @@ for (const { name, width, height, touch } of LAYOUTS) {
       await expectTouchTargets(page, ["Undo add to word list"], touch);
 
       await press(toastButton(page, "Undo add to word list"), touch);
-      await expect(toast(page)).toContainText(
-        "Removed “Wazzu” from the word list",
-      );
-      expect(await list(page)).toEqual([]);
+      await expect.poll(() => list(page)).toEqual([]);
       await expect(script.getByRole("button", { name: /^Wazzu/ })).toHaveCount(
         1,
       );
     });
 
-    test("undoing the fix after Add offers Remove from word list, and its Undo adds it back", async ({
+    test("one Undo takes the word off the list and the next takes the fix back", async ({
       page,
     }) => {
       const script = await openFix(page, touch);
-      await fixWord(script, FIRST, "Wazzu", touch);
+      const word = await fixWord(script, FIRST, "Wazzu", touch);
       await press(toastButton(page, ADD), touch);
       await expect(toast(page)).toContainText("Added “Wazzu”");
 
       await undoViaHistory(page, touch);
-      await expect(toast(page)).toContainText(
-        "Undid the fix. “Wazzu” stays in the word list",
-      );
-      await expectTouchTargets(page, [REMOVE, "Dismiss"], touch);
-      expect(await list(page)).toHaveLength(1);
+      await expect.poll(() => list(page)).toEqual([]);
+      await expect(word).toContainText("Wazzu");
+      await undoViaHistory(page, touch);
+      await expect(word).toContainText("wazoo");
 
       await redoViaHistory(page, touch);
-      await expect(toast(page)).toHaveCount(0);
-      await undoViaHistory(page, touch);
-      await expect(toast(page)).toContainText(
-        "Undid the fix. “Wazzu” stays in the word list",
-      );
-
-      await press(toastButton(page, REMOVE), touch);
-      await expect(toast(page)).toContainText(
-        "Removed “Wazzu” from the word list",
-      );
-      expect(await list(page)).toEqual([]);
-
-      await press(toastButton(page, "Undo remove from word list"), touch);
-      await expect(toast(page)).toContainText(
-        "Added “Wazzu” back to the word list",
-      );
-      expect(await list(page)).toHaveLength(1);
+      await redoViaHistory(page, touch);
+      await expect.poll(() => list(page)).toHaveLength(1);
+      await expect(word).toContainText("Wazzu");
     });
 
     test("Dismiss declines and the same pair is not offered or asked about again", async ({
@@ -299,31 +280,6 @@ for (const { name, width, height, touch } of LAYOUTS) {
   });
 }
 
-test.describe("Add to word list after Go back in History", () => {
-  test.use({ viewport: { width: 1280, height: 800 } });
-
-  test("the Remove offer is pressable over the History dialog", async ({
-    page,
-  }) => {
-    const script = await openFix(page, false);
-    await fixWord(script, FIRST, "Wazzu", false);
-    await toastButton(page, ADD).click();
-    await expect(toast(page)).toContainText("Added “Wazzu”");
-
-    const history = await openHistorySheet(page);
-    await history.locator(".history-list .history-row").first().click();
-    await history.getByRole("button", { name: "Go back to this" }).click();
-    await expect(toast(page)).toContainText("stays in the word list");
-
-    await toastButton(page, REMOVE).click({ timeout: 5_000 });
-    await expect(toast(page)).toContainText(
-      "Removed “Wazzu” from the word list",
-    );
-    await expect(history).toBeVisible();
-    expect(await list(page)).toEqual([]);
-  });
-});
-
 test.describe("Add to word list with a keyboard", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -343,7 +299,7 @@ test.describe("Add to word list with a keyboard", () => {
     await page.keyboard.press("F8");
     await expect(toastButton(page, "Undo add to word list")).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(toast(page)).toContainText("Removed “Wazzu”");
+    await expect.poll(() => list(page)).toEqual([]);
     await expect(word).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(toast(page)).toHaveCount(0);
