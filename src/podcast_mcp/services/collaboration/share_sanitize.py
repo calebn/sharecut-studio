@@ -434,7 +434,17 @@ def sanitize_guest_session_event(
 
 #: Person-typed keys a guest reply model or client types as ``str``, so None breaks the page.
 _HIDDEN_TEXT_KEYS = frozenset(
-    {"author", "body", "display_name", "label", "name", "participant_name", "title"}
+    {
+        "author",
+        "body",
+        "display_label",
+        "display_name",
+        "label",
+        "name",
+        "participant_name",
+        "speaker",
+        "title",
+    }
 )
 #: Must not read as a path itself: guest payloads are sanitized twice.
 _HIDDEN_TEXT = "Hidden: contains a file path"
@@ -447,10 +457,13 @@ def drop_absolute_path_strings(obj: Any) -> Any:
         for k, v in obj.items():
             if isinstance(v, str) and looks_like_abs_fs_path(v):
                 log.debug("Stripped absolute path from guest payload key %s", k)
-                # ``done`` marks an action item, ``speaker`` a transcript row; word ``text``
-                # stays nullable.
+                # ``done`` marks an action item, ``speaker`` a transcript row, ``word_index``
+                # with ``source_id`` a word preview; word ``text`` stays nullable.
                 required = k in _HIDDEN_TEXT_KEYS or (
-                    k == "text" and ("done" in obj or "speaker" in obj)
+                    k == "text"
+                    and (
+                        "done" in obj or "speaker" in obj or {"word_index", "source_id"} <= set(obj)
+                    )
                 )
                 out[k] = _HIDDEN_TEXT if required else None
             else:
