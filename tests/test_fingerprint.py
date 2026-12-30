@@ -58,7 +58,7 @@ STAMPED = {
     "podcast_mcp/services/collaboration/listen_link.py",
     "podcast_mcp/services/collaboration/listen_stamp.py",
     "podcast_mcp/services/collaboration/review.py",
-    "podcast_mcp/services/collaboration/review_versions.py",
+    "podcast_mcp/services/collaboration/review_versions_lookup.py",
     "podcast_mcp/services/document/boundary.py",
     "podcast_mcp/services/document/export_files.py",
     "podcast_mcp/services/document/golden_ear_workspace.py",
