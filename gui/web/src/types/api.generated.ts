@@ -4158,6 +4158,7 @@ export interface StagedCommentWire {
   author: string;
   recording_ms: number;
   timeline_offset_s: number;
+  visibility?: "hosts";
 }
 
 export interface StagedRoomToneWire {
