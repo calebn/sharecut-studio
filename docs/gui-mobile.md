@@ -124,7 +124,7 @@ A swipe overlay for **Mix** is deferred.
 
 ### Feedback toast
 
-The app toast has one message, an optional guarded Undo and Dismiss. It runs 6 s, or 10 s with Undo, pausing on hover, focus, disabled Undo and while it is clipped (the clipped pause lasts at most 6 s in all). It keeps one instance as it moves between hosts, so the timer and Undo are not reset.
+The app toast has one message, an optional guarded Undo and Dismiss. It runs 6 s, or 10 s with Undo, pausing on hover, focus, disabled Undo and while it is clipped (the clipped pause lasts at most 6 s in all). The Undo toast after Stop sharing, End room or Update link does not pause: it closes at the server's restore deadline, less a 0.5 s margin. It keeps one instance as it moves between hosts, so the timer and Undo are not reset.
 
 Over a phone sheet the toast floats; detent heights do not change. Dismiss is at least 44px.
 
