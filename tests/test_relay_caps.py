@@ -19,7 +19,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.polling import until
+from tests.polling import until, wait_for
 from tests.relay_enroll import enable_enrollment
 from tests.relay_live import live_relay
 from websockets.exceptions import ConnectionClosed
@@ -1775,7 +1775,21 @@ def test_an_enrolled_host_and_a_host_token_host_with_one_host_id_route_separatel
                 assert served_by(enrolled, "tok") == "tok"
                 assert served_by(other, "own") == "own"
 
-            until(lambda: httpx.get(f"{http}/healthz").json()["tunnels"] == 1)
+            assert wait_for(lambda: httpx.get(f"{http}/healthz").json()["tunnels"] == 1)
             assert _register(other, host_id, LEGACY_SECRET, "tok", "own")["share_count"] == 1
             assert httpx.get(f"{http}/r/tok/x").status_code == 503
             assert served_by(other, "own") == "own"
+
+
+def test_a_host_token_tunnel_that_disconnects_leaves_no_route(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = signing_relay(monkeypatch, tmp_path)
+    with live_relay(monkeypatch, host_token=LEGACY_SECRET, app=app) as base:
+        http = f"http{base[2:]}"
+        with ws_connect(f"{base}/tunnel") as host:
+            _hello(host, host_id="h1", host_token=LEGACY_SECRET)
+            _register(host, "h1", LEGACY_SECRET, "tok")
+            assert httpx.get(f"{http}/healthz").json()["tunnels"] == 1
+
+        assert wait_for(lambda: httpx.get(f"{http}/healthz").json()["tunnels"] == 0)
