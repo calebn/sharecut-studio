@@ -27,7 +27,6 @@ import { execute, registerCommand } from "./execute";
 import { historyRoleRefusal } from "./historyAvailability";
 import { knownHead } from "./historyHead";
 import { registerHistoryRestoreCommands } from "./historyRestore";
-import { notifyHistoryUndone } from "./historyUndoneHost";
 import { restoreConsumedRange } from "./rangeUndo";
 import { flushPendingMix } from "./trackMix";
 import type { ExecuteResult } from "./types";
@@ -174,7 +173,6 @@ function moveHistory(
       if (action === "undo") {
         restoreConsumedRange(projectPath, expectedHeadId);
         useDawStore.getState().clearLandedCut();
-        notifyHistoryUndone(projectPath, expectedHeadId);
       }
       if (!explicit)
         sayMoved(

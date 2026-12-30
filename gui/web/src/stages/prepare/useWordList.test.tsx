@@ -3,12 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listGlossaryEntries } from "../../api";
 import { execute } from "../../commands/execute";
 import { setWordListApplying } from "../../commands/wordListApplying";
+import { useDawStore } from "../../state/dawStore";
+import { minimalProject } from "../../test/fixtures";
 import { notifyWordListChanged } from "../../transcript/wordListChanged";
 import { removeWordFromList } from "../../transcript/wordListOffer";
 import type {
   GlossaryListEntryResponse,
   GlossaryListResponse,
 } from "../../types/api.generated";
+import type { HistoryEntryId } from "../../types/project";
 import { sortWordRows, useWordList, WORD_LIST_REFETCH_MS } from "./useWordList";
 
 vi.mock("../../api", async (original) => ({
@@ -555,5 +558,28 @@ describe("useWordList apply", () => {
     act(() => setWordListApplying(false));
     expect(result.current.applying).toBe(false);
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("useWordList and History", () => {
+  it("loads the list again when History moves", async () => {
+    const headIs = (head: string) =>
+      act(() => {
+        const project = minimalProject();
+        useDawStore.setState({
+          project: {
+            ...project,
+            history: { ...project.history, head_id: head as HistoryEntryId },
+          },
+        });
+      });
+    headIs("one");
+    const { result } = renderHook(() => useWordList("/p", 1, true));
+    await waitFor(() => expect(result.current.state.status).toBe("ready"));
+    list.mockResolvedValue(reply([A]));
+
+    headIs("two");
+
+    await waitFor(() => expect(ids(result.current.state.rows)).toEqual(["a"]));
   });
 });

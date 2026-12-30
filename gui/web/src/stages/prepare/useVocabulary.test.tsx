@@ -6,6 +6,8 @@ import {
   type TranscriptVocabulary,
 } from "../../api";
 import { useDawStore } from "../../state/dawStore";
+import { minimalProject } from "../../test/fixtures";
+import type { HistoryEntryId } from "../../types/project";
 import { ApiError } from "../../utils/apiError";
 import { useVocabulary, VOCABULARY_CONFLICT } from "./useVocabulary";
 
@@ -161,5 +163,53 @@ describe("useVocabulary", () => {
     await waitFor(() => expect(load).toHaveBeenCalledOnce());
     rerender({ key: "j1:ok" });
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("useVocabulary and History", () => {
+  const headIs = (head: string) =>
+    act(() => {
+      const project = minimalProject();
+      useDawStore.setState({
+        project: {
+          ...project,
+          history: { ...project.history, head_id: head as HistoryEntryId },
+        },
+      });
+    });
+
+  it("loads the list again when History moves", async () => {
+    headIs("one");
+    const { result } = renderHook(() => useVocabulary("/p", ""));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    load.mockResolvedValue(vocab({ terms: [], revision: "r0" }));
+
+    headIs("two");
+
+    await waitFor(() => expect(result.current.terms).toEqual(["Okonkwo"]));
+  });
+
+  it("keeps the chips of a save in flight when History moves", async () => {
+    headIs("one");
+    let finish: (value: TranscriptVocabulary) => void = () => {};
+    save.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useVocabulary("/p", ""));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    act(() => result.current.onTermsChange(["Hyperion"]));
+
+    headIs("two");
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+
+    expect(result.current.terms).toEqual(["Hyperion"]);
+    await act(async () =>
+      finish(vocab({ terms: ["Hyperion"], guest_names: [], revision: "r2" })),
+    );
+    expect(result.current.terms).toEqual(["Hyperion"]);
   });
 });

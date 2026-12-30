@@ -332,3 +332,15 @@ describe("set_deliver_skip history step", () => {
     expect(step(group)).toEqual({ label: expected, hidden: false });
   });
 });
+
+describe("transcript settings history steps", () => {
+  it.each([
+    ["set_transcript_vocabulary", "Changed names and terms"],
+    ["set_transcript_context", "Changed transcript settings"],
+    ["add_glossary_entry", "Added to the word list"],
+    ["remove_glossary_entry", "Removed from the word list"],
+    ["set_expected_speaker_count", "Set the speaker count"],
+  ])("names %s", (operation, label) => {
+    expect(step({ operation })).toEqual({ label, hidden: false });
+  });
+});

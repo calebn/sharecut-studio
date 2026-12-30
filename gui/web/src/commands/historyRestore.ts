@@ -34,7 +34,6 @@ import { toastCopy } from "../utils/toastCatalog";
 import { registerCommand } from "./execute";
 import { historyRestoreRefusal } from "./historyAvailability";
 import { knownHead } from "./historyHead";
-import { notifyHistoryWentBack } from "./historyUndoneHost";
 import { flushPendingMix } from "./trackMix";
 import type { ExecuteResult } from "./types";
 
@@ -257,7 +256,6 @@ export async function goBack(projectPath: string): Promise<ExecuteResult> {
     }
     const expectedHeadId =
       headLandedSince(projectPath, now.landedAtOpen, scope) ?? now.headAtOpen;
-    const historyBefore = useDawStore.getState().project?.history ?? null;
     let head: HistoryEntryId | null;
     try {
       head = await submitHistoryRestore(
@@ -282,16 +280,6 @@ export async function goBack(projectPath: string): Promise<ExecuteResult> {
     daw.announceStatus(toastCopy("history.wentBack", now.label), {
       undo: head,
     });
-    const targetEntryId = parseHistoryEntryId(now.data.entry_id);
-    if (head !== null && targetEntryId !== null) {
-      notifyHistoryWentBack(projectPath, {
-        targetEntryId,
-        fromHead: expectedHeadId,
-        newHead: head,
-        label: now.label,
-        history: historyBefore,
-      });
-    }
     return { status: "ok" };
   } finally {
     flow.goingBack = false;

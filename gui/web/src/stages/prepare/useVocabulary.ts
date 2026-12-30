@@ -47,14 +47,17 @@ export function useVocabulary(projectPath: string, refreshKey: string) {
   const revision = useRef<string | null>(null);
   const flushing = useRef(false);
   const sequence = useRef(0);
+  const head = useDawStore((s) => s.project?.history.head_id);
 
-  // The refresh key moves when a run ends; a save in flight wins over its load.
+  // The refresh key moves when a run ends and the head when History does; a save
+  // in flight, or a list not yet saved, wins over the load.
   useEffect(() => {
     const seq = ++sequence.current;
     let live = true;
     void loadTranscriptVocabulary(projectPath)
       .then((value) => {
         if (!live || seq !== sequence.current) return;
+        if (flushing.current || pending.current) return;
         revision.current = value.revision;
         setSaved(value);
         setDraft(null);
@@ -72,7 +75,7 @@ export function useVocabulary(projectPath: string, refreshKey: string) {
     return () => {
       live = false;
     };
-  }, [projectPath, refreshKey, reload]);
+  }, [projectPath, refreshKey, reload, head]);
 
   const flush = useCallback(async () => {
     if (flushing.current) return;

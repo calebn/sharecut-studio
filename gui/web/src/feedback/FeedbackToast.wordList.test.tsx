@@ -1,11 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  addGlossaryEntry,
-  listGlossaryEntries,
-  removeGlossaryEntry,
-} from "../api";
+import { listGlossaryEntries, removeGlossaryEntry, undoHistory } from "../api";
 import { buildCommandContext } from "../commands/context";
 import { clearRegisteredCommands, execute } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
@@ -17,7 +13,6 @@ import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
   ADD_LABEL,
-  REMOVE_LABEL,
   UNDO_ADD_NAME,
   UNDO_REMOVE_NAME,
 } from "../transcript/wordListOffer";
@@ -103,11 +98,8 @@ describe("FeedbackToast word list states", () => {
       useDawStore
         .getState()
         .announceStatus("Added “Wazzu” to this episode's word list", {
-          reverse: {
-            run: async () => true,
-            done: "Removed “Wazzu” from the word list",
-            undoAriaLabel: UNDO_ADD_NAME,
-          },
+          undo: head,
+          undoAriaLabel: UNDO_ADD_NAME,
         });
     });
     expect(
@@ -122,20 +114,7 @@ describe("FeedbackToast word list states", () => {
     await expectNoA11yViolations(document.body);
   });
 
-  it("shows Remove from word list before Dismiss and passes axe", async () => {
-    render(<FeedbackToast />);
-    act(() => {
-      useDawStore
-        .getState()
-        .announceStatus("Undid the fix. “Wazzu” stays in the word list", {
-          action: { label: REMOVE_LABEL, run: vi.fn() },
-        });
-    });
-    expect(buttonNames()).toEqual([REMOVE_LABEL, "Dismiss"]);
-    await expectNoA11yViolations(document.body);
-  });
-
-  describe("keyboard focus through Add and Remove", () => {
+  describe("keyboard focus through Add", () => {
     const gate = () => {
       let open: () => void = () => {};
       const wait = new Promise<void>((resolve) => {
@@ -161,11 +140,8 @@ describe("FeedbackToast word list states", () => {
         .getState()
         .announceStatus("Added “Wazzu” to this episode's word list", {
           returnFocus: () => screen.getByRole("button", { name: "word" }),
-          reverse: {
-            run: async () => true,
-            done: "Removed “Wazzu” from the word list",
-            undoAriaLabel: UNDO_ADD_NAME,
-          },
+          undo: head,
+          undoAriaLabel: UNDO_ADD_NAME,
         });
 
     it("keeps focus on the word while Add runs and after Added posts", async () => {
@@ -198,41 +174,6 @@ describe("FeedbackToast word list states", () => {
       ).toBeInTheDocument();
       expect(word).toHaveFocus();
       await expectNoA11yViolations(document.body);
-    });
-
-    it("keeps focus on the word while Remove runs", async () => {
-      const user = userEvent.setup();
-      const { word } = withWord();
-      const { wait, open } = gate();
-      act(() => {
-        useDawStore
-          .getState()
-          .announceStatus("Undid the fix. “Wazzu” stays in the word list", {
-            action: {
-              label: REMOVE_LABEL,
-              run: async () => {
-                await wait;
-                useDawStore
-                  .getState()
-                  .announceStatus("Removed “Wazzu” from the word list", {
-                    reverse: {
-                      run: async () => true,
-                      done: "Added “Wazzu” back to the word list",
-                    },
-                  });
-              },
-            },
-          });
-      });
-      await execute("feedback.focusToast");
-      await user.keyboard("{Enter}");
-      expect(word).toHaveFocus();
-      await act(async () => {
-        open();
-        await wait;
-      });
-      expect(screen.getByText(/^Removed/)).toBeInTheDocument();
-      expect(word).toHaveFocus();
     });
 
     it("returns focus to the word after Undo on the Added toast", async () => {
@@ -300,23 +241,41 @@ describe("FeedbackToast word list states", () => {
 
     async function open(count: number) {
       const entries = Array.from({ length: count }, (_, at) => entry(at + 1));
-      vi.mocked(listGlossaryEntries).mockResolvedValue({
+      // The server's list, and the History head the Studio shows for it.
+      let listed = entries;
+      const headIs = (id: string) => {
+        const { project } = useDawStore.getState();
+        useDawStore.setState({
+          project: {
+            ...project!,
+            history: {
+              ...project!.history,
+              head_id: id as HistoryEntryId,
+              can_undo: true,
+            },
+          },
+        });
+      };
+      headIs("before-remove");
+      vi.mocked(listGlossaryEntries).mockImplementation(async () => ({
         scope: "episode",
         limit: 200,
-        entries,
+        entries: listed,
+      }));
+      vi.mocked(removeGlossaryEntry).mockImplementation(async (_path, id) => {
+        listed = entries.filter((one) => one.id !== id);
+        headIs("after-remove");
+        return {
+          removed: true,
+          entry: entries.find((one) => one.id === id)!,
+          history_head_id: "after-remove",
+        };
       });
-      vi.mocked(removeGlossaryEntry).mockResolvedValue({
-        removed: true,
-      } as Awaited<ReturnType<typeof removeGlossaryEntry>>);
-      vi.mocked(addGlossaryEntry).mockImplementation(
-        async (_path, heard) =>
-          ({
-            added: true,
-            already: false,
-            message: "",
-            entry: entries.find((one) => one.match === heard)!,
-          }) as Awaited<ReturnType<typeof addGlossaryEntry>>,
-      );
+      vi.mocked(undoHistory).mockImplementation(async () => {
+        listed = entries;
+        headIs("before-remove");
+        return "before-remove" as HistoryEntryId;
+      });
       render(
         <>
           <LearnedWordsHost />
