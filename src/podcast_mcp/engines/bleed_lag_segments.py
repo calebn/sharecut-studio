@@ -272,9 +272,7 @@ class _Evidence:
     def count(self) -> int:
         return self.fit.shape[0] - 1
 
-    def best(
-        self, a: np.ndarray | int, b: np.ndarray | int, smallest: int
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def best(self, a: np.ndarray | int, b: int, smallest: int) -> tuple[np.ndarray, np.ndarray]:
         """Runs ``[a, b)``: each one's best offset and whether a piece may sit there.
 
         A piece sits at its own best offset, inside the search (the peak, not the edge), with
@@ -284,19 +282,21 @@ class _Evidence:
         deadband.
         """
         fit = np.atleast_2d(self.fit[b] - self.fit[a])
-        voiced = np.atleast_2d(self.voiced[b] - self.voiced[a])
-        weight = np.atleast_2d(self.weight[b] - self.weight[a])
-        rows, offsets = np.arange(fit.shape[0]), np.arange(fit.shape[1])
+        offsets = np.arange(fit.shape[1])
         best = np.argmin(fit, axis=1)
+        weight = self.weight[b, best] - self.weight[a, best]
         with np.errstate(invalid="ignore", divide="ignore"):
-            combined = np.nan_to_num(np.sqrt(-np.expm1(2 * fit[rows, best] / weight[rows, best])))
+            combined = np.nan_to_num(
+                np.sqrt(-np.expm1(2 * fit[np.arange(best.size), best] / weight))
+            )
         valid = (combined >= MIN_CORRELATION) & (best > 0) & (best < offsets.size - 1)
         # The margin costs a pass over every offset: read it only where a piece could sit.
         ok = np.flatnonzero(valid)
-        far = np.abs(offsets - best[ok, None]) >= smallest
-        margin = np.where(far, voiced[ok] - voiced[ok, best[ok]][:, None], np.inf).min(axis=1)
+        voiced = self.voiced[b] - self.voiced[np.broadcast_to(a, best.shape)[ok]]
+        far = np.where(np.abs(np.subtract.outer(offsets, offsets)) >= smallest, 0.0, np.inf)
+        margin = (voiced + far[best[ok]]).min(axis=1) - voiced[np.arange(ok.size), best[ok]]
         valid[ok] = margin >= CONFIDENCE_NATS
-        if np.ndim(a) == 0 and np.ndim(b) == 0:
+        if np.ndim(a) == 0:
             return best[0], valid[0]
         return best, valid
 
@@ -304,14 +304,13 @@ class _Evidence:
 Run = tuple[int, int, int]
 
 
-def _span_row(evidence: _Evidence, end: int, smallest: int) -> np.ndarray:
-    """Fit of blocks [start, end) at each offset, inf where invalid."""
-    starts = np.arange(end)
+def _runs_ending(
+    evidence: _Evidence, starts: np.ndarray, end: int, smallest: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     best, valid = evidence.best(starts, end, smallest)
-    rows, offsets = starts[valid], best[valid]
-    span = np.full((end, evidence.fit.shape[1]), np.inf)
-    span[rows, offsets] = evidence.fit[end, offsets] - evidence.fit[rows, offsets]
-    return span
+    at = np.flatnonzero(valid)
+    starts, best = starts[at], best[at]
+    return at, starts, best, evidence.fit[end, best] - evidence.fit[starts, best]
 
 
 def _partitions(
@@ -332,19 +331,27 @@ def _partitions(
     start = np.zeros(shape, dtype=int)
     came = np.zeros(shape, dtype=int)
     totals = np.full((len(penalties), size), np.inf)
+    added = np.array(penalties, dtype=float)[:, None]
     entry[:, 0] = 0.0
     for end in range(1, count + 1):
         check()
-        span = _span_row(evidence, end, smallest)
-        allowed = (offsets > 0) & (offsets <= largest[end]) if end < count else None
-        for c, penalty in enumerate(penalties):
-            options = entry[c, :end] + span
-            start[c, end] = np.argmin(options, axis=0)
-            totals[c] = options[start[c, end], lags] + penalty
-            if allowed is not None:
-                stepped = np.where(allowed, totals[c][None, :], np.inf)
-                came[c, end] = np.argmin(stepped, axis=1)
-                entry[c, end] = stepped[lags, came[c, end]]
+        _, firsts, best, cost = _runs_ending(evidence, np.arange(end), end, smallest)
+        totals[:] = np.inf
+        if best.size:
+            order = np.argsort(best, kind="stable")
+            firsts, best, cost = firsts[order], best[order], cost[order]
+            heads = np.flatnonzero(np.diff(best, prepend=-1))
+            options = entry[:, firsts, best] + cost
+            least = np.minimum.reduceat(options, heads, axis=1)
+            tied = options == np.repeat(least, np.diff(heads, append=best.size), axis=1)
+            at = np.minimum.reduceat(np.where(tied, np.arange(best.size), best.size), heads, axis=1)
+            start[:, end, best[heads]] = firsts[at]
+            totals[:, best[heads]] = least + added
+        if end < count:
+            allowed = (offsets > 0) & (offsets <= largest[end])
+            stepped = np.where(allowed, totals[:, None, :], np.inf)
+            came[:, end] = np.argmin(stepped, axis=2)
+            entry[:, end] = stepped.min(axis=2)
 
     partitions: list[list[Run] | None] = []
     for c, total in enumerate(totals):
@@ -375,27 +382,25 @@ def _keep_steps(
     m = len(runs)
     lag = np.full((m + 1, m + 1), -1, dtype=int)
     cost = np.full((m + 1, m + 1), np.inf)
-    for i in range(m):
-        best, valid = evidence.best(bounds[i], bounds[i + 1 :], smallest)
-        fit = evidence.fit[bounds[i + 1 :]] - evidence.fit[bounds[i]]
-        for row in np.flatnonzero(valid):
-            lag[i, i + 1 + row] = best[row]
-            cost[i, i + 1 + row] = fit[row, best[row]]
+    for j in range(1, m + 1):
+        ran, _, best, fit = _runs_ending(evidence, bounds[:j], bounds[j], smallest)
+        lag[ran, j] = best
+        cost[ran, j] = fit
     # best_cost[j, i]: cost of bounds [0, j) whose last piece is (i, j); came[j, i]: the
     # piece's start before it.
     best_cost = np.full((m + 1, m + 1), np.inf)
     came = np.full((m + 1, m + 1), -1, dtype=int)
     best_cost[1:, 0] = cost[0, 1:] + step_cost
-    for j in range(2, m + 1):
-        for i in range(1, j):
-            if not np.isfinite(cost[i, j]):
-                continue
-            step = np.abs(lag[:i, i] - lag[i, j])
-            ok = np.isfinite(best_cost[i, :i]) & (step >= smallest) & (step <= largest[bounds[i]])
-            if ok.any():
-                options = np.where(ok, best_cost[i, :i], np.inf)
-                came[j, i] = int(np.argmin(options))
-                best_cost[j, i] = options[came[j, i]] + cost[i, j] + step_cost
+    for i in range(1, m):
+        later = i + 1 + np.flatnonzero(np.isfinite(cost[i, i + 1 :]))
+        step = np.abs(lag[:i, i] - lag[i, later][:, None])
+        ok = np.isfinite(best_cost[i, :i]) & (step >= smallest) & (step <= largest[bounds[i]])
+        options = np.where(ok, best_cost[i, :i], np.inf)
+        before = np.argmin(options, axis=1)
+        found = ok.any(axis=1)
+        later, before = later[found], before[found]
+        came[later, i] = before
+        best_cost[later, i] = best_cost[i, before] + cost[i, later] + step_cost
     i = int(np.argmin(best_cost[m]))
     if not np.isfinite(best_cost[m, i]):
         return None
