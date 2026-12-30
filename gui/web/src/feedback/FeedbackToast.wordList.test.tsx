@@ -241,7 +241,6 @@ describe("FeedbackToast word list states", () => {
 
     async function open(count: number) {
       const entries = Array.from({ length: count }, (_, at) => entry(at + 1));
-      // The server's list, and the History head the Studio shows for it.
       let listed = entries;
       const headIs = (id: string) => {
         const { project } = useDawStore.getState();

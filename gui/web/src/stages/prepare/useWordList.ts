@@ -78,7 +78,6 @@ export function useWordList(
   const removing = useRef(new Set<string>());
   const request = useRef<() => void>(() => undefined);
   const applying = useWordListApplying();
-  // Undo, Redo and Go back change the list without telling this hook.
   const head = useDawStore((s) => s.project?.history.head_id);
   const seenHead = useRef(head);
   const wasApplying = useRef(false);
@@ -227,7 +226,6 @@ export function useWordList(
     void removeWordFromList(scope.current, row, {
       returnFocus: () => restoredFocus(row.id, shownIds.has(row.id)),
     }).then((outcome) => {
-      // The server answered: a later list is the truth, Undo's included.
       removing.current.delete(row.id);
       if (outcome !== "failed") return;
       setHeld((prev) =>

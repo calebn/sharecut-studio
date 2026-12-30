@@ -377,8 +377,6 @@ async def test_a_hand_typed_number_or_no_is_read_as_text_by_an_assistant_and_the
     _sidecar(svc).write_text("terms: [1985]\nguest_names: [No]\n", encoding="utf-8")
     TranscriptPrecorrectService(svc.ws).update_context(values={"show_title": "Show"})
     context = _context(svc)
-    # The host edited the terms; the guest names in the file are as before, so the
-    # list the app keeps over them still applies.
     assert (context.terms, context.guest_names) == (["1985"], ["False"])
 
 

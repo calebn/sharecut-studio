@@ -155,6 +155,13 @@ function removeFailure(error: unknown, word: string, retry?: ToastAction) {
   return code === NETWORK_ERROR_CODE ? { text, action: retry } : { text };
 }
 
+function focusIsStranded(): boolean {
+  const active = document.activeElement;
+  return (
+    !active || active === document.body || active.closest(".ui-toast") !== null
+  );
+}
+
 async function removeAndAnnounce(
   scope: Scope,
   entry: Pick<GlossaryEntryResponse, "id" | "replace">,
@@ -190,18 +197,11 @@ async function removeAndAnnounce(
     undoAriaLabel: UNDO_REMOVE_NAME,
     onUndone: removed
       ? () => {
-          // Puts the row back at once, so focus can return to it.
           notifyWordListChanged(scope.projectPath, {
             kind: "added",
             entry: removed,
           });
-          // A keyboard Undo already put focus back where F8 took it from.
-          const active = document.activeElement;
-          if (
-            !active ||
-            active === document.body ||
-            active.closest(".ui-toast")
-          )
+          if (focusIsStranded())
             options.returnFocus?.()?.focus({ preventScroll: true });
         }
       : undefined,
