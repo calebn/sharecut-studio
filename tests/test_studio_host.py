@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import errno
 import http.client
@@ -327,24 +328,27 @@ def test_relayed_output_loses_terminal_control_characters() -> None:
     assert _plain("ok\x1b]0;pwned\x07 line\n\ttab\r") == "ok]0;pwned line\n\ttab\r"
 
 
-def test_quit_signal_cancels_handed_off_commands_before_uvicorn_drains() -> None:
+def test_shutdown_cancels_handed_off_commands_before_uvicorn_drains() -> None:
     from types import SimpleNamespace
 
-    from podcast_mcp.gui.bind import _stop_background_work_on_exit
+    from podcast_mcp.gui.bind import _stop_background_work_before_drain
     from podcast_mcp.gui.routes import handoff
 
     state = handoff.StudioHostState("127.0.0.1")
     run = handoff._Run(id="r1")
     state.runs["r1"] = run
     app = SimpleNamespace(state=SimpleNamespace(studio_host=state))
-    seen: list[int] = []
-    server = SimpleNamespace(handle_exit=lambda sig, frame: seen.append(sig))
+    cancelled_at_drain: list[bool] = []
 
-    _stop_background_work_on_exit(server, app)
-    server.handle_exit(2, None)
+    async def drain(sockets: object = None) -> None:
+        cancelled_at_drain.append(run.cancel.is_set())
 
-    assert run.cancel.is_set()
-    assert seen == [2]
+    server = SimpleNamespace(shutdown=drain)
+
+    _stop_background_work_before_drain(server, app)
+    asyncio.run(server.shutdown())
+
+    assert cancelled_at_drain == [True]
 
 
 #: A Studio whose main thread is signalled while it holds the quiescence lock (#7488).
