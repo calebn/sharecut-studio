@@ -271,6 +271,10 @@ export interface BoundaryPosition {
   timeline_sec: number;
 }
 
+export interface CallHealthResponse {
+  noted?: boolean;
+}
+
 export interface CaptionCueResponse {
   start_sec: number;
   end_sec: number;
@@ -5288,6 +5292,7 @@ export interface ApiRouteResponses {
     | VideoPresignResponse
     | VideoPeerPresignResponse;
   readonly "POST /api/record/assign-track": RecordAssignTrackResponse;
+  readonly "POST /api/record/call-health": CallHealthResponse;
   readonly "POST /api/record/command": RecordSnapshotResponse;
   readonly "POST /api/record/discard-take": RecordDiscardTakeResponse;
   readonly "POST /api/record/land": RecordLandResultSummary;

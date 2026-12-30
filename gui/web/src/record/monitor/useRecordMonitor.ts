@@ -2,6 +2,7 @@ import { useCallback, useEffect, useInsertionEffect, useState } from "react";
 import { MIX_MINUS_RAMP_S, MixMinusGraph } from "../../audio/mixMinus";
 import { errorMessage } from "../../utils/apiError";
 import { audioContextCtor } from "../../utils/audio";
+import type { LinkStats } from "../callHealth";
 import { liveE2eeKey, MESH_E2EE_ON } from "../e2ee/liveSetup";
 import { E2eeRefusedError } from "../e2ee/refused";
 import type { RecordRole, RecordSnapshot } from "../types";
@@ -558,6 +559,9 @@ class MonitorResources {
     this.mesh?.updateIceServers(servers, expiresAtMs ?? null);
   }
 
+  readonly linkStats = async (): Promise<LinkStats[]> =>
+    (await this.mesh?.linkStats()) ?? [];
+
   readonly setSinkId = async (deviceId: string): Promise<boolean> => {
     const ctx = this.ctx as SinkContext | null;
     if (!ctx?.setSinkId) {
@@ -606,6 +610,8 @@ export function useRecordMonitor({
   contextGeneration: number;
   /** Route the room's audio to a speaker ("" is the default). False, and nothing done, without a context. */
   setSinkId: (deviceId: string) => Promise<boolean>;
+  /** The statistics of each connection this page receives on. */
+  linkStats: () => Promise<LinkStats[]>;
   /** Clears the failure and opens a fresh mesh and audio context. */
   retry: () => void;
 } {
@@ -787,6 +793,7 @@ export function useRecordMonitor({
     outputSupported: outputSelectable(),
     contextGeneration,
     setSinkId: monitor.setSinkId,
+    linkStats: monitor.linkStats,
     retry,
   };
 }

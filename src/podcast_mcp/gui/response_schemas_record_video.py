@@ -121,6 +121,27 @@ class HostVideoFinishRequest(BaseModel):
     byte_length: Annotated[int, Field(strict=True, ge=0)]
 
 
+class CallLinkHealth(BaseModel):
+    """One connection the host's page receives on, over the last interval."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Annotated[str, Field(min_length=1, max_length=128)]
+    delay_ms: Annotated[float, Field(ge=0, le=600_000, allow_inf_nan=False)] | None
+    lost: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+    concealed: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+
+
+class CallHealthRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    links: Annotated[list[CallLinkHealth], Field(max_length=32)]
+
+
+class CallHealthResponse(BaseModel):
+    noted: bool = True
+
+
 class HostVideoGrownResponse(BaseModel):
     """How long the segment's file is now."""
 

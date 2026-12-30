@@ -19,6 +19,7 @@
  * and a camera the screen doesn't show is never pulled.
  */
 
+import type { LinkStats } from "../callHealth";
 import {
   type FrameE2ee,
   hideAudioLevels,
@@ -143,6 +144,12 @@ export class RecordSfu {
     if (!this.pc.localDescription) return "idle";
     const state = this.pc.connectionState;
     return state === "new" ? "connecting" : state;
+  }
+
+  /** The one connection's statistics, or none while it isn't connected. */
+  async linkStats(): Promise<LinkStats[]> {
+    if (this.link !== "connected") return [];
+    return [{ id: "media", report: await this.pc.getStats() }];
   }
 
   /** Publishes what this person has and pulls what the room already publishes. */

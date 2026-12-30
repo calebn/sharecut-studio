@@ -167,6 +167,7 @@ if TYPE_CHECKING:
         StreamedPartSpec,
         ingest_part_from_file,
     )
+    from podcast_mcp.services.record.video_call_health import LinkHealth, call_governor
     from podcast_mcp.services.record.video_guest_upload import (
         CompleteOutcome,
         GuestVideoPart,
@@ -286,6 +287,7 @@ __all__ = [
     "LandWaiting",
     "Landed",
     "LeaseInUseError",
+    "LinkHealth",
     "PeerPartWrite",
     "PresignedVideoPart",
     "PresignedVideoPartsResult",
@@ -352,6 +354,7 @@ __all__ = [
     "assert_no_open_take",
     "begin_record_session",
     "cached_video_segment_store",
+    "call_governor",
     "check_video_timing",
     "closing_frame",
     "complete_guest_video",
@@ -608,6 +611,8 @@ _MODULE_BY_NAME = {
     "cached_video_segment_store": "video_segment_store",
     "StagedVideoSegment": "video_upload_multipart",
     "HostVideoFiles": "video_host_files",
+    "LinkHealth": "video_call_health",
+    "call_governor": "video_call_health",
     "grow_host_video": "video_host",
     "host_video_status": "video_host",
     "open_host_video": "video_host",
