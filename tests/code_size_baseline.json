@@ -12,7 +12,6 @@
     "engines/track_evidence.py": 865,
     "engines/waveform_pyramid.py": 882,
     "gui/routes/review_share.py": 1123,
-    "mcp/tools/timeline.py": 1023,
     "services/document_sync/registry.py": 965,
     "util/process.py": 885
   },
