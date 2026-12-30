@@ -13,6 +13,8 @@ from podcast_mcp.edits import cut_proof, cut_source_remove, verdict_cache
 from podcast_mcp.edits.audio_cache import record_track_level_profiles
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.cut_prefix import apply_prefix_edits
+from podcast_mcp.edits.cut_source_remove import precompute_verdicts
+from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.engines import audio_audit, decode_memo, level_profile, ungated_audio
 from podcast_mcp.engines.audio_audit import build_track_rms_caches
 from podcast_mcp.engines.level_profile import LevelProfile
@@ -21,6 +23,7 @@ from podcast_mcp.engines.play_audit import stem_path, write_stem_hash
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.windowed_raw_rms import (
     _read_raw_window_slice,
+    untouched_recording_spans,
     wav_non_native_info,
     windowed_raw_track_cache,
     windowed_wav_cache,
@@ -28,6 +31,9 @@ from podcast_mcp.engines.windowed_raw_rms import (
 from podcast_mcp.engines.windowed_rms import TimelineWindow, WindowedTrackRmsCache, WindowMiss
 from podcast_mcp.models import (
     Clip,
+    ClipBleedRestore,
+    ClipJoinMode,
+    ClipMuteRegion,
     EditDecision,
     EditDecisionType,
     EpisodeProject,
@@ -37,7 +43,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.timeline import ClipTiming
+from podcast_mcp.models.timeline import ClipTiming, SourceSpan
 from podcast_mcp.util.batch_scope import batch_scope
 
 SR = 48_000
@@ -590,16 +596,20 @@ def test_multi_clip_one_cut_approve_hits_first_window_and_matches_whole_build(
     monkeypatch.setenv(verdict_cache.ENABLE_ENV, "0")
     defaults = load_defaults()
 
-    proj = _project(tmp_path / "win", cuts=(12.0, 28.0), seconds=70)
+    proj = _project(tmp_path / "win", cuts=(28.0,), seconds=70)
+    # Contiguous untouched split clips tiling 0..70s cleanly with zero removed audio.
+    proj.clips = [
+        Clip(id="h0", track_id="host", source_start=0.0, source_end=20.0, timeline_start=0.0),
+        Clip(id="h1", track_id="host", source_start=20.0, source_end=45.0, timeline_start=20.0),
+        Clip(id="h2", track_id="host", source_start=45.0, source_end=70.0, timeline_start=45.0),
+        Clip(id="g0", track_id="guest", source_start=0.0, source_end=35.0, timeline_start=0.0),
+        Clip(id="g1", track_id="guest", source_start=35.0, source_end=70.0, timeline_start=35.0),
+    ]
     record_track_level_profiles(proj)
-    # Apply first cut so host and guest now have 2+ clips each.
-    assert approve_edits(proj, ["c0"], defaults=defaults) == 1
-    assert len([c for c in proj.clips if c.track_id == "host"]) >= 2
-
     whole_proj = proj.model_copy(deep=True)
     _clear_process_audio()
 
-    # Second 1-cut approve on a multi-clip unchained project must hit _first_window with zero whole decodes.
+    # 1-cut approve on an untouched multi-clip split project hits _first_window with zero whole decodes.
     def forbid(*_args, **_kwargs):
         raise AssertionError("unexpected whole-track decode on multi-clip 1-cut approve")
 
@@ -616,7 +626,7 @@ def test_multi_clip_one_cut_approve_hits_first_window_and_matches_whole_build(
     monkeypatch.setattr(TrackRmsCache, "from_recording", classmethod(lambda cls, *a, **k: forbid()))
     monkeypatch.setattr(ungated_audio, "raw_tracks_on_timeline", forbid)
 
-    assert approve_edits(proj, ["c1"], defaults=defaults) == 1
+    assert approve_edits(proj, ["c0"], defaults=defaults) == 1
     assert first_hits == [True]
 
     # Compare against whole build on identical starting state.
@@ -624,7 +634,7 @@ def test_multi_clip_one_cut_approve_hits_first_window_and_matches_whole_build(
     monkeypatch.setenv(verdict_cache.ENABLE_ENV, "0")
     monkeypatch.setattr(cut_proof.CarriedTimelineRms, "_first_window", lambda *_a: None)
     _clear_process_audio()
-    assert approve_edits(whole_proj, ["c1"], defaults=defaults) == 1
+    assert approve_edits(whole_proj, ["c0"], defaults=defaults) == 1
     assert [
         (c.track_id, c.source_start, c.source_end, c.timeline_start, c.fade_in_ms, c.fade_out_ms)
         for c in proj.clips
@@ -635,20 +645,24 @@ def test_multi_clip_one_cut_approve_hits_first_window_and_matches_whole_build(
 
 
 def test_multi_clip_raw_window_falls_back_on_low_coverage_overlap_or_drift(tmp_path: Path) -> None:
-    proj = _project(tmp_path, cuts=(), seconds=40)
+    proj = _project(tmp_path, cuts=(), seconds=60)
     record_track_level_profiles(proj)
     record_dir = proj.artifacts_dir() / "level_profiles"
 
-    # 1. Coverage below 85% falls back to None.
+    # 1. Any <100% coverage (including 86.7% [0..52] of 60s) falls back to None.
     proj.clips = [
         Clip(id="short", track_id="host", source_start=0.0, source_end=20.0, timeline_start=0.0)
+    ]
+    assert cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir) is None
+    proj.clips = [
+        Clip(id="tail_cut", track_id="host", source_start=0.0, source_end=52.0, timeline_start=0.0)
     ]
     assert cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir) is None
 
     # 2. Overlapping timeline clips fall back to None.
     proj.clips = [
-        Clip(id="a", track_id="host", source_start=0.0, source_end=22.0, timeline_start=0.0),
-        Clip(id="b", track_id="host", source_start=18.0, source_end=40.0, timeline_start=18.0),
+        Clip(id="a", track_id="host", source_start=0.0, source_end=32.0, timeline_start=0.0),
+        Clip(id="b", track_id="host", source_start=28.0, source_end=60.0, timeline_start=28.0),
     ]
     assert cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir) is None
 
@@ -658,20 +672,209 @@ def test_multi_clip_raw_window_falls_back_on_low_coverage_overlap_or_drift(tmp_p
             id="drift",
             track_id="host",
             source_start=0.0,
-            source_end=40.0,
+            source_end=60.0,
             timeline_start=0.0,
             timing=ClipTiming(drift_ppm=800, steps=[]),
         )
     ]
     assert cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir) is None
 
-    # 4. Contiguous multi-clip covering >= 85% succeeds.
+    # 4. Ripple cut with missing audio ([0..18] + [20..60]) falls back to None.
     proj.clips = [
         Clip(id="a", track_id="host", source_start=0.0, source_end=18.0, timeline_start=0.0),
-        Clip(id="b", track_id="host", source_start=20.0, source_end=40.0, timeline_start=18.0),
+        Clip(id="b", track_id="host", source_start=20.0, source_end=60.0, timeline_start=18.0),
+    ]
+    assert cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir) is None
+
+    # 5. Gap in timeline ([0..20] + [22..60]) falls back to None.
+    proj.clips = [
+        Clip(id="a", track_id="host", source_start=0.0, source_end=20.0, timeline_start=0.0),
+        Clip(id="b", track_id="host", source_start=22.0, source_end=60.0, timeline_start=22.0),
+    ]
+    assert cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir) is None
+
+    # 6. Exact 100% contiguous multi-clip tiling succeeds.
+    proj.clips = [
+        Clip(id="a", track_id="host", source_start=0.0, source_end=20.0, timeline_start=0.0),
+        Clip(id="b", track_id="host", source_start=20.0, source_end=60.0, timeline_start=20.0),
     ]
     win = cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir)
     assert isinstance(win, WindowedTrackRmsCache)
+
+
+def _adversarial_tail_cut_project(tmp_path: Path) -> EpisodeProject:
+    """60s recording where loud [52..60] (-6 dBFS) was cut away, leaving [0..52] (86.7%) quiet."""
+    seconds = 60
+    rng = np.random.default_rng(7452)
+    t = np.arange(seconds * SR) / SR
+
+    host = rng.normal(0.0, 10 ** (-72.0 / 20.0), seconds * SR)
+    host_amp = (10 ** (-18.0 / 20.0)) * np.sqrt(2.0)
+    for start in (2.0, 6.0, 10.1, 15.0, 22.0, 30.0, 40.0, 48.0):
+        dur = 0.8 if start == 10.1 else 1.0
+        mask = (t >= start) & (t < start + dur)
+        host[mask] += host_amp * np.sin(2.0 * np.pi * 220.0 * t[mask])
+
+    guest = rng.normal(0.0, 10 ** (-80.0 / 20.0), seconds * SR)
+    guest_speech_amp = (10 ** (-46.0 / 20.0)) * np.sqrt(2.0)
+    for start in range(2, 50, 3):
+        if 8 <= start <= 12:
+            continue
+        mask = (t >= start) & (t < start + 1.2)
+        guest[mask] += guest_speech_amp * np.sin(2.0 * np.pi * 260.0 * t[mask])
+    # Peer speech at -44 dBFS during the host cut [10.1..10.9].
+    peer_mask = (t >= 10.1) & (t < 10.9)
+    guest[peer_mask] += (
+        (10 ** (-44.0 / 20.0)) * np.sqrt(2.0) * np.sin(2.0 * np.pi * 310.0 * t[peer_mask])
+    )
+    # Loud -6 dBFS tail [52..60] (13.3% of 60s) dominates the raw recording's 90th percentile.
+    loud_mask = t >= 52.0
+    guest[loud_mask] += (
+        (10 ** (-6.0 / 20.0)) * np.sqrt(2.0) * np.sin(2.0 * np.pi * 280.0 * t[loud_mask])
+    )
+
+    project = EpisodeProject.create("tail_cut_adversarial", str(tmp_path))
+    for tid, sig in (("host", host), ("guest", guest)):
+        _write_wav(tmp_path / "raw" / f"{tid}.wav", sig)
+        project.timeline.tracks.append(
+            Track(
+                id=tid,
+                label=tid.title(),
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path=f"raw/{tid}.wav", duration_sec=seconds, sample_rate=SR),
+            )
+        )
+        # Only [0..52] (86.7%) remains on the timeline after cutting away [52..60].
+        project.clips.append(
+            Clip(
+                id=f"{tid}_kept",
+                track_id=tid,
+                source_start=0.0,
+                source_end=52.0,
+                timeline_start=0.0,
+            )
+        )
+    project.timeline.duration_sec = 52.0
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text="hello", start=6.0, end=7.0),
+                TranscriptWord(text="um", start=10.1, end=10.9),
+                TranscriptWord(text="world", start=15.0, end=16.0),
+            ],
+        ),
+        Transcript(
+            track_id="guest",
+            words=[
+                TranscriptWord(text="quiet", start=2.0, end=3.2),
+                TranscriptWord(text="reply", start=17.0, end=18.2),
+            ],
+        ),
+    ]
+    project.edit_decisions = [
+        EditDecision(
+            id="c0",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=10.1,
+            end=10.9,
+            reason="filler:um",
+            scope="session",
+            applied=False,
+        )
+    ]
+    return project
+
+
+def test_cut_tail_loud_recording_does_not_drop_peer_speech_hold_unchained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "1")
+    monkeypatch.setenv(verdict_cache.VERIFY_ENV, "1")
+    verdict_cache._STORE.clear()
+    defaults = load_defaults()
+
+    proj = _adversarial_tail_cut_project(tmp_path)
+    record_track_level_profiles(proj)
+    whole_proj = proj.model_copy(deep=True)
+    strict_proj = proj.model_copy(deep=True)
+    _clear_process_audio()
+
+    # Precompute + approve with PODCAST_VERDICT_VERIFY=1 must never crash and must hold peer speech.
+    assert precompute_verdicts(proj, ["c0"], defaults=defaults) == 1
+    held_win: list = []
+    assert approve_edits(proj, ["c0"], defaults=defaults, held_out=held_win) == 0
+    assert len(held_win) == 1
+    assert held_win[0].code == "peer_speech"
+    assert "guest is speaking" in held_win[0].reason.lower()
+
+    with pytest.raises(ScopeChangedAtApproval):
+        approve_edits(strict_proj, ["c0"], defaults=defaults)
+
+    # Whole build reaches the exact same peer-speech hold.
+    verdict_cache._STORE.clear()
+    monkeypatch.setattr(cut_proof.CarriedTimelineRms, "_first_window", lambda *_a: None)
+    _clear_process_audio()
+    held_whole: list = []
+    assert approve_edits(whole_proj, ["c0"], defaults=defaults, held_out=held_whole) == 0
+    assert [(h.code, h.reason) for h in held_whole] == [(h.code, h.reason) for h in held_win]
+
+
+def test_untouched_recording_spans_strict_tiling_and_plain_clip_guards(tmp_path: Path) -> None:
+    proj = _project(tmp_path, cuts=(), seconds=20)
+    assert untouched_recording_spans((), 0) == (False, None)
+    assert untouched_recording_spans((), 160_000) == (True, None)
+
+    # Two contiguous split clips tile [0..20s] cleanly.
+    proj.clips = [
+        Clip(id="a", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0),
+        Clip(id="b", track_id="host", source_start=10.0, source_end=20.0, timeline_start=10.0),
+    ]
+    spans = SessionTimeline(proj).lane_clip_spans("host")
+    assert untouched_recording_spans(spans, 160_000, require_plain_clips=True) == (True, None)
+    assert untouched_recording_spans(spans, 159_999, require_plain_clips=True) == (False, None)
+
+    # Plain-clip modifiers pass with require_plain_clips=False and fail with require_plain_clips=True.
+    modifiers = [
+        {"fade_in_ms": 10},
+        {"fade_out_ms": 10},
+        {"gain_db": -3.0},
+        {"mute_regions": [ClipMuteRegion(start_s=2.0, end_s=3.0)]},
+        {
+            "bleed_restore": ClipBleedRestore(
+                source_sha256="0" * 64, regions=[SourceSpan(start_s=1.0, end_s=2.0)]
+            )
+        },
+        {"join_in_mode": ClipJoinMode.CROSSFADE},
+    ]
+    for updates in modifiers:
+        proj.clips = [
+            Clip(
+                id="a",
+                track_id="host",
+                source_start=0.0,
+                source_end=10.0,
+                timeline_start=0.0,
+            ),
+            Clip(
+                id="b",
+                track_id="host",
+                source_start=10.0,
+                source_end=20.0,
+                timeline_start=10.0,
+                **updates,
+            ),
+        ]
+        mod_spans = SessionTimeline(proj).lane_clip_spans("host")
+        assert untouched_recording_spans(mod_spans, 160_000, require_plain_clips=False) == (
+            True,
+            None,
+        )
+        assert untouched_recording_spans(mod_spans, 160_000, require_plain_clips=True) == (
+            False,
+            None,
+        )
 
 
 def test_build_track_rms_caches_reuses_recorded_profile_for_untouched_raw_tracks(

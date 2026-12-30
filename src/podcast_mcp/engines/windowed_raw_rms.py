@@ -19,9 +19,66 @@ from podcast_mcp.engines.windowed_rms import (
     WindowedTrackRmsCache,
     windowed_recording_rms_cache,
 )
+from podcast_mcp.models import ClipJoinMode
 from podcast_mcp.util.wav import open_wav
 
 _RAW_WINDOW_SLACK = 4
+
+
+def untouched_recording_spans(
+    spans: Sequence[TimelineClipSpan],
+    expected_samples: int,
+    *,
+    sample_rate: int = RMS_SAMPLE_RATE,
+    require_plain_clips: bool = False,
+) -> tuple[bool, str | None]:
+    """Return ``(True, source_id)`` when ``spans`` contiguously tile ``[0, expected_samples]``.
+
+    Requires zero removed audio, zero overlaps, ``clip.timing is None``, ``time_scale == 1.0``,
+    ``timeline_start == source_start``, ``timeline_end == source_end``, contiguous edges on both
+    the clock and ``sample_rate`` grid, one ``source_id``, and exact end sample count. With
+    ``require_plain_clips=True``, also rejects fades, clip gain, mute regions, bleed restore,
+    and crossfade join mode.
+    """
+    if expected_samples <= 0:
+        return False, None
+    if not spans:
+        return True, None
+    ordered = sorted(spans, key=lambda span: float(span.timeline_start))
+    source_id = ordered[0].clip.source_id
+    prev_end = 0.0
+    prev_sample = 0
+    for span in ordered:
+        clip = span.clip
+        tl_start = float(span.timeline_start)
+        tl_end = float(span.timeline_end)
+        src_start = float(span.source_start)
+        src_end = float(span.source_end)
+        if (
+            clip.source_id != source_id
+            or clip.timing is not None
+            or clip.time_scale != 1.0
+            or src_end <= src_start
+            or tl_start != src_start
+            or tl_end != src_end
+            or abs(src_start - prev_end) > 1e-6
+            or round(src_start * sample_rate) != prev_sample
+        ):
+            return False, None
+        if require_plain_clips and (
+            clip.fade_in_ms != 0
+            or clip.fade_out_ms != 0
+            or clip.gain_db != 0.0
+            or clip.mute_regions
+            or clip.bleed_restore is not None
+            or clip.join_in_mode == ClipJoinMode.CROSSFADE
+        ):
+            return False, None
+        prev_end = src_end
+        prev_sample = round(src_end * sample_rate)
+    if prev_sample != expected_samples:
+        return False, None
+    return True, source_id
 
 
 def wav_non_native_info(path: Path, sample_rate: int) -> tuple[int, int] | None:

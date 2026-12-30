@@ -59,7 +59,11 @@ from podcast_mcp.engines.sparse_voice_offsets import (
 )
 from podcast_mcp.engines.timemap import lane_to_source
 from podcast_mcp.engines.ungated_audio import held_mono_full, mono_chunks, raw_tracks_on_timeline
-from podcast_mcp.engines.windowed_raw_rms import windowed_raw_track_cache, windowed_wav_cache
+from podcast_mcp.engines.windowed_raw_rms import (
+    untouched_recording_spans,
+    windowed_raw_track_cache,
+    windowed_wav_cache,
+)
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.dsp import (
@@ -294,29 +298,10 @@ def _untouched_raw_recording_profile(
         expected_len = held.shape[0] if held is not None else None
     if expected_len is None or sample_count != expected_len:
         return None
-    if not spans:
-        source_id = None
-    else:
-        ordered = sorted(spans, key=lambda span: float(span.timeline_start))
-        source_id = ordered[0].clip.source_id
-        prev_end = 0.0
-        for span in ordered:
-            clip = span.clip
-            if (
-                clip.source_id != source_id
-                or clip.time_scale != 1.0
-                or clip.fade_in_ms != 0
-                or clip.fade_out_ms != 0
-                or clip.mute_regions
-                or float(span.timeline_start) != float(span.source_start)
-                or float(span.timeline_end) != float(span.source_end)
-                or abs(float(span.source_start) - prev_end) > 1e-6
-            ):
-                return None
-            prev_end = float(span.source_end)
-        if round(prev_end * RMS_SAMPLE_RATE) != sample_count:
-            return None
-    if ignored_words.raw_for_source(tid, source_id):
+    ok, source_id = untouched_recording_spans(
+        spans, sample_count, sample_rate=RMS_SAMPLE_RATE, require_plain_clips=True
+    )
+    if not ok or ignored_words.raw_for_source(tid, source_id):
         return None
     return recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir)
 
