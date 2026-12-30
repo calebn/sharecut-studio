@@ -2040,6 +2040,31 @@ def test_adding_an_undone_take_again_leaves_out_a_camera_the_host_deleted(
     assert world.get(key).state is _S.LANDED
 
 
+def test_a_take_starting_during_the_probe_does_not_let_video_count_as_saved(
+    world: World,
+) -> None:
+    _declined_take(world)
+    key = world.row(0, 0, world.mp4(2.0), start=2.0, duration=2.0)
+    measured = _measured(world, 2.3)
+    started: list[int] = []
+
+    def probe(path: Path, *, cancel: Callable[[], bool] | None = None) -> Any:
+        facts = measured(path, cancel=cancel)
+        if not started:
+            started.append(1)
+            world.start_take()
+        return facts
+
+    worker = world.worker(probe=probe)
+    world.drain(worker)
+    assert world.get(key).state is _S.UPLOADED
+    world.stop_take()
+    world.clock.advance(3600)
+    world.drain(worker)
+    row = world.get(key)
+    assert (row.state, row.relpath) == (_S.REFUSED, None)
+
+
 def test_video_over_a_decline_is_refused_before_it_counts_as_saved(world: World) -> None:
     _declined_take(world)
     key = world.row(0, 0, world.mp4(3.5), start=2.0, duration=2.0)
@@ -3217,23 +3242,22 @@ def test_discarding_a_take_keeps_a_damaged_file_listed_until_deleted(world: Worl
     assert world.guest not in videos.by_person
 
 
-def test_a_damaged_copy_stays_listed_once_a_good_one_is_on_the_timeline(world: World) -> None:
+def test_a_damaged_copy_is_listed_again_only_when_its_take_is_discarded(world: World) -> None:
     good = world.mp4(2.0)
     aside = _damaged(world)
     again = world.row(0, 0, good)
     video = _listed(world)
-    # While the good copy is on its way, its time is not taken for the damaged one's.
-    assert ([one["kind"] for one in video["unused"]], video["arriving_sec"]) == (["damaged"], 2.0)
+    # A good copy is on its way, so "it wasn't added" would be false.
+    assert (video["unused"], video["arriving_sec"]) == ([], 2.0)
     world.clock.advance(3600)
     world.drain(world.worker())
     assert world.get(again).state is _S.LANDED
     video = _listed(world)
-    assert [one["kind"] for one in video["unused"]] == ["damaged"]
-    assert (video["saved_sec"], video["failed_sec"]) == (2.0, 0.0)
-    assert _delete(world) == [True]
-    assert not aside.exists()
-    assert world.get(again).relpath is not None
-    assert _listed(world)["unused"] == []
+    assert (video["unused"], video["saved_sec"], video["failed_sec"]) == ([], 2.0, 0.0)
+    assert aside.is_file()
+    _discard(world)
+    assert aside.is_file()
+    assert sorted(one["kind"] for one in _listed(world, {0})["unused"]) == ["discarded"]
 
 
 def test_only_delete_removes_video_this_computer_holds(world: World) -> None:
