@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
@@ -277,6 +278,28 @@ class SegmentRef(BaseModel):
 
 
 _FADE_CURVE_LINEAR = FadeCurve.LINEAR
+_OBJECT_NEW = object.__new__
+_OBJECT_SETATTR = object.__setattr__
+_CLIP_NESTED_FIELDS = ("bleed_restore", "timing", "segment_ref")
+_CLIP_COPY_FIELDS = frozenset(
+    {
+        "id",
+        "track_id",
+        "source_start",
+        "source_end",
+        "timeline_start",
+        "source_id",
+        "fade_in_ms",
+        "fade_out_ms",
+        "fade_in_curve",
+        "fade_out_curve",
+        "gain_db",
+        "join_in_mode",
+        "mute_regions",
+        "auto_reduction",
+        *_CLIP_NESTED_FIELDS,
+    }
+)
 
 
 class Clip(BaseModel):
@@ -310,6 +333,40 @@ class Clip(BaseModel):
     _serialize_automatic_presence = model_serializer(mode="wrap")(
         lambda self, handler: serialize_clip_presence(self, handler, _FADE_CURVE_LINEAR)
     )
+
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Clip:
+        if (
+            type(self) is Clip
+            and self.__pydantic_extra__ is None
+            and self.__pydantic_private__ is None
+            and self.__dict__.keys() <= _CLIP_COPY_FIELDS
+        ):
+            copied = _OBJECT_NEW(Clip)
+            if memo is None:
+                memo = {}
+            memo[id(self)] = copied
+            d = self.__dict__.copy()
+            mr = d.get("mute_regions")
+            if mr is not None:
+                hit = memo.get(id(mr))
+                if hit is not None:
+                    d["mute_regions"] = hit
+                elif mr:
+                    d["mute_regions"] = copy.deepcopy(mr, memo)
+                else:
+                    fresh_mr: list[ClipMuteRegion] = []
+                    memo[id(mr)] = fresh_mr
+                    d["mute_regions"] = fresh_mr
+            for field_name in _CLIP_NESTED_FIELDS:
+                val = d.get(field_name)
+                if val is not None:
+                    d[field_name] = copy.deepcopy(val, memo)
+            _OBJECT_SETATTR(copied, "__dict__", d)
+            _OBJECT_SETATTR(copied, "__pydantic_fields_set__", set(self.__pydantic_fields_set__))
+            _OBJECT_SETATTR(copied, "__pydantic_extra__", None)
+            _OBJECT_SETATTR(copied, "__pydantic_private__", None)
+            return copied
+        return super().__deepcopy__(memo)
 
     @model_validator(mode="after")
     def _timing_within_source(self) -> Clip:

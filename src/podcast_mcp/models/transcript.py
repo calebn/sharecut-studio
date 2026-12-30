@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Hashable, Iterable
 from typing import Any, SupportsIndex, TypeVar, cast
 
@@ -25,6 +26,23 @@ from podcast_mcp.models.words_revision import (
 
 _T = TypeVar("_T")
 _ItemT = TypeVar("_ItemT")
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
+_OBJECT_NEW = object.__new__
+_OBJECT_SETATTR = object.__setattr__
+
+
+def _copy_scalar_model(model: _ModelT, memo: dict[int, Any] | None = None) -> _ModelT:
+    """Fast cycle-safe deep copy for models whose fields are immutable scalars/tuples."""
+    cls = type(model)
+    copied = _OBJECT_NEW(cls)
+    if memo is not None:
+        memo[id(model)] = copied
+    _OBJECT_SETATTR(copied, "__dict__", model.__dict__.copy())
+    _OBJECT_SETATTR(copied, "__pydantic_fields_set__", set(model.__pydantic_fields_set__))
+    _OBJECT_SETATTR(copied, "__pydantic_extra__", None)
+    _OBJECT_SETATTR(copied, "__pydantic_private__", None)
+    return copied
+
 
 _LIST_MUTATORS = (
     "__setitem__",
@@ -129,6 +147,15 @@ class TranscriptWord(BaseModel):
         """
         return self.suppressed if self.audibility_locked else would_suppress
 
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> TranscriptWord:
+        if (
+            type(self) is TranscriptWord
+            and self.__pydantic_extra__ is None
+            and self.__pydantic_private__ is None
+        ):
+            return _copy_scalar_model(self, memo)
+        return super().__deepcopy__(memo)
+
     def __setattr__(self, name: str, value: Any) -> None:
         # In-place edits (refresh_silence_flags, word_align) must invalidate words memos (#729);
         # re-setting an equal value (the per-pass suspect_hallucination = False resets) does not.
@@ -143,6 +170,26 @@ class ArchivedTranscriptWord(BaseModel):
 
     ordinal: int = Field(ge=0)
     word: TranscriptWord
+
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> ArchivedTranscriptWord:
+        if (
+            type(self) is ArchivedTranscriptWord
+            and self.__pydantic_extra__ is None
+            and self.__pydantic_private__ is None
+        ):
+            copied = _copy_scalar_model(self, memo)
+            word = self.word
+            if (
+                type(word) is TranscriptWord
+                and word.__pydantic_extra__ is None
+                and word.__pydantic_private__ is None
+            ):
+                hit = None if memo is None else memo.get(id(word))
+                copied.__dict__["word"] = hit if hit is not None else _copy_scalar_model(word, memo)
+            else:
+                copied.__dict__["word"] = copy.deepcopy(word, memo)
+            return copied
+        return super().__deepcopy__(memo)
 
 
 # One transcript per (track_id, source_id) within a project.
@@ -173,6 +220,32 @@ class _MemoizedRevisionList(list[_ItemT]):
     def __reduce_ex__(self, _protocol: SupportsIndex) -> tuple[Any, ...]:
         # deepcopy/pickle rebuild via __init__: no per-item append, so no revision bump.
         return (type(self), (list(self),))
+
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> _MemoizedRevisionList[_ItemT]:
+        cls = type(self)
+        copied = list.__new__(cls)
+        if memo is None:
+            memo = {}
+        memo[id(self)] = copied
+        deepcopy = copy.deepcopy
+        memo_get = memo.get
+        items: list[Any] = []
+        append = items.append
+        for item in self:
+            if (
+                isinstance(item, TranscriptWord | CombinedUtterance)
+                and (type(item) is TranscriptWord or type(item) is CombinedUtterance)
+                and item.__pydantic_extra__ is None
+                and item.__pydantic_private__ is None
+            ):
+                hit = memo_get(id(item))
+                append(hit if hit is not None else _copy_scalar_model(item, memo))
+            else:
+                append(deepcopy(item, memo))
+        list.__init__(copied, items)
+        copied._list_revision = 0
+        copied._memo = {}
+        return copied
 
     def _current_revision(self) -> Hashable:
         raise NotImplementedError
@@ -380,6 +453,15 @@ class CombinedUtterance(BaseModel):
     start: float
     end: float
     text: str
+
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> CombinedUtterance:
+        if (
+            type(self) is CombinedUtterance
+            and self.__pydantic_extra__ is None
+            and self.__pydantic_private__ is None
+        ):
+            return _copy_scalar_model(self, memo)
+        return super().__deepcopy__(memo)
 
     def __setattr__(self, name: str, value: Any) -> None:
         unchanged = (
