@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
 from podcast_mcp.services.record.upload import (
     RecordUploadError,
     parse_participant_id,
@@ -91,9 +92,13 @@ _DELETE_REFUSAL = (
 )
 # What the host holds or is getting. A failed or expired slot is sent again in its place, and a
 # discarded take gets no more video.
+# The host's own video is held to no length and takes none of the room's.
 _SUM_TAKE_SEC = (
-    "SELECT COALESCE(SUM(duration_sec), 0) AS total FROM record_video_segments "
-    "WHERE session_id = ? AND take_index = ? AND participant_id = ? AND segment_index != ? "
+    "SELECT COALESCE(SUM(duration_sec), 0) AS room, "
+    "COALESCE(SUM(CASE WHEN participant_id = :participant THEN duration_sec END), 0) AS own "
+    "FROM record_video_segments "
+    "WHERE session_id = :session AND take_index = :take AND participant_id != :host "
+    "AND NOT (participant_id = :participant AND segment_index = :segment) "
     "AND state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed', 'landed') "
     "AND reason IS NOT 'deleted_by_host'"
 )
@@ -192,9 +197,9 @@ class VideoSegmentStore:
     ) -> ReserveResult:
         """Make or resume a slot's upload.
 
-        *recorded* is the take's clock for a guest's upload, which is held to a byte rate and
-        the recorded time. None is for the host's own file, held to neither: it is the only
-        copy, on this computer already.
+        *take_span* is how long the take has lasted, for a guest's upload, which is held to a
+        byte rate and to that length. None is for the host's own file, held to neither: it is
+        the only copy, on this computer already.
         """
         slot = checked_key(key)
         digest = checked_sha(sha256)
@@ -305,8 +310,17 @@ class VideoSegmentStore:
         if take_span is None:
             return
         check_video_rate(declared, duration)
-        others = self._conn.execute(_SUM_TAKE_SEC, tuple(slot)).fetchone()["total"]
-        check_video_take_sum(others + duration, take_span)
+        others = self._conn.execute(
+            _SUM_TAKE_SEC,
+            {
+                "session": slot.session_id,
+                "take": slot.take_index,
+                "participant": slot.participant_id,
+                "segment": slot.segment_index,
+                "host": HOST_PARTICIPANT_ID,
+            },
+        ).fetchone()
+        check_video_take_sum(others["own"] + duration, others["room"] + duration, take_span)
 
     def _refusal(self, slot: VideoSegmentKey) -> sqlite3.Row | None:
         return self._conn.execute(_SELECT_REFUSAL, tuple(slot)).fetchone()

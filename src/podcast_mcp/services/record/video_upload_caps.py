@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from podcast_mcp.services.record.state import MEDIA_SERVER_RECORDED_CAP
 from podcast_mcp.services.record.upload import RecordUploadError
 from podcast_mcp.util.object_store import MULTIPART_PART_BYTES
 
@@ -140,13 +141,15 @@ def check_video_rate(declared_bytes: int, duration_sec: float) -> None:
         raise VideoSegmentTooLargeError("video segment too large for its length")
 
 
-def check_video_take_sum(total_sec: float, take: TakeSpan) -> None:
-    """One person's segments of a take, *total_sec* long, against how long the take lasted.
+def check_video_take_sum(own_sec: float, room_sec: float, take: TakeSpan) -> None:
+    """Declared lengths in one take: one guest's *own_sec* and every guest's *room_sec*.
 
-    A segment more than that is allowed. While the take runs it still grows, so what is
-    over now may go in later.
+    A guest's sum may pass the take's length by one longest segment. All guests together get
+    that much for each of the most people any room records, so that one guest link's many ids
+    share one bound. While the take runs its length grows, so what is over now may go in later.
     """
-    if total_sec > take.lasted_sec + VIDEO_DURATION_MAX_SEC:
+    most = take.lasted_sec + VIDEO_DURATION_MAX_SEC
+    if own_sec > most or room_sec > most * MEDIA_SERVER_RECORDED_CAP:
         raise VideoQuotaExceededError(
             "more video than the take lasted",
             limit="live_take" if take.live else "session",
