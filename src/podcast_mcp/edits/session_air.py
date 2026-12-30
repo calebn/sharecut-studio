@@ -20,12 +20,11 @@ from __future__ import annotations
 import logging
 import math
 import threading
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
-from enum import Enum
 from functools import cached_property
+from itertools import accumulate
 from pathlib import Path
-from typing import NamedTuple
 
 import numpy as np
 
@@ -43,6 +42,24 @@ from podcast_mcp.edits.room_model import (
     read_recording_room,
     read_unwatched_room,
     smoothed,
+)
+from podcast_mcp.edits.session_air_types import (
+    GeometricPause as GeometricPause,
+)
+from podcast_mcp.edits.session_air_types import (
+    MeasuredPause as MeasuredPause,
+)
+from podcast_mcp.edits.session_air_types import (
+    PauseActivity as PauseActivity,
+)
+from podcast_mcp.edits.session_air_types import (
+    PauseAirSkip as PauseAirSkip,
+)
+from podcast_mcp.edits.session_air_types import (
+    SessionSound as SessionSound,
+)
+from podcast_mcp.edits.session_air_types import (
+    _Reading,
 )
 from podcast_mcp.edits.session_corridor import CollarVerdict, OriginalCorridor, archived_spans
 from podcast_mcp.edits.session_speaking import Speaking, frames_in
@@ -86,70 +103,6 @@ log = logging.getLogger(__name__)
 # ASR word ends a little before its voice does.
 WORD_PAD_SEC = 0.05
 _BANDS: tuple[BandShape, ...] = (SPEECH_BAND, LOW_BAND)
-
-
-class PauseAirSkip(Enum):
-    """Why a pause trim has no span to give."""
-
-    NO_AIR = "no_air"
-    NO_ROOM = "no_room"
-
-
-class SessionSound(NamedTuple):
-    """A sound on the session clock, guard frames included."""
-
-    lo: float
-    hi: float
-    removable: bool
-
-
-@dataclass(frozen=True)
-class PauseActivity:
-    """One actual recording's content at its current lane placement."""
-
-    track_id: str
-    source_id: str | None
-    media: Path | None
-    lo: float
-    hi: float
-
-
-@dataclass(frozen=True)
-class GeometricPause:
-    """Geometric pause policy with independent kept-voice protection, without room proof."""
-
-    activity: tuple[PauseActivity, ...]
-
-
-@dataclass(frozen=True)
-class MeasuredPause:
-    """Placed content observed from kept voices and the same recording's two-band room."""
-
-    activity: tuple[PauseActivity, ...]
-
-
-class _Reading:
-    """One recording's speech level, room and sounds, over the whole recording."""
-
-    def __init__(
-        self,
-        speech_db: float | None,
-        sounds: list[Sound],
-        bands: tuple[BandStats, ...],
-    ) -> None:
-        self.speech_db = speech_db
-        self.bands = bands
-        self._lo = np.array([s.lo for s in sounds], dtype=np.float64) * LEVEL_FRAME_SEC
-        self._hi = np.array([s.hi for s in sounds], dtype=np.float64) * LEVEL_FRAME_SEC
-        self._removable = [s.removable for s in sounds]
-
-    def between(self, lo_sec: float, hi_sec: float) -> list[tuple[float, float, bool]]:
-        """The sounds touching ``[lo_sec, hi_sec)`` of the recording's own seconds, as seconds."""
-        first = int(np.searchsorted(self._hi, lo_sec, side="right"))
-        last = int(np.searchsorted(self._lo, hi_sec, side="left"))
-        return [
-            (float(self._lo[i]), float(self._hi[i]), self._removable[i]) for i in range(first, last)
-        ]
 
 
 class _Recording:
@@ -475,9 +428,12 @@ class SessionAir:
         self._speaking: dict[float, Speaking] = {}
         self._calibration_speaking: Speaking | None = None
         self._lanes: dict[str, list[tuple[Placement, _Recording]]] = {}
+        self._lane_bounds: dict[str, tuple[list[float], list[float]]] = {}
+        self._origin_by_media: dict[Path, str | None] = {}
+        dialogue_ids = dialogue_track_ids(project)
         recordings: dict[tuple[str, int], _Recording] = {}
         for track in project.tracks:
-            if track.id not in dialogue_track_ids(project):
+            if track.id not in dialogue_ids:
                 continue
             groups: list[_Recording] = []
             carried = carried_placements(project, track)
@@ -491,7 +447,11 @@ class SessionAir:
             for index, recording in enumerate(groups):
                 recordings[(track.id, index)] = recording
                 lane += [(p, recording) for p in carried if recording.plays(p)]
-            self._lanes[track.id] = sorted(lane, key=lambda pair: pair[0].tl_start)
+            sorted_lane = sorted(lane, key=lambda pair: pair[0].tl_start)
+            self._lanes[track.id] = sorted_lane
+            starts = [pair[0].tl_start for pair in sorted_lane]
+            max_ends = list(accumulate((pair[0].tl_end for pair in sorted_lane), max))
+            self._lane_bounds[track.id] = (starts, max_ends)
         self._recordings = recordings
 
     def word_index(self, track_id: str, source_id: str | None, media: Path | None) -> CutWordIndex:
@@ -537,16 +497,22 @@ class SessionAir:
         return self._project.transcript_for_source(origins[0], None) if origins else None
 
     def _origin_track(self, media: Path | None) -> str | None:
-        return next(
+        if media is None:
+            return None
+        with self._lock:
+            if media in self._origin_by_media:
+                return self._origin_by_media[media]
+        found = next(
             (
                 track.id
                 for track in self._project.tracks
-                if media is not None
-                and (primary := primary_media(self._project, track)) is not None
+                if (primary := primary_media(self._project, track)) is not None
                 and same_recording(media, primary)
             ),
             None,
         )
+        with self._lock:
+            return self._origin_by_media.setdefault(media, found)
 
     def recording_cache(self, media: Path | None) -> TrackAudioCache | None:
         """The run's decode of this actual primary recording, including parked placements."""
@@ -662,6 +628,19 @@ class SessionAir:
     def _lane(self, track_id: str) -> list[tuple[Placement, _Recording]]:
         return self._lanes.get(track_id, [])
 
+    def _lane_overlapping(
+        self, track_id: str, lo: float, hi: float
+    ) -> Iterator[tuple[Placement, _Recording]]:
+        lane = self._lanes.get(track_id)
+        if not lane:
+            return
+        starts, max_ends = self._lane_bounds[track_id]
+        hi_idx = bisect_left(starts, hi)
+        lo_idx = bisect_right(max_ends, lo, 0, hi_idx)
+        for pair in lane[lo_idx:hi_idx]:
+            if pair[0].tl_end > lo:
+                yield pair
+
     def _unique_guard(
         self, recording: _Recording, placement: Placement, lo: float, hi: float
     ) -> bool:
@@ -697,29 +676,13 @@ class SessionAir:
         dt = LEVEL_FRAME_SEC
         out: list[SessionSound] = []
         for tid in self._lanes:
-            for placement, recording in self._lane(tid):
-                if not _overlaps(placement, lo - dt, hi + dt):
-                    continue
+            for placement, recording in self._lane_overlapping(tid, lo - dt, hi + dt):
                 reading = recording.reading()
                 if isinstance(reading, PauseAirSkip):
                     return reading
                 if tid == needs_speech and reading.speech_db is None:
                     return PauseAirSkip.NO_ROOM
-                src_lo = placement.to_source(max(lo - dt, placement.tl_start))
-                src_hi = placement.to_source(min(hi + dt, placement.tl_end))
-                for a, b, removable in recording.sounds_between(reading, src_lo, src_hi):
-                    start, end = placement.to_session(a), placement.to_session(b)
-                    if min(end, placement.tl_end) <= max(start, placement.tl_start):
-                        continue
-                    cut_lo = start < placement.tl_start - CLOCK_EPS_SEC
-                    cut_hi = end > placement.tl_end + CLOCK_EPS_SEC
-                    out.append(
-                        SessionSound(
-                            placement.tl_start - dt if cut_lo else start,
-                            placement.tl_end + dt if cut_hi else end,
-                            removable,
-                        )
-                    )
+                _extract_sounds_in_placement(placement, recording, reading, lo, hi, dt, out)
         return out
 
     def pause_observation(
@@ -733,18 +696,16 @@ class SessionAir:
         """
         out: list[PauseActivity] = []
         dt = LEVEL_FRAME_SEC
-        for lane in self._lanes.values():
-            for placement, recording in lane:
-                if not _overlaps(placement, lo - dt, hi + dt):
-                    continue
+        for tid in self._lanes:
+            for placement, recording in self._lane_overlapping(tid, lo - dt, hi + dt):
                 if not acoustic:
                     for a, b in recording.live_word_spans():
                         if a >= placement.src_end or b <= placement.src_start:
                             continue
                         voice = recording.voice_anchors(a, b)
-                        start = placement.src_start if voice.onset is None else voice.onset
-                        end = placement.src_end if voice.release is None else voice.release
-                        start, end = placement.to_session(start), placement.to_session(end)
+                        s_edge = placement.src_start if voice.onset is None else voice.onset
+                        e_edge = placement.src_end if voice.release is None else voice.release
+                        start, end = placement.to_session(s_edge), placement.to_session(e_edge)
                         if start < hi and end > lo:
                             out.append(
                                 PauseActivity(
@@ -764,8 +725,10 @@ class SessionAir:
                 for a, b, _removable in recording.sounds_between(reading, src_lo, src_hi):
                     if min(b, placement.src_end) <= max(a, placement.src_start):
                         continue
-                    clipped_lo = a < placement.src_start - CLOCK_EPS_SEC
-                    clipped_hi = b > placement.src_end + CLOCK_EPS_SEC
+                    clipped_lo, clipped_hi = (
+                        a < placement.src_start - CLOCK_EPS_SEC,
+                        b > placement.src_end + CLOCK_EPS_SEC,
+                    )
                     start, end = (
                         (a, b)
                         if clipped_lo and clipped_hi
@@ -777,21 +740,46 @@ class SessionAir:
                             proposing=proposing,
                         )
                     )
-                    start, end = (a if clipped_lo else start, b if clipped_hi else end)
                     out.append(
                         PauseActivity(
                             placement.track_id,
                             placement.source_id,
                             placement.media,
-                            placement.tl_start - dt if clipped_lo else placement.to_session(start),
-                            placement.tl_end + dt if clipped_hi else placement.to_session(end),
+                            placement.tl_start - dt
+                            if clipped_lo
+                            else placement.to_session(a if clipped_lo else start),
+                            placement.tl_end + dt
+                            if clipped_hi
+                            else placement.to_session(b if clipped_hi else end),
                         )
                     )
         return MeasuredPause(tuple(out)) if acoustic else GeometricPause(tuple(out))
 
 
-def _overlaps(placement: Placement, lo: float, hi: float) -> bool:
-    return placement.tl_start < hi and placement.tl_end > lo
+def _extract_sounds_in_placement(
+    placement: Placement,
+    recording: _Recording,
+    reading: _Reading,
+    lo: float,
+    hi: float,
+    dt: float,
+    out: list[SessionSound],
+) -> None:
+    src_lo = placement.to_source(max(lo - dt, placement.tl_start))
+    src_hi = placement.to_source(min(hi + dt, placement.tl_end))
+    for a, b, removable in recording.sounds_between(reading, src_lo, src_hi):
+        start, end = placement.to_session(a), placement.to_session(b)
+        if min(end, placement.tl_end) <= max(start, placement.tl_start):
+            continue
+        cut_lo = start < placement.tl_start - CLOCK_EPS_SEC
+        cut_hi = end > placement.tl_end + CLOCK_EPS_SEC
+        out.append(
+            SessionSound(
+                placement.tl_start - dt if cut_lo else start,
+                placement.tl_end + dt if cut_hi else end,
+                removable,
+            )
+        )
 
 
 def _file_reader(

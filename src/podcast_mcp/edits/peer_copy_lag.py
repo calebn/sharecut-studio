@@ -27,13 +27,22 @@ class PeerCopyLags:
     def __init__(self, project: EpisodeProject) -> None:
         self._project = project
         self._caches: TrackRmsCacheSet | None = None
+        self._lags: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
 
     def sec(self, source_track_id: str, bleed_track_id: str, *, defaults: EffectiveConfig) -> float:
         """How far ``source_track_id``'s own track trails its copy on ``bleed_track_id``'s mic."""
+        key = (source_track_id, bleed_track_id)
+        lag = self._lags.get(key)
+        if lag is not None:
+            return lag
         with self._lock:
+            if (lag := self._lags.get(key)) is not None:
+                return lag
             if self._caches is None:
                 self._caches = build_reconciliation_caches(
                     self._project, private_copy=True, defaults=defaults
                 )
-            return self._caches.path_lag_sec(source_track_id, bleed_track_id)
+            lag = self._caches.path_lag_sec(source_track_id, bleed_track_id)
+            self._lags[key] = lag
+            return lag

@@ -186,6 +186,7 @@ SPEECH_BAND = HighPassBand(low_stop=100.0, low_pass=160.0)
 LOW_BAND = GaussianBand(center=120.0, sigma=30.0)
 
 
+@lru_cache(maxsize=512)
 def next_fast_len(n: int) -> int:
     """The smallest length ``>= n`` whose only prime factors are 2, 3 and 5.
 
@@ -237,13 +238,19 @@ def band_filters(
         return tuple(samples for _ in bands)
     size = next_fast_len(samples.size)
     spectrum = np.fft.rfft(samples, n=size)
+    n = samples.size
+    if np.count_nonzero(samples) == n:
+        return tuple(
+            np.fft.irfft(spectrum * _band_gain_curve(size, sample_rate, band), n=size)[:n].astype(
+                samples.dtype, copy=False
+            )
+            for band in bands
+        )
     live = samples != 0.0
     return tuple(
         np.where(
             live,
-            np.fft.irfft(spectrum * _band_gain_curve(size, sample_rate, band), n=size)[
-                : samples.size
-            ],
+            np.fft.irfft(spectrum * _band_gain_curve(size, sample_rate, band), n=size)[:n],
             0.0,
         ).astype(samples.dtype, copy=False)
         for band in bands
@@ -359,6 +366,27 @@ def frame_peak_db(
     return out
 
 
+_STREAM_BATCH_SAMPLES = 65536
+
+
+def _flush_stream_batch(
+    carry: np.ndarray,
+    pending: list[np.ndarray],
+    frame: int,
+    hop: int,
+    reducers: Sequence[Callable[[np.ndarray, int, int], np.ndarray]],
+    parts: list[list[np.ndarray]],
+) -> np.ndarray:
+    buf = np.concatenate([carry, *pending]) if carry.size or len(pending) > 1 else pending[0]
+    if buf.size < frame:
+        return buf
+    levels = [reduce(buf, frame, hop) for reduce in reducers]
+    for part, level in zip(parts, levels, strict=True):
+        if level.size:
+            part.append(level)
+    return buf[levels[0].size * hop :] if levels else buf
+
+
 def frame_db_stream(
     chunks: Iterable[np.ndarray],
     frame: int,
@@ -367,7 +395,7 @@ def frame_db_stream(
 ) -> tuple[np.ndarray, ...]:
     """Per-frame reductions (:func:`frame_rms_db`, :func:`frame_peak_db`) over a chunk stream.
 
-    Same frames and values as on the concatenated samples, holding one chunk plus
+    Same frames and values as on the concatenated samples, holding a bounded batch plus
     fewer than ``frame`` carried samples, in one pass for every reducer. The carry-buffer
     loop has the same shape as ``engines.asr_silence.peak_envelope`` and
     ``engines.waveform_levels.spool_levels``; those reduce whole blocks or bins, not
@@ -376,15 +404,23 @@ def frame_db_stream(
     """
     if frame <= 0 or hop <= 0:
         return tuple(np.empty(0, dtype=np.float64) for _ in reducers)
+    batch_target = max(frame, _STREAM_BATCH_SAMPLES)
     parts: list[list[np.ndarray]] = [[] for _ in reducers]
     carry = np.zeros(0, dtype=np.float32)
+    pending: list[np.ndarray] = []
+    pending_samples = 0
     for chunk in chunks:
-        buf = np.concatenate([carry, np.asarray(chunk).reshape(-1)])
-        levels = [reduce(buf, frame, hop) for reduce in reducers]
-        for part, level in zip(parts, levels, strict=True):
-            if level.size:
-                part.append(level)
-        carry = buf[levels[0].size * hop :] if levels else buf
+        arr = np.asarray(chunk).reshape(-1)
+        if not arr.size:
+            continue
+        pending.append(arr)
+        pending_samples += arr.size
+        if carry.size + pending_samples >= batch_target:
+            carry = _flush_stream_batch(carry, pending, frame, hop, reducers, parts)
+            pending.clear()
+            pending_samples = 0
+    if pending:
+        _flush_stream_batch(carry, pending, frame, hop, reducers, parts)
     return tuple(np.concatenate(part) if part else np.empty(0, dtype=np.float64) for part in parts)
 
 
@@ -539,18 +575,25 @@ def high_band_energy_fraction(
 def bool_runs(mask: np.ndarray) -> list[tuple[int, int]]:
     """Half-open ``(start, end)`` index spans of contiguous ``True`` values."""
     flags = np.asarray(mask, dtype=bool)
-    if flags.size == 0:
+    n = flags.size
+    if n == 0 or not flags.any():
         return []
-    edges = np.diff(np.concatenate(([False], flags, [False])).astype(np.int8))
-    starts = np.flatnonzero(edges == 1)
-    ends = np.flatnonzero(edges == -1)
-    return [(int(s), int(e)) for s, e in zip(starts, ends, strict=True)]
+    if flags.all():
+        return [(0, int(n))]
+    switches = np.flatnonzero(flags[1:] != flags[:-1]) + 1
+    if flags[0]:
+        starts = np.concatenate(([0], switches[1::2]))
+        ends = np.concatenate((switches[0::2], [n])) if flags[-1] else switches[0::2]
+    else:
+        starts = switches[0::2]
+        ends = np.concatenate((switches[1::2], [n])) if flags[-1] else switches[1::2]
+    return list(zip(starts.tolist(), ends.tolist(), strict=True))
 
 
 def bridge_short_dips(mask: np.ndarray, max_dip: int) -> np.ndarray:
     """Copy of ``mask`` with interior ``False`` runs of at most ``max_dip`` filled."""
     out = np.asarray(mask, dtype=bool).copy()
-    if max_dip <= 0:
+    if max_dip <= 0 or not out.any() or out.all():
         return out
     for start, end in bool_runs(~out):
         if start > 0 and end < out.size and end - start <= max_dip:

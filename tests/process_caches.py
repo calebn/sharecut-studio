@@ -190,6 +190,11 @@ SHARED: dict[str, str] = {
     "podcast_mcp.util.dsp:_band_gain_curve": (
         "Pure function of (size, sample_rate, band) returning a read-only array."
     ),
+    "podcast_mcp.util.dsp:next_fast_len": "Pure math function of integer target length.",
+    "podcast_mcp.util.voicing:_hum_basis": (
+        "Pure function of (n, sample_rate) returning read-only FFT hum basis arrays."
+    ),
+    "podcast_mcp.util.voicing:_yin_lags": "Pure function of tau_max returning a read-only lag grid.",
     "podcast_mcp.edits.join_cost_spectral:_mel_filterbank": "Pure function of (sr, n_fft).",
     "podcast_mcp.edits.join_cost_spectral:_lsf_unit_grid": (
         "Pure function of n_fft returning read-only angle and unit-circle arrays."
