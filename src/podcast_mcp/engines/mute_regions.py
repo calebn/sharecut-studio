@@ -30,7 +30,6 @@ from podcast_mcp.models import (
     EpisodeProject,
     FadeCurve,
     RoomToneFill,
-    Transcript,
 )
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
@@ -297,30 +296,6 @@ def room_tone_fills_for_source_window(
     )
 
 
-_IGNORED_ACTIVE_MEMO_KEY = "mute_regions.ignored_active_spans"
-
-
-def _transcript_ignored_spans(transcript: Transcript) -> list[ClipMuteRegion]:
-    active_spans = transcript.memoize_words(
-        _IGNORED_ACTIVE_MEMO_KEY,
-        lambda: tuple((w.start, w.end) for w in transcript.words if w.ignored and w.end > w.start),
-    )
-    if not transcript.archived_words:
-        if not active_spans:
-            return []
-        return [ClipMuteRegion(start_s=start, end_s=end) for start, end in active_spans]
-    archived_spans = [
-        (w.start, w.end)
-        for entry in transcript.archived_words
-        if (w := entry.word).ignored and w.end > w.start
-    ]
-    if not active_spans and not archived_spans:
-        return []
-    return [
-        ClipMuteRegion(start_s=start, end_s=end) for start, end in (*active_spans, *archived_spans)
-    ]
-
-
 class IgnoredWordRegions:
     """Ignored-word spans (#633) per clip, computed at render time.
 
@@ -341,7 +316,13 @@ class IgnoredWordRegions:
             regions: list[ClipMuteRegion] = []
             for transcript in self._transcripts.of_recording(track_id, source_id):
                 # A cut through a muted word archives it, and the rest stays silent.
-                regions.extend(_transcript_ignored_spans(transcript))
+                for w in transcript.words:
+                    if w.ignored and w.end > w.start:
+                        regions.append(ClipMuteRegion(start_s=w.start, end_s=w.end))
+                for entry in transcript.archived_words:
+                    w = entry.word
+                    if w.ignored and w.end > w.start:
+                        regions.append(ClipMuteRegion(start_s=w.start, end_s=w.end))
             cached = self._raw.setdefault(key, regions)
         return cached
 

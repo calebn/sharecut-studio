@@ -1985,12 +1985,22 @@ def test_ignored_word_regions_invalidates_on_in_place_word_and_archive_mutations
     assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
         (0.5, 0.7)
     ]
-    # Second lookup hits memoized active spans cleanly.
     assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
         (0.5, 0.7)
     ]
 
-    # In-place ignored toggle and timing mutation invalidate memoized spans immediately.
+    # Direct object.__setattr__ (bypassing word revision bumps) must be visible immediately.
+    object.__setattr__(w0, "ignored", True)
+    assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
+        (0.2, 0.4),
+        (0.5, 0.7),
+    ]
+    object.__setattr__(w0, "ignored", False)
+    assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
+        (0.5, 0.7)
+    ]
+
+    # Normal in-place ignored toggle and timing mutation are visible immediately.
     w0.ignored = True
     assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
         (0.2, 0.4),
