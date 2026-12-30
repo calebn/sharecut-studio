@@ -30,6 +30,7 @@ from podcast_mcp.engines.transcript_sync import (
     rebuild_combined_if_inputs_moved,
 )
 from podcast_mcp.models import EpisodeProject, ProjectStateSnapshot, RenderSection
+from podcast_mcp.models.project_format import reuse_commit_artifacts
 from podcast_mcp.project.history.author import SYSTEM_AUTHOR, history_author
 from podcast_mcp.project.history.manager import (
     RESTORE_OPERATION,
@@ -215,12 +216,11 @@ def _run_mutation_locked(
         # record() and commit() each take the re-entrant lock; this outer hold makes
         # record(after) + commit one cross-process step so no other commit lands between them.
         with project_commit_lock(project):
-            defer = (
-                store.defer_history_index_writes()
-                if store.is_native_commit(commit)
-                else nullcontext()
-            )
-            with defer:
+            native = store.is_native_commit(commit)
+            with (
+                store.defer_history_index_writes() if native else nullcontext(),
+                reuse_commit_artifacts(project) if native else nullcontext(),
+            ):
                 mgr.record(project, label_after, operation=operation, params=stamp_params(params))
                 checkpoint.start_commit(project)
                 commit(project)

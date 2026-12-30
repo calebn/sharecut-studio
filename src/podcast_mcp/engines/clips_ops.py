@@ -7,6 +7,7 @@ import uuid
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from itertools import pairwise
+from operator import attrgetter
 from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -83,13 +84,16 @@ def new_clip_id() -> str:
     return f"clip_{uuid.uuid4().hex[:8]}"
 
 
+_TIMELINE_START = attrgetter("timeline_start")
+
+
 def _clips_by_track(project: EpisodeProject) -> dict[str, list[Clip]]:
     def build() -> dict[str, list[Clip]]:
         grouped: dict[str, list[Clip]] = {}
         for clip in project.clips:
             grouped.setdefault(clip.track_id, []).append(clip)
         for track_clips in grouped.values():
-            track_clips.sort(key=lambda c: c.timeline_start)
+            track_clips.sort(key=_TIMELINE_START)
         return grouped
 
     return frozen(("clips_by_track", id(project)), build, keep=project)
@@ -100,7 +104,7 @@ def clips_for_track(project: EpisodeProject, track_id: str) -> list[Clip]:
         return list(_clips_by_track(project).get(track_id, ()))
     return sorted(
         (c for c in project.clips if c.track_id == track_id),
-        key=lambda c: c.timeline_start,
+        key=_TIMELINE_START,
     )
 
 

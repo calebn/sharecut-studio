@@ -21,7 +21,7 @@ from podcast_mcp.models.history import (
     SavedSnapshot,
     StepOwners,
 )
-from podcast_mcp.models.project_format import apply_editable_snapshot
+from podcast_mcp.models.project_format import apply_editable_snapshot, history_json_dict
 from podcast_mcp.project.history.author import current_history_author
 from podcast_mcp.project.history.moves import with_moves
 from podcast_mcp.project.history.unstepped_facts import (
@@ -206,7 +206,7 @@ class HistoryManager:
             return
         history = self._load_index(project)
         index_path = history_index_path(project)
-        write_history_index(index_path, history.model_dump(mode="json"), history)
+        write_history_index(index_path, history_json_dict(history), history)
 
     def _read_snapshot(
         self,

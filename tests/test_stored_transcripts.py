@@ -496,3 +496,197 @@ def test_decode_rows_fast_paths_preserve_negative_zero_unicode_and_errors() -> N
     # Bad sparse confidence/bool coercion is refused cleanly.
     with pytest.raises(StoredWordsError):
         unpack_words(_blob(confidence=[0.5, True, None]), [])
+
+
+def _reference_ident(value: Any) -> Any:
+    if isinstance(value, float):
+        return ("f", value.hex())
+    if isinstance(value, tuple):
+        return tuple(_reference_ident(item) for item in value)
+    return value
+
+
+def _reference_encode_rows(rows: list[dict[str, Any]], table: Any) -> bytes:
+    document: dict[str, Any] = {"format": table.format, "count": len(rows)}
+    for column in table.of_kind(Kind.DENSE):
+        values = [column.coerce(row.get(column.name, column.default)) for row in rows]
+        if column.required or any(
+            _reference_ident(v) != _reference_ident(column.default) for v in values
+        ):
+            document[column.name] = values
+    runs: dict[str, Any] = {}
+    for column in table.of_kind(Kind.RUNS):
+        encoded: list[list[Any]] = []
+        previous: Any = None
+        for row in rows:
+            value = column.coerce(row.get(column.name, column.default))
+            ident = _reference_ident(value)
+            if encoded and ident == previous:
+                encoded[-1][1] += 1
+            else:
+                encoded.append([list(value) if isinstance(value, tuple) else value, 1])
+                previous = ident
+        all_default = len(encoded) == 1 and _reference_ident(encoded[0][0]) == _reference_ident(
+            column.default
+        )
+        if rows and (column.required or not all_default):
+            runs[column.name] = encoded
+    if runs:
+        document["runs"] = runs
+    sparse: dict[str, Any] = {}
+    for column in table.of_kind(Kind.SPARSE):
+        pairs = [
+            [slot, list(value) if isinstance(value, tuple) else value]
+            for slot, row in enumerate(rows)
+            if _reference_ident(value := column.coerce(row.get(column.name, column.default)))
+            != _reference_ident(column.default)
+        ]
+        if pairs:
+            sparse[column.name] = pairs
+    if sparse:
+        document["sparse"] = sparse
+    return json.dumps(document, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode(
+        "ascii"
+    )
+
+
+def test_encode_rows_is_byte_identical_to_reference_across_edge_values() -> None:
+    from podcast_mcp.models.stored_transcripts import WORDS, _same_bit_value
+
+    assert not _same_bit_value(0.0, -0.0)
+    assert not _same_bit_value(0, 0.0)
+    assert not _same_bit_value((0.0, 1.0), (-0.0, 1.0))
+    assert _same_bit_value((-0.0, 1.0), (-0.0, 1.0))
+    assert _same_bit_value("asr", "asr")
+    assert not _same_bit_value(None, False)
+
+    rng = random.Random(7366)
+    for _ in range(30):
+        rows = [_random_word(rng, idx * 0.5).__dict__ for idx in range(rng.randrange(0, 40))]
+        assert encode_rows(rows) == _reference_encode_rows(rows, WORDS)
+
+    edge_rows: list[dict[str, Any]] = [
+        {
+            "text": "wörld",
+            "start": 0,
+            "end": -0.0,
+            "confidence": -0.0,
+            "segment_avg_logprob": 0.0,
+            "trimmed_from": (-0.0, 0.0),
+            "snapped_from": -0.0,
+            "text_source": "asr",
+        },
+        {
+            "text": "😀",
+            "start": -0.0,
+            "end": 1,
+            "confidence": 0.0,
+            "segment_avg_logprob": -0.0,
+            "trimmed_from": (0.0, -0.0),
+            "snapped_from": 0.0,
+            "suppressed": True,
+            "text_source": "person",
+        },
+        {
+            "text": "inf",
+            "start": 1.0,
+            "end": 2.0,
+            "confidence": float("inf"),
+            "snapped_from": float("nan"),
+        },
+    ]
+    assert encode_rows(edge_rows) == _reference_encode_rows(edge_rows, WORDS)
+
+
+def test_track_list_edits_keep_other_tracks_pack_memo_while_word_attr_and_global_bump_invalidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.edits.project_copy import adopt_cut_copy, cut_copy
+    from podcast_mcp.models import stored_transcripts as stored_mod
+    from podcast_mcp.models.transcript import CombinedTranscript, CombinedUtterance
+    from podcast_mcp.models.words_revision import (
+        bump_combined_revision,
+        bump_words_revision,
+        set_words,
+        word_attr_revision,
+        words_revision,
+    )
+
+    t0 = Transcript(
+        track_id="t0",
+        words=[TranscriptWord(text=f"a{i}", start=i * 0.5, end=i * 0.5 + 0.3) for i in range(5)],
+    )
+    t1 = Transcript(
+        track_id="t1",
+        words=[TranscriptWord(text=f"b{i}", start=i * 0.5, end=i * 0.5 + 0.3) for i in range(5)],
+    )
+    p0_first = pack_transcript(t0)
+    p1_first = pack_transcript(t1)
+
+    pack_calls = 0
+    real_pack_words = stored_mod.pack_words
+
+    def spy_pack_words(words: Any, archived: Any) -> Any:
+        nonlocal pack_calls
+        pack_calls += 1
+        return real_pack_words(words, archived)
+
+    monkeypatch.setattr(stored_mod, "pack_words", spy_pack_words)
+
+    # Splicing or replacing t0's word list bumps global words_revision() but leaves t1 cached.
+    rev_before = words_revision()
+    attr_before = word_attr_revision()
+    t0.words.append(TranscriptWord(text="extra", start=5.0, end=5.3))
+    assert words_revision() > rev_before
+    assert word_attr_revision() == attr_before
+    assert pack_transcript(t1) is p1_first
+    assert pack_calls == 0
+
+    set_words(t0, list(t0.words[:-1]))
+    assert pack_transcript(t1) is p1_first
+    assert pack_calls == 0
+    assert pack_transcript(t0).data == p0_first.data
+    assert pack_calls == 1
+
+    # cut_copy + adopt_cut_copy preserves untouched t1's memo across a cut on t0.
+    project = EpisodeProject.create("iso", "/tmp/iso")
+    project.transcript_data.per_track = [t0, t1]
+    copy_proj = cut_copy(project)
+    set_words(
+        copy_proj.transcript_data.per_track[0],
+        list(copy_proj.transcript_data.per_track[0].words[:-1]),
+    )
+    adopt_cut_copy(project, copy_proj)
+    assert pack_transcript(project.transcript_data.per_track[1]) is p1_first
+    assert pack_calls == 1
+
+    # In-place TranscriptWord attribute edit invalidates ALL transcripts safely.
+    project.transcript_data.per_track[0].words[0].suppressed = True
+    assert word_attr_revision() > attr_before
+    assert pack_transcript(project.transcript_data.per_track[1]) is not p1_first
+    assert pack_calls == 2
+
+    # Manual bump_words_revision() also invalidates ALL transcripts safely.
+    p1_second = pack_transcript(project.transcript_data.per_track[1])
+    assert pack_calls == 2
+    bump_words_revision()
+    assert pack_transcript(project.transcript_data.per_track[1]) is not p1_second
+    assert pack_calls == 3
+
+    # CombinedUtterances follows the same per-list + global-attr isolation rule.
+    c0 = CombinedTranscript(
+        utterances=[CombinedUtterance(track_id="t0", speaker="A", start=0.0, end=1.0, text="hi")]
+    )
+    c1 = CombinedTranscript(
+        utterances=[CombinedUtterance(track_id="t1", speaker="B", start=0.0, end=1.0, text="yo")]
+    )
+    pc1 = stored_mod.pack_combined(c1)
+    c0.utterances.append(
+        CombinedUtterance(track_id="t0", speaker="A", start=1.0, end=2.0, text="next")
+    )
+    assert stored_mod.pack_combined(c1) is pc1
+    c0.utterances[0].text = "edited"
+    assert stored_mod.pack_combined(c1) is not pc1
+    pc1_after = stored_mod.pack_combined(c1)
+    bump_combined_revision()
+    assert stored_mod.pack_combined(c1) is not pc1_after

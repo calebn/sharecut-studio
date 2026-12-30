@@ -29,7 +29,7 @@ from podcast_mcp.models.history import (
     ProjectStateSnapshot,
     SavedSnapshot,
 )
-from podcast_mcp.models.project_format import snapshot_editable_state
+from podcast_mcp.models.project_format import history_json_dict, snapshot_editable_state
 from podcast_mcp.models.storage_carry import without_rows_no_edit_made
 from podcast_mcp.project.invariants import validate_project_invariants
 from podcast_mcp.project.newer_history import FOUND_IN_HISTORY, list_lost_version
@@ -282,7 +282,7 @@ def history_index_to_restore(index_path: Path, fallback: ProjectHistory) -> dict
             index_path,
             exc_info=True,
         )
-        return fallback.model_dump(mode="json")
+        return history_json_dict(fallback)
 
 
 def rollback_own_history(
@@ -783,7 +783,7 @@ class ProjectStore:
         """
         index_path = history_index_path(project)
         if index_path.parent.exists() or not project.history.is_empty():
-            desired = project.history.model_dump(mode="json")
+            desired = history_json_dict(project.history)
             try:
                 current = _load_index_dict_cached(index_path)
             except ValueError:

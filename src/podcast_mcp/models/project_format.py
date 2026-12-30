@@ -3,7 +3,9 @@ from __future__ import annotations
 import collections.abc
 import types
 import typing
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
@@ -294,6 +296,7 @@ def require_v2_document(data: dict[str, Any]) -> None:
 
 
 _JSON_OBJECT_ADAPTER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
+_JSON_ANY_ADAPTER: TypeAdapter[Any] = TypeAdapter(Any)
 _LINEAR_FADE_CURVE: Any = None
 _enum_str = str.__str__
 
@@ -351,68 +354,143 @@ def _segment_ref_json_dict(segment_ref: Any) -> dict[str, Any]:
     }
 
 
+def _clip_float(value: Any) -> float:
+    return value if type(value) is float else float(value)
+
+
+def _mute_region_json_dict(m: Any) -> dict[str, Any]:
+    fill = m.fill
+    return {
+        "start_s": _clip_float(m.start_s),
+        "end_s": _clip_float(m.end_s),
+        "fill": (
+            None
+            if fill is None
+            else {
+                "start_s": _clip_float(fill.start_s),
+                "end_s": _clip_float(fill.end_s),
+                "source_id": fill.source_id,
+            }
+        ),
+        "fade_out_ms": m.fade_out_ms,
+        "fade_in_ms": m.fade_in_ms,
+        "gain_db": None if m.gain_db is None else _clip_float(m.gain_db),
+    }
+
+
 def clip_json_dict(clip: Any) -> dict[str, Any]:
     """Serialize ``clip`` to a JSON-mode dict matching ``Clip.model_dump(mode='json')``."""
     linear = _LINEAR_FADE_CURVE or _linear_fade_curve()
-    mutes = clip.mute_regions
     enum_str = _enum_str
+    ss, se, ts = clip.source_start, clip.source_end, clip.timeline_start
+    fade_in_curve, fade_out_curve = clip.fade_in_curve, clip.fade_out_curve
+    gain_db, mutes = clip.gain_db, clip.mute_regions
+    bleed_restore, timing, segment_ref = clip.bleed_restore, clip.timing, clip.segment_ref
+    if (
+        fade_in_curve is linear
+        and fade_out_curve is linear
+        and gain_db == 0.0
+        and not mutes
+        and clip.auto_reduction
+        and bleed_restore is None
+        and timing is None
+        and segment_ref is None
+        and "bleed_restore" not in clip.__pydantic_fields_set__
+    ):
+        return {
+            "id": clip.id,
+            "track_id": clip.track_id,
+            "source_start": ss if type(ss) is float else float(ss),
+            "source_end": se if type(se) is float else float(se),
+            "timeline_start": ts if type(ts) is float else float(ts),
+            "source_id": clip.source_id,
+            "fade_in_ms": clip.fade_in_ms,
+            "fade_out_ms": clip.fade_out_ms,
+            "join_in_mode": enum_str(clip.join_in_mode),
+            "mute_regions": [],
+        }
     data: dict[str, Any] = {
         "id": clip.id,
         "track_id": clip.track_id,
-        "source_start": float(clip.source_start),
-        "source_end": float(clip.source_end),
-        "timeline_start": float(clip.timeline_start),
+        "source_start": ss if type(ss) is float else float(ss),
+        "source_end": se if type(se) is float else float(se),
+        "timeline_start": ts if type(ts) is float else float(ts),
         "source_id": clip.source_id,
         "fade_in_ms": clip.fade_in_ms,
         "fade_out_ms": clip.fade_out_ms,
     }
-    fade_in_curve = clip.fade_in_curve
     if fade_in_curve is not linear:
         data["fade_in_curve"] = enum_str(fade_in_curve)
-    fade_out_curve = clip.fade_out_curve
     if fade_out_curve is not linear:
         data["fade_out_curve"] = enum_str(fade_out_curve)
-    gain_db = clip.gain_db
     if gain_db != 0.0:
-        data["gain_db"] = float(gain_db)
+        data["gain_db"] = gain_db if type(gain_db) is float else float(gain_db)
     data["join_in_mode"] = enum_str(clip.join_in_mode)
-    data["mute_regions"] = (
-        [
-            {
-                "start_s": float(m.start_s),
-                "end_s": float(m.end_s),
-                "fill": (
-                    None
-                    if m.fill is None
-                    else {
-                        "start_s": float(m.fill.start_s),
-                        "end_s": float(m.fill.end_s),
-                        "source_id": m.fill.source_id,
-                    }
-                ),
-                "fade_out_ms": m.fade_out_ms,
-                "fade_in_ms": m.fade_in_ms,
-                "gain_db": None if m.gain_db is None else float(m.gain_db),
-            }
-            for m in mutes
-        ]
-        if mutes
-        else []
-    )
+    data["mute_regions"] = [_mute_region_json_dict(m) for m in mutes] if mutes else []
     if not clip.auto_reduction:
         data["auto_reduction"] = False
-    bleed_restore = clip.bleed_restore
     if bleed_restore is not None:
         data["bleed_restore"] = _bleed_restore_json_dict(bleed_restore)
     elif "bleed_restore" in clip.__pydantic_fields_set__:
         data["bleed_restore"] = None
-    timing = clip.timing
     if timing is not None:
         data["timing"] = _clip_timing_json_dict(timing)
-    segment_ref = clip.segment_ref
     if segment_ref is not None:
         data["segment_ref"] = _segment_ref_json_dict(segment_ref)
     return data
+
+
+_PLAIN_JSON_SCALARS = frozenset({str, int, float, bool, type(None)})
+
+
+def _json_param_value(value: Any) -> Any:
+    t = type(value)
+    if t in _PLAIN_JSON_SCALARS:
+        return value
+    if t is dict:
+        out: dict[str, Any] = {}
+        scalars = _PLAIN_JSON_SCALARS
+        for k, v in value.items():
+            if type(k) is not str:
+                return _JSON_ANY_ADAPTER.dump_python(value, mode="json")
+            out[k] = v if type(v) in scalars else _json_param_value(v)
+        return out
+    if t is list or t is tuple:
+        scalars = _PLAIN_JSON_SCALARS
+        return [v if type(v) in scalars else _json_param_value(v) for v in value]
+    return _JSON_ANY_ADAPTER.dump_python(value, mode="json")
+
+
+def history_json_dict(history: Any) -> dict[str, Any]:
+    """Serialize ``history`` to a JSON-mode dict matching ``ProjectHistory.model_dump(mode='json')``."""
+    return {
+        "cursor": history.cursor,
+        "entries": [
+            {
+                "id": e.id,
+                "label": e.label,
+                "created_at": e.created_at,
+                "snapshot_file": e.snapshot_file,
+                "operation": e.operation,
+                "params": None if e.params is None else _json_param_value(e.params),
+                "author": e.author,
+                "undone_by": e.undone_by,
+            }
+            for e in history.entries
+        ],
+        "snapshots": [
+            {
+                "id": s.id,
+                "name": s.name,
+                "created_at": s.created_at,
+                "author": s.author,
+                "entry_id": s.entry_id,
+                "snapshot_file": s.snapshot_file,
+                "deleted_at": s.deleted_at,
+            }
+            for s in history.snapshots
+        ],
+    }
 
 
 def serialize_transcript_word(
@@ -472,6 +550,36 @@ def timeline_json_dict(timeline: Any) -> dict[str, Any]:
     return data
 
 
+@dataclass(slots=True)
+class _CommitArtifacts:
+    project_id: int
+    timeline_obj: Any
+    transcript_data_obj: Any
+    timeline: dict[str, Any] | None = None
+    packed_transcripts: Any = None
+
+
+_COMMIT_ARTIFACTS: ContextVar[_CommitArtifacts | None] = ContextVar(
+    "commit_artifacts", default=None
+)
+
+
+@contextmanager
+def reuse_commit_artifacts(project: Any) -> Iterator[None]:
+    """Reuse ``timeline_json_dict`` and ``pack_section`` from ``record(after)`` in ``commit``."""
+    token = _COMMIT_ARTIFACTS.set(
+        _CommitArtifacts(
+            project_id=id(project),
+            timeline_obj=project.timeline,
+            transcript_data_obj=project.transcript_data,
+        )
+    )
+    try:
+        yield
+    finally:
+        _COMMIT_ARTIFACTS.reset(token)
+
+
 @dataclass(frozen=True, slots=True)
 class PackedProject:
     """A project as written: compact JSON bytes plus the blobs they refer to (publish those first)."""
@@ -485,7 +593,22 @@ def pack_project(project: Any) -> PackedProject:
     from podcast_mcp.project.transcript_objects import pack_section
 
     project.version = SUPPORTED_PROJECT_VERSION
-    packed = pack_section(project.transcript_data)
+    artifacts = _COMMIT_ARTIFACTS.get()
+    if (
+        artifacts is not None
+        and artifacts.project_id == id(project)
+        and artifacts.timeline_obj is project.timeline
+        and artifacts.transcript_data_obj is project.transcript_data
+        and artifacts.timeline is not None
+        and artifacts.packed_transcripts is not None
+    ):
+        packed = artifacts.packed_transcripts
+        timeline_dict = artifacts.timeline
+        artifacts.timeline = None
+        artifacts.packed_transcripts = None
+    else:
+        packed = pack_section(project.transcript_data)
+        timeline_dict = timeline_json_dict(project.timeline)
     payload: dict[str, Any] = {}
     for name, field in type(project).model_fields.items():
         key = field.serialization_alias or name
@@ -494,9 +617,11 @@ def pack_project(project: Any) -> PackedProject:
         elif name == "meta":
             payload[key] = project.meta.model_copy(update={"workspace_dir": "."})
         elif name == "timeline":
-            payload[key] = timeline_json_dict(project.timeline)
+            payload[key] = timeline_dict
         elif name == "transcript_data":
             payload[key] = packed.stored
+        elif name == "history":
+            payload[key] = history_json_dict(project.history)
         elif name == "storage" and project.storage is None:
             continue
         else:
@@ -531,10 +656,20 @@ def snapshot_editable_state(project: Any) -> tuple[dict[str, Any], dict[str, byt
             for k, v in project.meta.ingest_alignment.items()
         }
     packed = pack_section(project.transcript_data)
+    timeline_dict = timeline_json_dict(project.timeline)
+    artifacts = _COMMIT_ARTIFACTS.get()
+    if (
+        artifacts is not None
+        and artifacts.project_id == id(project)
+        and artifacts.timeline_obj is project.timeline
+        and artifacts.transcript_data_obj is project.transcript_data
+    ):
+        artifacts.timeline = timeline_dict
+        artifacts.packed_transcripts = packed
     state: dict[str, Any] = {
         "version": SUPPORTED_PROJECT_VERSION,
         "sources": [s.model_dump(mode="json") for s in project.sources],
-        "timeline": timeline_json_dict(project.timeline),
+        "timeline": timeline_dict,
         "editorial": project.editorial.model_dump(mode="json"),
         "transcripts": packed.stored,
         "mix": project.mix.model_dump(mode="json"),

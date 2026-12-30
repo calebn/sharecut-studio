@@ -11,7 +11,7 @@ from podcast_mcp.models import EpisodeProject, SourceRecording
 from podcast_mcp.models.editorial import EditorialSection, ReviewSection
 from podcast_mcp.models.episode import ProjectMeta
 from podcast_mcp.models.timeline import TimelineSection
-from podcast_mcp.models.transcript import TranscriptsSection
+from podcast_mcp.models.transcript import TranscriptsSection, TranscriptWords
 
 _M = TypeVar("_M", bound=BaseModel)
 
@@ -65,7 +65,11 @@ def _transcripts_copy(section: TranscriptsSection) -> TranscriptsSection:
         per_track=[
             _replaced(
                 transcript,
-                words=copy.copy(transcript.words),
+                words=(
+                    transcript.words.copy_preserving_memo()
+                    if isinstance(transcript.words, TranscriptWords)
+                    else copy.copy(transcript.words)
+                ),
                 archived_words=list(transcript.archived_words),
             )
             for transcript in section.per_track

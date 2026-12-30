@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -27,7 +28,14 @@ from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.track_placement import shell_micro_fade_ms
 from podcast_mcp.engines.varispeed import timing_hash_payload
-from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject, FadeCurve, Track
+from podcast_mcp.models import (
+    AutomationEnvelope,
+    Clip,
+    ClipJoinMode,
+    EpisodeProject,
+    FadeCurve,
+    Track,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import FileRevision
 
@@ -74,15 +82,29 @@ def envelope_audio_payload(envelope: AutomationEnvelope | None) -> dict[str, Any
     }
 
 
+_LINEAR = FadeCurve.LINEAR
+_CROSSFADE = ClipJoinMode.CROSSFADE
+_enum_str = str.__str__
+
+
+@dataclass(frozen=True, slots=True)
+class _TrackClipsPayload:
+    track_clips: list[Clip]
+    clips: list[dict[str, Any]]
+    has_join_blend: bool
+    has_timing: bool
+    has_bleed_restore: bool
+
+
 def _set_clip_audio_fields(clip_payload: dict[str, Any], clip: Clip) -> None:
     if not clip.auto_reduction:
         clip_payload["auto_reduction"] = False
     if clip.gain_db:
         clip_payload["gain_db"] = clip.gain_db
-    if clip.fade_in_curve is not FadeCurve.LINEAR:
-        clip_payload["fade_in_curve"] = clip.fade_in_curve.value
-    if clip.fade_out_curve is not FadeCurve.LINEAR:
-        clip_payload["fade_out_curve"] = clip.fade_out_curve.value
+    if clip.fade_in_curve is not _LINEAR:
+        clip_payload["fade_in_curve"] = _enum_str(clip.fade_in_curve)
+    if clip.fade_out_curve is not _LINEAR:
+        clip_payload["fade_out_curve"] = _enum_str(clip.fade_out_curve)
 
 
 def _clip_audio_payload(
@@ -91,12 +113,13 @@ def _clip_audio_payload(
     previous: Clip | None,
     media: dict[str, Any],
     *,
-    mutes: MuteIndex,
-    hole_joins: set[str],
+    mutes: MuteIndex | None,
+    hole_joins: set[str] | None,
     ignored_lookup: IgnoredWordRegions,
     defaults: EffectiveConfig,
     stable: bool,
 ) -> dict[str, Any]:
+    clip_mutes = clip.mute_regions
     clip_payload: dict[str, Any] = {
         "source_id": clip.source_id,
         "media": media,
@@ -105,16 +128,17 @@ def _clip_audio_payload(
         "timeline_start": clip.timeline_start,
         "fade_in_ms": clip.fade_in_ms,
         "fade_out_ms": clip.fade_out_ms,
-        "join_in_mode": clip.join_in_mode.value,
-        "mute_regions": mute_regions_payload(clip.mute_regions),
+        "join_in_mode": _enum_str(clip.join_in_mode),
+        "mute_regions": mute_regions_payload(clip_mutes) if clip_mutes else [],
     }
     _set_clip_audio_fields(clip_payload, clip)
-    borrow = crossfade_borrow_sec(project, previous, clip, mutes) if previous is not None else 0.0
-    if borrow > 0:
-        clip_payload["join_borrow_sec"] = borrow
-        if previous is not None and previous.timeline_end - clip.timeline_start > SPAN_EPS_S:
-            clip_payload["join_overlap_clock"] = 1
-    if clip.id in hole_joins:
+    if previous is not None and clip.join_in_mode is _CROSSFADE:
+        borrow = crossfade_borrow_sec(project, previous, clip, mutes)
+        if borrow > 0:
+            clip_payload["join_borrow_sec"] = borrow
+            if previous.timeline_end - clip.timeline_start > SPAN_EPS_S:
+                clip_payload["join_overlap_clock"] = 1
+    if hole_joins and clip.id in hole_joins:
         clip_payload["join_after_hole"] = 1
     if clip.timing is not None:
         # Only while set (drift only when nonzero), so older hashes stay valid. `method`
@@ -154,32 +178,92 @@ def _track_clips_payload(
     defaults: EffectiveConfig,
     stable: bool,
     media_identity_fn: MediaIdentityFn,
-) -> tuple[list[Clip], list[dict[str, Any]]]:
+) -> _TrackClipsPayload:
     clips: list[dict[str, Any]] = []
     ignored_lookup = ignored_word_regions(project)
-    mutes = mute_index(project)
+    mutes: MuteIndex | None = None
+    hole_joins: set[str] | None = None
     media_by_source: dict[str | None, dict[str, Any]] = {}
+    has_ignored_by_source: dict[str | None, bool] = {}
     previous: Clip | None = None
     track_clips = clips_for_track(project, track_id)
-    hole_joins = clips_with_hole_blend(project, track_clips, mutes, defaults)
+    has_join_blend = False
+    has_timing = False
+    has_bleed_restore = False
+    linear = _LINEAR
+    crossfade = _CROSSFADE
+    enum_str = _enum_str
+    append = clips.append
     for c in track_clips:
-        if c.source_id not in media_by_source:
-            media_by_source[c.source_id] = media_identity_fn(project, track, c, stable=stable)
-        clips.append(
-            _clip_audio_payload(
-                project,
-                c,
-                previous,
-                media_by_source[c.source_id],
-                mutes=mutes,
-                hole_joins=hole_joins,
-                ignored_lookup=ignored_lookup,
-                defaults=defaults,
-                stable=stable,
+        sid = c.source_id
+        media = media_by_source.get(sid)
+        if media is None:
+            media = media_identity_fn(project, track, c, stable=stable)
+            media_by_source[sid] = media
+        has_ignored = has_ignored_by_source.get(sid)
+        if has_ignored is None:
+            has_ignored = bool(ignored_lookup.raw_for_source(c.track_id, sid))
+            has_ignored_by_source[sid] = has_ignored
+        join_mode = c.join_in_mode
+        timing = c.timing
+        bleed_restore = c.bleed_restore
+        if (
+            c.auto_reduction
+            and not c.gain_db
+            and c.fade_in_curve is linear
+            and c.fade_out_curve is linear
+            and join_mode is not crossfade
+            and timing is None
+            and bleed_restore is None
+            and not c.mute_regions
+            and not has_ignored
+        ):
+            append(
+                {
+                    "source_id": sid,
+                    "media": media,
+                    "source_start": c.source_start,
+                    "source_end": c.source_end,
+                    "timeline_start": c.timeline_start,
+                    "fade_in_ms": c.fade_in_ms,
+                    "fade_out_ms": c.fade_out_ms,
+                    "join_in_mode": enum_str(join_mode),
+                    "mute_regions": [],
+                }
             )
+            previous = c
+            continue
+        if (join_mode is crossfade or timing is not None) and mutes is None:
+            mutes = mute_index(project)
+        if timing is not None and hole_joins is None:
+            mutes_for_holes = mutes if mutes is not None else mute_index(project)
+            hole_joins = clips_with_hole_blend(project, track_clips, mutes_for_holes, defaults)
+        entry = _clip_audio_payload(
+            project,
+            c,
+            previous,
+            media,
+            mutes=mutes,
+            hole_joins=hole_joins,
+            ignored_lookup=ignored_lookup,
+            defaults=defaults,
+            stable=stable,
         )
+        append(entry)
+        if not has_join_blend and ("join_borrow_sec" in entry or "join_after_hole" in entry):
+            has_join_blend = True
+        if timing is not None:
+            has_timing = True
+        if c.auto_reduction and bleed_restore is not None:
+            has_bleed_restore = True
         previous = c
-    return track_clips, clips
+    return _TrackClipsPayload(
+        track_clips=track_clips,
+        clips=clips,
+        has_join_blend=has_join_blend,
+        has_timing=has_timing,
+        has_bleed_restore=has_bleed_restore,
+    )
 
 
 def build_track_audio_payload(
@@ -199,7 +283,7 @@ def build_track_audio_payload(
     chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
     env = project.volume_envelope_for(track_id)
     edits = _track_edits_payload(project, track_id, stable=stable)
-    track_clips, clips = _track_clips_payload(
+    built = _track_clips_payload(
         project,
         track_id,
         track,
@@ -207,6 +291,7 @@ def build_track_audio_payload(
         stable=stable,
         media_identity_fn=media_identity_fn,
     )
+    track_clips, clips = built.track_clips, built.clips
     payload: dict[str, Any] = {
         **({} if stable else {"render_rev": render_rev}),
         "track_id": track_id,
@@ -222,15 +307,11 @@ def build_track_audio_payload(
         "envelope": envelope_audio_payload(env),
     }
     curve = str(defaults.get("render", {}).get("crossfade_curve", "tri"))
-    if curve != "tri" and any(
-        "join_borrow_sec" in clip or "join_after_hole" in clip for clip in clips
-    ):
+    if curve != "tri" and built.has_join_blend:
         # Only a blending join renders through ``acrossfade``, and only off the default
         # curve, so stems hashed before the curve was read stay valid (#4922).
         payload["crossfade_curve"] = curve
-    if any("timing" in clip for clip in clips) and (
-        hole_tone := hole_room_tone_fn(project, track_id, stable=stable)
-    ):
+    if built.has_timing and (hole_tone := hole_room_tone_fn(project, track_id, stable=stable)):
         # Only a timing hole reads the pool or the bed, and only while one exists, so
         # stems hashed before either was a key input stay valid.
         payload["hole_room_tone"] = hole_tone
@@ -252,7 +333,7 @@ def build_track_audio_payload(
         payload["debleed"] = debleed(project, track)
     if track is not None and (carried := carried_debleed(project, track, track_clips, debleed)):
         payload["carried_debleed"] = carried
-    if any(c.auto_reduction and c.bleed_restore is not None for c in track_clips):
+    if built.has_bleed_restore:
         paths = identity.restore_media_paths(project, track_id, defaults=defaults)
         payload["bleed_restore_policy"] = {
             "revision": restore_rev,
