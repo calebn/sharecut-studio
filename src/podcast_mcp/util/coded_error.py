@@ -59,6 +59,7 @@ _GUEST_MESSAGES = {
     "export_busy": "This project is busy with an export or render. Try again when it finishes.",
     "effect_would_harm": "This effect would harm the voice on this track, so it was not added.",
     "export_file_changed": "That file changed after the list loaded. Refresh and download again.",
+    "export_file_held": "A file is open on the host's computer, so it could not be replaced. Ask the host to close it, then try again.",
     "export_file_gone": "That file is no longer there. Refresh to see what is available.",
     "export_out_of_date": "This file is older than the current edit. Export again to download it.",
     "export_running": "Exporting now. Download when it finishes.",

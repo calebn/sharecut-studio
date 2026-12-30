@@ -58,6 +58,7 @@ from podcast_mcp.services.pipeline import (
     read_export_settings,
     validate_part_request,
 )
+from podcast_mcp.util.coded_error import CodedPermissionError
 from podcast_mcp.util.write_failure import project_write_failed
 
 router = APIRouter()
@@ -216,6 +217,8 @@ def export_transcript(
         raise coded_exception_error(409, exc, code=exc.code) from exc
     except ValueError as exc:
         raise coded_exception_error(400, exc, code="export_request_invalid") from exc
+    except CodedPermissionError as exc:
+        raise coded_exception_error(409, exc, code=exc.code) from exc
     except OSError as exc:
         failed = project_write_failed(exc, ws.path.parent)
         if failed is None:

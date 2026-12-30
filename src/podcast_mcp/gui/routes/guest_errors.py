@@ -69,6 +69,7 @@ def guest_http_error(
         "shared_audio_out_of_date",
         "shared_track_muted",
         "export_out_of_date",
+        "export_file_held",
     }:
         status = 409
     elif isinstance(cause, HostSetupError) or refusal.code == "feed_write_failed":

@@ -31,6 +31,7 @@ from podcast_mcp.segments.model import (
     segment_id_for,
     segment_json,
 )
+from podcast_mcp.util.atomic_file import retry_windows_sharing
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
@@ -334,7 +335,8 @@ class SegmentStore:
                 copy_file_atomic(source / name, staging / name)
             write_text_atomic(staging / SEGMENT_JSON, segment_json(segment))
             verify_media(segment, staging)
-            staging.rename(folder / f"v{segment.version}")
+            made = staging
+            retry_windows_sharing(lambda: made.rename(folder / f"v{segment.version}"))
         except BaseException as exc:
             if staging is not None:
                 shutil.rmtree(staging, ignore_errors=True)

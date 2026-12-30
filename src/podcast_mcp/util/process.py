@@ -43,6 +43,11 @@ from typing import Any, Protocol, cast, runtime_checkable
 from podcast_mcp import settings
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.process_in_process import (
+    TEXT_ENCODING,
+    TEXT_ERRORS,
+    _InProcessChild,
+)
+from podcast_mcp.util.process_in_process import (
     InProcessBackend as InProcessBackend,
 )
 from podcast_mcp.util.process_in_process import (
@@ -50,9 +55,6 @@ from podcast_mcp.util.process_in_process import (
 )
 from podcast_mcp.util.process_in_process import (
     _CallerStdin as _CallerStdin,
-)
-from podcast_mcp.util.process_in_process import (
-    _InProcessChild,
 )
 
 DEVNULL = subprocess.DEVNULL
@@ -405,6 +407,10 @@ def _group_flags(new_group: bool) -> dict[str, Any]:
     return {}
 
 
+def _text_options(text: bool | None) -> dict[str, Any]:
+    return {"encoding": TEXT_ENCODING, "errors": TEXT_ERRORS} if text else {}
+
+
 def _spawn(
     cmd: list[str],
     *,
@@ -439,6 +445,7 @@ def _spawn(
             start_new_session=start_new_session or detach,
             shell=False,
             **_group_flags(start_new_session or detach),
+            **_text_options(text),
         )
 
     if not _detach_depth:

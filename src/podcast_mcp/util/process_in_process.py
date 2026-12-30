@@ -9,7 +9,6 @@ from __future__ import annotations
 import contextlib
 import errno
 import io
-import locale
 import logging
 import os
 import threading
@@ -21,8 +20,10 @@ _log = logging.getLogger("podcast_mcp.util.process")
 _PIPES_OUT = ("stdout", "stderr")
 
 
-def _encoding() -> str:
-    return locale.getpreferredencoding(False)
+#: FFmpeg, ffprobe and whisper-cli write UTF-8 on every system; Windows would read cp1252.
+TEXT_ENCODING = "utf-8"
+#: A file's own tags can hold bytes in any encoding.
+TEXT_ERRORS = "replace"
 
 
 class Streams(NamedTuple):
@@ -351,7 +352,7 @@ class _InProcessChild:
         results: dict[str, Any] = {}
 
         def feed() -> None:
-            data = input.encode(_encoding()) if isinstance(input, str) else input
+            data = input.encode(TEXT_ENCODING) if isinstance(input, str) else input
             with contextlib.suppress(OSError, ValueError):
                 if data:
                     self.stdin.write(data)
@@ -380,8 +381,8 @@ class _InProcessChild:
             if getattr(self, name) is not None:
                 getattr(self, name).close()
         if self._text:
-            out = out.decode(_encoding()) if out is not None else None
-            err = err.decode(_encoding()) if err is not None else None
+            out = out.decode(TEXT_ENCODING, TEXT_ERRORS) if out is not None else None
+            err = err.decode(TEXT_ENCODING, TEXT_ERRORS) if err is not None else None
         return out, err
 
     def __enter__(self) -> Self:

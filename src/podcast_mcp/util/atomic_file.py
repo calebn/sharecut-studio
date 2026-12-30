@@ -19,7 +19,7 @@ _REPLACE_RETRY_TIMEOUT_SEC = 2.0
 _REPLACE_RETRY_STEP_SEC = 0.02
 
 
-def _transient_windows_sharing(exc: BaseException) -> bool:
+def is_windows_sharing_error(exc: BaseException) -> bool:
     return (
         host_platform.current().is_nt
         and isinstance(exc, PermissionError)
@@ -154,7 +154,7 @@ def retry_windows_sharing(action: Callable[[], object]) -> None:
             action()
             return
         except PermissionError as exc:
-            if not _transient_windows_sharing(exc) or time.monotonic() >= deadline:
+            if not is_windows_sharing_error(exc) or time.monotonic() >= deadline:
                 raise
             time.sleep(_REPLACE_RETRY_STEP_SEC)
 
@@ -201,9 +201,9 @@ def publish_completed_file(
 ) -> Path:
     """Fsync a complete temp file, then replace its destination and fsync the directory."""
     try:
-        with temp.open("r+b" if host_platform.current().is_nt else "rb") as handle:
+        with _open_to_sync(temp) as handle:
             if prepare_temp is not None:
-                prepare_temp(temp)
+                prepare_temp(temp)  # may make it read-only, so after the open
             os.fsync(handle.fileno())
         if before_replace is not None:
             before_replace()
@@ -296,6 +296,16 @@ def grow_file(path: Path, offset: int, data: bytes, *, sync: bool) -> None:
         if sync:
             handle.flush()
             os.fsync(handle.fileno())
+
+
+def _open_to_sync(path: Path) -> IO[bytes]:
+    """Open a finished file for ``fsync``, which Windows refuses on a handle that can't write."""
+    return path.open("r+b" if host_platform.current().is_nt else "rb")
+
+
+def fsync_file(path: Path) -> None:
+    with _open_to_sync(path) as handle:
+        os.fsync(handle.fileno())
 
 
 def sync_to_disk(path: Path) -> None:

@@ -25,6 +25,7 @@ from podcast_mcp.segments import bundle
 from podcast_mcp.segments.bundle import MAX_BUNDLE_BYTES, staged_clip
 from podcast_mcp.segments.kit import KitStore
 from podcast_mcp.segments.store import SegmentStore
+from podcast_mcp.util.atomic_file import retry_windows_sharing
 from podcast_mcp.util.coded_error import CodedValueError
 
 STAGING_DIRNAME = ".staging"
@@ -187,7 +188,7 @@ class ImportStaging:
     def finish(self, upload: Upload) -> None:
         with _BEGIN:
             target = self._path(upload.token)
-            os.replace(upload.partial, target)
+            retry_windows_sharing(lambda: os.replace(upload.partial, target))
 
     def drop_partial(self, upload: Upload) -> None:
         with _BEGIN:
@@ -233,7 +234,7 @@ class ImportStaging:
                 raise
             with _BEGIN:
                 self.path(token)
-                os.replace(temp, dest)
+                retry_windows_sharing(lambda: os.replace(temp, dest))
                 fd = self._open_clip_fd(dest) if open_fd else None
                 return dest, fd
         finally:

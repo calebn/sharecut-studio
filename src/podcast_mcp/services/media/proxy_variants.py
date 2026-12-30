@@ -64,6 +64,7 @@ from podcast_mcp.services.media.proxy_variants_store import (
 )
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_directory import rename_noreplace
+from podcast_mcp.util.atomic_file import fsync_file, retry_windows_sharing
 from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.batch_scope import frozen, frozen_state, unscoped
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
@@ -287,7 +288,8 @@ class _PreparedArtifact:
             if not destination.exists():
                 try:
                     if host_platform.current().is_nt:
-                        os.rename(self.private_directory, destination)
+                        private = self.private_directory
+                        retry_windows_sharing(lambda: os.rename(private, destination))
                     else:
                         descriptor = os.open(
                             destination.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -302,8 +304,7 @@ class _PreparedArtifact:
                     pass
         _verify(project, artifact)
         for index in range(artifact.chunk_count):
-            with (destination / f"{index:05d}.mp3").open("rb") as chunk:
-                os.fsync(chunk.fileno())
+            fsync_file(destination / f"{index:05d}.mp3")
         workspace = project.workspace_path().resolve()
         for directory in (destination, *destination.parents):
             _sync_directory(directory)

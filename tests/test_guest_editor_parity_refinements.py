@@ -48,7 +48,7 @@ from podcast_mcp.services.document.transcript import TranscriptExport
 from podcast_mcp.services.document_sync.capabilities import authorize_document_command
 from podcast_mcp.services.media.speaker import SpeakerService
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 CODE = "x-sharecut-error-code"
 
@@ -356,6 +356,26 @@ def test_guest_export_caps_at_one_slot_reserving_second_slot_for_host(
 
     assert g_out[0].status_code == 200
     assert h_out[0].status_code == 200
+
+
+def test_an_export_file_that_is_held_open_is_named_to_the_host_only(
+    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = _seed_export_world(minimal_project, sample_wav)
+
+    def held(*_args: object, **_kwargs: object) -> TranscriptExport:
+        raise CodedPermissionError("'Pilot.md' could not be replaced.", code="export_file_held")
+
+    monkeypatch.setattr(TranscriptService, "export", held)
+    body = {"path": str(world.ws.path), "formats": ["md"]}
+    host = world.client.post("/api/transcript/export", json=body)
+    guest = world.client.post(f"/api/review/{world.token}/daw/transcript/export", json={})
+    assert [(r.status_code, r.headers[CODE]) for r in (host, guest)] == [
+        (409, "export_file_held")
+    ] * 2
+    assert "Pilot.md" in host.text
+    assert "Pilot.md" not in guest.text
+    assert "Ask the host to close it" in guest.text
 
 
 def test_two_host_exports_block_guest_and_errors_release_slots(
