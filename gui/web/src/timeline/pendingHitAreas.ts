@@ -1,3 +1,4 @@
+import { lowerBound, upperBound } from "../utils/math";
 import type { PendingLaneEntry } from "./laneEntries";
 import { pendingOverlayWidthPx } from "./pendingOverlayWidth";
 
@@ -18,36 +19,62 @@ export function pendingHitAreas(
   canvasWidthPx: number,
 ): Map<string, PendingHitArea> {
   const areas = new Map<string, PendingHitArea>();
-  const isNarrow = (span: PendingHitSpan) => span.endPx - span.startPx < minPx;
-  const centreOf = (span: PendingHitSpan) => (span.startPx + span.endPx) / 2;
-  const wide = spans.filter((span) => !isNarrow(span));
-  // Narrow spans meet halfway between centres, so only the nearest centre on
-  // each side counts: a long episode can hold a thousand of them.
-  const centres = [
-    ...new Set(spans.filter(isNarrow).map((span) => centreOf(span))),
-  ].sort((a, b) => a - b);
-  const centreAt = new Map(centres.map((centre, at) => [centre, at]));
+  const wideStarts: number[] = [];
+  const wideEnds: number[] = [];
+  const narrow: { key: string; centre: number }[] = [];
+  const uniqueCentres: number[] = [];
   for (const span of spans) {
-    if (!isNarrow(span)) {
-      areas.set(span.key, { leftPx: span.startPx, rightPx: span.endPx });
-      continue;
+    const startPx = span.startPx;
+    const endPx = span.endPx;
+    if (endPx - startPx >= minPx) {
+      areas.set(span.key, { leftPx: startPx, rightPx: endPx });
+      wideStarts.push(startPx);
+      wideEnds.push(endPx);
+    } else {
+      const centre = (startPx + endPx) / 2;
+      narrow.push({ key: span.key, centre });
+      uniqueCentres.push(centre);
     }
-    const centre = centreOf(span);
-    const room = Math.min(minPx, canvasWidthPx);
+  }
+  if (narrow.length === 0) {
+    return areas;
+  }
+  // Narrow spans meet halfway between centres, so only the nearest centre on
+  // each side counts; wide neighbours stop at max(end < centre) and min(start > centre).
+  const centres = [...new Set(uniqueCentres)].sort((a, b) => a - b);
+  const centreAt = new Map(centres.map((centre, at) => [centre, at]));
+  wideStarts.sort((a, b) => a - b);
+  wideEnds.sort((a, b) => a - b);
+  const room = Math.min(minPx, canvasWidthPx);
+  for (const { key, centre } of narrow) {
     let leftPx = Math.min(Math.max(centre - room / 2, 0), canvasWidthPx - room);
     let rightPx = leftPx + room;
-    const at = centreAt.get(centre)!;
-    const previous = centres[at - 1];
-    const next = centres[at + 1];
-    if (previous !== undefined)
-      leftPx = Math.max(leftPx, (previous + centre) / 2);
-    if (next !== undefined) rightPx = Math.min(rightPx, (next + centre) / 2);
-    for (const other of wide) {
-      if (other.startPx <= centre && centre <= other.endPx) continue;
-      if (centreOf(other) < centre) leftPx = Math.max(leftPx, other.endPx);
-      else rightPx = Math.min(rightPx, other.startPx);
+    const at = centreAt.get(centre);
+    if (at !== undefined) {
+      const previous = centres[at - 1];
+      const next = centres[at + 1];
+      if (previous !== undefined) {
+        leftPx = Math.max(leftPx, (previous + centre) / 2);
+      }
+      if (next !== undefined) {
+        rightPx = Math.min(rightPx, (next + centre) / 2);
+      }
     }
-    areas.set(span.key, { leftPx, rightPx: Math.max(leftPx, rightPx) });
+    const endIdx = lowerBound(wideEnds, centre);
+    if (endIdx > 0) {
+      const prevEnd = wideEnds[endIdx - 1];
+      if (prevEnd !== undefined) {
+        leftPx = Math.max(leftPx, prevEnd);
+      }
+    }
+    const startIdx = upperBound(wideStarts, centre);
+    if (startIdx < wideStarts.length) {
+      const nextStart = wideStarts[startIdx];
+      if (nextStart !== undefined) {
+        rightPx = Math.min(rightPx, nextStart);
+      }
+    }
+    areas.set(key, { leftPx, rightPx: Math.max(leftPx, rightPx) });
   }
   return areas;
 }

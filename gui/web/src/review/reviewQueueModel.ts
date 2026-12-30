@@ -86,8 +86,12 @@ function agentBatches(items: readonly ReviewItem[]): ReviewGroup["byAgent"] {
   >();
   for (const { agent, id, running } of items) {
     if (agent && !running) {
-      const batch = bySlug.get(agent.slug) ?? { ...agent, ids: [] };
-      bySlug.set(agent.slug, { ...batch, ids: [...batch.ids, id] });
+      let batch = bySlug.get(agent.slug);
+      if (!batch) {
+        batch = { ...agent, ids: [] };
+        bySlug.set(agent.slug, batch);
+      }
+      batch.ids.push(id);
     }
   }
   return bySlug.size === 0 ? undefined : [...bySlug.values()];
@@ -198,25 +202,38 @@ export function sumSaved(items: readonly ReviewItem[]): number {
 
 /** Groups of undecided items in queue order: kind order, then time. */
 export function groupQueue(items: readonly ReviewItem[]): ReviewGroup[] {
-  const yours = items.filter((item) => item.mine && !isDecided(item));
+  const yours: ReviewItem[] = [];
+  const byKind = new Map<DecisionKind, ReviewItem[]>();
+  for (const item of items) {
+    if (isDecided(item)) continue;
+    if (item.mine) {
+      yours.push(item);
+      continue;
+    }
+    let list = byKind.get(item.kind);
+    if (!list) {
+      list = [];
+      byKind.set(item.kind, list);
+    }
+    list.push(item);
+  }
   const groups = KIND_ORDER.flatMap((kind) => {
-    const inKind = items
-      .filter((item) => item.kind === kind && !item.mine && !isDecided(item))
-      .sort(byRisk);
-    if (inKind.length === 0) return [];
+    const bucket = byKind.get(kind);
+    if (!bucket || bucket.length === 0) return [];
+    const inKind = bucket.sort(byRisk);
     const eligible = inKind.filter(bulkEligible);
+    const eligibleSet = new Set(eligible);
+    const byAgent = kind === "proposal" ? agentBatches(inKind) : undefined;
     return [
       {
         kind,
         label: QUEUE_KIND[kind].group,
         items: inKind,
-        ...(kind === "proposal" && agentBatches(inKind)
-          ? { byAgent: agentBatches(inKind) }
-          : {}),
+        ...(byAgent ? { byAgent } : {}),
         held: QUEUE_KIND[kind].bulk
           ? inKind.filter(
               (i) =>
-                !eligible.includes(i) &&
+                !eligibleSet.has(i) &&
                 !i.hostOnly &&
                 !i.running &&
                 itemVerb(i) !== "keep" &&

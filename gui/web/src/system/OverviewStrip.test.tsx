@@ -2,6 +2,7 @@ import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import preview from "../../.storybook/preview";
+import { expectNoA11yViolations } from "../test/a11y";
 import { type PageInterrupt, pageInterrupts } from "../test/pageInterrupts";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { OverviewStrip } from "./OverviewStrip";
@@ -283,6 +284,66 @@ describe("OverviewStrip while the playhead moves", () => {
     expect(marks("dot")).toBe(2);
     rerender(strip(0.26, ticks, [0.2, 0.9, 0.5]));
     expect(marks("peak")).toBe(3);
+  });
+
+  it("keeps 500 SVG line nodes untouched across 60 fps playhead updates while updating ARIA and passing axe", async () => {
+    let reads = 0;
+    const ticks = Array.from({ length: 500 }, (_, i) => {
+      const at = (i + 1) / 501;
+      return {
+        kind: "suggestion" as const,
+        get at() {
+          reads += 1;
+          return at;
+        },
+      };
+    });
+    const peaks = Array.from({ length: 200 }, (_, i) => ((i % 10) + 1) / 10);
+    const onSeek = vi.fn();
+    const { container, rerender } = render(
+      <OverviewStrip
+        height={32}
+        label="Episode overview"
+        playhead={0.1}
+        duration={200}
+        ticks={ticks}
+        peaks={peaks}
+        onSeek={onSeek}
+      />,
+    );
+    const svgBefore = container.querySelector("svg");
+    const firstLineBefore = container.querySelector("line.sys-overview-tick");
+    expect(container.querySelectorAll("line.sys-overview-tick")).toHaveLength(
+      500,
+    );
+    reads = 0;
+
+    for (let f = 1; f <= 60; f++) {
+      rerender(
+        <OverviewStrip
+          height={32}
+          label="Episode overview"
+          playhead={0.1 + f * 0.01}
+          duration={200}
+          ticks={ticks}
+          peaks={peaks}
+          onSeek={onSeek}
+        />,
+      );
+    }
+    expect(reads).toBe(0);
+    expect(container.querySelector("svg")).toBe(svgBefore);
+    expect(container.querySelector("line.sys-overview-tick")).toBe(
+      firstLineBefore,
+    );
+    const slider = screen.getByRole("slider", { name: "Episode overview" });
+    expect(slider).toHaveAttribute("aria-valuenow", "140");
+    expect(slider).toHaveAttribute("aria-valuetext", "2:20 of 3:20");
+    expect(
+      container.querySelector<HTMLElement>(".sys-overview-playhead")?.style
+        .insetInlineStart,
+    ).toBe("70%");
+    await expectNoA11yViolations(container);
   });
 });
 

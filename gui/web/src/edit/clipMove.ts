@@ -1,4 +1,8 @@
-import { magnetSec, uniqueTicks } from "../timeline/snapOverlay";
+import {
+  magnetSec,
+  magnetSecWithExtras,
+  uniqueTicks,
+} from "../timeline/snapOverlay";
 import type { ClipRow, HistoryEntryId, TrackView } from "../types/project";
 import { EMPTY_ARR, EMPTY_OBJ, EMPTY_SET } from "../utils/empty";
 import { originTrackId, sourceSecOnClipToTimeline } from "../utils/timebase";
@@ -19,6 +23,12 @@ export type ClipMoveGesture = {
   headId: HistoryEntryId | null;
   /** Lane the last preview showed; the drop commits there. */
   destTrackId?: string;
+  /** Per-gesture clip index and sorted clip-edge ticks, invalidated if `clips`/`movingIds` change. */
+  clipById?: ReadonlyMap<string, ClipRow>;
+  clipByIdClips?: readonly ClipRow[];
+  snapTicks?: number[];
+  snapTicksClips?: readonly ClipRow[];
+  snapTicksMovingIds?: readonly string[];
 };
 
 export type ClipMovePointerInfo = {
@@ -59,8 +69,9 @@ export function computeClipMoves(opts: {
   anchorId: string;
   destTrackId: string;
   deltaSec: number;
+  clipById?: ReadonlyMap<string, ClipRow>;
 }): ClipMoveItem[] {
-  const byId = new Map(opts.clips.map((c) => [c.id, c]));
+  const byId = opts.clipById ?? new Map(opts.clips.map((c) => [c.id, c]));
   const anchor = byId.get(opts.anchorId);
   if (!anchor) {
     return [];
@@ -100,7 +111,9 @@ export function heldAtStart(
   moves: readonly ClipMoveItem[],
   deltaSec: number,
 ): boolean {
-  const from = gesture?.clips.find((clip) => clip.id === gesture.anchorId);
+  const from =
+    gesture?.clipById?.get(gesture.anchorId) ??
+    gesture?.clips.find((clip) => clip.id === gesture.anchorId);
   const to = moves.find((move) => move.clip_id === gesture?.anchorId);
   return (
     from !== undefined &&
@@ -114,14 +127,34 @@ export function snapMoveDeltaSec(opts: {
   anchorStart: number;
   anchorEnd: number;
   deltaSec: number;
-  ticks: number[];
+  ticks: readonly number[];
   zoomPxPerSec: number;
+  playheadSec?: number;
+  extraTicks?: readonly number[];
 }): number {
   const dur = Math.max(0, opts.anchorEnd - opts.anchorStart);
   const proposedStart = Math.max(0, opts.anchorStart + opts.deltaSec);
-  const snappedStart = magnetSec(proposedStart, opts.ticks, opts.zoomPxPerSec);
+  const hasDynamic =
+    opts.playheadSec !== undefined || Boolean(opts.extraTicks?.length);
+  const snappedStart = hasDynamic
+    ? magnetSecWithExtras(
+        proposedStart,
+        opts.ticks,
+        opts.zoomPxPerSec,
+        opts.playheadSec,
+        opts.extraTicks,
+      )
+    : magnetSec(proposedStart, opts.ticks, opts.zoomPxPerSec);
   const proposedEnd = proposedStart + dur;
-  const snappedEnd = magnetSec(proposedEnd, opts.ticks, opts.zoomPxPerSec);
+  const snappedEnd = hasDynamic
+    ? magnetSecWithExtras(
+        proposedEnd,
+        opts.ticks,
+        opts.zoomPxPerSec,
+        opts.playheadSec,
+        opts.extraTicks,
+      )
+    : magnetSec(proposedEnd, opts.ticks, opts.zoomPxPerSec);
   const startPulled = Math.abs(snappedStart - proposedStart) > 1e-12;
   const endPulled = Math.abs(snappedEnd - proposedEnd) > 1e-12;
   if (
@@ -141,10 +174,10 @@ export function snapMoveDeltaSec(opts: {
 export function moveSnapTicks(opts: {
   clips: readonly ClipRow[];
   movingIds: ReadonlySet<string>;
-  playheadSec: number;
-  extraTicks?: number[];
+  playheadSec?: number;
+  extraTicks?: readonly number[];
 }): number[] {
-  const ticks = [opts.playheadSec];
+  const ticks = opts.playheadSec !== undefined ? [opts.playheadSec] : [];
   for (const clip of opts.clips) {
     if (opts.movingIds.has(clip.id)) {
       continue;
