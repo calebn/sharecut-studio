@@ -45,8 +45,10 @@ import {
   AUDIO_ENGINE_LOAD_FAILED,
   AUDIO_ENGINE_STOPPED,
   AUDIO_ENGINE_UNSUPPORTED,
+  AUDIO_WAITING_BUSY,
   AUDIO_WAITING_HOST,
   AUDIO_WAITING_PAUSED,
+  AUDIO_WAITING_SERVER,
   PLAYBACK_AUDIO_UNAVAILABLE,
   PLAYBACK_TRACK_MISMATCH,
   RECONNECT_FOR_SAVED_AUDIO,
@@ -2779,6 +2781,100 @@ describe("useProxyTransport: audio that cannot be fetched for now", () => {
     act(() => useDawStore.getState().setAudioError(null));
     await wait(0);
     expect(engine.play).toHaveBeenCalledTimes(1);
+  });
+
+  const hangs = () => new Promise<ArrayBuffer>(() => {});
+  const askSignal = () =>
+    vi.mocked(cachedFetchArrayBuffer).mock.calls.at(-1)?.[2]?.signal;
+
+  it("gives up on a request that never answers and asks again", async () => {
+    const { fail, wait } = await playing();
+    vi.mocked(cachedFetchArrayBuffer).mockImplementation(hangs);
+    fail(offline());
+    await wait(3_000);
+    expect(cachedFetchArrayBuffer).toHaveBeenCalledTimes(1);
+    const first = askSignal();
+    await wait(30_000);
+    expect(first?.aborted).toBe(true);
+    expect(vi.mocked(cachedFetchArrayBuffer).mock.calls.length).toBeGreaterThan(
+      1,
+    );
+    expect(useDawStore.getState().audioError).toBe(AUDIO_WAITING_SERVER);
+  });
+
+  it("keeps a slow request that is still receiving", async () => {
+    const { fail, wait } = await playing();
+    let progress: (() => void) | undefined;
+    vi.mocked(cachedFetchArrayBuffer).mockImplementation((_key, _ref, io) => {
+      progress = io?.onProgress;
+      return hangs();
+    });
+    fail(offline());
+    await wait(3_000);
+    for (let i = 0; i < 6; i++) {
+      await wait(10_000);
+      progress?.();
+    }
+    expect(cachedFetchArrayBuffer).toHaveBeenCalledTimes(1);
+    expect(askSignal()?.aborted).toBe(false);
+  });
+
+  it("asks at once when the device comes online", async () => {
+    const { fail, wait } = await playing();
+    vi.mocked(cachedFetchArrayBuffer).mockResolvedValue(new ArrayBuffer(1));
+    fail(paused());
+    act(() => void window.dispatchEvent(new Event("online")));
+    await wait(0);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the link is busy once quiet tries have not helped", async () => {
+    const { fail, wait } = await playing();
+    const busy = new ApiError("slow down", "rate_limited", 429);
+    vi.mocked(cachedFetchArrayBuffer).mockRejectedValue(busy);
+    fail(busy);
+    expect(useDawStore.getState().audioError).toBeNull();
+    await wait(30_000);
+    expect(useDawStore.getState().audioError).toBe(AUDIO_WAITING_BUSY);
+  });
+
+  it.each([
+    ["the player is closed", (hook: { unmount(): void }) => hook.unmount()],
+    [
+      "playback is blocked",
+      () => {
+        const failure = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[2].onFailure;
+        failure?.(new ApiError("broken", null, 500), ref);
+      },
+    ],
+    [
+      "a source preview takes over",
+      () =>
+        useDawStore.setState({
+          sourcePreview: { playing: true } as NonNullable<
+            ReturnType<typeof useDawStore.getState>["sourcePreview"]
+          >,
+        }),
+    ],
+  ])("stops asking when %s", async (_name, leave) => {
+    const { hook, fail, wait } = await playing();
+    fail(offline());
+    act(() => {
+      leave(hook);
+    });
+    await wait(600_000);
+    expect(cachedFetchArrayBuffer).not.toHaveBeenCalled();
+    expect(engine.play).not.toHaveBeenCalled();
+  });
+
+  it("Pause aborts the request in flight", async () => {
+    const { fail, wait } = await playing();
+    vi.mocked(cachedFetchArrayBuffer).mockImplementation(hangs);
+    fail(offline());
+    await wait(3_000);
+    const inFlight = askSignal();
+    act(() => useDawStore.getState().setIsPlaying(false));
+    expect(inFlight?.aborted).toBe(true);
   });
 
   it("stops asking once the host says the link is gone", async () => {

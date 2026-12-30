@@ -18,6 +18,7 @@ import {
 } from "../../test/fixtures";
 import { parseHistoryEntryId } from "../../types/project";
 import {
+  AUDIO_WAITING_HOST,
   NO_PREVIEW_ERROR,
   RECONNECT_FOR_SAVED_AUDIO,
   RELEASED_AUDIO_ASK_HOST,
@@ -414,6 +415,21 @@ describe("an audio error on a phone, where the player has room for its icon only
       }),
     );
     vi.useRealTimers();
+  });
+
+  it("says a waiting message even where the player has room for its words", () => {
+    show("expanded", "desktop");
+    fail(AUDIO_WAITING_HOST);
+    expect(said()?.message).toBe(AUDIO_WAITING_HOST);
+  });
+
+  it("Retry on a waiting message asks again and leaves playback on", () => {
+    const { result } = show("bar", "desktop");
+    useDawStore.setState({ isPlaying: true });
+    fail(AUDIO_WAITING_HOST, 0);
+    act(() => result.current.onRetry?.());
+    expect(useDawStore.getState().audioError).toBeNull();
+    expect(useDawStore.getState().isPlaying).toBe(true);
   });
 
   it.each(["bar", "dock"] as const)(

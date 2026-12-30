@@ -1,6 +1,4 @@
-import { NETWORK_ERROR_CODE } from "../api";
 import type { ClipRow } from "../types/project";
-import { ApiError } from "../utils/apiError";
 import {
   ChunkSupplier,
   type ChunkSupplierOptions,
@@ -22,6 +20,7 @@ import {
   SegmentIdInterner,
 } from "./proxyLayout";
 import type { ImmutableChunkRef, ProxyManifest } from "./proxyMath";
+import { STALL_MS, stallGuard } from "./stallGuard";
 import {
   SignedRateTransport,
   type TransportCreateOptions,
@@ -100,10 +99,7 @@ export interface ProxyEngineEvents {
 
 type Phase = "creating" | "ready" | "failed" | "disposed";
 
-const STALL_MS = 15_000;
 const SUSPEND_FALLBACK_MS = 100;
-const STALL_MESSAGE =
-  "Couldn't reach the server. Check your connection and try again.";
 
 function noop(): void {}
 
@@ -120,10 +116,7 @@ export class ProxyEngine {
   private readonly pitchStretch: ProxyPitchStretch;
   private readonly supplier: ChunkSupplier;
   private readonly ids = new SegmentIdInterner();
-  private readonly fetches = new Map<
-    AbortController,
-    (reason: unknown) => void
-  >();
+  private readonly fetches = new Set<AbortController>();
   private readonly stallMs: number;
   private readonly suspendFallbackMs: number;
   private readonly sessionEvents = {
@@ -559,62 +552,17 @@ export class ProxyEngine {
 
   private guarded(ref: ImmutableChunkRef): Promise<ArrayBuffer> {
     const controller = new AbortController();
-    return new Promise<ArrayBuffer>((resolve, reject) => {
-      let settled = false;
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const settle = () => {
-        settled = true;
-        if (timer !== null) clearTimeout(timer);
-        this.fetches.delete(controller);
-      };
-      this.fetches.set(controller, (reason) => {
-        if (settled) return;
-        settle();
-        reject(reason);
-      });
-      const arm = () => {
-        if (timer !== null) clearTimeout(timer);
-        timer = setTimeout(() => {
-          if (settled) return;
-          settle();
-          controller.abort();
-          reject(new ApiError(STALL_MESSAGE, NETWORK_ERROR_CODE));
-        }, this.stallMs);
-      };
-      arm();
-      try {
-        this.fetchChunk(ref, {
-          signal: controller.signal,
-          progress: () => {
-            if (!settled) arm();
-          },
-        }).then(
-          (bytes) => {
-            if (settled) return;
-            settle();
-            resolve(bytes);
-          },
-          (error: unknown) => {
-            if (settled) return;
-            settle();
-            reject(error);
-          },
-        );
-      } catch (error) {
-        if (!settled) {
-          settle();
-          reject(error);
-        }
-      }
-    });
+    this.fetches.add(controller);
+    return stallGuard(
+      (io) => this.fetchChunk(ref, io),
+      controller,
+      this.stallMs,
+    ).finally(() => this.fetches.delete(controller));
   }
 
   private abortFetches(): void {
     const reason = new DOMException("The operation was aborted.", "AbortError");
-    for (const [controller, cancel] of [...this.fetches]) {
-      cancel(reason);
-      controller.abort(reason);
-    }
+    for (const controller of this.fetches) controller.abort(reason);
     this.fetches.clear();
   }
 

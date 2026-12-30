@@ -10,6 +10,7 @@ import {
 } from "../utils/audioErrorLabel";
 import { cachedFetchArrayBuffer } from "./chunkCache";
 import type { ImmutableChunkRef } from "./proxyMath";
+import { stallGuard } from "./stallGuard";
 
 /** Why a chunk could not be fetched for now. Every other failure is final. */
 export type WaitCause = "host" | "paused" | "busy" | "device" | "server";
@@ -40,7 +41,7 @@ export function waitReason(
   const because = (cause: WaitCause): WaitReason => ({ cause, retryAfterSec });
   if (error.code === networkErrorCode)
     return because(deviceOnline ? "server" : "device");
-  if (status === 429) return because("busy");
+  if (status === 429 || error.code === "project_busy") return because("busy");
   if (status === 503 && detailOf(error.body) === PAUSED_DETAIL)
     return because("paused");
   if (status === 502 || status === 503 || status === 504)
@@ -146,9 +147,14 @@ export class ChunkHold {
     held.timer = null;
     const asking = new AbortController();
     held.asking = asking;
-    cachedFetchArrayBuffer(this.projectKey, held.ref, {
-      signal: asking.signal,
-    }).then(
+    stallGuard(
+      ({ signal, progress }) =>
+        cachedFetchArrayBuffer(this.projectKey, held.ref, {
+          signal,
+          onProgress: progress,
+        }),
+      asking,
+    ).then(
       () => {
         if (this.held === held) this.resume();
       },
