@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_context import AuditionOptions, build_audition_context
 from podcast_mcp.edits.audition_dsp import MAX_DSP_WINDOW_SEC
 from podcast_mcp.edits.audition_join_echo import skip_echo_hypotheses
 from podcast_mcp.edits.pending_preview import apply_for_suggested, resolve_pending_preview
@@ -99,10 +99,12 @@ def _render_side(
                 project,
                 start,
                 end,
-                skew_warn_sec=skew_warn_sec,
                 detail="visual",
-                prosody_params=prosody_params,
-                rendered_lanes=lanes,
+                options=AuditionOptions(
+                    skew_warn_sec=skew_warn_sec,
+                    prosody_params=prosody_params,
+                    rendered_lanes=lanes,
+                ),
                 defaults=defaults,
             ),
         )

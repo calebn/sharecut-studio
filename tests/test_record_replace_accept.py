@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM, audio_check_override
-from podcast_mcp.edits.comments import add_comment, comments_for_view, list_comments
+from podcast_mcp.edits.comments import CommentContext, add_comment, comments_for_view, list_comments
 from podcast_mcp.edits.insert_anchor import capture_range_anchors
 from podcast_mcp.edits.interval_remap import remap_interval_for_replace
 from podcast_mcp.edits.record_placement import upsert_source
@@ -674,7 +674,7 @@ def _comments(ws) -> None:
                 author="rev",
                 timeline_start=start,
                 timeline_end=end,
-                comment_id=name,
+                context=CommentContext(comment_id=name),
             )
         spans = [
             RangeInterval(start=1.0, end=2.5),

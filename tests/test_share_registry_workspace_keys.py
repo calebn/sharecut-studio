@@ -22,6 +22,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.app.move_project import MoveRefused, move_episode_folder
 from podcast_mcp.services.collaboration import share_pending
 from podcast_mcp.services.collaboration.review_shares import (
+    RecordShareTarget,
     create_share,
     list_shares,
     shares_path,
@@ -122,8 +123,7 @@ def _mint_record(project_file: Path, expires_at: str | None = None) -> dict:
         ProjectWorkspace.open(project_file).project,
         review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
         kind="record",
-        role="guest",
-        session_id="room-1",
+        record=RecordShareTarget(role="guest", session_id="room-1"),
         expires_at=expires_at,
     )
 

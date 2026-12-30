@@ -14,6 +14,12 @@ from podcast_mcp.edits.comment_versions import (
     heard_episode,
 )
 from podcast_mcp.edits.comments import (
+    DEFAULT_COMMENT_CONTEXT as DEFAULT_COMMENT_CONTEXT,
+)
+from podcast_mcp.edits.comments import (
+    CommentContext as CommentContext,
+)
+from podcast_mcp.edits.comments import (
     add_action_item,
     add_comment,
     add_reply,
@@ -24,7 +30,7 @@ from podcast_mcp.edits.comments import (
     set_action_item_done,
     update_comment,
 )
-from podcast_mcp.models.editorial import RangeInterval, TimelineComment
+from podcast_mcp.models.editorial import TimelineComment
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.project.history.episode_at import Past
 from podcast_mcp.services.app import ProjectWorkspace
@@ -96,10 +102,7 @@ class CommentService:
         timeline_end: float | None = None,
         track_ids: builtins.list[str] | None = None,
         action_texts: builtins.list[str] | None = None,
-        edit_decision_id: str | None = None,
-        timeline_spans: builtins.list[RangeInterval] | None = None,
-        comment_id: str | None = None,
-        review_version_id: str | None = None,
+        context: CommentContext = DEFAULT_COMMENT_CONTEXT,
         origin: PostOrigin | None = None,
     ) -> TimelineComment:
         origin = origin or PostOrigin()
@@ -111,12 +114,9 @@ class CommentService:
                 author=author,
                 timeline_start=timeline_start,
                 timeline_end=timeline_end,
-                timeline_spans=timeline_spans,
                 track_ids=track_ids,
                 action_texts=action_texts,
-                edit_decision_id=edit_decision_id,
-                comment_id=comment_id,
-                review_version_id=review_version_id,
+                context=context,
             )
             if seen := self._seen(p, origin):
                 comment = anchor_to_heard(p, comment, seen)

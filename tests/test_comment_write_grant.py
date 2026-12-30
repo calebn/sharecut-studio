@@ -24,7 +24,7 @@ from podcast_mcp.services.collaboration.share_comments import (
     share_add_reply,
     share_set_action_done,
 )
-from podcast_mcp.services.document import CommentService
+from podcast_mcp.services.document import CommentContext, CommentService
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedPermissionError
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
@@ -75,7 +75,7 @@ def _seed_on_share(token: str) -> tuple[str, str]:
             author="host",
             timeline_start=1.0,
             action_texts=["do"],
-            review_version_id=row["review_version_id"],
+            context=CommentContext(review_version_id=row["review_version_id"]),
         )
     reset_write_counts_for_tests()
     return comment.id, comment.action_items[0].id

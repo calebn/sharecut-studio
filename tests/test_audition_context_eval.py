@@ -13,6 +13,7 @@ from audition_eval import (
     score_labeled_windows,
 )
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.audition_context import AuditionOptions
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import EpisodeProject
 
@@ -103,10 +104,17 @@ def test_score_labeled_windows_skips_prosody(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = EpisodeProject.create("eval", str(tmp_path))
-    seen: list[dict[str, object]] = []
+    seen: list[AuditionOptions] = []
 
-    def context(_project: EpisodeProject, start: float, end: float, **kwargs: object):
-        seen.append(kwargs)
+    def context(
+        _project: EpisodeProject,
+        start: float,
+        end: float,
+        *,
+        options: AuditionOptions,
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        seen.append(options)
         return {"hypotheses": []}
 
     monkeypatch.setattr(evaluation, "build_audition_context", context)
@@ -115,4 +123,4 @@ def test_score_labeled_windows_skips_prosody(
         [{"code": "hum_in_window", "start": 1, "end": 2, "expect": False}],
         defaults=load_defaults(),
     )
-    assert seen and seen[0]["include_prosody"] is False
+    assert seen and seen[0].include_prosody is False

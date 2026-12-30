@@ -45,7 +45,11 @@ from podcast_mcp.services.app import (
     studio_host_path,
 )
 from podcast_mcp.services.app import move_project as move_mod
-from podcast_mcp.services.collaboration.review_shares import create_share, shares_path
+from podcast_mcp.services.collaboration.review_shares import (
+    RecordShareTarget,
+    create_share,
+    shares_path,
+)
 from podcast_mcp.services.collaboration.share_registry import (
     RECORD_REVIEW_VERSION_SENTINEL,
     SqliteShareRegistry,
@@ -835,8 +839,7 @@ def test_job_spawn_and_adopt_refused_while_draining_and_record_room_bypasses_sid
         ws.project,
         review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
         kind="record",
-        role="guest",
-        session_id="fresh-room-1",
+        record=RecordShareTarget(role="guest", session_id="fresh-room-1"),
     )
     # Without bypass_cache it would still read cached None; Move MUST bypass and refuse.
     with pytest.raises(MoveRefused) as room_exc:

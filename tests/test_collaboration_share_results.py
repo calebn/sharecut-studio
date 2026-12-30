@@ -78,6 +78,7 @@ from podcast_mcp.services.collaboration import share_registry as share_registry_
 from podcast_mcp.services.collaboration import share_results as share_results_mod
 from podcast_mcp.services.collaboration import tunnel as tunnel_mod
 from podcast_mcp.services.collaboration import tunnel_status as tunnel_status_mod
+from podcast_mcp.services.collaboration.review_shares import RecordShareTarget
 from podcast_mcp.services.collaboration.tunnel_failure import FailureKind, TunnelFailure
 from podcast_mcp.services.collaboration.tunnel_http import RelayLimits
 from podcast_mcp.services.collaboration.tunnel_status import TunnelStatus
@@ -562,9 +563,7 @@ def test_share_registry_row_wire_parity(tmp_workspace: Path) -> None:
         project,
         review_version_id=share_registry_mod.RECORD_REVIEW_VERSION_SENTINEL,
         kind=SHARE_KIND_RECORD,
-        role="recovery",
-        session_id="sess-1",
-        participant_id="p_guest1",
+        record=RecordShareTarget(role="recovery", session_id="sess-1", participant_id="p_guest1"),
     )
     assert type(rec_row) is dict
     assert rec_row["participant_id"] == "p_guest1"
@@ -714,9 +713,9 @@ def test_record_bootstrap_wire_parity(tmp_workspace: Path) -> None:
         ws.project,
         review_version_id=share_registry_mod.RECORD_REVIEW_VERSION_SENTINEL,
         kind=SHARE_KIND_RECORD,
-        role="recovery",
-        session_id=session_id,
-        participant_id=participant_id,
+        record=RecordShareTarget(
+            role="recovery", session_id=session_id, participant_id=participant_id
+        ),
     )
     rec_lookup = record_share_mod.lookup_record_share(rec_row["token"])
     rec_payload = record_bootstrap(rec_lookup)

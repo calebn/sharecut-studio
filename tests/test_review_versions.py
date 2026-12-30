@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.comments import add_comment
+from podcast_mcp.edits.comments import CommentContext, add_comment
 from podcast_mcp.engines.mastering import MasterTarget
 from podcast_mcp.engines.play_audit import (
     master_fingerprint,
@@ -1209,7 +1209,11 @@ def _add_note(ws: ProjectWorkspace, comment_id: str, label: str) -> None:
         f"before {label}",
         f"after {label}",
         lambda p: add_comment(
-            p, body=label, author="guest", timeline_start=1.0, comment_id=comment_id
+            p,
+            body=label,
+            author="guest",
+            timeline_start=1.0,
+            context=CommentContext(comment_id=comment_id),
         ),
     )
 
@@ -1289,7 +1293,13 @@ def test_a_mutation_that_changes_a_version_and_an_edit_still_records_its_step(
 
     def both(p):
         get_version(p, ver["id"]).label = "renamed"
-        add_comment(p, body="note", author="guest", timeline_start=1.0, comment_id="n")
+        add_comment(
+            p,
+            body="note",
+            author="guest",
+            timeline_start=1.0,
+            context=CommentContext(comment_id="n"),
+        )
 
     ws.mutate("before both", "after both", both)
 

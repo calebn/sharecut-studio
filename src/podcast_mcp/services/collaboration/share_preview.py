@@ -350,7 +350,7 @@ def share_audition_context_info(
     visual: bool = True,
 ) -> Mapping[str, Any]:
     """Guest-safe windowed hear context: captions + relative PNG URLs."""
-    from podcast_mcp.edits.audition_context import build_audition_context
+    from podcast_mcp.edits.audition_context import AuditionOptions, build_audition_context
     from podcast_mcp.services.pipeline import prosody_params_for
     from podcast_mcp.util.tracks import dialogue_track_ids
 
@@ -364,7 +364,7 @@ def share_audition_context_info(
             start,
             end,
             detail="summary",
-            prosody_params=prosody_params_for(ws.path),
+            options=AuditionOptions(prosody_params=prosody_params_for(ws.path)),
             defaults=ws.effective_config(),
         )
         out: dict[str, Any] = {

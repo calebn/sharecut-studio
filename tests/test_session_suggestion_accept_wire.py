@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from podcast_mcp.edits.comments import add_comment
+from podcast_mcp.edits.comments import CommentContext, add_comment
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE, TranscriptRefineRequiredError
 from podcast_mcp.models import (
     EditDecision,
@@ -164,16 +164,40 @@ def _review_comment(ws) -> str:
     ws.mutate(
         "comment",
         "commented",
-        lambda p: add_comment(p, body="inside", author="rev", timeline_start=3.5, comment_id="rc1"),
+        lambda p: add_comment(
+            p,
+            body="inside",
+            author="rev",
+            timeline_start=3.5,
+            context=CommentContext(comment_id="rc1"),
+        ),
     )
     return _three(ws)
 
 
 def _review_comments(ws) -> str:
     def add(project) -> None:
-        add_comment(project, body="inside", author="rev", timeline_start=3.5, comment_id="rc1")
-        add_comment(project, body="after", author="rev", timeline_start=7.0, comment_id="rc2")
-        add_comment(project, body="before", author="rev", timeline_start=1.0, comment_id="rc3")
+        add_comment(
+            project,
+            body="inside",
+            author="rev",
+            timeline_start=3.5,
+            context=CommentContext(comment_id="rc1"),
+        )
+        add_comment(
+            project,
+            body="after",
+            author="rev",
+            timeline_start=7.0,
+            context=CommentContext(comment_id="rc2"),
+        )
+        add_comment(
+            project,
+            body="before",
+            author="rev",
+            timeline_start=1.0,
+            context=CommentContext(comment_id="rc3"),
+        )
 
     ws.mutate("comments", "commented", add)
     return _three(ws)

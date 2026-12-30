@@ -16,15 +16,11 @@
     "cli/ingest.py::ingest_suggest_cmd": 11,
     "cli/play.py::play_cmd": 14,
     "cli/review.py::review_share_cmd": 14,
-    "edits/audition_context.py::build_audition_context": 11,
-    "edits/comments.py::add_comment": 11,
     "edits/cut_quality.py::assess_cut_risk": 11,
     "gui/routes/pipeline_jobs.py::start_pipeline_job": 12,
     "gui/routes/record_host.py::post_host_record_upload": 13,
     "gui/routes/record_share.py::post_record_upload": 15,
     "mcp/tools/play.py::play_audio_tool": 12,
-    "services/collaboration/review_shares.py::create_share": 11,
-    "services/document/comment.py::CommentService.add": 11,
     "util/process.py::run": 11
   }
 }

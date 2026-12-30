@@ -28,6 +28,7 @@ from podcast_mcp.services.app import (
     recent_projects,
 )
 from podcast_mcp.services.collaboration.review_shares import (
+    RecordShareTarget,
     create_share,
     list_shares,
     shares_path,
@@ -229,8 +230,7 @@ def test_an_open_record_room_blocks_the_move(episode, dest_parent) -> None:
         ws.project,
         review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
         kind="record",
-        role="guest",
-        session_id="room1",
+        record=RecordShareTarget(role="guest", session_id="room1"),
     )
 
     _refused(_move(_client(_app(episode)), episode, dest_parent), 409, "move_room_open")

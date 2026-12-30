@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_context import AuditionOptions, build_audition_context
 from podcast_mcp.edits.inaudible_cuts import optimize_timeline_cut_range
 from podcast_mcp.edits.timeline_ops import plan_shorten_word_gaps
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -227,7 +227,11 @@ def test_a_word_across_a_clip_edge_is_listed_once(with_take: EpisodeProject) -> 
     with_take.clips.append(rest.model_copy(update=more))
 
     context = build_audition_context(
-        with_take, 17.7, 19.1, include_dsp=False, include_prosody=False, defaults=load_defaults()
+        with_take,
+        17.7,
+        19.1,
+        options=AuditionOptions(include_dsp=False, include_prosody=False),
+        defaults=load_defaults(),
     )
 
     assert [row["text"] for row in context["tracks"]] == ["a29 a30 a31"]
@@ -235,7 +239,11 @@ def test_a_word_across_a_clip_edge_is_listed_once(with_take: EpisodeProject) -> 
 
 def test_the_word_list_of_a_window_names_what_plays(with_take: EpisodeProject) -> None:
     context = build_audition_context(
-        with_take, 10.1, 13.1, include_dsp=False, include_prosody=False, defaults=load_defaults()
+        with_take,
+        10.1,
+        13.1,
+        options=AuditionOptions(include_dsp=False, include_prosody=False),
+        defaults=load_defaults(),
     )
 
     assert [row["text"] for row in context["tracks"]] == ["b0 b1 b2 b3"]

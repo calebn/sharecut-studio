@@ -85,7 +85,7 @@ import numpy as np
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import align_reuse
 from podcast_mcp.edits.align_lag_steps import LATENCY_RATE
-from podcast_mcp.edits.comments import add_comment, delete_comment, update_comment
+from podcast_mcp.edits.comments import CommentContext, add_comment, delete_comment, update_comment
 from podcast_mcp.engines.bleed_latency import (
     DOMINANCE_DB,
     FRAME_SEC,
@@ -550,7 +550,7 @@ def _sync_comments(project: EpisodeProject, notes: list[_Note]) -> None:
                     timeline_start=start,
                     timeline_end=end,
                     track_ids=[note.track_id],
-                    comment_id=note.id,
+                    context=CommentContext(comment_id=note.id),
                 )
         elif _withdrawable(current) and (
             current.body,

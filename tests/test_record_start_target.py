@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.comments import add_comment
+from podcast_mcp.edits.comments import CommentContext, add_comment
 from podcast_mcp.edits.session_gap import close_session_gap, open_session_gap
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import render_track_from_timeline, timeline_duration_sec
@@ -125,14 +125,20 @@ def _episode(ws) -> tuple[dict, str]:
                 timeline_start=3.0,
             )
         )
-        add_comment(project, body="early", author="rev", timeline_start=1.0, comment_id="early")
+        add_comment(
+            project,
+            body="early",
+            author="rev",
+            timeline_start=1.0,
+            context=CommentContext(comment_id="early"),
+        )
         add_comment(
             project,
             body="span",
             author="rev",
             timeline_start=1.0,
             timeline_end=3.0,
-            comment_id="span",
+            context=CommentContext(comment_id="span"),
         )
         project.editorial.chapters = [ChapterMarker(time=2.0, title="two")]
         project.editorial.edit_decisions.append(
@@ -474,7 +480,9 @@ def _gap_project(guest: str = "g"):
             ),
         ]
     )
-    add_comment(project, body="x", author="r", timeline_start=1.0, comment_id="x")
+    add_comment(
+        project, body="x", author="r", timeline_start=1.0, context=CommentContext(comment_id="x")
+    )
     project.editorial.session_suggestions.append(
         SessionSuggestion(
             id="ss-p",
@@ -643,7 +651,13 @@ def test_a_start_session_moves_review_state_in_a_project_without_clips(
     ws = _seed(minimal_project, sample_wav)
 
     def decorate(project) -> None:
-        add_comment(project, body="c", author="rev", timeline_start=1.0, comment_id="c")
+        add_comment(
+            project,
+            body="c",
+            author="rev",
+            timeline_start=1.0,
+            context=CommentContext(comment_id="c"),
+        )
         project.editorial.chapters = [ChapterMarker(time=2.0, title="two")]
         project.automation_envelopes.append(
             AutomationEnvelope(track_id="x", points=[AutomationPoint(id="a", time=1.0, value=1.0)])
@@ -816,15 +830,24 @@ def test_closing_a_gap_clamps_what_straddles_or_sits_inside_it() -> None:
     project.clips[1] = project.clips[1].model_copy(
         update={"timeline_start": 9.0, "source_end": 1.0}
     )
-    add_comment(project, body="s", author="r", timeline_start=6.0, timeline_end=7.5, comment_id="s")
-    add_comment(project, body="in", author="r", timeline_start=5.0, comment_id="in")
+    add_comment(
+        project,
+        body="s",
+        author="r",
+        timeline_start=6.0,
+        timeline_end=7.5,
+        context=CommentContext(comment_id="s"),
+    )
+    add_comment(
+        project, body="in", author="r", timeline_start=5.0, context=CommentContext(comment_id="in")
+    )
     add_comment(
         project,
         body="inspan",
         author="r",
         timeline_start=4.5,
         timeline_end=6.5,
-        comment_id="inspan",
+        context=CommentContext(comment_id="inspan"),
     )
     project.timeline.duration_sec = 9.0
     project.comments[-1] = project.comments[-1].model_copy(
@@ -900,7 +923,7 @@ def test_a_discard_with_a_comment_straddling_the_seam_keeps_it_ordered(
             author="r",
             timeline_start=extent - 0.5,
             timeline_end=extent + 0.5,
-            comment_id="straddle",
+            context=CommentContext(comment_id="straddle"),
         ),
     )
     RecordLandingService(ws).delete_take(1)

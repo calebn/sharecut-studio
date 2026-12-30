@@ -12,6 +12,7 @@ import pytest
 from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.services.collaboration import review_shares
 from podcast_mcp.services.collaboration.review_shares import (
+    RecordShareTarget,
     create_share,
     list_shares,
     revoke_share,
@@ -82,8 +83,7 @@ def test_usable_share_tokens_skips_revoked_and_expired(tmp_workspace: Path) -> N
             project,
             review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
             kind=SHARE_KIND_RECORD,
-            role="guest",
-            session_id="s1",
+            record=RecordShareTarget(role="guest", session_id="s1"),
             **kwargs,
         )
         return str(row["token"])
@@ -109,8 +109,7 @@ def test_a_list_that_refuses_to_open_keeps_its_links(
                 project,
                 review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
                 kind=SHARE_KIND_RECORD,
-                role="guest",
-                session_id="room",
+                record=RecordShareTarget(role="guest", session_id="room"),
             )["token"]
         )
 

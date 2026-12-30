@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from podcast_mcp.config.defaults import mix_peak_ceiling_db
+from podcast_mcp.edits.audition_context import AuditionOptions, build_audition_context
 from podcast_mcp.engines.ffmpeg import MIX_SEMANTICS_REV, FFmpegEngine
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.util.atomic_render import render_atomic
@@ -45,7 +46,6 @@ class _PlayCompose(_PlayStems):
         """Caption + skew + freshness report for a timeline window."""
         from podcast_mcp.edits.audition_context import (
             DEFAULT_SKEW_WARN_SEC,
-            build_audition_context,
         )
         from podcast_mcp.services.pipeline import prosody_params_for
 
@@ -70,10 +70,12 @@ class _PlayCompose(_PlayStems):
                     self.project,
                     timeline_start,
                     timeline_end,
-                    skew_warn_sec=warn_sec,
                     detail=detail,
-                    include_dsp=include_dsp,
-                    prosody_params=prosody_params,
+                    options=AuditionOptions(
+                        skew_warn_sec=warn_sec,
+                        include_dsp=include_dsp,
+                        prosody_params=prosody_params,
+                    ),
                     defaults=self._defaults,
                 ),
             )

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.comments import add_comment
+from podcast_mcp.edits.comments import CommentContext, add_comment
 from podcast_mcp.edits.join_modes import (
     crossfade_joins,
     fade_joins,
@@ -126,16 +126,21 @@ def test_insert_gap_shifts_clips() -> None:
 
 def test_insert_gap_shifts_comments_and_chapters_at_or_after_the_point() -> None:
     p = _two_track_project()
-    add_comment(p, body="early", author="a", timeline_start=1.0, comment_id="early")
-    add_comment(p, body="at", author="a", timeline_start=3.0, comment_id="at")
+    add_comment(
+        p, body="early", author="a", timeline_start=1.0, context=CommentContext(comment_id="early")
+    )
+    add_comment(
+        p, body="at", author="a", timeline_start=3.0, context=CommentContext(comment_id="at")
+    )
     add_comment(
         p,
         body="late",
         author="a",
         timeline_start=5.0,
         timeline_end=6.0,
-        timeline_spans=[RangeInterval(start=5.0, end=6.0)],
-        comment_id="late",
+        context=CommentContext(
+            timeline_spans=[RangeInterval(start=5.0, end=6.0)], comment_id="late"
+        ),
     )
     add_comment(
         p,
@@ -143,8 +148,10 @@ def test_insert_gap_shifts_comments_and_chapters_at_or_after_the_point() -> None
         author="a",
         timeline_start=2.0,
         timeline_end=4.0,
-        timeline_spans=[RangeInterval(start=2.0, end=3.5), RangeInterval(start=3.75, end=4.0)],
-        comment_id="across",
+        context=CommentContext(
+            timeline_spans=[RangeInterval(start=2.0, end=3.5), RangeInterval(start=3.75, end=4.0)],
+            comment_id="across",
+        ),
     )
     p.editorial.chapters = [
         ChapterMarker(time=1.0, title="one"),
@@ -1404,8 +1411,9 @@ def test_move_segment_remaps_comments_and_chapters_and_leaves_edit_decisions() -
             author="a",
             timeline_start=start,
             timeline_end=start + 0.5,
-            timeline_spans=[RangeInterval(start=start, end=start + 0.5)],
-            comment_id=comment_id,
+            context=CommentContext(
+                timeline_spans=[RangeInterval(start=start, end=start + 0.5)], comment_id=comment_id
+            ),
         )
     p.editorial.chapters = [
         ChapterMarker(time=1.0, title="one"),

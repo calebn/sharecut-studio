@@ -68,7 +68,12 @@ if TYPE_CHECKING:
         ClipboardExtract,
         ClipboardResult,
     )
-    from podcast_mcp.services.document.comment import CommentService, PostOrigin
+    from podcast_mcp.services.document.comment import (
+        DEFAULT_COMMENT_CONTEXT,
+        CommentContext,
+        CommentService,
+        PostOrigin,
+    )
     from podcast_mcp.services.document.comment_results import (
         CommentActionItemResult,
         CommentDeletedResult,
@@ -419,6 +424,7 @@ __all__ = [
     "APPROVE_POOL_WAIT_SEC",
     "CLIPS_DIRNAME",
     "DEFAULT_AUDIO_CLIP_SR",
+    "DEFAULT_COMMENT_CONTEXT",
     "DEFAULT_LIMIT",
     "FEED_NOT_WRITTEN",
     "HISTORY_RERENDER_ERRORS",
@@ -474,6 +480,7 @@ __all__ = [
     "ClipboardExtract",
     "ClipboardResult",
     "CommentActionItemResult",
+    "CommentContext",
     "CommentDeletedResult",
     "CommentReplyResult",
     "CommentService",

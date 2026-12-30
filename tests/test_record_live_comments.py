@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from podcast_mcp.edits.comments import COMMENT_BODY_MAX
+from podcast_mcp.edits.comments import COMMENT_BODY_MAX, CommentContext
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.project import store as project_store
@@ -712,7 +712,7 @@ def test_land_skips_foreign_comment_id(minimal_project, sample_wav, tmp_workspac
         body="host note",
         author="host",
         timeline_start=1.0,
-        comment_id="live-collide",
+        context=CommentContext(comment_id="live-collide"),
     )
     save_project(ws.project, minimal_project)
     ws.reload()

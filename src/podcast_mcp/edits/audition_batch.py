@@ -7,7 +7,11 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.audition_context import DEFAULT_SKEW_WARN_SEC, build_audition_context
+from podcast_mcp.edits.audition_context import (
+    DEFAULT_SKEW_WARN_SEC,
+    AuditionOptions,
+    build_audition_context,
+)
 from podcast_mcp.edits.range_target import range_is_current
 from podcast_mcp.edits.reinsert import locate_seam
 from podcast_mcp.edits.seam_copies import SeamConflict
@@ -479,10 +483,12 @@ def build_audition_batch(
                     project,
                     start,
                     end,
-                    skew_warn_sec=skew_warn_sec,
                     detail=detail,
-                    include_dsp=include_dsp,
-                    prosody_params=prosody_params,
+                    options=AuditionOptions(
+                        skew_warn_sec=skew_warn_sec,
+                        include_dsp=include_dsp,
+                        prosody_params=prosody_params,
+                    ),
                     defaults=defaults,
                 )
             )

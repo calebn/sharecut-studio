@@ -4,6 +4,7 @@ import pytest
 
 from podcast_mcp.edits.comments import (
     COMMENT_BODY_MAX,
+    CommentContext,
     add_comment,
     add_reply,
     delete_comment,
@@ -46,7 +47,7 @@ def test_comment_can_target_shared_review_version_without_changing_active_versio
         body="Guest note",
         author="guest",
         timeline_start=1.0,
-        review_version_id="shared-version",
+        context=CommentContext(review_version_id="shared-version"),
     )
 
     saved = load_project(minimal_project)
@@ -90,9 +91,19 @@ def test_add_list_resolve_action(minimal_project, sample_wav, tmp_workspace):
 
 def test_list_comments_audio_removed_only_filter(minimal_project):
     proj = load_project(minimal_project)
-    live = add_comment(proj, body="Live", author="a", timeline_start=1.0, comment_id="c-live")
+    live = add_comment(
+        proj,
+        body="Live",
+        author="a",
+        timeline_start=1.0,
+        context=CommentContext(comment_id="c-live"),
+    )
     removed = add_comment(
-        proj, body="Removed", author="a", timeline_start=2.0, comment_id="c-removed"
+        proj,
+        body="Removed",
+        author="a",
+        timeline_start=2.0,
+        context=CommentContext(comment_id="c-removed"),
     )
     removed.audio_removed = True
     assert live.audio_removed is False
@@ -149,7 +160,7 @@ def test_ask_thread_unique_per_pending_edit(minimal_project, sample_wav, tmp_wor
         timeline_start=1.0,
         timeline_end=2.0,
         track_ids=["host"],
-        edit_decision_id="ed1",
+        context=CommentContext(edit_decision_id="ed1"),
     )
     assert root.edit_decision_id == "ed1"
     with pytest.raises(ValueError, match="already has a comment thread"):
@@ -158,7 +169,7 @@ def test_ask_thread_unique_per_pending_edit(minimal_project, sample_wav, tmp_wor
             body="second root",
             author="guest",
             timeline_start=1.0,
-            edit_decision_id="ed1",
+            context=CommentContext(edit_decision_id="ed1"),
         )
     with pytest.raises(ValueError, match="no pending edit decision"):
         add_comment(
@@ -166,7 +177,7 @@ def test_ask_thread_unique_per_pending_edit(minimal_project, sample_wav, tmp_wor
             body="orphan",
             author="a",
             timeline_start=0.0,
-            edit_decision_id="missing",
+            context=CommentContext(edit_decision_id="missing"),
         )
 
 
@@ -261,7 +272,7 @@ def test_add_comment_optional_id_is_idempotent(minimal_project, sample_wav, tmp_
         body="Keep id",
         author="caleb",
         timeline_start=3.0,
-        comment_id="live-marker-1",
+        context=CommentContext(comment_id="live-marker-1"),
     )
     assert first.id == "live-marker-1"
     again = add_comment(
@@ -269,7 +280,7 @@ def test_add_comment_optional_id_is_idempotent(minimal_project, sample_wav, tmp_
         body="Keep id",
         author="caleb",
         timeline_start=3.0,
-        comment_id="live-marker-1",
+        context=CommentContext(comment_id="live-marker-1"),
     )
     assert again.id == "live-marker-1"
     assert len(proj.comments) == 1
@@ -279,5 +290,5 @@ def test_add_comment_optional_id_is_idempotent(minimal_project, sample_wav, tmp_
             body="other",
             author="bea",
             timeline_start=4.0,
-            comment_id="live-marker-1",
+            context=CommentContext(comment_id="live-marker-1"),
         )

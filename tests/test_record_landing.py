@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from filelock import FileLock
 
+from podcast_mcp.edits.comments import CommentContext
 from podcast_mcp.edits.record_placement import upsert_source
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -1501,7 +1502,7 @@ def test_land_keeps_commit_made_during_copy_phase(
                     body="Concurrent note",
                     author="editor",
                     timeline_start=0.5,
-                    comment_id="concurrent-note",
+                    context=CommentContext(comment_id="concurrent-note"),
                 ),
             )
         return result

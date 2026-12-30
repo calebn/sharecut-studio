@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -79,12 +80,22 @@ def validate_expires_at(expires_at: str | None) -> None:
         )
 
 
+@dataclass(frozen=True)
+class RecordShareTarget:
+    """Live or recovery recording-room target when creating a ``record`` share link."""
+
+    role: str | None = None
+    session_id: str | None = None
+    participant_id: str | None = None
+
+
+DEFAULT_RECORD_SHARE_TARGET = RecordShareTarget()
+
+
 def _validate_record_share_args(
     *,
     review_version_id: str,
-    role: str | None,
-    session_id: str | None,
-    participant_id: str | None,
+    record: RecordShareTarget,
     ga: str,
     require_sign_in: bool,
     capabilities: list[str] | None = None,
@@ -94,17 +105,18 @@ def _validate_record_share_args(
             "record shares must use an empty review_version_id. Leave review_version_id empty.",
             code="invalid_record_request",
         )
-    record_role = str(role or "").strip().lower()
+    record_role = str(record.role or "").strip().lower()
     if record_role not in RECORD_ROLE_PRESETS:
         raise CodedValueError(
             "record shares require role guest, producer, or recovery.",
             code="invalid_record_request",
         )
-    if not session_id:
+    if not record.session_id:
         raise CodedValueError(
             "record shares require session_id. Pass the recording session id.",
             code="invalid_record_request",
         )
+    participant_id = record.participant_id
     if record_role == RECORD_ROLE_RECOVERY:
         pid = str(participant_id or "").strip()
         if not pid:
@@ -250,9 +262,7 @@ def create_share(
     general_access: str = "link",
     require_sign_in: bool = False,
     kind: str = SHARE_KIND_REVIEW,
-    role: str | None = None,
-    session_id: str | None = None,
-    participant_id: str | None = None,
+    record: RecordShareTarget = DEFAULT_RECORD_SHARE_TARGET,
     follow_latest: bool = False,
 ) -> ShareRegistryRow:
     from podcast_mcp.services.share_auth import normalize_general_access
@@ -263,7 +273,7 @@ def create_share(
             f"unknown share kind {kind!r}. Use a supported share kind.", code="share_kind_invalid"
         )
     if kind == SHARE_KIND_REVIEW:
-        if participant_id is not None:
+        if record.participant_id is not None:
             raise CodedValueError(
                 "review shares do not accept participant_id.", code="invalid_record_request"
             )
@@ -280,9 +290,7 @@ def create_share(
     ga = normalize_general_access(general_access)
     record_role, pid, caps_out = _validate_record_share_args(
         review_version_id=review_version_id,
-        role=role,
-        session_id=session_id,
-        participant_id=participant_id,
+        record=record,
         ga=ga,
         require_sign_in=require_sign_in,
         capabilities=capabilities,
@@ -302,7 +310,7 @@ def create_share(
         "revoked": False,
         "kind": kind,
         "role": record_role,
-        "session_id": session_id,
+        "session_id": record.session_id,
         "follow_latest": False,
     }
     if pid is not None:
@@ -724,15 +732,8 @@ def touch_share_last_used_for_workspace(workspace: Path, token: str) -> str | No
     return ts
 
 
-def resolve_share(
-    token: str,
-    *,
-    registry_path: Path | None = None,
-) -> ShareRegistryRow | None:
-    """Resolve token via the host sqlite share registry (active pool only).
-
-    *registry_path* defaults to the process registry (see ``get_share_registry``).
-    """
+def resolve_share(token: str, *, registry_path: Path | None = None) -> ShareRegistryRow | None:
+    """Resolve token via the host sqlite share registry (active pool only)."""
     try:
         return get_share_registry(registry_path).get_active(token)
     except Exception:
@@ -740,16 +741,8 @@ def resolve_share(
         return None
 
 
-def register_share_globally(
-    row: Mapping[str, Any],
-    *,
-    registry_path: Path | None = None,
-) -> None:
-    """Upsert an active registry row (or demote when revoked).
-
-    Kept for ShareService call sites. New creates already ``claim_active`` inside
-    ``create_share``; this syncs revoke / re-register paths.
-    """
+def register_share_globally(row: Mapping[str, Any], *, registry_path: Path | None = None) -> None:
+    """Upsert an active registry row (or demote when revoked); create_share claims new shares."""
     reg = get_share_registry(registry_path)
     token = str(row.get("token") or "")
     if not token:

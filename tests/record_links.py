@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from podcast_mcp.models import EpisodeProject, load_project, save_project
-from podcast_mcp.services.collaboration.review_shares import create_share
+from podcast_mcp.services.collaboration.review_shares import RecordShareTarget, create_share
 from podcast_mcp.services.collaboration.share_registry import (
     RECORD_REVIEW_VERSION_SENTINEL,
     SHARE_KIND_RECORD,
@@ -23,7 +23,6 @@ def mint_record_link(project_path: Path) -> str:
         load_project(project_path),
         review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
         kind=SHARE_KIND_RECORD,
-        role="guest",
-        session_id="session-1",
+        record=RecordShareTarget(role="guest", session_id="session-1"),
     )
     return str(row["token"])

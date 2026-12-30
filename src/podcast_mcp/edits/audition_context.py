@@ -146,6 +146,21 @@ def _render_status_summary(render: Mapping[str, Any]) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
+class AuditionOptions:
+    """Optional acoustics, prosody, and visual-rendering options for :func:`build_audition_context`."""
+
+    skew_warn_sec: float = DEFAULT_SKEW_WARN_SEC
+    render_visual_pngs: bool | None = None
+    include_dsp: bool = True
+    include_prosody: bool = True
+    prosody_params: ProsodyParams | None = None
+    rendered_lanes: Mapping[str, RenderedLaneWindow] | None = None
+
+
+DEFAULT_AUDITION_OPTIONS = AuditionOptions()
+
+
+@dataclass(frozen=True)
 class _AuditionOptions:
     project: EpisodeProject
     st: SessionTimeline
@@ -471,17 +486,12 @@ def build_audition_context(
     timeline_start: float,
     timeline_end: float,
     *,
-    skew_warn_sec: float = DEFAULT_SKEW_WARN_SEC,
     detail: str = "summary",
-    render_visual_pngs: bool | None = None,
-    include_dsp: bool = True,
-    include_prosody: bool = True,
-    prosody_params: ProsodyParams | None = None,
-    rendered_lanes: Mapping[str, RenderedLaneWindow] | None = None,
+    options: AuditionOptions = DEFAULT_AUDITION_OPTIONS,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
     pngs_requested = _validate_audition_args(
-        timeline_start, timeline_end, detail, render_visual_pngs
+        timeline_start, timeline_end, detail, options.render_visual_pngs
     )
     track_ids = dialogue_track_ids(project)
     speaker_roles: dict[str, Any] | None = None
@@ -500,10 +510,10 @@ def build_audition_context(
         mid=mid,
         detail=detail,
         pngs_requested=pngs_requested,
-        include_dsp=include_dsp,
-        include_prosody=include_prosody,
-        prosody_params=prosody_params,
-        rendered_lanes=rendered_lanes,
+        include_dsp=options.include_dsp,
+        include_prosody=options.include_prosody,
+        prosody_params=options.prosody_params,
+        rendered_lanes=options.rendered_lanes,
         defaults=defaults,
     )
     state = _collect_tracks_window(opts)
@@ -511,7 +521,7 @@ def build_audition_context(
         state.source_at_mid,
         mid=mid,
         alignment_shift=state.alignment_shift,
-        skew_warn_sec=skew_warn_sec,
+        skew_warn_sec=options.skew_warn_sec,
         project=project,
         timeline=st,
         track_ids=track_ids,
@@ -534,7 +544,7 @@ def build_audition_context(
         track_ids=track_ids,
     )
     if skew["any_skewed"]:
-        hypotheses.append(_clip_skew_hypothesis(skew, window, skew_warn_sec))
+        hypotheses.append(_clip_skew_hypothesis(skew, window, options.skew_warn_sec))
 
     dsp, visuals, combined_waveform, echo_skipped = _run_dsp_and_visuals(
         opts,

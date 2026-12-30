@@ -15,6 +15,7 @@ from podcast_mcp.edits.comment_anchors import (
 from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
 from podcast_mcp.edits.comment_time_mentions import extract_comment_time_mentions
 from podcast_mcp.edits.comments import (
+    CommentContext,
     add_comment,
     comments_for_view,
     list_comments,
@@ -94,7 +95,12 @@ def _project(tmp_path: Path, duration: float = 12.0) -> EpisodeProject:
 def test_add_comment_records_source_anchors_and_revision(tmp_path: Path) -> None:
     p = _project(tmp_path)
     pt = add_comment(
-        p, body="point", author="host", timeline_start=4.25, track_ids=["host"], comment_id="pt"
+        p,
+        body="point",
+        author="host",
+        timeline_start=4.25,
+        track_ids=["host"],
+        context=CommentContext(comment_id="pt"),
     )
     span = add_comment(
         p,
@@ -102,7 +108,7 @@ def test_add_comment_records_source_anchors_and_revision(tmp_path: Path) -> None
         author="guest",
         timeline_start=6.0,
         timeline_end=7.5,
-        comment_id="sp",
+        context=CommentContext(comment_id="sp"),
     )
 
     assert pt.audio_removed is False
@@ -129,7 +135,7 @@ def test_forward_mapping_follows_ripple_move_insert_and_undo(tmp_path: Path) -> 
             author="host",
             timeline_start=2.5,
             track_ids=["host"],
-            comment_id="moved-pt",
+            context=CommentContext(comment_id="moved-pt"),
         )
         assert moved_pt.source_anchors[0].source_start == 2.5
 
@@ -139,7 +145,7 @@ def test_forward_mapping_follows_ripple_move_insert_and_undo(tmp_path: Path) -> 
             timeline_start=9.0,
             timeline_end=10.0,
             track_ids=["host"],
-            comment_id="later-span",
+            context=CommentContext(comment_id="later-span"),
         )
 
         # Cut [0.5, 1.5) -> both comments shift left by 1.0s
@@ -199,7 +205,7 @@ def test_cut_removing_audio_pins_comment_with_audio_removed_until_resolved_or_un
             timeline_start=5.0,
             timeline_end=6.0,
             track_ids=["host"],
-            comment_id="cut-target",
+            context=CommentContext(comment_id="cut-target"),
         )
 
         # Cut removes [4.5, 6.5) -> entire anchored span is gone; comment stays pinned at 4.5
@@ -248,7 +254,7 @@ def test_partial_trim_and_extension_update_resolved_comment_bounds(tmp_path: Pat
         timeline_start=7.0,
         timeline_end=9.0,
         track_ids=["host"],
-        comment_id="trim-c",
+        context=CommentContext(comment_id="trim-c"),
     )
 
     # Non-ripple trim right edge of c-host back from 10.0 to 8.0 -> span shrinks to [7.0, 8.0]
@@ -294,7 +300,7 @@ def test_multi_source_disambiguation_and_multi_track_partial_cut(tmp_path: Path)
         author="host",
         timeline_start=11.5,
         track_ids=["host"],
-        comment_id="seg-pt",
+        context=CommentContext(comment_id="seg-pt"),
     )
     assert seg_pt.source_anchors == [
         CommentSourceAnchor(track_id="host", source_id="seg-intro", source_start=1.5)
@@ -306,7 +312,7 @@ def test_multi_source_disambiguation_and_multi_track_partial_cut(tmp_path: Path)
         author="host",
         timeline_start=2.0,
         timeline_end=4.0,
-        comment_id="both",
+        context=CommentContext(comment_id="both"),
     )
     assert len(both_tracks.source_anchors) == 2
 
@@ -342,9 +348,10 @@ def test_source_anchor_invariants_and_2_18_persistence_round_trip(tmp_path: Path
         author="host",
         timeline_start=1.0,
         timeline_end=2.5,
-        timeline_spans=[RangeInterval(start=1.0, end=2.5)],
+        context=CommentContext(
+            timeline_spans=[RangeInterval(start=1.0, end=2.5)], comment_id="persist"
+        ),
         track_ids=["host"],
-        comment_id="persist",
     )
     path = save_project(p)
     raw = json.loads(path.read_text(encoding="utf-8"))
@@ -380,13 +387,21 @@ def test_session_wide_comments_prefer_dialogue_tracks_over_unrippled_music(tmp_p
 
     # Session-wide over both dialogue and music anchors to dialogue lanes
     over_dialogue = add_comment(
-        p, body="in dialogue", author="rev", timeline_start=4.0, comment_id="diag"
+        p,
+        body="in dialogue",
+        author="rev",
+        timeline_start=4.0,
+        context=CommentContext(comment_id="diag"),
     )
     assert {a.track_id for a in over_dialogue.source_anchors} == {"host", "guest"}
 
     # Session-wide over music-only region falls back to music track
     over_music_only = add_comment(
-        p, body="outro bed", author="rev", timeline_start=10.0, comment_id="bed"
+        p,
+        body="outro bed",
+        author="rev",
+        timeline_start=10.0,
+        context=CommentContext(comment_id="bed"),
     )
     assert [a.track_id for a in over_music_only.source_anchors] == ["music"]
 
@@ -418,7 +433,12 @@ def test_seam_point_comment_binds_to_incoming_clip_and_cross_track_source(tmp_pa
     ]
 
     seam_pt = add_comment(
-        p, body="at seam", author="host", timeline_start=5.0, track_ids=["host"], comment_id="seam"
+        p,
+        body="at seam",
+        author="host",
+        timeline_start=5.0,
+        track_ids=["host"],
+        context=CommentContext(comment_id="seam"),
     )
     assert seam_pt.source_anchors == [
         CommentSourceAnchor(track_id="host", source_id="guest-seg", source_start=2.0)
@@ -431,7 +451,7 @@ def test_seam_point_comment_binds_to_incoming_clip_and_cross_track_source(tmp_pa
         timeline_start=4.0,
         timeline_end=7.0,
         track_ids=["host"],
-        comment_id="span-seam",
+        context=CommentContext(comment_id="span-seam"),
     )
     assert cross_span.source_anchors == [
         CommentSourceAnchor(track_id="host", source_id=None, source_start=4.0, source_end=5.0),
@@ -468,7 +488,12 @@ def test_right_edge_point_and_duplicate_segment_seam_resolution(tmp_path: Path) 
         )
     )
     eof_pt = add_comment(
-        p, body="at eof", author="host", timeline_start=10.0, track_ids=["host"], comment_id="eof"
+        p,
+        body="at eof",
+        author="host",
+        timeline_start=10.0,
+        track_ids=["host"],
+        context=CommentContext(comment_id="eof"),
     )
     assert eof_pt.source_anchors[0].source_start == 10.0
 
@@ -493,7 +518,12 @@ def test_right_edge_point_and_duplicate_segment_seam_resolution(tmp_path: Path) 
     ]
     duplicate_segment(p, 6.0, 8.0, 0.0, defaults=defaults)
     seam_c = add_comment(
-        p, body="dup seam", author="host", timeline_start=2.0, track_ids=["host"], comment_id="ds"
+        p,
+        body="dup seam",
+        author="host",
+        timeline_start=2.0,
+        track_ids=["host"],
+        context=CommentContext(comment_id="ds"),
     )
     insert_gap(p, 2.0, 1.5, defaults=defaults, shift_anchors=True)
     assert seam_c.timeline_start == 2.0
@@ -504,7 +534,12 @@ def test_clip_edit_ops_sync_anchors_and_punch_delete_pins(tmp_path: Path) -> Non
     defaults = load_defaults()
     p = _project(tmp_path, duration=12.0)
     add_comment(
-        p, body="in move", author="host", timeline_start=2.0, track_ids=["host"], comment_id="mc"
+        p,
+        body="in move",
+        author="host",
+        timeline_start=2.0,
+        track_ids=["host"],
+        context=CommentContext(comment_id="mc"),
     )
     add_comment(
         p,
@@ -513,7 +548,7 @@ def test_clip_edit_ops_sync_anchors_and_punch_delete_pins(tmp_path: Path) -> Non
         timeline_start=4.5,
         timeline_end=5.5,
         track_ids=["host"],
-        comment_id="pc",
+        context=CommentContext(comment_id="pc"),
     )
 
     # move_clips shifts c-host by +3.0 -> stored comments sync, resolve_comment & update_comment see live 5.0
@@ -552,7 +587,7 @@ def test_clip_edit_ops_sync_anchors_and_punch_delete_pins(tmp_path: Path) -> Non
         timeline_start=7.5,
         timeline_end=8.5,
         track_ids=["host"],
-        comment_id="punch-target",
+        context=CommentContext(comment_id="punch-target"),
     ).id
     _write_punch_delete(p, "host", 7.0, 9.0, record_log=False, defaults=defaults)
     punched = next(c for c in p.comments if c.id == pin_id)
@@ -593,7 +628,7 @@ def test_clip_timing_steps_and_drift_preserve_span_and_point_anchors(tmp_path: P
         timeline_start=1.0,
         timeline_end=8.5,
         track_ids=["host"],
-        comment_id="timed-span",
+        context=CommentContext(comment_id="timed-span"),
     )
     assert len(straddle.source_anchors) >= 2
     assert (straddle.timeline_start, straddle.timeline_end) == pytest.approx((1.0, 8.5), abs=1e-4)
@@ -616,7 +651,7 @@ def test_clip_timing_steps_and_drift_preserve_span_and_point_anchors(tmp_path: P
         author="host",
         timeline_start=5.0,
         track_ids=["host"],
-        comment_id="us",
+        context=CommentContext(comment_id="us"),
     )
     ripple_cut(p2, 0.0, 5.0, use_inaudible_opt=False)
     assert resolve_comment_from_anchors(p2, seam).audio_removed is False
@@ -666,7 +701,7 @@ def test_time_mentions_parsing_filtering_and_forward_mapping(tmp_path: Path) -> 
             author="host",
             timeline_start=2.0,
             track_ids=["host"],
-            comment_id="tm-c",
+            context=CommentContext(comment_id="tm-c"),
         )
         assert [
             (m.original_text, m.timeline_sec, m.audio_removed) for m in added.time_mentions
@@ -750,7 +785,7 @@ def test_time_mentions_punch_replace_invariants_and_2_18_upgrade(tmp_path: Path)
         timeline_start=4.5,
         timeline_end=6.0,
         track_ids=["host"],
-        comment_id="punch-m",
+        context=CommentContext(comment_id="punch-m"),
     )
     assert len(c.time_mentions) == 1
 
@@ -776,7 +811,7 @@ def test_time_mentions_punch_replace_invariants_and_2_18_upgrade(tmp_path: Path)
         timeline_start=4.5,
         timeline_end=6.0,
         track_ids=["host"],
-        comment_id="in-range",
+        context=CommentContext(comment_id="in-range"),
     )
     add_comment(
         p_rep,
@@ -784,7 +819,7 @@ def test_time_mentions_punch_replace_invariants_and_2_18_upgrade(tmp_path: Path)
         author="host",
         timeline_start=11.0,
         track_ids=["host"],
-        comment_id="outside-ref",
+        context=CommentContext(comment_id="outside-ref"),
     )
     add_comment(
         p_rep,
@@ -792,7 +827,7 @@ def test_time_mentions_punch_replace_invariants_and_2_18_upgrade(tmp_path: Path)
         author="host",
         timeline_start=3.0,
         track_ids=["host"],
-        comment_id="prior-removed",
+        context=CommentContext(comment_id="prior-removed"),
     )
     ripple_cut(p_rep, 2.5, 4.0, use_inaudible_opt=False)
     prior_before = next(item for item in p_rep.comments if item.id == "prior-removed")
@@ -858,7 +893,13 @@ def test_time_mentions_punch_replace_invariants_and_2_18_upgrade(tmp_path: Path)
 
     # 2.18 project without time_mentions upgrades cleanly to 2.19
     p_old = _project(tmp_path / "u", duration=10.0)
-    add_comment(p_old, body="plain", author="host", timeline_start=2.0, comment_id="legacy")
+    add_comment(
+        p_old,
+        body="plain",
+        author="host",
+        timeline_start=2.0,
+        context=CommentContext(comment_id="legacy"),
+    )
     saved = save_project(p_old)
     raw = json.loads(saved.read_text(encoding="utf-8"))
     raw["version"] = "2.18"
@@ -1071,9 +1112,20 @@ def test_a_comment_stays_where_it_was_put_when_its_audio_is_copied(tmp_path: Pat
     defaults = load_defaults()
     p = _project(tmp_path)
     add_comment(
-        p, body="louder", author="h", timeline_start=6.0, timeline_end=8.0, comment_id="range"
+        p,
+        body="louder",
+        author="h",
+        timeline_start=6.0,
+        timeline_end=8.0,
+        context=CommentContext(comment_id="range"),
     )
-    add_comment(p, body="cough, again at 0:07", author="h", timeline_start=7.5, comment_id="point")
+    add_comment(
+        p,
+        body="cough, again at 0:07",
+        author="h",
+        timeline_start=7.5,
+        context=CommentContext(comment_id="point"),
+    )
 
     # The end of the range and both seconds go to the opening too.
     duplicate_segment(p, 7.0, 9.0, 0.0, defaults=defaults)
@@ -1085,14 +1137,27 @@ def test_a_comment_stays_where_it_was_put_when_its_audio_is_copied(tmp_path: Pat
     assert point.time_mentions[0].timeline_sec == pytest.approx(9.0)
 
     # A comment put on the copy stays on the copy, and both stay put when read again.
-    add_comment(p, body="teaser", author="h", timeline_start=0.5, comment_id="teaser")
+    add_comment(
+        p,
+        body="teaser",
+        author="h",
+        timeline_start=0.5,
+        context=CommentContext(comment_id="teaser"),
+    )
     insert_gap(p, 4.0, 1.0, defaults=defaults, shift_anchors=True)
     assert [c.timeline_start for c in list_comments(p)] == pytest.approx([0.5, 9.0, 10.5])
 
 
 def test_a_comment_over_moved_audio_still_shows_both_places(tmp_path: Path) -> None:
     p = _project(tmp_path)
-    add_comment(p, body="x", author="h", timeline_start=2.0, timeline_end=4.0, comment_id="c")
+    add_comment(
+        p,
+        body="x",
+        author="h",
+        timeline_start=2.0,
+        timeline_end=4.0,
+        context=CommentContext(comment_id="c"),
+    )
     move_segment(p, 3.0, 5.0, 12.0, defaults=load_defaults())
     assert [(s.start, s.end) for s in p.review.comments[0].timeline_spans] == [
         pytest.approx((2.0, 3.0)),
@@ -1103,7 +1168,14 @@ def test_a_comment_over_moved_audio_still_shows_both_places(tmp_path: Path) -> N
 def test_a_comment_inside_a_copied_part_moves_along_with_it(tmp_path: Path) -> None:
     defaults = load_defaults()
     p = _project(tmp_path)
-    add_comment(p, body="x", author="h", timeline_start=6.0, timeline_end=7.0, comment_id="c")
+    add_comment(
+        p,
+        body="x",
+        author="h",
+        timeline_start=6.0,
+        timeline_end=7.0,
+        context=CommentContext(comment_id="c"),
+    )
     duplicate_segment(p, 6.0, 7.0, 0.0, defaults=defaults)
     move_segment(p, 6.5, 8.5, 11.0, defaults=defaults)
     comment = p.review.comments[0]
@@ -1112,9 +1184,20 @@ def test_a_comment_inside_a_copied_part_moves_along_with_it(tmp_path: Path) -> N
 
 def _comments_around(p: EpisodeProject) -> None:
     add_comment(
-        p, body="louder", author="h", timeline_start=6.0, timeline_end=7.0, comment_id="range"
+        p,
+        body="louder",
+        author="h",
+        timeline_start=6.0,
+        timeline_end=7.0,
+        context=CommentContext(comment_id="range"),
     )
-    add_comment(p, body="cough at 0:06", author="h", timeline_start=6.5, comment_id="point")
+    add_comment(
+        p,
+        body="cough at 0:06",
+        author="h",
+        timeline_start=6.5,
+        context=CommentContext(comment_id="point"),
+    )
 
 
 def _places(p: EpisodeProject) -> list[tuple[float, float | None, list[float]]]:
@@ -1161,7 +1244,14 @@ def test_restore_brings_a_comment_home_from_the_copy_it_followed(
 def test_restore_leaves_a_comment_that_got_new_times_on_the_copy(tmp_path: Path) -> None:
     defaults = load_defaults()
     p = _project(tmp_path, duration=20.0)
-    add_comment(p, body="x", author="h", timeline_start=5.0, timeline_end=8.0, comment_id="c")
+    add_comment(
+        p,
+        body="x",
+        author="h",
+        timeline_start=5.0,
+        timeline_end=8.0,
+        context=CommentContext(comment_id="c"),
+    )
     duplicate_segment(p, 5.0, 8.0, 14.0, defaults=defaults)
     ripple_cut(p, 5.0, 8.0)
     update_comment(p, "c", timeline_start=12.0, timeline_end=13.0)
@@ -1174,7 +1264,14 @@ def test_restore_leaves_a_comment_that_got_new_times_on_the_copy(tmp_path: Path)
 def test_restore_keeps_a_comment_with_a_gap_at_its_place(tmp_path: Path) -> None:
     defaults = load_defaults()
     p = _project(tmp_path, duration=20.0)
-    add_comment(p, body="x", author="h", timeline_start=12.0, timeline_end=14.0, comment_id="c")
+    add_comment(
+        p,
+        body="x",
+        author="h",
+        timeline_start=12.0,
+        timeline_end=14.0,
+        context=CommentContext(comment_id="c"),
+    )
     insert_gap(p, 12.6, 1.0, defaults=defaults, shift_anchors=True)
     duplicate_segment(p, 11.0, 16.0, 8.0, defaults=defaults)
     before = _places(p)

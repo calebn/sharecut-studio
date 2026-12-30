@@ -11,7 +11,12 @@ from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
 from podcast_mcp.models import EpisodeProject, TimelineComment
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import CommentReplyResult, CommentService, PostOrigin
+from podcast_mcp.services.document import (
+    CommentContext,
+    CommentReplyResult,
+    CommentService,
+    PostOrigin,
+)
 from podcast_mcp.services.document_sync.commands import DocumentCommand, TrustedCommandContext
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -25,12 +30,16 @@ def add_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
             author=p["author"],
             timeline_start=float(p["timeline_start"]),
             timeline_end=p.get("timeline_end"),
-            timeline_spans=[RangeInterval.model_validate(r) for r in p.get("timeline_spans") or []],
             track_ids=p.get("track_ids"),
             action_texts=p.get("action_texts"),
-            edit_decision_id=p.get("edit_decision_id"),
-            comment_id=p.get("_comment_id"),
-            review_version_id=p.get("_review_version_id"),
+            context=CommentContext(
+                timeline_spans=[
+                    RangeInterval.model_validate(r) for r in p.get("timeline_spans") or []
+                ],
+                edit_decision_id=p.get("edit_decision_id"),
+                comment_id=p.get("_comment_id"),
+                review_version_id=p.get("_review_version_id"),
+            ),
             origin=origin._replace(times_head_id=p.get("times_head_id")),
         )
         .model_dump()
