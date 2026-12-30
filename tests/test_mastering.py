@@ -102,6 +102,8 @@ def test_peaky_premix_is_limited_onto_the_target_under_the_ceiling(
         sample_fmt="s16",
         audio_start_sec=0.0,
         rebases_audio_reads=False,
+        # A plain mono WAV carries no channel layout, so it names no speaker.
+        names_speakers=False,
     )
     assert [p.name for p in out.parent.iterdir()] == ["mastered.wav"]
 
