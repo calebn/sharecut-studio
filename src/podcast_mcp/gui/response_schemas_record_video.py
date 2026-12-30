@@ -97,6 +97,7 @@ class VideoSegmentStatus(BaseModel):
     file_sha256: str
     byte_length: int
     kept: bool
+    on_host: bool
 
 
 class VideoStatusResponse(BaseModel):

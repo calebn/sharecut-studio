@@ -7,14 +7,36 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import landed_segment_paths
 from podcast_mcp.services.record.landing_video import video_take_id
 from podcast_mcp.services.record.video_landing_authority import take_live
+from podcast_mcp.services.record.video_segment_rows import stamp_text
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentKey,
     VideoSegmentRow,
     VideoSegmentState,
 )
-from podcast_mcp.util.fingerprint import stamped_sha256
+from podcast_mcp.util.fingerprint import file_stamp, stamped_sha256
 
 HASH_BUDGET_S = 5.0
+_HELD_STATES = frozenset(
+    {VideoSegmentState.STAGED, VideoSegmentState.LANDED, VideoSegmentState.LAND_FAILED}
+)
+
+
+def held_segments(ws: ProjectWorkspace, rows: Sequence[VideoSegmentRow]) -> set[VideoSegmentKey]:
+    """Rows whose saved file is still the one read back against the uploaded SHA-256.
+
+    Cheap enough to answer during a take: the file is stat'd, not hashed again.
+    """
+    held: set[VideoSegmentKey] = set()
+    for row in rows:
+        if row.state not in _HELD_STATES or row.relpath is None or row.file_stamp is None:
+            continue
+        try:
+            stamp = file_stamp(ws.path.parent / row.relpath)
+        except (OSError, ValueError):
+            continue
+        if stamp.size == row.declared_bytes and stamp_text(stamp) == row.file_stamp:
+            held.add(row.key)
+    return held
 
 
 def kept_segments(ws: ProjectWorkspace, rows: Sequence[VideoSegmentRow]) -> set[VideoSegmentKey]:

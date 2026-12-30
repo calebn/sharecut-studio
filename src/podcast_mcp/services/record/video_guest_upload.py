@@ -31,7 +31,7 @@ from podcast_mcp.services.record.upload_direct import (
     plan_video_multipart,
     video_segment_object_key,
 )
-from podcast_mcp.services.record.video_kept import kept_segments
+from podcast_mcp.services.record.video_kept import held_segments, kept_segments
 from podcast_mcp.services.record.video_landing_authority import (
     removed_cut,
     segment_agreed,
@@ -152,6 +152,8 @@ class GuestVideoStatus:
     file_sha256: str
     byte_length: int
     kept: bool
+    #: This computer holds the bytes, read back and checked, on the timeline or not.
+    on_host: bool
 
 
 class _RecheckRefused(Exception):
@@ -718,6 +720,7 @@ def guest_video_status(
 ) -> list[GuestVideoStatus]:
     rows = _store(ws).rows_for_participant(session_id, participant_id)
     kept = kept_segments(ws, rows)
+    held = held_segments(ws, rows)
     return [
         GuestVideoStatus(
             row.take_index,
@@ -731,6 +734,7 @@ def guest_video_status(
             row.sha256,
             row.declared_bytes,
             row.key in kept,
+            row.key in held,
         )
         for row in rows
     ]

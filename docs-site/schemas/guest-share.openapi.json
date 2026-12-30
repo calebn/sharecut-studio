@@ -32323,6 +32323,10 @@
             "title": "Landed",
             "type": "boolean"
           },
+          "on_host": {
+            "title": "On Host",
+            "type": "boolean"
+          },
           "reason": {
             "anyOf": [
               {
@@ -32357,7 +32361,8 @@
           "reason",
           "file_sha256",
           "byte_length",
-          "kept"
+          "kept",
+          "on_host"
         ],
         "title": "VideoSegmentStatus",
         "type": "object"
