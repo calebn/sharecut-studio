@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_context import AuditionOptions, build_audition_context
 from podcast_mcp.edits.audition_hypotheses import HYPOTHESIS_CATALOG
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import (
@@ -224,11 +224,13 @@ def score_labeled_windows(
                 window[0],
                 window[1],
                 detail=detail,  # type: ignore[arg-type]
-                # The evaluator gates hypotheses. PNG pixels are independently covered
-                # by FFmpeg and visual-context tests, and do not affect those gates.
-                render_visual_pngs=False,
-                # Prosody feeds no hypothesis gate; skip the per-track cache lookups.
-                include_prosody=False,
+                options=AuditionOptions(
+                    # The evaluator gates hypotheses. PNG pixels are independently covered
+                    # by FFmpeg and visual-context tests, and do not affect those gates.
+                    render_visual_pngs=False,
+                    # Prosody feeds no hypothesis gate; skip the per-track cache lookups.
+                    include_prosody=False,
+                ),
                 defaults=defaults,
             )
             contexts[window] = ctx

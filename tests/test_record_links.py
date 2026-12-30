@@ -27,6 +27,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.record_share import lookup_record_share, record_bootstrap
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_shares import (
+    RecordShareTarget,
     create_share,
     drop_share,
     list_room_shares,
@@ -117,8 +118,7 @@ def test_record_token_rejects_restricted_access(
             ws.project,
             review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
             kind="record",
-            role="guest",
-            session_id="abc",
+            record=RecordShareTarget(role="guest", session_id="abc"),
             general_access="restricted",
             capabilities=["join", "monitor", "comment"],
         )
@@ -1095,8 +1095,7 @@ def test_create_share_record_ignores_empty_capabilities(
         review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
         capabilities=None,
         kind="record",
-        role="guest",
-        session_id="caps-room",
+        record=RecordShareTarget(role="guest", session_id="caps-room"),
     )
     assert row["capabilities"] == RECORD_ROLE_PRESETS["guest"]
 

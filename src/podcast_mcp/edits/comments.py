@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
@@ -95,6 +96,19 @@ def _validate_edit_decision_link(
     return edit_decision_id
 
 
+@dataclass(frozen=True)
+class CommentContext:
+    """Optional anchor/edit/review metadata attached when adding a comment."""
+
+    timeline_spans: list[RangeInterval] | None = None
+    edit_decision_id: str | None = None
+    comment_id: str | None = None
+    review_version_id: str | None = None
+
+
+DEFAULT_COMMENT_CONTEXT = CommentContext()
+
+
 def add_comment(
     project: EpisodeProject,
     *,
@@ -104,10 +118,7 @@ def add_comment(
     timeline_end: float | None = None,
     track_ids: list[str] | None = None,
     action_texts: list[str] | None = None,
-    edit_decision_id: str | None = None,
-    comment_id: str | None = None,
-    timeline_spans: list[RangeInterval] | None = None,
-    review_version_id: str | None = None,
+    context: CommentContext = DEFAULT_COMMENT_CONTEXT,
 ) -> TimelineComment:
     text = _require_body(body)
     who = (author or "").strip()
@@ -116,8 +127,8 @@ def add_comment(
     if timeline_start < 0:
         raise CodedValueError("timeline_start must be >= 0", code="invalid_range")
 
-    cid = (comment_id or "").strip() or _new_id()
-    if comment_id:
+    cid = (context.comment_id or "").strip() or _new_id()
+    if context.comment_id:
         existing = next((item for item in project.comments if item.id == cid), None)
         if existing is not None:
             if existing.author != who:
@@ -125,7 +136,7 @@ def add_comment(
             return existing
 
     end = _normalize_end(timeline_start, timeline_end)
-    spans = timeline_spans or []
+    spans = context.timeline_spans or []
     if spans and (
         spans[0].start != timeline_start
         or spans[-1].end != end
@@ -136,7 +147,7 @@ def add_comment(
             code="invalid_range",
         )
     tracks = _validate_tracks(project, list(track_ids or []))
-    linked = _validate_edit_decision_link(project, edit_decision_id)
+    linked = _validate_edit_decision_link(project, context.edit_decision_id)
     items = [
         CommentActionItem(id=_new_id(), text=t.strip())
         for t in (action_texts or [])
@@ -165,7 +176,7 @@ def add_comment(
         audio_removed=False,
         time_mentions=time_mentions,
         action_items=items,
-        review_version_id=review_version_id or project.review.active_version_id,
+        review_version_id=context.review_version_id or project.review.active_version_id,
         edit_decision_id=linked,
     )
     project.comments.append(comment)

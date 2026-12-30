@@ -35,7 +35,11 @@ from podcast_mcp.services.app import (
     studio_host_path,
 )
 from podcast_mcp.services.app.move_project import _refuse_if_busy
-from podcast_mcp.services.collaboration.review_shares import create_share, revoke_share
+from podcast_mcp.services.collaboration.review_shares import (
+    RecordShareTarget,
+    create_share,
+    revoke_share,
+)
 from podcast_mcp.services.collaboration.share_registry import RECORD_REVIEW_VERSION_SENTINEL
 from podcast_mcp.services.document import (
     EditService,
@@ -765,8 +769,7 @@ def _seed_rich_episode_state(ep: Path) -> dict[str, Any]:
         project,
         review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
         kind="record",
-        role="guest",
-        session_id=sid,
+        record=RecordShareTarget(role="guest", session_id=sid),
     )
     begin_record_session(project, sid)
     rec_svc = RecordSessionService(project, session_id=sid)
@@ -919,8 +922,7 @@ def test_busy_refusals_preserve_codes_and_never_evict_active_owners(tmp_path: Pa
         ws.project,
         review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
         kind="record",
-        role="guest",
-        session_id=sid,
+        record=RecordShareTarget(role="guest", session_id=sid),
     )
     hub_key = record_hub_key(ws.project)
     claim_connection("host", "conn-live-host", hub_key=hub_key)

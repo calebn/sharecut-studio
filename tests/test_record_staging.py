@@ -10,7 +10,7 @@ import pytest
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app as cli_app
-from podcast_mcp.edits.comments import add_comment
+from podcast_mcp.edits.comments import CommentContext, add_comment
 from podcast_mcp.edits.record_placement import upsert_source
 from podcast_mcp.edits.ripple import ripple_remove_clips, ripple_track_ids
 from podcast_mcp.edits.session_suggestions import staged_span_s
@@ -651,15 +651,27 @@ def _seed_timeline(ws) -> None:
                 ),
             ]
         )
-        add_comment(project, body="early", author="rev", timeline_start=0.5, comment_id="early")
-        add_comment(project, body="late", author="rev", timeline_start=3.0, comment_id="late")
+        add_comment(
+            project,
+            body="early",
+            author="rev",
+            timeline_start=0.5,
+            context=CommentContext(comment_id="early"),
+        )
+        add_comment(
+            project,
+            body="late",
+            author="rev",
+            timeline_start=3.0,
+            context=CommentContext(comment_id="late"),
+        )
         add_comment(
             project,
             body="across",
             author="rev",
             timeline_start=0.5,
             timeline_end=2.0,
-            comment_id="across",
+            context=CommentContext(comment_id="across"),
         )
         project.editorial.chapters = [
             ChapterMarker(time=0.5, title="one"),
@@ -1231,7 +1243,11 @@ def test_accept_leaves_a_live_comment_whose_id_belongs_to_another_author(
         "taken id",
         "taken id",
         lambda p: add_comment(
-            p, body="mine", author="someone-else", timeline_start=0.1, comment_id="live-note"
+            p,
+            body="mine",
+            author="someone-else",
+            timeline_start=0.1,
+            context=CommentContext(comment_id="live-note"),
         ),
     )
     result = SessionSuggestionService(ws).accept(f"ss-{room['session_id']}")

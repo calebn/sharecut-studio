@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.audition_context import AuditionOptions
 from podcast_mcp.engines import bleed_echo
 from podcast_mcp.engines.bleed_echo import (
     EchoConfig,
@@ -353,7 +354,11 @@ def test_audition_context_reports_echo_risk_with_a_listen_at_the_strongest_examp
         else None
     )
     ctx = build_audition_context(
-        project, 3.0, 6.0, include_prosody=False, rendered_lanes=lanes, defaults=load_defaults()
+        project,
+        3.0,
+        6.0,
+        options=AuditionOptions(include_prosody=False, rendered_lanes=lanes),
+        defaults=load_defaults(),
     )
     (hyp,) = [h for h in ctx["hypotheses"] if h["code"] == "echo_risk"]
     assert hyp["tracks"] == ["host", "guest"]
@@ -395,7 +400,9 @@ def test_audition_context_marks_the_echo_check_skipped_on_stale_stems(
         "podcast_mcp.edits.audio_quality.audio_diagnostics_report",
         lambda *_a, **_k: {"astats": {}, "hum": {}},
     )
-    ctx = build_audition_context(project, 0.0, 2.0, include_prosody=False, defaults=load_defaults())
+    ctx = build_audition_context(
+        project, 0.0, 2.0, options=AuditionOptions(include_prosody=False), defaults=load_defaults()
+    )
     assert "echo_check_needs_fresh_stems" in ctx["limits"]
     assert not [h for h in ctx["hypotheses"] if h["code"] == "echo_risk"]
 
@@ -570,7 +577,9 @@ def test_audition_context_exposes_long_delay_without_claiming_owner_absence(tmp_
         lambda *_a, **_k: {"astats": {}, "hum": {}},
     )
     bleed_echo._cached_profiles.cache_clear()
-    context = build_audition_context(project, 1, 5, include_prosody=False, defaults=load_defaults())
+    context = build_audition_context(
+        project, 1, 5, options=AuditionOptions(include_prosody=False), defaults=load_defaults()
+    )
     hypothesis = next(
         h
         for h in context["hypotheses"]

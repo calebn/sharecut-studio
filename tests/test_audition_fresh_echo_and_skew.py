@@ -12,7 +12,7 @@ from pydantic import TypeAdapter
 from tests.test_bleed_echo import _delayed_copy, _speech_like
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_context import AuditionOptions, build_audition_context
 from podcast_mcp.edits.audition_skew import _interior_edge_groups, _TrackClips
 from podcast_mcp.edits.timeline_ops import paste_segment
 from podcast_mcp.engines import level_profile as level_profile_mod
@@ -227,8 +227,7 @@ def test_clip_skew_detects_single_track_ripple_join_after_midpoint(
         proj,
         0.0,
         20.0,
-        skew_warn_sec=0.05,
-        include_dsp=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False),
         defaults=load_defaults(),
     )
 
@@ -276,8 +275,7 @@ def test_clip_skew_detects_single_track_ripple_when_midpoint_is_in_a_gap(
         proj,
         5.0,
         15.0,
-        skew_warn_sec=0.05,
-        include_dsp=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False),
         defaults=load_defaults(),
     )
 
@@ -331,8 +329,7 @@ def test_clip_skew_no_false_positive_on_room_tone_fill(
         proj,
         5.0,
         15.0,
-        skew_warn_sec=0.05,
-        include_dsp=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False),
         defaults=load_defaults(),
     )
     assert ctx["clip_skew"]["any_skewed"] is False
@@ -378,9 +375,7 @@ def test_clip_skew_no_false_positive_on_one_track_roll_at_session_join(
         proj,
         4.0,
         14.0,
-        skew_warn_sec=0.05,
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False, include_prosody=False),
         defaults=load_defaults(),
     )
     assert ctx["clip_skew"]["any_skewed"] is False
@@ -429,9 +424,7 @@ def test_clip_skew_no_false_positive_on_one_track_paste_punch(
         proj,
         window[0],
         window[1],
-        skew_warn_sec=0.05,
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False, include_prosody=False),
         defaults=load_defaults(),
     )
     # Note: for (8.0, 14.0), mid=11.0 lands inside the punch itself, which the existing midpoint
@@ -550,9 +543,7 @@ def test_clip_skew_no_false_positive_on_session_cut_with_clip_timing(
         proj,
         window[0],
         window[1],
-        skew_warn_sec=0.05,
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False, include_prosody=False),
         defaults=load_defaults(),
     )
     assert ctx["clip_skew"]["any_skewed"] is False
@@ -598,8 +589,7 @@ def test_clip_skew_no_false_positive_on_segment_ref_clip(
         proj,
         5.0,
         15.0,
-        skew_warn_sec=0.05,
-        include_dsp=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False),
         defaults=load_defaults(),
     )
     assert ctx["clip_skew"]["any_skewed"] is False
@@ -754,7 +744,11 @@ def test_clip_skew_no_false_positive_on_own_quiet_room_tone_pads(
         )
     )
     ctx_centered = build_audition_context(
-        proj, 2.5, 5.8, skew_warn_sec=0.05, include_dsp=False, defaults=load_defaults()
+        proj,
+        2.5,
+        5.8,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False),
+        defaults=load_defaults(),
     )
     assert ctx_centered["clip_skew"]["any_skewed"] is False
     assert not [h for h in ctx_centered["hypotheses"] if h["code"] == "clip_skew"]
@@ -800,7 +794,11 @@ def test_clip_skew_no_false_positive_on_own_quiet_room_tone_pads(
         )
     )
     ctx_off_mid = build_audition_context(
-        proj2, 1.0, 5.0, skew_warn_sec=0.05, include_dsp=False, defaults=load_defaults()
+        proj2,
+        1.0,
+        5.0,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False),
+        defaults=load_defaults(),
     )
     assert ctx_off_mid["clip_skew"]["any_skewed"] is False
     assert not [h for h in ctx_off_mid["hypotheses"] if h["code"] == "clip_skew"]
@@ -863,7 +861,11 @@ def test_clip_skew_edge_groups_are_diameter_bounded_and_punch_survives_peer_timi
         defaults=load_defaults(),
     )
     ctx_entry = build_audition_context(
-        proj, 8.0, 11.0, skew_warn_sec=0.05, include_dsp=False, defaults=load_defaults()
+        proj,
+        8.0,
+        11.0,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False),
+        defaults=load_defaults(),
     )
     assert ctx_entry["clip_skew"]["any_skewed"] is False
     assert not [h for h in ctx_entry["hypotheses"] if h["code"] == "clip_skew"]

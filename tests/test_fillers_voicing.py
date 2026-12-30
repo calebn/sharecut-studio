@@ -45,7 +45,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import CommentService, EditService
+from podcast_mcp.services.document import CommentContext, CommentService, EditService
 
 RATE = 16_000
 DEFAULTS: dict[str, object] = {
@@ -406,7 +406,7 @@ def test_reproposal_keeps_an_ask_thread_on_its_hit(tmp_path: Path) -> None:
         body="Does this pause land too fast?",
         author="guest",
         timeline_start=pause.start,
-        edit_decision_id=pause.id,
+        context=CommentContext(edit_decision_id=pause.id),
     )
 
     second = find_hits()
@@ -424,7 +424,10 @@ def test_reproposal_keeps_an_ask_thread_on_its_hit(tmp_path: Path) -> None:
     assert [c["edit_decision_id"] for c in view.comments] == [attached["id"]]
     with pytest.raises(ValueError, match="already has a comment thread"):
         CommentService(ws).add(
-            body="second root", author="host", timeline_start=2.0, edit_decision_id=pause.id
+            body="second root",
+            author="host",
+            timeline_start=2.0,
+            context=CommentContext(edit_decision_id=pause.id),
         )
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pydantic import TypeAdapter
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_context import AuditionOptions, build_audition_context
 from podcast_mcp.edits.audition_timeline import MAX_WORD_TIMELINE_ENTRIES
 from podcast_mcp.models import (
     Clip,
@@ -102,7 +102,7 @@ def test_word_timeline_two_speaker_overlap_bleed_and_uncertainty(
         0.0,
         4.0,
         detail="summary",
-        include_dsp=False,
+        options=AuditionOptions(include_dsp=False),
         defaults=load_defaults(),
     )
     _REPORT_ADAPTER.validate_python(report)
@@ -190,8 +190,7 @@ def test_word_timeline_suppressed_reason_defaults_when_status_missing(
         0.0,
         2.0,
         detail="summary",
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(include_dsp=False, include_prosody=False),
         defaults=load_defaults(),
     )
     assert report["word_timeline"]["entries"] == [
@@ -240,8 +239,7 @@ def test_word_timeline_follows_multi_recording_clips_and_clamps_to_window(
         0.5,
         3.0,
         detail="summary",
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(include_dsp=False, include_prosody=False),
         defaults=load_defaults(),
     )
     entries = report["word_timeline"]["entries"]
@@ -282,8 +280,7 @@ def test_word_timeline_truncates_dense_windows_at_cap(
         0.0,
         2.0,
         detail="summary",
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(include_dsp=False, include_prosody=False),
         defaults=load_defaults(),
     )
     timeline = report["word_timeline"]
@@ -379,7 +376,7 @@ def test_word_timeline_omits_sub_50us_gap_and_stale_dominant_track_on_kept_word(
         0.0,
         3.0,
         detail="summary",
-        include_dsp=False,
+        options=AuditionOptions(include_dsp=False),
         defaults=load_defaults(),
     )
     entries = report["word_timeline"]["entries"]

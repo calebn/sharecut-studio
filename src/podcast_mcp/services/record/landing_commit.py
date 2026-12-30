@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from podcast_mcp.edits.comments import add_comment
+from podcast_mcp.edits.comments import CommentContext, add_comment
 from podcast_mcp.edits.record_placement import place_room_tone
 from podcast_mcp.edits.session_suggestions import (
     session_suggestion_for,
@@ -97,7 +97,7 @@ def _land_live_comments(
             body=str(row["body"]),
             author=who,
             timeline_start=timeline_s,
-            comment_id=cid,
+            context=CommentContext(comment_id=cid),
         )
         landed.append(
             {

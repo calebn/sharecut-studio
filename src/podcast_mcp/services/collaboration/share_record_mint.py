@@ -20,6 +20,7 @@ from podcast_mcp.services.collaboration.delegated_sharing import (
     suppress_nested_sharing_activity,
 )
 from podcast_mcp.services.collaboration.review_shares import (
+    RecordShareTarget,
     create_share,
     list_recovery_shares,
     list_room_shares,
@@ -174,8 +175,7 @@ class ShareRecordMint(ShareRoomRevocation):
                 capabilities=caps,
                 expires_at=expires_at,
                 kind=SHARE_KIND_RECORD,
-                role=role,
-                session_id=session_id,
+                record=RecordShareTarget(role=role, session_id=session_id),
             )
             register_share_globally(row)
         presented = present_share(
@@ -267,9 +267,11 @@ class ShareRecordMint(ShareRoomRevocation):
                 review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
                 expires_at=expires_at,
                 kind=SHARE_KIND_RECORD,
-                role=RECORD_ROLE_RECOVERY,
-                session_id=sid,
-                participant_id=pid,
+                record=RecordShareTarget(
+                    role=RECORD_ROLE_RECOVERY,
+                    session_id=sid,
+                    participant_id=pid,
+                ),
             )
             register_share_globally(row)
         return self._present_recovery_link(row, public_base_url=public_base_url)

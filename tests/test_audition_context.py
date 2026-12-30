@@ -12,7 +12,7 @@ import pytest
 from ffmpeg_in_process_support import desktop_ffmpeg
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import audition_context, audition_visuals
-from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_context import AuditionOptions, build_audition_context
 from podcast_mcp.edits.audition_cut_edges import CutEdgeEvidence, CutTarget
 from podcast_mcp.engines.audition_plot import png_dimensions
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -169,7 +169,12 @@ def test_pending_cut_edges_reuse_measured_window(
     summary = build_audition_context(project, 1.5, 3.0, defaults=load_defaults())
     assert "cut_edges" not in summary["edits"]["pending"][0]
     no_dsp = build_audition_context(
-        project, 1.5, 3.0, detail="visual", include_dsp=False, defaults=load_defaults()
+        project,
+        1.5,
+        3.0,
+        detail="visual",
+        options=AuditionOptions(include_dsp=False),
+        defaults=load_defaults(),
     )
     edge = no_dsp["edits"]["pending"][0]["cut_edges"]["ranges"][0]["start"]
     assert edge == {
@@ -219,7 +224,12 @@ def test_pending_cut_edges_keep_exact_intervals_and_reject_stale_selection(
 
     def pending(start, end):
         return build_audition_context(
-            project, start, end, detail="full", include_dsp=False, defaults=load_defaults()
+            project,
+            start,
+            end,
+            detail="full",
+            options=AuditionOptions(include_dsp=False),
+            defaults=load_defaults(),
         )["edits"]["pending"]
 
     [edit] = pending(1.9, 2.3)
@@ -247,7 +257,12 @@ def test_pending_cut_edges_of_repeated_words_are_those_in_the_episode(
         EditDecision(id="repeated", track_id="host", start=12.2, end=12.4, applied=False)
     ]
     report = build_audition_context(
-        project, 2, 7, detail="full", include_dsp=False, defaults=load_defaults()
+        project,
+        2,
+        7,
+        detail="full",
+        options=AuditionOptions(include_dsp=False),
+        defaults=load_defaults(),
     )
     [pending] = report["edits"]["pending"]
     [cut] = pending["cut_edges"]["ranges"]
@@ -259,7 +274,9 @@ def test_audition_context_captions_and_skew(minimal_project, sample_wav, tmp_wor
     # Align guest clip 0.6s later on timeline with same source → mid maps differently
     proj = _two_track_project(minimal_project, sample_wav, tmp_workspace, skew_sec=0.6)
     # Re-save via helper already done; use loaded path
-    ctx = build_audition_context(proj, 2.0, 6.0, skew_warn_sec=0.05, defaults=load_defaults())
+    ctx = build_audition_context(
+        proj, 2.0, 6.0, options=AuditionOptions(skew_warn_sec=0.05), defaults=load_defaults()
+    )
     assert ctx["timeline_start"] == 2.0
     by_id = {t["track_id"]: t for t in ctx["tracks"]}
     assert "hello" in by_id["host"]["text"]
@@ -278,7 +295,12 @@ def test_audition_context_reports_music_and_sfx_placements(
     project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
     defaults = load_defaults()
     captions = build_audition_context(
-        project, 2.5, 5.0, detail=detail, include_dsp=False, defaults=defaults
+        project,
+        2.5,
+        5.0,
+        detail=detail,
+        options=AuditionOptions(include_dsp=False),
+        defaults=defaults,
     )["tracks"]
     for track_id, role in (
         ("music", TrackRole.MUSIC),
@@ -323,7 +345,12 @@ def test_audition_context_reports_music_and_sfx_placements(
     )
 
     context = build_audition_context(
-        project, 2.5, 5.0, detail=detail, include_dsp=False, defaults=defaults
+        project,
+        2.5,
+        5.0,
+        detail=detail,
+        options=AuditionOptions(include_dsp=False),
+        defaults=defaults,
     )
 
     def placement(clip_id, source_id, start, end, source_start, source_end):
@@ -356,7 +383,12 @@ def test_audition_context_reports_music_and_sfx_placements(
         },
     ]
     gap = build_audition_context(
-        project, 3.5, 3.75, detail=detail, include_dsp=False, defaults=defaults
+        project,
+        3.5,
+        3.75,
+        detail=detail,
+        options=AuditionOptions(include_dsp=False),
+        defaults=defaults,
     )
     assert gap["auxiliary_tracks"] == []
 
@@ -370,11 +402,21 @@ def test_audition_context_reports_music_and_sfx_placements(
         )
     )
     adjacent = build_audition_context(
-        project, 3.3, 3.4, detail=detail, include_dsp=False, defaults=defaults
+        project,
+        3.3,
+        3.4,
+        detail=detail,
+        options=AuditionOptions(include_dsp=False),
+        defaults=defaults,
     )
     assert [track["track_id"] for track in adjacent["auxiliary_tracks"]] == ["sting"]
     narrow = build_audition_context(
-        project, 3.2999, 3.3, detail=detail, include_dsp=False, defaults=defaults
+        project,
+        3.2999,
+        3.3,
+        detail=detail,
+        options=AuditionOptions(include_dsp=False),
+        defaults=defaults,
     )
     assert narrow["auxiliary_tracks"][0]["placements"][0]["clip_id"] == "decimal-end"
 
@@ -417,9 +459,7 @@ def test_single_track_trim_after_a_shared_join_is_clip_skew(
         proj,
         10.0,
         12.0,
-        skew_warn_sec=0.05,
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False, include_prosody=False),
         defaults=load_defaults(),
     )
     (pair,) = ctx["clip_skew"]["pairs"]
@@ -451,9 +491,7 @@ def test_ripple_trim_at_a_shared_join_keeps_the_tracks_in_sync(
         proj,
         10.0,
         12.0,
-        skew_warn_sec=0.05,
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False, include_prosody=False),
         defaults=load_defaults(),
     )
     (pair,) = ctx["clip_skew"]["pairs"]
@@ -837,7 +875,11 @@ def test_visual_word_end_stays_in_the_piece_containing_its_start(
         "podcast_mcp.edits.audio_quality.audio_diagnostics_report", lambda *a, **k: {}
     )
     context = build_audition_context(
-        project, *window, detail="visual", render_visual_pngs=False, defaults=load_defaults()
+        project,
+        *window,
+        detail="visual",
+        options=AuditionOptions(render_visual_pngs=False),
+        defaults=load_defaults(),
     )
     host = next(visual for visual in context["visuals"] if visual["track_id"] == "host")
     [marker] = [event for event in host["events"] if event["kind"] == "word"]
@@ -911,7 +953,12 @@ def test_visual_word_boundaries_follow_each_played_piece_and_its_recording(
     )
 
     context = build_audition_context(
-        project, 0.125, 4.5, detail="visual", render_visual_pngs=False, defaults=load_defaults()
+        project,
+        0.125,
+        4.5,
+        detail="visual",
+        options=AuditionOptions(render_visual_pngs=False),
+        defaults=load_defaults(),
     )
 
     host = next(visual for visual in context["visuals"] if visual["track_id"] == "host")
@@ -1133,7 +1180,7 @@ def test_combined_waveform_distinguishes_source_audio_from_unproven_stem(
     assert "word_boundaries" not in guest
     assert not any(event["kind"] == "word" for event in guest["events"])
     assert "combined_waveform" not in build_audition_context(
-        project, 0.1, 0.8, defaults=defaults, include_dsp=False
+        project, 0.1, 0.8, defaults=defaults, options=AuditionOptions(include_dsp=False)
     )
 
 
@@ -1341,7 +1388,12 @@ def test_visual_word_boundaries_bound_dense_window_and_signal_truncation(
         lambda *a, **k: {"_window_clock_proven": True},
     )
     context = build_audition_context(
-        project, 2, 4, detail="visual", render_visual_pngs=False, defaults=load_defaults()
+        project,
+        2,
+        4,
+        detail="visual",
+        options=AuditionOptions(render_visual_pngs=False),
+        defaults=load_defaults(),
     )
     host = next(visual for visual in context["visuals"] if visual["track_id"] == "host")
     boundaries = host["word_boundaries"]
@@ -1363,7 +1415,12 @@ def test_visual_word_boundaries_require_implicit_media_on_clipless_lane(
         lambda *a, **k: {"_window_clock_proven": True},
     )
     context = build_audition_context(
-        project, 11, 14, detail="visual", render_visual_pngs=False, defaults=load_defaults()
+        project,
+        11,
+        14,
+        detail="visual",
+        options=AuditionOptions(render_visual_pngs=False),
+        defaults=load_defaults(),
     )
     visual = next(visual for visual in context["visuals"] if visual["track_id"] == "host")
     expected = [] if timeline_empty else [(12, 12.3)]
@@ -1392,7 +1449,7 @@ def test_audition_context_visual_can_skip_png_rendering_for_hypothesis_evaluatio
         1.0,
         3.0,
         detail="visual",
-        render_visual_pngs=False,
+        options=AuditionOptions(render_visual_pngs=False),
         defaults=load_defaults(),
     )
     assert "visuals" in ctx
@@ -1715,7 +1772,9 @@ def test_audition_context_v2_schema_skew_hypothesis(minimal_project, sample_wav,
     from podcast_mcp.edits.audition_hypotheses import HYPOTHESIS_CATALOG
 
     proj = _two_track_project(minimal_project, sample_wav, tmp_workspace, skew_sec=0.6)
-    ctx = build_audition_context(proj, 2.0, 6.0, skew_warn_sec=0.05, defaults=load_defaults())
+    ctx = build_audition_context(
+        proj, 2.0, 6.0, options=AuditionOptions(skew_warn_sec=0.05), defaults=load_defaults()
+    )
     assert ctx["schema"] == SCHEMA_ID
     assert ctx["window"] == {"clock": "timeline", "unit": "sec", "start": 2.0, "end": 6.0}
     assert "cannot_hear" in ctx["limits"]
@@ -1942,7 +2001,11 @@ def test_audition_context_prosody_stale_when_params_differ(minimal_project, tmp_
     seed_prosody_profile(proj)
     proj = load_project(minimal_project)
     ctx = build_audition_context(
-        proj, 0.0, 2.0, prosody_params=ProsodyParams(pitch_floor_hz=90.0), defaults=load_defaults()
+        proj,
+        0.0,
+        2.0,
+        options=AuditionOptions(prosody_params=ProsodyParams(pitch_floor_hz=90.0)),
+        defaults=load_defaults(),
     )
     host = next(t for t in ctx["tracks"] if t["track_id"] == "host")
     assert host["prosody"]["status"] == "stale"
@@ -2011,7 +2074,9 @@ def test_audition_context_prosody_skip_via_include_prosody_false(minimal_project
     proj = single_track_prosody_project(minimal_project)
     seed_prosody_profile(proj)
     proj = load_project(minimal_project)
-    ctx = build_audition_context(proj, 0.0, 2.0, include_prosody=False, defaults=load_defaults())
+    ctx = build_audition_context(
+        proj, 0.0, 2.0, options=AuditionOptions(include_prosody=False), defaults=load_defaults()
+    )
     host = next(t for t in ctx["tracks"] if t["track_id"] == "host")
     assert "prosody" not in host
     assert ctx["prosody_notes"] == []
@@ -2075,9 +2140,7 @@ def _skew_pair(proj, window: tuple[float, float]) -> dict:
     ctx = build_audition_context(
         proj,
         *window,
-        skew_warn_sec=0.05,
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False, include_prosody=False),
         defaults=load_defaults(),
     )
     (pair,) = ctx["clip_skew"]["pairs"]
@@ -2177,9 +2240,7 @@ def test_a_window_inside_the_timing_hole_has_no_pair_to_judge(
         proj,
         5.1,
         5.2,
-        skew_warn_sec=0.05,
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(skew_warn_sec=0.05, include_dsp=False, include_prosody=False),
         defaults=load_defaults(),
     )
     assert ctx["clip_skew"]["pairs"] == []

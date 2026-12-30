@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_context import AuditionOptions, build_audition_context
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import save_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -91,7 +91,11 @@ def test_the_builder_itself_adds_no_audio_check(tmp_path):
     # Guest share context calls the builder directly; the hold check stays host-only.
     ws = _open(tmp_path, [_review("held", 1.2, 1.6)])
     ctx = build_audition_context(
-        ws.project, 0.0, 5.9, include_dsp=False, defaults=ws.effective_config()
+        ws.project,
+        0.0,
+        5.9,
+        options=AuditionOptions(include_dsp=False),
+        defaults=ws.effective_config(),
     )
     assert "audio_check" not in _pending(ctx)["held"]
 

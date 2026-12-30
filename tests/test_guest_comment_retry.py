@@ -11,7 +11,7 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.document import CommentService
+from podcast_mcp.services.document import CommentContext, CommentService
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 
 KEY = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -114,7 +114,10 @@ def test_stored_id_is_scoped_to_the_share_and_not_the_raw_client_value(share):
 def test_a_guest_cannot_collide_with_or_read_a_host_comment_through_the_id(share, minimal_project):
     ws, row, client = share
     CommentService(ws).add(
-        body="Host private note", author="Ana", timeline_start=3.0, comment_id=KEY
+        body="Host private note",
+        author="Ana",
+        timeline_start=3.0,
+        context=CommentContext(comment_id=KEY),
     )
     reply = _post(client, row["token"], comment_id=KEY, body="Guest words")
     assert reply.status_code == 200

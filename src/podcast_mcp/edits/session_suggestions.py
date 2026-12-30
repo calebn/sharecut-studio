@@ -11,7 +11,7 @@ from podcast_mcp.edits.audio_check_override import active_override
 from podcast_mcp.edits.chapter_rules import dropped_chapter_titles
 from podcast_mcp.edits.comment_anchors import reanchor_comments_for_replace
 from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
-from podcast_mcp.edits.comments import add_comment
+from podcast_mcp.edits.comments import CommentContext, add_comment
 from podcast_mcp.edits.cut_speech import (
     UnconfirmedCutSpeech,
     assess_cut_speech,
@@ -316,7 +316,7 @@ def _land_staged_comment(
         body=comment.body,
         author=comment.author,
         timeline_start=at_sec + comment.timeline_offset_s + comment.recording_ms / 1000.0,
-        comment_id=comment.id,
+        context=CommentContext(comment_id=comment.id),
     )
     return {"id": placed.id, "timeline_start": placed.timeline_start}
 

@@ -10,7 +10,7 @@ import wave
 
 import pytest
 
-from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_context import AuditionOptions, build_audition_context
 from podcast_mcp.edits.glossary_plan import (
     apply_glossary_plan,
     count_glossary_hits,
@@ -152,9 +152,7 @@ SURFACES = {
         ws.project,
         0.0,
         4.0,
-        render_visual_pngs=False,
-        include_dsp=False,
-        include_prosody=False,
+        options=AuditionOptions(render_visual_pngs=False, include_dsp=False, include_prosody=False),
         defaults=_defaults(ws),
     ),
     "word_timing_neighbors": lambda ws: TranscriptService(ws).word_timing_context(
