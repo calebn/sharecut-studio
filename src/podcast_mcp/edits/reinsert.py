@@ -296,7 +296,9 @@ def _located(
                 seam.track_id,
             )
     pad_ids = set(inverse.pad.clip_ids) if inverse.pad is not None else set()
-    ripple = tuple(tid for tid in moved_again(project, record, inverse) if tid not in whole)
+    ripple = tuple(
+        tid for tid in moved_again(project, record, inverse, lanes.segments) if tid not in whole
+    )
     spoken = [lane for lane in ripple if lane in lanes.dialogue]
     time = _seam_time(record, inverse, lanes, pad_ids, ripple)
     if lanes.plays_twice(inverse, skip=pad_ids):
@@ -322,7 +324,7 @@ def _located(
     if conflict is not None:
         return conflict
     if "segment_lanes" not in record.params:
-        ripple = without_segments_that_fit(project, record, inverse, time, ripple)
+        ripple = without_segments_that_fit(lanes, record, inverse, time, ripple)
     return SeamLocation(time, ripple, inverse, whole)
 
 

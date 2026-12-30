@@ -2,24 +2,28 @@
 
 from __future__ import annotations
 
-from podcast_mcp.edits.ripple import ripple_track_ids, talk_spans
+from collections.abc import Mapping
+
+from podcast_mcp.edits.ripple import ripple_track_ids
 from podcast_mcp.edits.seam_lanes import SeamLanes
-from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.models import AppliedEditRecord, EpisodeProject, ReinsertClips
-from podcast_mcp.util.tracks import dialogue_track_ids
 
 _TL_EPS = 1e-4
 
 
 def moved_again(
-    project: EpisodeProject, record: AppliedEditRecord, inverse: ReinsertClips
+    project: EpisodeProject,
+    record: AppliedEditRecord,
+    inverse: ReinsertClips,
+    segments: Mapping[str, bool],
 ) -> list[str]:
     """The tracks that Restore moves: what the cut moved, and segments put beside the talk since."""
     lanes = record.params.get("segment_lanes") or {}
     left = {tid for tid, moved in lanes.items() if not moved}
     own = [*record.track_ids, *(seam.track_id for seam in inverse.tracks)]
     own += [tid for tid, moved in lanes.items() if moved]
-    return [tid for tid in ripple_track_ids(project, own) if tid in own or tid not in left]
+    scope = ripple_track_ids(project, own, segments=segments)
+    return [tid for tid in scope if tid in own or tid not in left]
 
 
 def without_segments_across(
@@ -41,7 +45,7 @@ def without_segments_across(
 
 
 def without_segments_that_fit(
-    project: EpisodeProject,
+    lanes: SeamLanes,
     record: AppliedEditRecord,
     inverse: ReinsertClips,
     time: float,
@@ -53,15 +57,15 @@ def without_segments_that_fit(
     """
     back = time + inverse.duration_sec
     grows = inverse.duration_sec - (inverse.pad.sec if inverse.pad is not None else 0.0)
-    own = {*record.track_ids, *dialogue_track_ids(project)}
+    own = {*record.track_ids, *lanes.dialogue}
     # The talk once the cut is back: what was removed, then what plays after the seam, later.
-    after = [(max(s, time) + grows, e + grows) for s, e in talk_spans(project) if e > time]
+    after = [(max(s, time) + grows, e + grows) for s, e in lanes.talk if e > time]
     talk = [(time, back), *after]
 
     def fits(track_id: str) -> bool:
         return not any(
             start < clip.timeline_end - _TL_EPS and end > clip.timeline_start + _TL_EPS
-            for clip in clips_for_track(project, track_id)
+            for clip in lanes.clips(track_id)
             if clip.timeline_start >= time - _TL_EPS
             for start, end in talk
         )
