@@ -79,7 +79,12 @@ class Run:
             "sleep": self.sleeps.append,
         }
         kwargs.update(overrides)
-        return download_object_to_file(self.client, KEY, self.dest, **kwargs)  # type: ignore[arg-type]
+        expected = sd.ExpectedObject(
+            kwargs.pop("expected_size"),  # type: ignore[arg-type]
+            kwargs.pop("expected_sha256"),  # type: ignore[arg-type]
+            kwargs.pop("max_bytes"),  # type: ignore[arg-type]
+        )
+        return download_object_to_file(self.client, KEY, self.dest, expected=expected, **kwargs)  # type: ignore[arg-type]
 
 
 def make_run(

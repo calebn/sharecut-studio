@@ -18,6 +18,7 @@ from podcast_mcp.services.media import (
     DownloadBusy,
     DownloadObjectRejected,
     DownloadResult,
+    ExpectedObject,
     download_object_to_file,
     partial_files,
 )
@@ -410,9 +411,7 @@ def stage_video_segment(
             client,
             object_key,
             staging_dest,
-            expected_size=declared,
-            expected_sha256=sha_lower,
-            max_bytes=VIDEO_SEGMENT_MAX_BYTES,
+            expected=ExpectedObject(declared, sha_lower, VIDEO_SEGMENT_MAX_BYTES),
             ack=ack,
             cancel=cancel,
             resume=True,

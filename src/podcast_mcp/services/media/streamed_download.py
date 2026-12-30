@@ -47,6 +47,15 @@ class DownloadResult:
     sha256: str
 
 
+@dataclass(frozen=True)
+class ExpectedObject:
+    """What the staged object must be, and the most it may be."""
+
+    size: int
+    sha256: str
+    max_bytes: int
+
+
 class DownloadPaused(CodedError):
     code = "download_paused_disk_full"
 
@@ -345,9 +354,7 @@ def download_object_to_file(
     object_key: str,
     dest: Path,
     *,
-    expected_size: int,
-    expected_sha256: str,
-    max_bytes: int,
+    expected: ExpectedObject,
     ack: Callable[[DownloadResult], None],
     free_bytes: Callable[[Path], int] = free_disk_bytes,
     cancel: Callable[[], bool] | None = None,
@@ -363,9 +370,9 @@ def download_object_to_file(
     head = client.head_object(object_key)
     if head is None:
         raise DownloadObjectRejected("The staged copy is no longer in the bucket.")
-    if head.size > max_bytes:
+    if head.size > expected.max_bytes:
         raise DownloadObjectRejected("The staged copy is larger than this upload may be.")
-    if head.size != expected_size:
+    if head.size != expected.size:
         raise DownloadObjectRejected("The staged copy is not the size the upload declared.")
     dest.parent.mkdir(parents=True, exist_ok=True)
     partial, note, lock_path = partial_files(dest)
@@ -409,7 +416,7 @@ def download_object_to_file(
                 sha256 = _stream_to_partial(
                     client, object_key, fd, head.size, head.etag, cancel, sleep, kept
                 )
-                if kept and sha256 != expected_sha256.lower():
+                if kept and sha256 != expected.sha256.lower():
                     # The partial may be what is damaged: the object gets its own try.
                     log.warning("resumed download does not match; fetching it from the start")
                     os.ftruncate(fd, 0)
@@ -429,7 +436,7 @@ def download_object_to_file(
             if is_disk_full(exc):
                 raise filled_up() from exc
             raise
-        if sha256 != expected_sha256.lower():
+        if sha256 != expected.sha256.lower():
             _discard_partial(partial, note)
             _delete_staged(client, object_key)
             raise DownloadHashMismatch("The downloaded file does not match the recorded checksum.")
@@ -464,6 +471,7 @@ __all__ = [
     "DownloadPaused",
     "DownloadRangeFailed",
     "DownloadResult",
+    "ExpectedObject",
     "RangeStore",
     "download_object_to_file",
     "free_disk_bytes",

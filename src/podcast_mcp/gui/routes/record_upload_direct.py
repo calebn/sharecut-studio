@@ -45,6 +45,7 @@ from podcast_mcp.services.media import (
     DownloadPaused,
     DownloadRangeFailed,
     DownloadResult,
+    ExpectedObject,
     cached_guest_put_cors,
     download_object_to_file,
 )
@@ -203,9 +204,7 @@ def _commit_streamed_part(
             client,
             staged_path,
             dest,
-            expected_size=head_size,
-            expected_sha256=spec.digest,
-            max_bytes=limit,
+            expected=ExpectedObject(head_size, spec.digest, limit),
             ack=ack,
         )
         return acks[0]

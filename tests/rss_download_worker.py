@@ -5,7 +5,7 @@ import threading
 from pathlib import Path
 
 from podcast_mcp.config.runtime import ObjectStoreConfig
-from podcast_mcp.services.media.streamed_download import download_object_to_file
+from podcast_mcp.services.media.streamed_download import ExpectedObject, download_object_to_file
 from podcast_mcp.util.object_store import ObjectStoreClient
 
 endpoint, key, size, sha, dest = sys.argv[1:6]
@@ -40,9 +40,7 @@ result = download_object_to_file(
     ObjectStoreClient(cfg),
     key,
     Path(dest),
-    expected_size=int(size),
-    expected_sha256=sha,
-    max_bytes=1 << 40,
+    expected=ExpectedObject(int(size), sha, 1 << 40),
     ack=lambda _r: None,
     free_bytes=lambda _p: 1 << 60,
 )
