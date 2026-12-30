@@ -215,3 +215,94 @@ describe("personOf", () => {
     expect(lookup("missing", "")).toEqual({ name: "missing", colorIndex: 0 });
   });
 });
+
+describe("hostBaseOf parity for suppressed, cutAway, unsure, and untimed utterances", () => {
+  it("computes texts, silent, unsure, cutAway, and hasWords identically for mixed utterances", () => {
+    const utterances: CombinedUtterance[] = [
+      {
+        track_id: "mira-voice",
+        source_id: null,
+        speaker: "Mira",
+        start: 0,
+        end: 1,
+        text: "untimed",
+        words: [],
+      },
+      {
+        track_id: "mira-voice",
+        source_id: "s1",
+        speaker: "Mira",
+        start: 1,
+        end: 3,
+        text: "alpha beta gamma",
+        suppressed_only: true,
+        words: [
+          {
+            text: "alpha",
+            start: 1,
+            end: 1.5,
+            word_index: 0,
+            timeline_start: 1,
+            timeline_end: 1.5,
+            unsure: true,
+            suppressed: true,
+          },
+          {
+            text: "beta",
+            start: 1.5,
+            end: 2,
+            word_index: 1,
+            timeline_start: null,
+            timeline_end: null,
+            mappable: false,
+            unsure: true,
+            suppressed: true,
+          },
+        ],
+      },
+      {
+        track_id: "tomas-voice",
+        source_id: null,
+        speaker: "Tomas",
+        start: 3,
+        end: 5,
+        text: "gamma delta",
+        words: [
+          {
+            text: "gamma",
+            start: 3,
+            end: 3.5,
+            word_index: 0,
+            timeline_start: 3,
+            timeline_end: 3.5,
+            unsure: true,
+          },
+          {
+            text: "delta",
+            start: 3.5,
+            end: 4,
+            word_index: 1,
+            timeline_start: null,
+            timeline_end: null,
+            mappable: false,
+            unsure: true,
+          },
+        ],
+      },
+    ];
+    const host = scriptModelForInputs({
+      utterances,
+      boundaries: NO_BOUNDARIES,
+      pending: NO_PENDING,
+      tracks: [
+        sampleTrack({ id: "mira-voice", speaker: "Mira" }),
+        sampleTrack({ id: "tomas-voice", speaker: "Tomas" }),
+      ],
+    });
+    expect(host.hasWords).toBe(true);
+    expect(host.texts).toEqual(["untimed", "alpha", "beta", "gamma", "delta"]);
+    expect([...host.silent]).toEqual([1, 2]);
+    expect([...host.cutAway]).toEqual(["mira-voice:s1:1", "tomas-voice::1"]);
+    expect(host.unsure).toEqual([3]);
+  });
+});

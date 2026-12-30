@@ -15,19 +15,39 @@ export function playIndexOf(
   silent: ReadonlySet<number>,
 ): PlayIndex {
   const entries: Timed[] = [];
+  const reach: number[] = [];
+  let sorted = true;
+  let latest = Number.NEGATIVE_INFINITY;
   for (const turn of model.turns) {
     for (const word of turn.words) {
       if (silent.has(word.index) || word.mark?.kind === "muted") continue;
       const time = model.timeOf(word.index);
-      if (time) entries.push({ index: word.index, ...time });
+      if (!time) continue;
+      const prev = entries[entries.length - 1];
+      if (
+        sorted &&
+        prev !== undefined &&
+        !(
+          prev.start < time.start ||
+          (prev.start === time.start && prev.index <= word.index)
+        )
+      ) {
+        sorted = false;
+      }
+      entries.push({ index: word.index, start: time.start, end: time.end });
+      if (sorted) {
+        latest = Math.max(latest, time.end);
+        reach.push(latest);
+      }
     }
   }
-  entries.sort((a, b) => a.start - b.start || a.index - b.index);
-  const reach: number[] = [];
-  let latest = Number.NEGATIVE_INFINITY;
-  for (const entry of entries) {
-    latest = Math.max(latest, entry.end);
-    reach.push(latest);
+  if (!sorted) {
+    entries.sort((a, b) => a.start - b.start || a.index - b.index);
+    latest = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < entries.length; i++) {
+      latest = Math.max(latest, entries[i]!.end);
+      reach[i] = latest;
+    }
   }
   return { entries, reach };
 }

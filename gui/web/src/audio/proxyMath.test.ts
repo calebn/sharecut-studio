@@ -1529,3 +1529,102 @@ describe("per-chunk identity", () => {
     );
   });
 });
+
+describe("proxyBasisKey and proxyArtifactKey collision safety", () => {
+  it("never collides across delimiter characters, empty strings, or null vs string 'null'", () => {
+    const baseClip = {
+      track_id: "a|b:1",
+      origin_track_id: "c",
+      source_id: null as string | null,
+      source_start: 0,
+      source_end: 1,
+      timeline_start: 0,
+      timeline_end: 1,
+    };
+    const variants = [
+      proxyBasisKey({
+        history_head_id: "h",
+        render_hashes: { "t|1": "x:y", t2: "z" },
+        clips: { c1: baseClip },
+      }),
+      proxyBasisKey({
+        history_head_id: "h",
+        render_hashes: { t: "1|x:y", t2: "z" },
+        clips: { c1: baseClip },
+      }),
+      proxyBasisKey({
+        history_head_id: "h",
+        render_hashes: { "t|1": "x:y", t2: "z" },
+        clips: { c1: { ...baseClip, source_id: "_" } },
+      }),
+      proxyBasisKey({
+        history_head_id: "h",
+        render_hashes: { "t|1": "x:y", t2: "z" },
+        clips: { c1: { ...baseClip, source_id: "null" } },
+      }),
+      proxyBasisKey({
+        history_head_id: "h",
+        render_hashes: { "t|1": "x:y", t2: "z" },
+        clips: { c1: { ...baseClip, source_id: "" } },
+      }),
+      proxyBasisKey({
+        history_head_id: "h",
+        render_hashes: { "t|1": "x:y", t2: "z" },
+        clips: {
+          c1: { ...baseClip, track_id: "a", origin_track_id: "b:1|c" },
+        },
+      }),
+    ];
+    expect(new Set(variants).size).toBe(variants.length);
+
+    // -0 and 0 produce the same key (matching JSON.stringify semantics)
+    expect(
+      proxyBasisKey({
+        history_head_id: "h",
+        render_hashes: {},
+        clips: { c1: { ...baseClip, source_start: -0 } },
+      }),
+    ).toBe(
+      proxyBasisKey({
+        history_head_id: "h",
+        render_hashes: {},
+        clips: { c1: { ...baseClip, source_start: 0 } },
+      }),
+    );
+
+    // Insertion order does not affect keys
+    expect(
+      proxyBasisKey({
+        history_head_id: "h",
+        render_hashes: { b: "2", a: "1" },
+        clips: {
+          z: baseClip,
+          a: { ...baseClip, track_id: "other" },
+        },
+      }),
+    ).toBe(
+      proxyBasisKey({
+        history_head_id: "h",
+        render_hashes: { a: "1", b: "2" },
+        clips: {
+          a: { ...baseClip, track_id: "other" },
+          z: baseClip,
+        },
+      }),
+    );
+
+    expect(
+      proxyArtifactKey({
+        history_head_id: "h",
+        render_hashes: { "a|1": "b", c: "d" },
+        clips: {},
+      }),
+    ).not.toBe(
+      proxyArtifactKey({
+        history_head_id: "h",
+        render_hashes: { a: "1|b", c: "d" },
+        clips: {},
+      }),
+    );
+  });
+});

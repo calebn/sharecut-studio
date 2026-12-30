@@ -286,28 +286,39 @@ export function projectProxyBasis(project: ProjectView): ProxyProjectBasis {
   };
 }
 
-function sortedMap<T>(value: Readonly<Record<string, T>>): [string, T][] {
-  return Object.entries(value).sort(([a], [b]) => a.localeCompare(b));
+function encodeNumber(value: number): string {
+  return Number.isFinite(value) ? (value === 0 ? "0" : String(value)) : "null";
 }
 
 export function proxyBasisKey(basis: ProxyProjectBasis): string {
-  return JSON.stringify([
-    sortedMap(basis.render_hashes),
-    sortedMap(basis.clips).map(([id, c]) => [
-      id,
-      c.track_id,
-      c.origin_track_id,
-      c.source_id,
-      c.source_start,
-      c.source_end,
-      c.timeline_start,
-      c.timeline_end,
-    ]),
-  ]);
+  const hashKeys = Object.keys(basis.render_hashes).sort();
+  let out = `${hashKeys.length}`;
+  for (let i = 0; i < hashKeys.length; i++) {
+    const k = hashKeys[i]!;
+    const v = basis.render_hashes[k]!;
+    out += `|${k.length}:${k}|${v.length}:${v}`;
+  }
+  const clipKeys = Object.keys(basis.clips).sort();
+  out += `|${clipKeys.length}`;
+  for (let i = 0; i < clipKeys.length; i++) {
+    const id = clipKeys[i]!;
+    const c = basis.clips[id]!;
+    const srcId =
+      c.source_id === null ? "_" : `${c.source_id.length}:${c.source_id}`;
+    out += `|${id.length}:${id}|${c.track_id.length}:${c.track_id}|${c.origin_track_id.length}:${c.origin_track_id}|${srcId}|${encodeNumber(c.source_start)}|${encodeNumber(c.source_end)}|${encodeNumber(c.timeline_start)}|${encodeNumber(c.timeline_end)}`;
+  }
+  return out;
 }
 
 export function proxyArtifactKey(basis: ProxyProjectBasis): string {
-  return JSON.stringify(sortedMap(basis.render_hashes));
+  const hashKeys = Object.keys(basis.render_hashes).sort();
+  let out = `${hashKeys.length}`;
+  for (let i = 0; i < hashKeys.length; i++) {
+    const k = hashKeys[i]!;
+    const v = basis.render_hashes[k]!;
+    out += `|${k.length}:${k}|${v.length}:${v}`;
+  }
+  return out;
 }
 
 /**

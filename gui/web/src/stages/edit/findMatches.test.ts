@@ -485,3 +485,118 @@ describe("replacementChanges", () => {
     expect(replacementChanges(turns, all, "...")).toEqual([]);
   });
 });
+
+describe("per-turn WeakMap cache and replacementChanges lookup parity", () => {
+  it("reflects 1-turn edits, turn insertions/deletions, and cross-turn ~2 deduplication", () => {
+    const t0: ScriptTurn = {
+      ...first(SCRIPT_TURNS),
+      id: "t0",
+      words: [
+        { index: 0, key: "host:a:0", text: "Hello" },
+        { index: 1, key: "host:a:1", text: "room" },
+      ],
+    };
+    const t1: ScriptTurn = {
+      ...first(SCRIPT_TURNS),
+      id: "t1",
+      words: [
+        { index: 2, key: "host:a:1~2", text: "room" },
+        { index: 3, key: "host:a:2", text: "echo" },
+      ],
+    };
+    const t2: ScriptTurn = {
+      ...first(SCRIPT_TURNS),
+      id: "t2",
+      words: [
+        { index: 4, key: "host:a:3", text: "Room" },
+        { index: 5, key: "host:a:4", text: "end" },
+      ],
+    };
+
+    const initial = [t0, t1, t2];
+    expect(findMatches(initial, "room", false)).toEqual([
+      { indices: [1] },
+      { indices: [4] },
+    ]);
+    expect(findMatches(initial, "Room", true)).toEqual([{ indices: [4] }]);
+
+    // Remove t0 (so t1's host:a:1~2 is now the first occurrence) and edit t2
+    const editedT2: ScriptTurn = {
+      ...t2,
+      words: [
+        { index: 2, key: "host:a:3", text: "hall" },
+        { index: 3, key: "host:a:4", text: "end" },
+      ],
+    };
+    const afterDelete = [
+      {
+        ...t1,
+        words: [
+          { index: 0, key: "host:a:1~2", text: "room" },
+          { index: 1, key: "host:a:2", text: "echo" },
+        ],
+      },
+      editedT2,
+    ];
+    expect(findMatches(afterDelete, "room", false)).toEqual([{ indices: [0] }]);
+    expect(findMatches(afterDelete, "hall", false)).toEqual([{ indices: [2] }]);
+
+    // Reuse unchanged t0, t1 with an edited t2 in a new turns array
+    const editedLast = [
+      t0,
+      t1,
+      {
+        ...t2,
+        words: [
+          { index: 4, key: "host:a:3", text: "studio" },
+          { index: 5, key: "host:a:4", text: "end" },
+        ],
+      },
+    ];
+    expect(findMatches(editedLast, "room", false)).toEqual([{ indices: [1] }]);
+    expect(findMatches(editedLast, "studio", false)).toEqual([
+      { indices: [4] },
+    ]);
+  });
+
+  it("matches replacementChanges across empty hits, gapped indices, and non-monotonic/duplicate fallback", () => {
+    const gapped: ScriptTurn[] = [
+      { ...first(SCRIPT_TURNS), words: [{ index: 10, text: "Room" }] },
+      { ...first(SCRIPT_TURNS), words: [{ index: 25, text: "room" }] },
+    ];
+    expect(replacementChanges(gapped, [], "hall")).toEqual([]);
+    const gappedHits = findMatches(gapped, "room", false);
+    expect(replacementChanges(gapped, gappedHits, "room")).toEqual([
+      { indices: [10] },
+    ]);
+
+    // Non-monotonic & duplicate word indices exercise the Map fallback with last-wins semantics
+    const nonMonotonic: ScriptTurn[] = [
+      {
+        ...first(SCRIPT_TURNS),
+        words: [
+          { index: 5, text: "Room" },
+          { index: 2, text: "room" },
+        ],
+      },
+      {
+        ...first(SCRIPT_TURNS),
+        words: [{ index: 5, text: "room" }],
+      },
+    ];
+    expect(
+      replacementChanges(
+        nonMonotonic,
+        [{ indices: [5] }, { indices: [2] }],
+        "room",
+      ),
+    ).toEqual([]);
+    expect(
+      replacementChanges(
+        nonMonotonic,
+        [{ indices: [5] }, { indices: [2] }],
+        "Room",
+      ),
+    ).toEqual([{ indices: [5] }, { indices: [2] }]);
+  });
+});

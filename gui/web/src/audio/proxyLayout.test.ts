@@ -650,3 +650,35 @@ describe("a drifting clip's segment (#5589)", () => {
     expect(seg?.drift).toBeUndefined();
   });
 });
+
+describe("fast segment key collision safety", () => {
+  it("never collides when track ids contain delimiters like | or :", () => {
+    const ids = new SegmentIdInterner();
+    const manifest = manifestOf({
+      "a|1:b": descriptor("aaaa", 4, 200, 1),
+      a: descriptor("bbbb", 4, 200, 1),
+    });
+    const built = buildProxyLayout(
+      {
+        manifest,
+        clipsByTrack: {
+          "a|1:b": [clipRow({ id: "c1", track_id: "a|1:b", timeline_end: 4 })],
+          a: [clipRow({ id: "c2", track_id: "a", timeline_end: 4 })],
+        },
+        tracks: [
+          { id: "a|1:b", gain_db: 0, muted: false },
+          { id: "a", gain_db: 0, muted: false },
+        ],
+        durationSec: 10,
+        playUntilSec: null,
+      },
+      SR,
+      ids,
+    );
+    const segIds = built.layout.tracks.flatMap((t) =>
+      t.segments.map((s) => s.id),
+    );
+    expect(segIds).toHaveLength(2);
+    expect(new Set(segIds).size).toBe(2);
+  });
+});

@@ -276,19 +276,13 @@ export function buildProxyLayout(
     if (!into) continue;
     const placed = place(slice, input.manifest, sampleRate);
     if (!placed || placed.endFrame <= placed.startFrame) continue;
-    const tuple = [
-      slice.outputTrackId,
-      placed.chunkKey,
-      placed.pcmStartFrame,
-      placed.startFrame,
-      placed.endFrame,
-      // A rate change keeps the frames but not the samples in them.
-      ...(placed.drift ? [placed.drift.scale] : []),
-    ];
-    const base = JSON.stringify(tuple);
+    // Length-prefix string fields so delimiters inside track/chunk keys cannot collide.
+    // A rate change keeps the frames but not the samples in them.
+    const driftField = placed.drift ? placed.drift.scale : "";
+    const base = `${slice.outputTrackId.length}:${slice.outputTrackId}|${placed.chunkKey.length}:${placed.chunkKey}|${placed.pcmStartFrame}|${placed.startFrame}|${placed.endFrame}|${driftField}`;
     const ordinal = seen.get(base) ?? 0;
     seen.set(base, ordinal + 1);
-    const key = JSON.stringify([...tuple, ordinal]);
+    const key = `${base}|${ordinal}`;
     live.add(key);
     if (placed.startFrame >= episodeEndFrame) continue;
     const id = ids.idFor(key);
