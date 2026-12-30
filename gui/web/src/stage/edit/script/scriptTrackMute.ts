@@ -1,5 +1,6 @@
 import { trackMuteState } from "../../../utils/audio";
 import type { ScriptHostModel } from "./scriptHostModel";
+import { inheritTurnMarks, inheritTurnsWordIndex } from "./scriptModelIndex";
 
 type MixTrack = { id: string; muted?: boolean };
 
@@ -39,5 +40,7 @@ export function withTrackMute(
   const turns = host.model.turns.map((turn) =>
     muted.has(turn.speakerId) ? { ...turn, trackMuted: true as const } : turn,
   );
+  inheritTurnMarks(host.model.turns, turns);
+  inheritTurnsWordIndex(host.model.turns, turns);
   return { ...host, model: { ...host.model, turns } };
 }

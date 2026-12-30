@@ -18,13 +18,10 @@ export function cutWordKey(
 ): string {
   const index = ref.wordIndex;
   const transcriptWordIndex = index != null && index < 0 ? -1 - index : index;
-  return JSON.stringify([
-    ref.trackId,
-    ref.sourceId,
-    transcriptWordIndex,
-    text,
-    ...(sourceSpan ? [sourceSpan.start, sourceSpan.end] : []),
-  ]);
+  const source =
+    ref.sourceId == null ? "n" : `${ref.sourceId.length}:${ref.sourceId}`;
+  const span = sourceSpan ? `|${sourceSpan.start},${sourceSpan.end}` : "";
+  return `${ref.trackId.length}:${ref.trackId}|${source}|${transcriptWordIndex ?? "n"}|${text.length}:${text}${span}`;
 }
 
 export function cutawayRef(word: CutawayWord): ScriptWordRef {
@@ -92,15 +89,20 @@ export function goneCutWords(
   utterances: readonly CombinedUtterance[],
   boundaries: readonly EditBoundaryView[],
 ): Map<EditBoundaryView, CutawayWord[]> {
+  if (boundaries.length === 0) return new Map();
   const kept = keptEdgeKeys(utterances, boundaries);
-  return new Map(
-    boundaries.map((boundary) => [
+  const out = new Map<EditBoundaryView, CutawayWord[]>();
+  for (const boundary of boundaries) {
+    out.set(
       boundary,
-      boundary.cutaway_word_ids.filter(
-        (word) =>
-          !crossesCutawayEdge(word, boundary) ||
-          !kept.has(cutWordKey(cutawayRef(word), word.text, word)),
-      ),
-    ]),
-  );
+      kept.size === 0
+        ? boundary.cutaway_word_ids.slice()
+        : boundary.cutaway_word_ids.filter(
+            (word) =>
+              !crossesCutawayEdge(word, boundary) ||
+              !kept.has(cutWordKey(cutawayRef(word), word.text, word)),
+          ),
+    );
+  }
+  return out;
 }
