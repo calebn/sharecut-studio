@@ -100,7 +100,7 @@ const UNUSED_COPY = {
     `${time} from a discarded take is still on this computer.`,
   // Nothing of the host's own was sent: it was recorded on this computer.
   damaged: (time, own) =>
-    `${time} doesn't match what ${own ? "was recorded" : "they sent"}, so it wasn't added. The file is still on this computer.`,
+    `A damaged copy of ${time} is still on this computer. It doesn't match what ${own ? "was recorded" : "they sent"}, so it isn't used.`,
   unreadable: (time) =>
     `${time} can't be read as video, so it wasn't added. The file is still on this computer.`,
 } as const satisfies Record<UnusedKind, (time: string, own: boolean) => string>;
