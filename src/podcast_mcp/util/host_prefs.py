@@ -11,7 +11,7 @@ from typing import Any, TypeVar
 import yaml
 from filelock import Timeout
 
-from podcast_mcp.util.atomic_file import read_bytes_shared
+from podcast_mcp.util.atomic_file import read_text_shared
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.bounded_cache import BoundedCache
@@ -21,7 +21,7 @@ from podcast_mcp.util.file_locks import hold_shared_file_lock
 _PREFS_LOCK_TIMEOUT_SEC = 10.0
 _LOG = logging.getLogger(__name__)
 _T = TypeVar("_T")
-_PARSED_HOST_PREFS: BoundedCache[str, tuple[bytes, dict[str, Any]]] = BoundedCache(16)
+_PARSED_HOST_PREFS: BoundedCache[str, tuple[str, dict[str, Any]]] = BoundedCache(16)
 
 
 def host_prefs_path() -> Path:
@@ -54,15 +54,14 @@ def read_host_prefs(path: Path) -> dict[str, Any]:
     """
     if not path.exists():
         return {}
-    raw = read_bytes_shared(path)
-    key = str(path)
-    hit = _PARSED_HOST_PREFS.get(key)
-    if hit is not None and hit[0] == raw:
-        return copy.deepcopy(hit[1])
     try:
-        text = raw.decode("utf-8")
+        text = read_text_shared(path)
     except UnicodeDecodeError as exc:
         raise _corrupt_prefs_error(path) from exc
+    key = str(path)
+    hit = _PARSED_HOST_PREFS.get(key)
+    if hit is not None and hit[0] == text:
+        return copy.deepcopy(hit[1])
     try:
         loaded = yaml.safe_load(text)
     except (yaml.YAMLError, ValueError, TypeError, IndexError, KeyError, AttributeError) as exc:
@@ -73,7 +72,7 @@ def read_host_prefs(path: Path) -> dict[str, Any]:
         raise _corrupt_prefs_error(path)
     else:
         parsed = {k: v for k, v in loaded.items() if isinstance(k, str)}
-    _PARSED_HOST_PREFS.put(key, (raw, parsed))
+    _PARSED_HOST_PREFS.put(key, (text, parsed))
     return copy.deepcopy(parsed)
 
 
