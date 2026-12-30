@@ -1038,9 +1038,9 @@ unavailable.
 
 ### Adapter governance
 
-The same file guards the adapter seam. `cli/`, `mcp/` and `gui/` may import
-`clips/`, `edits/`, `effects/`, `engines/`, `feed/`, `ingest/`, `pipeline/` and
-`segments/` only through the pairs in `_ADAPTER_DOMAIN_ALLOWLIST` (30 entries;
+The same file guards the adapter seam. `cli/`, `mcp/` and `gui/` may not import
+`clips/`, `edits/`, `effects/`, `engines/`, `feed/`, `ingest/`, `pipeline/` or
+`segments/` directly (`_ADAPTER_DOMAIN_ALLOWLIST` is empty, 0 entries;
 `if TYPE_CHECKING:` imports are typed-only and exempt), adapters may not import each other beyond the two
 deletion entries and the launcher wiring, and `util/` may not import an
 adapter. Inline imports count. A new edge fails the test; the fix is a service

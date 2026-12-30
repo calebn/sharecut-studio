@@ -3,22 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from podcast_mcp.edits.timeline_span import map_source_span_fields, timeline_span_dicts
-from podcast_mcp.engines.clips_ops import clips_for_track
-from podcast_mcp.engines.session_timeline import (
-    SessionTimeline,
-    SourceSpanMapper,
-    word_source_span,
-)
-from podcast_mcp.engines.utterance_runs import (
-    TrackWordSummary,
-    covered_word_ordinals,
-    shown_runs,
-    track_word_summary,
-    utterance_speaker,
-    utterance_text,
-    word_in_source_window,
-)
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -39,6 +23,21 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.services.document import (
     map_pending_edits_to_timeline as map_pending_edits_to_timeline,
+)
+from podcast_mcp.services.document_sync import (
+    SessionTimeline,
+    SourceSpanMapper,
+    TrackWordSummary,
+    clips_for_track,
+    covered_word_ordinals,
+    map_source_span_fields,
+    shown_runs,
+    timeline_span_dicts,
+    track_word_summary,
+    utterance_speaker,
+    utterance_text,
+    word_in_source_window,
+    word_source_span,
 )
 from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.bounded_cache import BoundedCache
