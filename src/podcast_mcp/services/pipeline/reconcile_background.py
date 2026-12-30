@@ -108,10 +108,9 @@ def _reconcile_once(project_path: Path, fingerprint: str) -> None:
 
 
 def _push(project_path: Path) -> None:
-    from podcast_mcp.services.app import ProjectWorkspace
-    from podcast_mcp.services.document_sync import after_agent_mutation
+    from podcast_mcp.services.document_sync import ViewProjection, notify_document_changed
 
     try:
-        after_agent_mutation(ProjectWorkspace.open(project_path))
+        notify_document_changed(project_path, projection=ViewProjection.MIX.value)
     except Exception:
         log.warning("could not push the reconciled transcript", exc_info=True)

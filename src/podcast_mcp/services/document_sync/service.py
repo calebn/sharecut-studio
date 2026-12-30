@@ -169,7 +169,6 @@ __all__ = [
 log = logging.getLogger(__name__)
 _T = TypeVar("_T")
 _file_wire = sr.file_wire
-_history_wire = _history_wire
 
 
 def _existing_store_at(
@@ -679,6 +678,7 @@ class DocumentSyncService:
                 file_revisions=file_revisions,
                 snapshot_or_resync_fn=self._snapshot_or_resync,
                 publish_applied_fn=self._publish_applied,
+                guests_read=self._guests_read("host"),
             )
 
     def publish_cross_process_head(
@@ -740,10 +740,12 @@ class DocumentSyncService:
             raise
 
 
-def notify_document_changed(project_path: str | Path, *, role: ClientRole = "agent") -> None:
+def notify_document_changed(
+    project_path: str | Path, *, projection: str = "shell", role: ClientRole = "agent"
+) -> None:
     """Best-effort ``ExternalMutate`` fanout after MCP/record mutations (#661, #695)."""
     notify_document_changed_best_effort(
-        project_path, open_service_fn=DocumentSyncService.open, role=role
+        project_path, open_service_fn=DocumentSyncService.open, projection=projection, role=role
     )
 
 

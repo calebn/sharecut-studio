@@ -21,6 +21,9 @@ from podcast_mcp.services.document import HistoryListResult, HistoryService
 from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.applied_snapshots import (
     AppliedSnapshots,
+    Predecessor,
+    _delta_snapshot,
+    build_applied_snapshots,
     published_applied,
 )
 from podcast_mcp.services.document_sync.commands import ClientRole, DocumentCommand
@@ -425,6 +428,23 @@ def resolve_snapshot_or_resync(
     return {"server_seq": server_seq, "resync": True}
 
 
+def _external_file_before(
+    ws: ProjectWorkspace,
+    file_revisions: tuple[FileRevision | None, FileRevision | None, int | None] | None,
+) -> sr.DocumentFileWire | None:
+    if file_revisions is None:
+        return None
+    before, after, after_ctime_ns = file_revisions
+    if (
+        before is not None
+        and after is not None
+        and ws.loaded_file_revision == after
+        and file_certificate(ws.path) == (*after, after_ctime_ns)
+    ):
+        return sr.file_wire(before)
+    return None
+
+
 def publish_external_mutate(
     store: SyncStore,
     ws: ProjectWorkspace,
@@ -432,11 +452,26 @@ def publish_external_mutate(
     projection: str,
     role: ClientRole,
     file_revisions: tuple[FileRevision | None, FileRevision | None, int | None] | None,
-    snapshot_or_resync_fn: Callable[[str, int], sr.DocumentSnapshot],
-    publish_applied_fn: Callable[
-        [JournalCommandRow, sr.DocumentCommandSnapshot], sr.DocumentAppliedEvent
-    ],
+    snapshot_or_resync_fn: Callable[..., sr.DocumentSnapshot],
+    publish_applied_fn: Callable[..., sr.DocumentAppliedEvent],
+    guests_read: bool = False,
+    delta_fn: Callable[..., sr.DocumentDeltaSnapshot | sr.DocumentResyncSnapshot] = _delta_snapshot,
 ) -> sr.DocumentAppliedEvent:
+    resolved_path = str(ws.path.resolve())
+    base_seq = _journal_server_seq(store)
+    pages = (
+        page_views.at(resolved_path, base_seq) if projection == ViewProjection.MIX.value else None
+    )
+    predecessor: Predecessor | None = None
+    if pages is not None and pages.sections is not None and len(pages.tokens) == 1:
+        from podcast_mcp.services.collaboration import hidden_edit_ids, host_only_comment_ids
+
+        predecessor = Predecessor(
+            pages,
+            None,
+            hidden_edit_ids(ws.project),
+            host_only_comment_ids(ws.project),
+        )
     row, _snap, _idempotent = store.append_and_apply(
         command_id=uuid4().hex,
         client_id=EXTERNAL_MUTATE_CLIENT_ID,
@@ -448,17 +483,28 @@ def publish_external_mutate(
         apply_fn=_journal_snapshot,
         empty_snap_fn=_empty_journal_snapshot,
     )
-    api_snap = snapshot_or_resync_fn(projection, int(row["server_seq"]))
-    if file_revisions is not None and "resync" not in api_snap:
-        before, after, after_ctime_ns = file_revisions
-        if (
-            before is not None
-            and after is not None
-            and ws.loaded_file_revision == after
-            and file_certificate(ws.path) == (*after, after_ctime_ns)
-            and (before_wire := sr.file_wire(before)) is not None
-        ):
-            api_snap["file_before"] = before_wire
+    seq = int(row["server_seq"])
+    file_before = _external_file_before(ws, file_revisions)
+    if predecessor is not None:
+        after = partial(snapshot_or_resync_fn, server_seq=seq, file_before=file_before)
+        built = build_applied_snapshots(
+            predecessor,
+            after,
+            snap_proj=projection,
+            server_seq=seq,
+            need_guest_snapshot=guests_read,
+            delta_fn=delta_fn,
+            project=ws.project,
+            path=resolved_path,
+        )
+        return publish_applied_fn(row, built.api_snap, snapshots=built)
+    # Never send a bare non-delta "mix" patch at seq = base_seq + 1: clients invalidate on it.
+    fallback_proj = (
+        ViewProjection.SHELL.value if projection == ViewProjection.MIX.value else projection
+    )
+    api_snap = snapshot_or_resync_fn(fallback_proj, seq)
+    if file_before is not None and "resync" not in api_snap:
+        api_snap["file_before"] = file_before
     return publish_applied_fn(row, api_snap)
 
 
@@ -581,10 +627,11 @@ def notify_document_changed_best_effort(
     project_path: str | Path,
     *,
     open_service_fn: Callable[[str | Path], Any],
+    projection: str = "shell",
     role: ClientRole = "agent",
 ) -> None:
     """Journal best-effort ``ExternalMutate`` fanout and log failures without tokens."""
     try:
-        open_service_fn(project_path).publish_document_changed(projection="shell", role=role)
+        open_service_fn(project_path).publish_document_changed(projection=projection, role=role)
     except Exception:
         _service_log.warning("Could not journal ExternalMutate for %s", project_path, exc_info=True)

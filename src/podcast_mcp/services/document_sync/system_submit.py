@@ -8,6 +8,7 @@ import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal, TypeVar, cast
 from uuid import uuid4
 
@@ -19,6 +20,13 @@ from podcast_mcp.project.merge import project_merge_data
 from podcast_mcp.project.store import WriteGrantKind, commit_landed, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.actor import audit_author, audit_kind, journal_role
+from podcast_mcp.services.document_sync.applied_snapshots import (
+    AppliedSnapshots,
+    Predecessor,
+    _delta_snapshot,
+    build_applied_snapshots,
+    hold_system_predecessor,
+)
 from podcast_mcp.services.document_sync.expected_file import note_render_metadata_save
 from podcast_mcp.services.document_sync.service import (
     DocumentSyncService,
@@ -30,10 +38,7 @@ from podcast_mcp.services.document_sync.service import (
     journal_saved_command,
     log_if_saved_command_dropped,
 )
-from podcast_mcp.services.document_sync.service_results import (
-    DocumentCommandSnapshot,
-    DocumentFileWire,
-)
+from podcast_mcp.services.document_sync.service_results import DocumentFileWire
 from podcast_mcp.services.document_sync.snapshot_cache import file_certificate
 from podcast_mcp.services.session_sync import (
     CommandAudit,
@@ -127,7 +132,9 @@ def _project_lock_scope(svc: DocumentSyncService, *, adopt: bool) -> Iterator[Ep
 
 
 @contextmanager
-def _system_write_lock(svc: DocumentSyncService, *, adopt: bool) -> Iterator[SyncStore]:
+def _system_write_lock(
+    svc: DocumentSyncService, *, adopt: bool
+) -> Iterator[tuple[SyncStore, EpisodeProject]]:
     """Document write critical section for system jobs, matching ``_journal_write_lock`` order."""
     with _project_lock_scope(svc, adopt=adopt) as reconcile_project:
         db_path = document_db_path(svc.project)
@@ -146,7 +153,7 @@ def _system_write_lock(svc: DocumentSyncService, *, adopt: bool) -> Iterator[Syn
             svc._writing = True
         try:
             with store.write_transaction():
-                yield store
+                yield store, reconcile_project
             if not nested:
                 svc._cache_pending()
         except BaseException:
@@ -254,6 +261,7 @@ def _journal_and_publish(
     actor: System,
     payload: Mapping[str, Any],
     projection: str,
+    predecessor: Predecessor | None,
     file_before: DocumentFileWire | None,
     file_after: DocumentFileWire | None,
 ) -> None:
@@ -285,15 +293,26 @@ def _journal_and_publish(
     if claimed:
         raise RuntimeError("document journal row was claimed outside the project transaction")
     row["audit"] = audit.to_wire()
-    need_snapshot = get_hub().listener_count(svc._project_key) > 0
-    if not need_snapshot:
-        api_snap: DocumentCommandSnapshot = {"server_seq": row["server_seq"], "resync": True}
+    svc.project = svc.ws.project
+    seq = int(row["server_seq"])
+    if predecessor is None:
+        built = AppliedSnapshots({"server_seq": row["server_seq"], "resync": True})
     else:
-        snap = svc._snapshot_or_resync(projection, int(row["server_seq"]))
-        if file_before is not None and "resync" not in snap:
-            snap["file_before"] = file_before
-        api_snap = snap
-    svc._publish_applied(row, api_snap)
+        after = partial(svc._snapshot_or_resync, server_seq=seq, file_before=file_before)
+        if (replacement := predecessor.replaced_by(svc.ws.project)) is not None:
+            built = AppliedSnapshots(after(replacement))
+        else:
+            built = build_applied_snapshots(
+                predecessor,
+                after,
+                snap_proj=projection,
+                server_seq=seq,
+                need_guest_snapshot=svc._guests_read("host"),
+                delta_fn=_delta_snapshot,
+                project=svc.ws.project,
+                path=str(svc.ws.path.resolve()),
+            )
+    svc._publish_applied(row, built.api_snap, snapshots=built)
 
 
 def submit_system_for_service(
@@ -312,17 +331,30 @@ def submit_system_for_service(
     """Apply a system-job project write on ``svc`` with dispatcher grant, journal row, and audit."""
     actor = System(client_id=client_id, author=author)
     payload: dict[str, Any] = {"label": label, "projection": projection}
+    adopt = mode != "save_merged"
     try:
         with operation(project_ref(svc.project)):
             try:
-                with _system_write_lock(svc, adopt=mode != "save_merged") as store:
+                with _system_write_lock(svc, adopt=adopt) as (store, before_project):
                     before_rev = (
                         svc.ws.loaded_file_revision
-                        if mode != "save_merged"
+                        if adopt
                         else project_file_revision(svc.ws.project)
                     )
                     file_before = _file_wire(before_rev)
                     base_seq = _journal_server_seq(store)
+                    need_snapshot = get_hub().listener_count(svc._project_key) > 0
+                    predecessor = (
+                        hold_system_predecessor(
+                            svc,
+                            need_snapshot=True,
+                            projection=projection,
+                            before_project=before_project,
+                            adopt=adopt,
+                        )
+                        if need_snapshot
+                        else None
+                    )
                     command_id = uuid4().hex
                     saved_command = SavedDocumentCommand(
                         command_id=command_id,
@@ -343,7 +375,7 @@ def submit_system_for_service(
                         history=history,
                         skip_if_unchanged=skip_if_unchanged,
                     )
-                    if client_id in _CACHE_METADATA_CLIENTS and mode != "save_merged":
+                    if client_id in _CACHE_METADATA_CLIENTS and adopt:
                         note_render_metadata_save(svc.ws.path, before_rev, after_rev)
                     if on_committed is not None:
                         on_committed(after_rev)
@@ -355,6 +387,7 @@ def submit_system_for_service(
                         actor=actor,
                         payload=payload,
                         projection=projection,
+                        predecessor=predecessor,
                         file_before=file_before,
                         file_after=_file_wire(after_rev),
                     )

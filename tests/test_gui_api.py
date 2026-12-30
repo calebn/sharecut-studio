@@ -2623,7 +2623,27 @@ def test_api_pipeline_run_job_pushes_proposed_edits_to_open_tabs(
 
     assert events
     assert all(event["command"]["type"] == "SystemMutation" for event in events)
-    pending = events[-1]["snapshot"]["project"]["pending_edits"]
+    pending: list[dict] = []
+    for event in events:
+        snap = event["snapshot"]
+        if "project" in snap:
+            pending = list(snap["project"]["pending_edits"])
+            continue
+        for op in snap.get("delta", {}).get("operations", []):
+            if op["section"] != "pending_edits":
+                continue
+            if op["type"] == "replace":
+                pending = list(op["value"])
+            elif op["type"] == "rows":
+                for splice in reversed(op["splices"]):
+                    idx = splice["index"]
+                    pending[idx : idx + splice["delete"]] = list(splice["insert"])
+                for upd in op["updates"]:
+                    row = dict(pending[upd["index"]])
+                    for field in upd.get("unset", ()):
+                        row.pop(field, None)
+                    row.update(upd.get("set", {}))
+                    pending[upd["index"]] = row
     assert [p["reason"] for p in pending] == ["find-hits-proof"]
 
 

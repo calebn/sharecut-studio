@@ -69,9 +69,11 @@ def host_projection(projection: ViewProjection) -> ViewProjection:
     """The projection a host's delta covers for a command of *projection*.
 
     A word change can move sections that the transcript projections leave out, and rebuilding
-    the transcript already costs about what the whole view does.
+    the transcript already costs about what the whole view does. A ``FULL`` request whose
+    words did not change diffs the same ``SHELL`` view (with held words) instead of rebuilding
+    every word from scratch.
     """
-    if projection in (ViewProjection.DETAIL, ViewProjection.TRANSCRIPT_AUDIO):
+    if projection in (ViewProjection.FULL, ViewProjection.DETAIL, ViewProjection.TRANSCRIPT_AUDIO):
         return ViewProjection.SHELL
     return projection
 

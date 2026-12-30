@@ -108,6 +108,56 @@ def hold_predecessor(
         return Predecessor(words=words)
 
 
+def hold_system_predecessor(
+    svc: DocumentSyncService,
+    *,
+    need_snapshot: bool,
+    projection: str,
+    before_project: EpisodeProject,
+    adopt: bool,
+) -> Predecessor:
+    """Capture open-page state before a ``SystemMutation`` writes.
+
+    Always records ``before_project``'s word versions when ``need_snapshot`` is True so any
+    word-changing system write triggers a ``FULL`` replacement. Only attaches ``pages`` when
+    ``page_views`` already holds a single-token view at the current ``server_seq`` matching
+    the pre-mutation state; cold ``page_views`` falls back cleanly to one replacement snapshot.
+    """
+    from podcast_mcp.services.collaboration import hidden_edit_ids, host_only_comment_ids
+
+    if not need_snapshot:
+        return Predecessor()
+    words = _word_versions(before_project)
+    try:
+        host_proj = host_projection(ViewProjection(projection))
+        key = svc._snapshot_key(host_proj.value)
+        token = state_token(key)
+        pages = page_views.at(key.path, key.head)
+        if (
+            pages is None
+            or pages.sections is None
+            or len(pages.tokens) != 1
+            or token not in pages.tokens
+        ):
+            return Predecessor(words=words)
+        sections = pages.sections
+        if host_proj is ViewProjection.SHELL:
+            if adopt:
+                sections = _with_words(svc.ws, sections)
+            elif ROWS in sections and WORDS not in sections:
+                return Predecessor(words=words)
+        held = PageView(key.head, frozenset({token}), sections)
+        return Predecessor(
+            held,
+            words,
+            hidden_edit_ids(before_project),
+            host_only_comment_ids(before_project),
+        )
+    except Exception:
+        log.warning("System predecessor projection failed; falling back to shell", exc_info=True)
+        return Predecessor(words=words)
+
+
 def _pages_before(svc: DocumentSyncService, projection: ViewProjection) -> PageView:
     """What the host's pages hold, for a delta of *projection*.
 
