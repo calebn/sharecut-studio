@@ -47,11 +47,17 @@ def _beside_it(folder: Path, scratch: Path) -> list[ZipMember]:
     return members
 
 
-def _without_history(project_file: Path, scratch: Path) -> ZipMember:
-    """The project file as it opens without its ``history/`` folder."""
-    data = json.loads(project_file.read_bytes())
+def _without_history(project_file: Path, scratch: Path) -> ZipMember | None:
+    """The project file as it opens without its ``history/`` folder.
+
+    ``None`` when that changes nothing, so the saved file is handed over byte for byte.
+    """
+    raw = project_file.read_bytes()
+    data = json.loads(raw)
     take_held_over(data, project_file)
     data["history"] = ProjectHistory().model_dump(mode="json")
+    if data == json.loads(raw):
+        return None
     copy = scratch / EPISODE_PROJECT_FILENAME
     write_json_atomic(copy, data, compact=True, ensure_ascii=False)
     return ZipMember.of(EPISODE_PROJECT_FILENAME, copy)
@@ -75,7 +81,7 @@ def project_archive(project_file: Path) -> tuple[bytes, float]:
             members.append(ZipMember.of(f"{OBJECTS_DIRNAME}/{sha256}", store.path(sha256)))
         with tempfile.TemporaryDirectory() as scratch:
             folder = Path(scratch).resolve()
-            members.insert(0, _without_history(project_file, folder))
+            members.insert(0, _without_history(project_file, folder) or saved)
             members += _beside_it(project_file.parent, folder)
             data = b"".join(stored_zip_chunks(members))
     return data, saved.mtime_ns / 1_000_000_000
