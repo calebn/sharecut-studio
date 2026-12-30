@@ -1,516 +1,56 @@
-import {
-  type ReactNode,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { focusComposerFromKey } from "../commands/composerFocus";
-import { useTriggerEffect } from "../hooks/useTriggerEffect";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ModelNeedRow } from "../models";
-import {
-  DISMISS_FAILED_NOTE,
-  dismissReason,
-  NEEDS_ATTENTION,
-  UNREADABLE_NOTE,
-} from "../stage/frame/attentionLabel";
-import type { DecisionCardProps } from "../system/DecisionCard";
 import type { DecisionKind } from "../system/decisionKinds";
-import { QueueRow, type QueueRowProps } from "../system/QueueRow";
+import { QueueRow } from "../system/QueueRow";
 import { Skeleton } from "../system/Skeleton";
 import { StatusRow } from "../system/StatusRow";
 import { SystemIcon } from "../system/SystemIcon";
 import { hasCutsSaved } from "../system/seconds";
-import type { TakeSwitcherProps } from "../system/TakeSwitcher";
 import { hintOf, iconOf, verbOf } from "../system/verbDisplay";
-import {
-  Button,
-  EmptyState,
-  Menu,
-  MenuItem,
-  MenuSection,
-  SegmentedControl,
-  ToggleButton,
-} from "../ui";
+import { Button, EmptyState } from "../ui";
 import { isUnavailable, useDisabledReasonNote } from "../ui/disabledReason";
-import { tip } from "../ui/tip";
-import type { ModelNeeded } from "../utils/apiError";
 import { formatSpan } from "../utils/formatSpan";
 import { useStableCallback } from "../utils/useStableCallback";
-import type { ConflictSuggestion } from "./conflictRows";
 import { OpenRow } from "./OpenRow";
-import { RefineGateWaiver } from "./RefineGateWaiver";
+import { AttentionGroup } from "./ReviewAttentionGroup";
+import { ReviewFilterBar } from "./ReviewFilterBar";
 import { type BulkProgress, BulkRow, GroupHeader } from "./ReviewGroupHeader";
-
-export type { BulkProgress };
-
-import {
-  type ReviewDetailKind,
-  reviewCompletenessOf,
-  reviewSubsetCount,
-} from "./reviewCompleteness";
+import { reviewCompletenessOf, reviewSubsetCount } from "./reviewCompleteness";
 import { CHECK_ID } from "./reviewItems";
 import {
-  type AttentionRow,
-  attentionLabelOf,
+  focusFellBack,
+  quietNoun,
+  visibleFilterIds,
+} from "./reviewQueueHelpers";
+import {
   attentionVisible,
   commentLine,
   decidedItems,
-  dismissHeld,
   filterItems,
   groupQueue,
   kindInFilter,
   lowRiskBulk,
-  pendingLabelOf,
   progressLine,
-  REVIEW_ATTENTION_ID,
-  type ReviewAttention,
   type ReviewFilter,
-  type ReviewGroup,
   type ReviewItem,
-  type ReviewSort,
   resultText,
   speakersOf,
   timeQueue,
-  waitingPostsLabelOf,
-  waitingPostsOf,
 } from "./reviewQueueModel";
+import type {
+  QueueJob,
+  ReviewContent,
+  ReviewQueueProps,
+  UnsureContext,
+} from "./reviewQueueTypes";
 
-export type UnsureContext = {
-  readonly before: readonly string[];
-  readonly focus: string;
-  readonly after: readonly string[];
+export type {
+  BulkProgress,
+  QueueJob,
+  ReviewContent,
+  ReviewQueueProps,
+  UnsureContext,
 };
-
-export type ReviewContent = {
-  row: Pick<
-    QueueRowProps,
-    "snippet" | "time" | "value" | "author" | "unread" | "offline"
-  >;
-  check?: { title: string; detail?: string; actionLabel: string };
-  /** A held pickup: the line that asks before it goes ahead anyway. */
-  confirm?: { message: string };
-  /** A replace pickup with several takes: the switcher's data. The stage adds `onSelect`. */
-  takes?: Omit<TakeSwitcherProps, "onSelect">;
-  card: Pick<
-    DecisionCardProps,
-    | "title"
-    | "time"
-    | "speaker"
-    | "suggestedBy"
-    | "notes"
-    | "excerpt"
-    | "waveform"
-    | "why"
-    | "comment"
-    | "change"
-    | "running"
-    | "children"
-    | "keepDisabledReason"
-  > & {
-    unsure?: {
-      word: string;
-      guess: string;
-      disabledReason?: string;
-      id?: string;
-      editorIdentity?: NonNullable<
-        DecisionCardProps["unsure"]
-      >["editorIdentity"];
-      step?: { index: number; total: number };
-      context?: UnsureContext;
-    };
-  };
-};
-
-export type QueueJob = {
-  title: string;
-  progress?: number;
-  error?: string;
-  gated?: boolean;
-  /** The model the run stopped on: its Model need row shows here and the run resumes when it lands. */
-  needs?: ModelNeeded;
-};
-
-export type ReviewQueueProps = {
-  items: readonly ReviewItem[];
-  content: (item: ReviewItem) => ReviewContent;
-  selectedId: string | null;
-  filter: ReviewFilter;
-  /** The person whose edits show; absent or null for everyone. */
-  speaker?: string | null;
-  /** By kind (default) or by where each edit sits in the episode. */
-  sort?: ReviewSort;
-  /** The pipeline job finding suggestions, or the error of the one that failed. */
-  job?: QueueJob;
-  bulkRunning?: BulkProgress;
-  /** A guest has no Find more. */
-  guest?: boolean;
-  /** Without it the queue is comments only: no bulk verbs, Cut or Keep, swipes. */
-  canDecide?: boolean;
-  emptyInCard?: boolean;
-  state?: "ready" | "loading" | "error";
-  detailKind?: ReviewDetailKind;
-  assistantsApply?: { onOpenSettings: () => void };
-  /** A share guest's edits that did not apply. */
-  attention?: ReviewAttention;
-  onFilter: (filter: ReviewFilter) => void;
-  /** Without it the queue shows no speaker chips. */
-  onSpeaker?: (speaker: string | null) => void;
-  /** Without it the queue shows no sort control. */
-  onSort?: (sort: ReviewSort) => void;
-  onSelect: (id: string) => void;
-  /** Opens the transcript check from the gated Find more alert and moves focus to it. */
-  onOpenCheck?: () => void;
-  /** A comment row was activated by click or Enter: audition its clip. */
-  onPlayComment?: (id: string) => void;
-  onVerb?: (id: string) => void;
-  onKeep?: (id: string) => void;
-  onBulk?: (group: ReviewGroup) => void;
-  /** The top row's batch: every kind's clean cuts at once. */
-  onBulkIds?: (ids: readonly string[]) => void;
-  onFindMore?: () => void;
-  /** Why Find more cannot start now. */
-  findMoreDisabled?: string;
-  onRetry?: () => void;
-};
-
-const FILTERS: readonly {
-  id: ReviewFilter;
-  label: string;
-  icon: ReactNode;
-}[] = [
-  { id: "all", label: "All", icon: null },
-  {
-    id: "suggestions",
-    label: "Suggestions",
-    icon: <SystemIcon name={iconOf("cut")} size={14} />,
-  },
-  {
-    id: "comments",
-    label: "Comments",
-    icon: <SystemIcon name={iconOf("comment")} size={14} />,
-  },
-  {
-    id: "checks",
-    label: "Checks",
-    icon: <SystemIcon name="triangle-alert" size={14} />,
-  },
-];
-
-/** A guest cut a newer host edit overlaps: Hear it, suggest it again, or drop it. */
-function SuggestionRow({
-  row,
-  suggestion,
-  actions,
-}: {
-  row: AttentionRow;
-  suggestion: ConflictSuggestion;
-  actions: NonNullable<ReviewAttention["suggestionActions"]>;
-}) {
-  return (
-    <StatusRow
-      state="needs-you"
-      title={suggestion.title}
-      secondaryAction={{
-        label: "Hear",
-        name: suggestion.names.hear,
-        onAction: () => actions.onHear(row),
-        disabledReason: actions.hearBlocked,
-      }}
-      action={{
-        label: "Suggest again here",
-        name: suggestion.names.suggestAgain,
-        onAction: () => {
-          void actions.onSuggestAgain(row);
-        },
-      }}
-      tertiaryAction={{
-        label: "Drop it",
-        name: suggestion.names.drop,
-        onAction: () => {
-          void actions.onDrop(row);
-        },
-      }}
-    />
-  );
-}
-
-/** Focus fell back to the page or a container once its element left, rather than moved on. */
-const focusFellBack = (active: Element | null): boolean =>
-  !active ||
-  active === document.body ||
-  (active instanceof HTMLElement &&
-    active.tabIndex < 0 &&
-    !active.matches("input, select, textarea, [contenteditable]"));
-
-function AttentionGroup({
-  attention,
-  waivedIds,
-  onWaived,
-  onFocusChange,
-  onVanished,
-}: {
-  attention: ReviewAttention;
-  waivedIds: ReadonlySet<string>;
-  onWaived: (ids: readonly string[]) => void;
-  onFocusChange: (inside: boolean) => void;
-  onVanished: () => void;
-}) {
-  const { rows, pending, refineWaiverProject, posts } = attention;
-  const reasonId = useId();
-  const groupRef = useRef<HTMLDivElement>(null);
-  const leaving = useRef<{
-    id: string;
-    index: number;
-    toComposer?: boolean;
-  } | null>(null);
-  const focusOrder = [
-    ...(posts?.returned.map((post) => post.id) ?? []),
-    ...rows.map((row) => row.id),
-  ];
-  useEffect(() => {
-    const group = groupRef.current;
-    if (!group) return;
-    const enter = () => {
-      leaving.current = null;
-      onFocusChange(true);
-    };
-    const leave = (event: FocusEvent) => {
-      if (group.contains(event.relatedTarget as Node | null)) return;
-      // Focus moved out while its element survives (a click-away or tab-out), not
-      // because the element was removed (some engines fire focusout mid-removal, so
-      // look once the removal has landed): the guest chose to go, so a later row
-      // removal must not pull focus back.
-      const target = event.target as Node | null;
-      queueMicrotask(() => {
-        if (target?.isConnected) leaving.current = null;
-      });
-      onFocusChange(false);
-    };
-    group.addEventListener("focusin", enter);
-    group.addEventListener("focusout", leave);
-    return () => {
-      group.removeEventListener("focusin", enter);
-      group.removeEventListener("focusout", leave);
-    };
-  }, [onFocusChange]);
-  const vanished = useRef(onVanished);
-  useEffect(() => {
-    vanished.current = onVanished;
-  });
-  useEffect(
-    () => () => {
-      const mark = leaving.current;
-      if (!mark) return;
-      if (!mark.toComposer) {
-        vanished.current();
-        return;
-      }
-      // The field the words went back into may not have rendered yet.
-      let frames = 0;
-      const focusWhenReady = () => {
-        if (focusComposerFromKey()) return;
-        if (++frames > 10) vanished.current();
-        else requestAnimationFrame(focusWhenReady);
-      };
-      focusWhenReady();
-    },
-    [],
-  );
-  const focusOrderKey = focusOrder.join("\n");
-  useTriggerEffect(() => {
-    const mark = leaving.current;
-    if (!mark || focusOrder.includes(mark.id)) return;
-    leaving.current = null;
-    if (!focusFellBack(document.activeElement)) return;
-    if (mark.toComposer && focusComposerFromKey()) return;
-    const group = groupRef.current;
-    if (!group) return;
-    const nextId = focusOrder[Math.min(mark.index, focusOrder.length - 1)];
-    const target =
-      nextId === undefined
-        ? null
-        : group.querySelector<HTMLElement>(
-            `[data-attention-row="${CSS.escape(nextId)}"] button`,
-          );
-    (target ?? group).focus();
-  }, [focusOrderKey]);
-  const leaveAfter =
-    (act: (row: AttentionRow) => void | Promise<void>) =>
-    (row: AttentionRow) => {
-      leaving.current = {
-        id: row.id,
-        index: focusOrder.indexOf(row.id),
-      };
-      return act(row);
-    };
-  const leaveAfterPost =
-    (act: (id: string) => void, toComposer = false) =>
-    (id: string) => {
-      leaving.current = { id, index: focusOrder.indexOf(id), toComposer };
-      act(id);
-    };
-  const held = dismissHeld(attention);
-  const failure = attention.unreadable
-    ? UNREADABLE_NOTE
-    : attention.dismissFailed
-      ? DISMISS_FAILED_NOTE
-      : null;
-  return (
-    <div
-      ref={groupRef}
-      id={REVIEW_ATTENTION_ID}
-      role="group"
-      className="rv-group"
-      tabIndex={-1}
-      aria-label={attentionLabelOf(attention)}
-    >
-      <div className="rv-group-head">
-        <SystemIcon name="triangle-alert" size={16} />
-        <span className="rv-group-name">{NEEDS_ATTENTION}</span>
-        <span className="sys-mono rv-group-count">
-          {pending +
-            rows.length +
-            waitingPostsOf(posts) +
-            (posts?.returned.length ?? 0) || "!"}
-        </span>
-        {rows.length > 0 && attention.canDismiss ? (
-          <Button
-            className="rv-bulk-action"
-            aria-disabled={held || undefined}
-            aria-describedby={held ? reasonId : undefined}
-            tip={held ? dismissReason(attention) : undefined}
-            onClick={() => {
-              if (!held) attention.onDismissAll();
-            }}
-          >
-            Dismiss all
-          </Button>
-        ) : null}
-      </div>
-      {held && rows.length > 0 && attention.canDismiss ? (
-        <p id={reasonId} className="ui-field-hint rv-group-reason">
-          {dismissReason(attention)}
-        </p>
-      ) : null}
-      {failure ? (
-        <StatusRow
-          state="failed"
-          title={failure}
-          action={{ label: "Retry", onAction: attention.onRetry }}
-        />
-      ) : null}
-      {pending > 0 ? (
-        <div className="rv-check">
-          <StatusRow
-            state="needs-you"
-            title={pendingLabelOf(pending)}
-            action={
-              attention.onSendNow
-                ? { label: "Send now", onAction: attention.onSendNow }
-                : undefined
-            }
-          />
-        </div>
-      ) : null}
-      {posts && waitingPostsOf(posts) > 0 ? (
-        <div className="rv-check">
-          <StatusRow
-            state="needs-you"
-            title={waitingPostsLabelOf(posts.waiting)}
-          />
-        </div>
-      ) : null}
-      {posts?.returned.map((post) => (
-        <div key={post.id} className="rv-check" data-attention-row={post.id}>
-          <StatusRow
-            state="needs-you"
-            title={`${post.what} was not posted`}
-            detail={post.reason}
-            action={{
-              label: "Copy",
-              name: `Copy ${post.what.toLowerCase()}`,
-              onAction: () => posts.onCopy(post.id),
-            }}
-            secondaryAction={
-              posts.onPutBack && post.canPutBack
-                ? {
-                    label: "Put it back",
-                    name: `Put it back in the comment field: ${post.what.toLowerCase()}`,
-                    onAction: () =>
-                      posts.onPutBack &&
-                      leaveAfterPost(posts.onPutBack, true)(post.id),
-                  }
-                : undefined
-            }
-            tertiaryAction={{
-              label: "Dismiss",
-              name: `Dismiss ${post.what.toLowerCase()}`,
-              onAction: () => leaveAfterPost(posts.onDismiss)(post.id),
-            }}
-          />
-          <p className="rv-returned-text">{post.text}</p>
-        </div>
-      ))}
-      {rows.map((row) => (
-        <div key={row.id} className="rv-check" data-attention-row={row.id}>
-          {row.suggestion && attention.suggestionActions ? (
-            <SuggestionRow
-              row={row}
-              suggestion={row.suggestion}
-              actions={{
-                ...attention.suggestionActions,
-                onSuggestAgain: leaveAfter(
-                  attention.suggestionActions.onSuggestAgain,
-                ),
-                onDrop: leaveAfter(attention.suggestionActions.onDrop),
-              }}
-            />
-          ) : (
-            <StatusRow
-              state="needs-you"
-              title={row.title}
-              detail={row.detail || undefined}
-              action={
-                row.inspectHistory && attention.onInspectHistory
-                  ? {
-                      label: "Inspect History",
-                      onAction: attention.onInspectHistory,
-                    }
-                  : undefined
-              }
-            />
-          )}
-          {row.refineReason !== undefined &&
-          refineWaiverProject !== undefined ? (
-            <RefineGateWaiver
-              projectPath={refineWaiverProject}
-              reason={row.refineReason}
-              waived={waivedIds.has(row.id)}
-              onWaived={() =>
-                onWaived(
-                  rows
-                    .filter((other) => other.refineReason !== undefined)
-                    .map((other) => other.id),
-                )
-              }
-            />
-          ) : null}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** The screen-reader count of a one-kind guest queue: "2 suggestions" when every row is one, else comments. */
-function quietNoun(items: readonly ReviewItem[]): string {
-  const noun =
-    items.length > 0 && items.every((item) => item.kind === "suggestion")
-      ? "suggestion"
-      : "comment";
-  return items.length === 1 ? noun : `${noun}s`;
-}
 
 const REVEAL_MARGIN = 4;
 
@@ -550,14 +90,8 @@ export function ReviewQueue({
   const [waived, setWaived] = useState<ReadonlySet<string>>(() => new Set());
   const completeness = reviewCompletenessOf(items, detailKind, speaker);
   const { counts } = completeness;
-  const filters = FILTERS.filter(({ id }) =>
-    id === "checks"
-      ? canDecide && !guest
-      : canDecide ||
-        id !== "suggestions" ||
-        items.some((i) => i.kind === "suggestion"),
-  );
-  const effectiveFilter: ReviewFilter = filters.some((f) => f.id === filter)
+  const filterIds = visibleFilterIds(canDecide, guest, items);
+  const effectiveFilter: ReviewFilter = filterIds.includes(filter)
     ? filter
     : "all";
   const shown = filterItems(items, effectiveFilter, speaker);
@@ -678,11 +212,6 @@ export function ReviewQueue({
           ? "Speaker"
           : null;
   if (viewOpen && !menuLabel) setViewOpen(false);
-  const choose = (pick: () => void) => {
-    setViewOpen(false);
-    pick();
-    viewTriggerRef.current?.focus();
-  };
   const narrowedLabel = speaker
     ? (items.find((item) => item.speaker?.id === speaker)?.speaker?.label ??
       "one speaker")
@@ -707,96 +236,27 @@ export function ReviewQueue({
       Find more
     </Button>
   );
-  const filterRow =
-    showFilter || menuLabel ? (
-      <div className="rv-filter">
-        {showFilter ? (
-          <SegmentedControl label="Filter" className="rv-kind-filter">
-            {filters.map(({ id, label, icon }) => (
-              <ToggleButton
-                key={id}
-                quiet
-                pressed={effectiveFilter === id}
-                aria-label={`${label}, ${counts[id] ?? "count unavailable"}`}
-                tip={label}
-                onClick={() => onFilter(id)}
-              >
-                {icon}
-                <span className={icon ? "sr-only" : undefined}>{label}</span>{" "}
-                <span className="sys-mono">{counts[id] ?? "—"}</span>
-              </ToggleButton>
-            ))}
-          </SegmentedControl>
-        ) : null}
-        {menuLabel ? (
-          <Menu
-            open={viewOpen}
-            onOpenChange={setViewOpen}
-            label={menuLabel}
-            className="ui-menu-root sys-menu"
-            trigger={({ ref, ...props }) => (
-              <button
-                type="button"
-                {...props}
-                ref={(node) => {
-                  ref(node);
-                  viewTriggerRef.current = node;
-                }}
-                className="sys-icon-btn"
-                data-active={speaker !== null || byTime ? "true" : undefined}
-                aria-label={menuLabel}
-                {...tip(menuLabel)}
-              >
-                <SystemIcon name="ellipsis" size={16} />
-              </button>
-            )}
-          >
-            {sortable ? (
-              <MenuSection label="Sort">
-                <MenuItem
-                  checked={!byTime}
-                  onSelect={() => choose(() => onSort?.("kind"))}
-                >
-                  By kind
-                </MenuItem>
-                <MenuItem
-                  checked={byTime}
-                  onSelect={() => choose(() => onSort?.("time"))}
-                >
-                  By time
-                </MenuItem>
-              </MenuSection>
-            ) : null}
-            {speakerMenu ? (
-              <MenuSection label="Speaker">
-                <MenuItem
-                  checked={speaker === null}
-                  onSelect={() => choose(() => onSpeaker?.(null))}
-                >
-                  Everyone
-                </MenuItem>
-                {people.map((chip) => {
-                  const count = completeness.wordsKnown ? chip.open : null;
-                  return (
-                    <MenuItem
-                      key={chip.id}
-                      checked={speaker === chip.id}
-                      detail={count === null ? "—" : String(count)}
-                      onSelect={() => choose(() => onSpeaker?.(chip.id))}
-                    >
-                      <span aria-hidden="true">{chip.label}</span>
-                      <span className="sr-only">
-                        {`${chip.label}, ${count ?? "count unavailable"}`}
-                      </span>
-                    </MenuItem>
-                  );
-                })}
-              </MenuSection>
-            ) : null}
-          </Menu>
-        ) : null}
-      </div>
-    ) : null;
+  const filterRow = (
+    <ReviewFilterBar
+      showFilter={showFilter}
+      filterIds={filterIds}
+      effectiveFilter={effectiveFilter}
+      counts={counts}
+      onFilter={onFilter}
+      menuLabel={menuLabel}
+      viewOpen={viewOpen}
+      onViewOpenChange={setViewOpen}
+      viewTriggerRef={viewTriggerRef}
+      sortable={sortable}
+      byTime={byTime}
+      onSort={onSort}
+      speakerMenu={speakerMenu}
+      speaker={speaker}
+      people={people}
+      wordsKnown={completeness.wordsKnown}
+      onSpeaker={onSpeaker}
+    />
+  );
   const narrowed =
     narrowedLabel && onSpeaker ? (
       <p className="rv-narrowed">
