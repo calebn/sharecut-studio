@@ -121,7 +121,6 @@ DIRECT: Mapping[str, Effect | None] = {
     "propose_grounded_copy_tool": None,
     "publish_review_version_tool": Effect.LINKS_PLAY,
     "record_discard_take_tool": Effect.TAKE,
-    "record_guests_see_notes_tool": Effect.GUESTS_READ,
     "record_land_tool": None,
     "record_marker_tool": None,
     "record_pause_tool": None,

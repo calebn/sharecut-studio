@@ -1,6 +1,6 @@
 """Wire shapes of the staged-session results (#1811)."""
 
-from typing import Literal, NotRequired
+from typing import Literal
 
 from typing_extensions import TypedDict
 
@@ -26,7 +26,6 @@ class StagedCommentWire(TypedDict):
     author: str
     recording_ms: int
     timeline_offset_s: float
-    visibility: NotRequired[Literal["hosts"]]
 
 
 class StagedTakeWire(TypedDict):

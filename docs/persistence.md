@@ -517,7 +517,7 @@ The private-directory walk for the share registry (`util/registry_backup_posix.p
 | Per-episode share caps / version binding / general access | `artifacts/review/shares.json` via ShareService |
 | Record-session roster / consent / takes | `services/record/` on prefixed `SyncStore` tables in `artifacts/session/sync.db` ([session-sync.md § Recording session](session-sync.md#recording-session)). Every take requires an explicit `consented_participant_ids` list. Missing or null rosters fail snapshot validation |
 | Record-session chunk / ACK manifests | `services/session_sync/` sqlite — dedicated tables ([recording-session.md](recording-session.md#where-state-lives)) |
-| Record-session live comments | `record_live_comments` in `artifacts/session/sync.db` (includes nullable `visibility` column: `"everyone"`, `"hosts"`, or `NULL`; [recording-session.md](recording-session.md#live-comments)) |
+| Record-session live comments | `record_live_comments` in `artifacts/session/sync.db` ([recording-session.md](recording-session.md#live-comments)) |
 | Restricted ACL, sessions, magic links, passkeys, agent credentials | `services/share_auth/` → `share_identity.sqlite` |
 | Machine-wide host preferences (ASR model choice, video-used flag, OpenH264 opt-in state) | Cache `prefs.yaml` + `prefs.yaml.lock` via `util/host_prefs.py` (`engines/models/whisper.py`, `services/media/openh264.py`); serialized under `hold_shared_file_lock` and fail-closed on corrupt YAML |
 

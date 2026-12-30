@@ -1368,6 +1368,11 @@ def test_record_service_helpers(minimal_project, sample_wav, tmp_workspace, monk
             seq=1,
         )
     svc.disconnect("p_missing", connection_id="c-missing")
+    signal = {"type": "Signal", "to": "p", "lease": "x"}
+    for role in ("host", "producer", "guest"):
+        assert filter_record_event_for_guest(signal, participant_id="q", role=role) is None
+        mine = filter_record_event_for_guest(signal, participant_id="p", role=role)
+        assert mine == {"type": "Signal", "to": "p"}
     stripped = filter_record_event_for_guest(
         {"lease": "secret", "keep": 1, "nested": [{"lease_hash": "h"}, "ok"]},
         participant_id="p",
@@ -2801,7 +2806,6 @@ def _start_take_with_notes(ws, room) -> RecordSessionService:
         connection_id="host-conn",
     )
     ctrl = RecordControlService(ws)
-    ctrl.submit_host("SetGuestsSeeNotes", {"enabled": True})
     ctrl.start()
     ctrl.submit_host("Comment", {"id": "live-note1", "body": "private note for the host"})
     ctrl.marker()
@@ -2861,15 +2865,15 @@ def test_observer_never_sees_a_signal_or_other_frame_types(
             client_id="record-join:host",
             connection_id="host-conn",
         )
-        RecordControlService(ws).submit_host("SetGuestsSeeNotes", {"enabled": True})
+        RecordControlService(ws).submit_host("SetPreRoll", {"enabled": False})
         seen = []
         for _ in range(10):
             frame = obs.receive_json()
             seen.append(frame)
-            if frame["snapshot"].get("guests_see_notes") is True:
+            if frame["snapshot"].get("pre_roll_enabled") is False:
                 break
         assert {frame["type"] for frame in seen} == {"Snapshot"}
-        assert seen[-1]["snapshot"]["guests_see_notes"] is True
+        assert seen[-1]["snapshot"]["pre_roll_enabled"] is False
 
 
 def _listed(frame: dict, participant_id: str) -> bool:
@@ -2908,14 +2912,14 @@ def test_observer_join_swaps_watcher_for_producer_in_one_frame_and_keeps_one_pum
             assert [p["participant_id"] for p in frames[-1]["snapshot"]["participants"]].count(
                 producer_id
             ) == 1
-            ctrl.submit_host("SetGuestsSeeNotes", {"enabled": True})
-            ctrl.submit_host("SetGuestsSeeNotes", {"enabled": False})
+            ctrl.submit_host("SetPreRoll", {"enabled": False})
+            ctrl.submit_host("SetPreRoll", {"enabled": True})
             on_frames = 0
             for _ in range(20):
                 frame = obs.receive_json()
                 if frame.get("type") not in ("Snapshot", "Applied"):
                     continue
-                if frame["snapshot"]["guests_see_notes"]:
+                if not frame["snapshot"]["pre_roll_enabled"]:
                     on_frames += 1
                 elif on_frames:
                     break
@@ -2965,7 +2969,7 @@ def test_join_never_slips_an_observer_frame_after_the_producer_snapshot(
                 {
                     "plane": "record",
                     "type": "Applied",
-                    "command": {"type": "SetGuestsSeeNotes", "participant_id": "p_host"},
+                    "command": {"type": "SetPreRoll", "participant_id": "p_host"},
                     "snapshot": self.snapshot(),
                 },
             )
@@ -3174,8 +3178,8 @@ def test_watchers_stay_out_of_the_log_saved_data_and_agent_views(
             "/api/record/command",
             json={
                 "path": str(ws.path),
-                "command_type": "SetGuestsSeeNotes",
-                "payload": {"enabled": False},
+                "command_type": "SetPreRoll",
+                "payload": {"enabled": True},
             },
         )
         assert posted.status_code == 200, posted.text
@@ -3256,7 +3260,7 @@ def test_observer_is_never_sent_a_frame_built_before_it_was_counted(
             {
                 "plane": "record",
                 "type": "Applied",
-                "command": {"type": "SetGuestsSeeNotes", "participant_id": "p_host"},
+                "command": {"type": "SetPreRoll", "participant_id": "p_host"},
                 "snapshot": self.snapshot(),
             },
         )
@@ -3296,8 +3300,8 @@ def test_guest_token_with_observe_gets_no_frame_before_join(
         with pumped:
             before = events_seen
         ctrl = RecordControlService(ws)
-        ctrl.submit_host("SetGuestsSeeNotes", {"enabled": True})
-        ctrl.submit_host("SetGuestsSeeNotes", {"enabled": False})
+        ctrl.submit_host("SetPreRoll", {"enabled": False})
+        ctrl.submit_host("SetPreRoll", {"enabled": True})
         # The pump takes events in order, so once it has taken both it is done with the first.
         with pumped:
             assert pumped.wait_for(lambda: events_seen >= before + 2, 5.0), (
@@ -3409,12 +3413,12 @@ def test_a_refused_look_is_never_counted_from_the_rooms_side(
         with _observe(client, room) as obs:
             assert _close_within(obs, 5.0)[:2] == (4403, "invite closed")
         # The refusal is over; the next event is a known one, and nothing between raised the count.
-        RecordControlService(ws).submit_host("SetGuestsSeeNotes", {"enabled": True})
+        RecordControlService(ws).submit_host("SetPreRoll", {"enabled": False})
         frames = []
         for _ in range(50):
             frame = guest.receive_json()
             frames.append(frame)
-            if frame.get("snapshot", {}).get("guests_see_notes") is True:
+            if frame.get("snapshot", {}).get("pre_roll_enabled") is False:
                 break
         else:
             raise AssertionError("the known event never arrived")
@@ -3541,12 +3545,12 @@ def test_a_look_that_joins_with_a_lease_on_a_closed_invite_stays_open_as_a_seat(
         _join(obs, name="Kay", participant_id=keeper["participant_id"], lease=keeper["lease"])
         _drain_until(obs, lambda m: m.get("type") == "Echo")
         lose["dropping"] = False
-        RecordControlService(ws).submit_host("SetGuestsSeeNotes", {"enabled": True})
+        RecordControlService(ws).submit_host("SetPreRoll", {"enabled": False})
         # The pump has handled the host event once its frame reaches the seat; a pump that
         # still applied the look rule would have closed the socket instead of sending it.
         _drain_until(
             obs,
-            lambda m: m.get("snapshot", {}).get("guests_see_notes") is True,
+            lambda m: m.get("snapshot", {}).get("pre_roll_enabled") is False,
             n=50,
         )
         obs.send_json(_record_command("Heartbeat"))
@@ -3567,7 +3571,7 @@ def test_the_next_event_closes_a_look_whose_removal_event_was_lost_and_is_not_se
         lose["dropping"] = True
         _remove_that_producer(ws, room, svc, participant_id)
         lose["dropping"] = False
-        RecordControlService(ws).submit_host("SetGuestsSeeNotes", {"enabled": True})
+        RecordControlService(ws).submit_host("SetPreRoll", {"enabled": False})
         code, reason, frames = _close_within(obs, 5.0)
         assert (code, reason, frames) == (4403, "invite closed", [INVITE_CLOSED_ERROR])
     wait_for_count(0)
@@ -3824,7 +3828,7 @@ def test_join_on_a_look_whose_invite_closed_meanwhile_is_refused_as_today(
         err = _drain_until(obs, lambda m: m.get("type") == "Error")
         assert err["code"] == "invite_closed"
         lose["dropping"] = False
-        RecordControlService(ws).submit_host("SetGuestsSeeNotes", {"enabled": True})
+        RecordControlService(ws).submit_host("SetPreRoll", {"enabled": False})
         code, reason, _frames = _close_within(obs, 5.0)
         assert (code, reason) == (4403, "invite closed")
     assert svc.snapshot()["watchers"] == 0
@@ -3857,153 +3861,6 @@ def test_a_look_cannot_start_on_a_room_that_was_reminted(
     ShareService(ws).create_record_room()
     assert old.watch("c1", room["producer"]["id"]) is None
     assert watcher_count(record_hub_key(ws.project), room["session_id"]) == 0
-
-
-def test_producer_and_guest_set_guests_see_notes_ws_live_fanout(
-    minimal_project, sample_wav, tmp_workspace, monkeypatch
-):
-    ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
-    ctrl = RecordControlService(ws)
-    with (
-        client.websocket_connect(f"/api/rec/{room['guest']['token']}/ws") as guest,
-        client.websocket_connect(f"/api/rec/{room['producer']['token']}/ws") as prod,
-    ):
-        _join(guest, name="Ava")
-        guest_echo = _drain_until(guest, lambda m: m.get("type") == "Echo")
-        guest_id = guest_echo["participant_id"]
-        _drain_until(guest, lambda m: m.get("type") == "Snapshot")
-
-        _join(prod, name="Pat")
-        _drain_until(prod, lambda m: m.get("type") == "Echo")
-        _drain_until(prod, lambda m: m.get("type") == "Snapshot")
-
-        guest.send_json(_record_command("Consent", {"accepted": True}, seq=2))
-        _drain_until(
-            guest, lambda m: m.get("type") == "Echo" and m.get("command_type") == "Consent"
-        )
-
-        # Guest cannot toggle SetGuestsSeeNotes even with CAP_COMMENT.
-        guest.send_json(_record_command("SetGuestsSeeNotes", {"enabled": True}, seq=3))
-        err = _drain_until(guest, lambda m: m.get("type") == "Error")
-        assert err == {"plane": "record", "type": "Error", "code": "forbidden"}
-
-        ctrl.start()
-        _drain_until(
-            guest,
-            lambda m: (
-                m.get("type") == "Applied" and m.get("snapshot", {}).get("state") == "recording"
-            ),
-        )
-
-        # Guest adds own note + marker; host adds unpinned note, hosts-only note, and everyone note.
-        guest.send_json(_record_command("Comment", {"id": "live-gown", "body": "guest own"}, seq=4))
-        _drain_until(
-            guest, lambda m: m.get("type") == "Echo" and m.get("command_type") == "Comment"
-        )
-        ctrl.submit_host("Comment", {"id": "live-hmark", "body": "Marker"})
-        ctrl.submit_host("Comment", {"id": "live-hunpin", "body": "host unpinned"})
-        ctrl.submit_host(
-            "Comment", {"id": "live-hhosts", "body": "host secret", "visibility": "hosts"}
-        )
-        ctrl.submit_host(
-            "Comment", {"id": "live-hevery", "body": "host everyone", "visibility": "everyone"}
-        )
-        off_frame = _drain_until(
-            guest,
-            lambda m: (
-                m.get("type") == "Applied"
-                and any(c["id"] == "live-hevery" for c in m["snapshot"]["comments"])
-            ),
-        )
-        assert [c["id"] for c in off_frame["snapshot"]["comments"]] == [
-            "live-gown",
-            "live-hmark",
-            "live-hevery",
-        ]
-        assert off_frame["snapshot"]["guests_see_notes"] is False
-
-        # Producer with CAP_COMMENT turns guests_see_notes ON via /api/rec/{producer_token}/ws.
-        prod.send_json(_record_command("SetGuestsSeeNotes", {"enabled": True}, seq=2))
-        prod_echo = _drain_until(
-            prod,
-            lambda m: m.get("type") == "Echo" and m.get("command_type") == "SetGuestsSeeNotes",
-        )
-        assert prod_echo["snapshot"]["guests_see_notes"] is True
-        assert {c["id"] for c in prod_echo["snapshot"]["comments"]} == {
-            "live-gown",
-            "live-hmark",
-            "live-hunpin",
-            "live-hevery",
-            "live-hhosts",
-        }
-
-        guest_on = _drain_until(
-            guest,
-            lambda m: (
-                m.get("type") == "Applied"
-                and m.get("command", {}).get("type") == "SetGuestsSeeNotes"
-                and m["snapshot"].get("guests_see_notes") is True
-            ),
-        )
-        assert [c["id"] for c in guest_on["snapshot"]["comments"]] == [
-            "live-gown",
-            "live-hmark",
-            "live-hunpin",
-            "live-hevery",
-        ]
-        assert all(c["id"] != "live-hhosts" for c in guest_on["snapshot"]["comments"])
-        assert guest_id
-
-        # Host turns guests_see_notes OFF; guest fanout drops unpinned host note again.
-        ctrl.set_guests_see_notes(False)
-        guest_off = _drain_until(
-            guest,
-            lambda m: (
-                m.get("type") == "Applied"
-                and m.get("command", {}).get("type") == "SetGuestsSeeNotes"
-                and m["snapshot"].get("guests_see_notes") is False
-            ),
-        )
-        assert [c["id"] for c in guest_off["snapshot"]["comments"]] == [
-            "live-gown",
-            "live-hmark",
-            "live-hevery",
-        ]
-
-
-def test_producer_without_comment_cap_forbidden_on_set_guests_see_notes_ws(
-    minimal_project, sample_wav, tmp_workspace, monkeypatch
-):
-    from podcast_mcp.gui.routes import guest_ws_common as gwc
-    from podcast_mcp.gui.routes import record_share as rec_mod
-    from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_RECORD
-
-    _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
-    prod_token = room["producer"]["token"]
-    row = lookup_share(prod_token, kind=SHARE_KIND_RECORD)
-    orig_rec = rec_mod.lookup_share
-    orig_gwc = gwc.lookup_share
-
-    def _no_comment(tok, kind=None):
-        if tok == prod_token:
-            return {**row, "capabilities": ["monitor"]}
-        return orig_rec(tok, kind=kind)
-
-    monkeypatch.setattr(rec_mod, "lookup_share", _no_comment)
-    monkeypatch.setattr(
-        gwc,
-        "lookup_share",
-        lambda tok, kind=None: (
-            {**row, "capabilities": ["monitor"]} if tok == prod_token else orig_gwc(tok, kind=kind)
-        ),
-    )
-
-    with client.websocket_connect(f"/api/rec/{prod_token}/ws") as prod:
-        _join(prod, name="Pat")
-        _drain_until(prod, lambda m: m.get("type") == "Snapshot")
-        prod.send_json(_record_command("SetGuestsSeeNotes", {"enabled": True}, seq=2))
-        err = _drain_until(prod, lambda m: m.get("type") == "Error")
-        assert err == {"plane": "record", "type": "Error", "code": "forbidden"}
 
 
 def _frame_types(wsock, *, until: str, timeout: float = 5.0) -> list[str]:

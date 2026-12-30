@@ -39,10 +39,8 @@ use the same path). Comments land as ordinary `review.comments[]` at
 sessions on its own; a refusal is `actor_not_permitted`):
 
 - At either agent review setting these run: making and ending rooms, start, pause, resume, stop,
-  room tone, marker, pre-roll, turning guest comments off and `record_land_tool`. Guests see a
-  marker's own `body` text while guest comments are on.
-- At either setting `record_guests_see_notes_tool` with `enabled=true` is refused: ask
-  the host, who turns it on in Studio.
+  room tone, marker, pre-roll, and `record_land_tool`. Guests see a
+  marker's own `body` text.
 - `record_assign_track_tool` changes where a person's recordings go, so call it only when the
   host asks. At `required` it waits for the host: the reply is `pending_host_approval`, so stop
   and do not retry.
@@ -61,7 +59,6 @@ sessions on its own; a refusal is `actor_not_permitted`):
 | `record_state_tool` | Roster, take clock, `start_blockers`, consent, `unlanded_take` / `unlanded_takes` / `unlanded_saving` / `unlanded_stalled` / `land_first_possible` (stopped takes not yet landed, how many takes are still uploading or not started, how many recordings never finished, and whether a land can save something now: false once the session was accepted or skipped) |
 | `record_start_tool` | Host Start (a solo take works; refused while a joined guest has not consented unless you pass their ids as `without`, which never records them and which you only do after asking the host). Immediate; `quiet_please=true` first runs the 3-second "Quiet please" countdown the whole room sees (first take, setting on) and returns after it |
 | `record_pre_roll_tool` | Turn the "Quiet please" countdown on or off for this room (`enabled`; new rooms in the project inherit it; `pre_roll_enabled` in `record_state_tool`) |
-| `record_guests_see_notes_tool` | `enabled=true` is refused for an assistant at either agent review setting. Turn on or off whether guests see other people's live comments in this room (`enabled`; plain `Marker` markers and each guest's own comments always stay visible; `guests_see_notes` in `record_state_tool`) |
 | `record_pause_tool` / `record_resume_tool` | Freeze / unfreeze the recording clock (and full-quality recording segments) |
 | `record_stop_tool` | End the current take |
 | `record_room_tone_tool` | Start a one-minute room-tone round on named, consenting devices that are ready, including the host with the mic on and no saved bed in this room (lobby or stopped; refused while a take is open or when nobody has joined). Sets `room_tone` and `countdown_left_ms` in the snapshot; Start stays legal during the countdown |
@@ -87,7 +84,7 @@ sessions on its own; a refusal is `actor_not_permitted`):
 
 **CLI:**
 
-From a coding agent's terminal at either agent review setting, `podcast record guests-see-notes --on`, `podcast record discard-take`, `podcast record refuse-removed-audio` and `podcast record video-delete` are refused, as the matching tools are. At `required` so are `podcast record assign-track` (`record_assign_track_tool` asks the host) and `podcast record video-add`. If a tool refused you, ask the host; do not run the command instead. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal.
+From a coding agent's terminal at either agent review setting, `podcast record discard-take`, `podcast record refuse-removed-audio` and `podcast record video-delete` are refused, as the matching tools are. At `required` so are `podcast record assign-track` (`record_assign_track_tool` asks the host) and `podcast record video-add`. If a tool refused you, ask the host; do not run the command instead. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal.
 
 ```bash
 podcast review share --kind record --project episode.sharecut   # optional: --target end, --land-first
@@ -96,7 +93,6 @@ podcast record state --project episode.sharecut
 podcast record roster --project episode.sharecut
 podcast record start --project episode.sharecut          # add --quiet-please for the 3 s countdown on the first take
 podcast record pre-roll --on --project episode.sharecut  # or --off
-podcast record guests-see-notes --on --project episode.sharecut  # or --off
 podcast record pause --project episode.sharecut
 podcast record resume --project episode.sharecut
 podcast record stop --project episode.sharecut
@@ -167,10 +163,9 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
    ("Saving to project… N of M chunks", then "Saved to project") until the
    file ACK; the host Record stage lists the same status per participant. Mute writes zeros (file stays continuous) and stops that
    person's send. **C** on the host, **M** for a guest (or the Marker button) posts a live comment with body
-   `"Marker"`; typed comments use the same path. Guests see their own comments and every
-   marker in the room, and other comments only while the host's `guests_see_notes` setting is on. Host DAW `daw.record.marker`
-   is `omit.guest` because guests use `GuestRoomApp`, not the host catalog. Host and
-   producer see all live comments. After land they become ordinary timeline
+   `"Marker"`; typed comments use the same path. Everyone in the room sees every
+   comment. Host DAW `daw.record.marker`
+   is `omit.guest` because guests use `GuestRoomApp`, not the host catalog. After land they become ordinary timeline
    comments on the host.
 6. Once saved, the recordings land on the host timeline (`raw/` + clips, one per
    segment unless a pause or Stop falls inside it, see above). Same `participant_id` is one track. Takes stack with a 2 s gap.

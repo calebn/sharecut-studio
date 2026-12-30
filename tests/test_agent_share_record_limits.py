@@ -75,7 +75,7 @@ def _ctrl(path: Path) -> RecordControlService:
 
 def _room(path: Path) -> dict[str, Any]:
     snap = _ctrl(path).snapshot()
-    keys = ("state", "takes", "room_tone", "guests_see_notes")
+    keys = ("state", "takes", "room_tone")
     return {k: snap[k] for k in keys}
 
 
@@ -166,19 +166,6 @@ async def test_an_agent_runs_the_recording_session(room: Path, review: AgentRevi
     assert _room(room)["state"] == "recording"
     await _ok(room, "record_stop_tool")
     assert _room(room)["state"] == "stopped"
-
-
-@pytest.mark.asyncio
-async def test_an_agent_hides_guest_comments_and_never_shows_them(room: Path) -> None:
-    await _refused(room, "record_guests_see_notes_tool", enabled=True)
-    assert _room(room)["guests_see_notes"] is False
-    _ctrl(room).set_guests_see_notes(True)
-    await _ok(room, "record_guests_see_notes_tool", enabled=False)
-    assert _room(room)["guests_see_notes"] is False
-    _review(room, "off")
-    _ctrl(room).set_guests_see_notes(False)
-    await _refused(room, "record_guests_see_notes_tool", enabled=True)
-    assert _room(room)["guests_see_notes"] is False
 
 
 @pytest.mark.asyncio

@@ -145,7 +145,6 @@ export type RecordSnapshot = {
   target?: SessionTarget;
   /** Ms left of the current room-tone round at snapshot time; count down locally from it. */
   countdown_left_ms?: number;
-  guests_see_notes?: boolean;
   /** The announced "Quiet please" countdown; absent from an older server. */
   pre_roll?: PreRollRound | null;
   /** Absent counts as on. */

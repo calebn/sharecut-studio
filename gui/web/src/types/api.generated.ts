@@ -3049,7 +3049,6 @@ export interface RecordLiveCommentResponse {
   author: string;
   body: string;
   landed?: boolean;
-  visibility?: "everyone" | "hosts" | null;
 }
 
 /** Participant state inside a host record room snapshot. */
@@ -3288,7 +3287,6 @@ export interface RecordSnapshotResponse {
     | RecordStartTargetResponse
     | RecordInsertTargetResponse
     | RecordReplaceTargetResponse;
-  guests_see_notes: boolean;
   pre_roll?: RecordPreRollRoundResponse | null;
   pre_roll_enabled: boolean;
   video_enabled: boolean;
@@ -3333,7 +3331,6 @@ export interface RecordStateResponse {
     | RecordStartTargetResponse
     | RecordInsertTargetResponse
     | RecordReplaceTargetResponse;
-  guests_see_notes: boolean;
   pre_roll?: RecordPreRollRoundResponse | null;
   pre_roll_enabled: boolean;
   video_enabled: boolean;
@@ -4163,7 +4160,6 @@ export interface StagedCommentWire {
   author: string;
   recording_ms: number;
   timeline_offset_s: number;
-  visibility?: "hosts";
 }
 
 export interface StagedRoomToneWire {

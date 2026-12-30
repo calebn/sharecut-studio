@@ -181,22 +181,6 @@ describe("QueueRow", () => {
     expect(screen.getByText("session comment")).toBeInTheDocument();
     expect(screen.queryByText(/\d:\d\d/)).toBeNull();
   });
-
-  it("draws the lock and names host-only rows", () => {
-    const { container } = render(
-      <QueueRow
-        kind="comment"
-        author={{ name: "Rosa" }}
-        snippet="Lift Jon"
-        time="12:06"
-        restricted
-      />,
-    );
-    expect(
-      screen.getByRole("button", { name: /Lift Jon.*Host and producers only/ }),
-    ).toBeInTheDocument();
-    expect(container.querySelector(".sys-queue-restricted")).not.toBeNull();
-  });
 });
 
 describe("QueueRow swipe and a page interrupt", () => {

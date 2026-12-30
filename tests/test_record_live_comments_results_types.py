@@ -2,7 +2,7 @@ import ast
 import typing
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, get_args
 
 from pydantic import TypeAdapter
 
@@ -22,7 +22,6 @@ COLUMNS = [
     "body",
     "created_ns",
     "landed_ns",
-    "visibility",
 ]
 
 
@@ -75,7 +74,6 @@ def test_row_hints_are_pinned():
         "body": str,
         "created_ns": int,
         "landed_ns": int | None,
-        "visibility": Literal["everyone", "hosts"] | None,
     }
 
 
@@ -86,7 +84,7 @@ def test_row_matches_the_table_schema(tmp_path):
     finally:
         store.close()
     assert [row[1] for row in info] == COLUMNS
-    assert [row[1] for row in info if not row[3]] == ["landed_ns", "visibility"]
+    assert [row[1] for row in info if not row[3]] == ["landed_ns"]
 
 
 def test_store_return_hints():

@@ -54,7 +54,6 @@ APPLY = (
     "storage.set-mode",
 )
 WRITING: dict[str, list[str]] = {
-    "record.guests-see-notes": ["--on"],
     **{op: ["--apply"] for op in APPLY},
 }
 FEED = {"feed.set": ["channel.title", "x"], "feed.unset": ["channel.title"]}
@@ -396,7 +395,6 @@ def test_an_agent_shares_and_opens_a_room(project: Path) -> None:
         "storage set-mode {p} local",
         "storage sync {p} --verify-only",
         "storage restore-local {p} --verify-only",
-        "record guests-see-notes --project {p} --off",
         "relay bucket-setup --dry-run",
         "feed set --project {p} item.intro Hi",
         "feed unset --project {p} item.intro",

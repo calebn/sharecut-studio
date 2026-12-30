@@ -57,7 +57,6 @@ RecordCommandType = Literal[
     "PreRoll",
     "SetPreRoll",
     "SetTarget",
-    "SetGuestsSeeNotes",
     "RemoveParticipant",
     "UpdateName",
     "Comment",
@@ -82,7 +81,6 @@ COMMAND_TYPES: frozenset[str] = frozenset(
         "PreRoll",
         "SetPreRoll",
         "SetTarget",
-        "SetGuestsSeeNotes",
         "RemoveParticipant",
         "UpdateName",
         "Comment",
@@ -104,7 +102,6 @@ HOST_ONLY: frozenset[str] = frozenset(
         "RemoveParticipant",
     }
 )
-HOST_OR_PRODUCER_COMMENT: frozenset[str] = frozenset({"SetGuestsSeeNotes"})
 REQUIRES_JOIN_CAP: frozenset[str] = frozenset(
     {"Consent", "SetMuted", "SegmentReport", "StorageBlocked", "VideoReport"}
 )
@@ -189,11 +186,6 @@ class SetTargetPayload(BaseModel):
     target: SessionTarget
 
 
-class SetGuestsSeeNotesPayload(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    enabled: StrictBool
-
-
 MAX_WITHOUT_IDS = 16
 
 
@@ -252,7 +244,6 @@ class CommentPayload(BaseModel):
     recording_ms: int = 0
     pressed_ago_ms: int | None = None
     body: str = Field(min_length=1, max_length=COMMENT_BODY_MAX)
-    visibility: Literal["everyone", "hosts"] | None = None
 
     @field_validator("id")
     @classmethod
@@ -293,7 +284,6 @@ _PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "Start": StartPayload,
     "PreRoll": PreRollPayload,
     "SetPreRoll": SetPreRollPayload,
-    "SetGuestsSeeNotes": SetGuestsSeeNotesPayload,
     "RemoveParticipant": RemoveParticipantPayload,
     "UpdateName": UpdateNamePayload,
     "Comment": CommentPayload,
@@ -383,10 +373,6 @@ def authorize_record_command(
         raise CodedValueError("unknown record command type", code="invalid_record_request")
     if command_type in HOST_ONLY and role != "host":
         raise RecordAuthzError("host only")
-    if command_type in HOST_OR_PRODUCER_COMMENT and not (
-        role == "host" or (role == "producer" and CAP_COMMENT in capabilities)
-    ):
-        raise RecordAuthzError("host or producer comment capability required")
     if (
         role != "host"
         and CAP_RECOVER in capabilities

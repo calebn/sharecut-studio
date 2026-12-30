@@ -13,7 +13,6 @@ from typing import Any
 
 from typing_extensions import TypedDict
 
-from podcast_mcp.edits.session_suggestions import staged_comment_ids
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import normalize_workspace_path
 from podcast_mcp.services.collaboration import (
@@ -406,17 +405,6 @@ def has_active_record_share(keys: set[str]) -> bool:
     return False
 
 
-def _unshared_notes_session(raw: Mapping[str, Any]) -> str | None:
-    if raw.get("guests_see_notes") is not False:
-        return None
-    return str(raw.get("session_id") or "") or None
-
-
-def host_only_live_comment_ids(project: EpisodeProject) -> set[str]:
-    raw = _store_for(project).get_snapshot() or {}
-    return live_comment_store_for(project).hosts_only_ids(_unshared_notes_session(raw))
-
-
 def reset_room_stores(
     project: EpisodeProject,
     *,
@@ -449,14 +437,7 @@ def reset_room_stores(
         fresh.pre_roll_enabled = previous.get("pre_roll_enabled") is not False
         store.reset(fresh.model_dump(), guard=guard)
         _participants_for(project).clear_except(session_id)
-        comments = live_comment_store_for(project)
-        if unshared := _unshared_notes_session(previous):
-            comments.pin_unpinned_to_hosts(unshared)
-        comments.clear_all(
-            {c.id for c in project.comments}.union(
-                *map(staged_comment_ids, project.editorial.session_suggestions)
-            )
-        )
+        live_comment_store_for(project).clear_all()
         clear_connections_for_hub(hub)
 
 

@@ -1334,7 +1334,6 @@ enforced-by:
 - tests/test_agent_share_record_limits.py::test_an_agent_runs_the_recording_session
 - tests/test_agent_share_record_limits.py::test_a_link_an_agent_makes_publishes_the_first_review_version
 - tests/test_agent_share_record_limits.py::test_a_listen_link_an_agent_makes_is_what_follow_links_play_with_no_active_version
-- tests/test_agent_share_record_limits.py::test_an_agent_hides_guest_comments_and_never_shows_them
 - tests/test_agent_share_record_limits.py::test_an_agent_never_cancels_the_hosts_export
 - tests/test_agent_share_record_limits.py::test_an_agent_never_discards_a_take
 - tests/test_agent_share_record_limits.py::test_an_agent_never_repins_a_listen_link
@@ -1444,7 +1443,7 @@ Queue. Approving that item in Studio launches the viewer immediately without rer
 records a revocable expiring scoped approval in `artifacts/session/sync.db`, takes no History step,
 and preserves the actual assistant actor (`agent:<slug>`) in the command journal and Activity
 (never logging tokens or invite URLs). Guests are always refused, and unrelated review gates and
-host-only controls (`SetAgentReview`, `record_guests_see_notes_tool`, `update_listen_link_tool`,
+host-only controls (`SetAgentReview`, `update_listen_link_tool`,
 `record_discard_take_tool`, etc.) stay intact.
 
 Links and live recording are the assistant's to run (owner, 2026-12-24, asked whether to stop it
@@ -1472,14 +1471,13 @@ carries the assistant's limits, whoever holds it
 ([below](#proposed-decision-a-link-an-assistant-made-carries-the-assistants-limits)).
 
 Some limits remain, and are a default the owner can still change. At either setting an agent is
-refused (`actor_not_permitted`) `record_guests_see_notes_tool` with `enabled=true`,
-`cancel_export_tool`, `record_discard_take_tool`, `record_refuse_removed_audio_tool`,
+refused (`actor_not_permitted`) `cancel_export_tool`, `record_discard_take_tool`, `record_refuse_removed_audio_tool`,
 `record_video_delete_tool`,
 `update_listen_link_tool`, `pipeline_set_config_tool` with `reset=true`, export formats that carry
 `extra_args`, and `publish_review_version_tool` unless `set_active=false` and existing links that
 follow the latest version would not play the new one, which takes an active version, or an episode
-with no versions yet. It may turn guest notes off. A marker's `body` is free text, and guests see
-an agent's own wording while **Guests see comments** is on. An episode's first version may be
+with no versions yet. A marker's `body` is free text, and guests see
+an agent's own wording. An episode's first version may be
 published with `set_active=false`; a link made later starts on it. The publish check runs before
 the mix is encoded, so if the host clears the active version during the encode, those links play
 the new version. These limits cover host MCP tools and, from a coding agent's terminal, the CLI
@@ -1643,7 +1641,6 @@ enforced-by:
 - tests/test_assistant_link.py::test_a_limited_action_is_refused_over_http_and_mcp
 - tests/test_assistant_link.py::test_a_marked_links_proposal_waits_at_review_off
 - tests/test_guest_speaker_routes.py::test_review_turned_on_during_a_split_stops_only_an_assistants_link
-- tests/test_record_guests_see_notes.py::test_only_a_persons_producer_link_shows_guests_the_notes
 - tests/test_assistant_link_mark.py::test_the_mark_survives_a_lost_sidecar_row_and_file
 - tests/test_assistant_link_tokens.py::test_no_terminal_command_prints_a_persons_token
 - tests/test_assistant_link_tokens.py::test_no_tool_returns_a_persons_token
@@ -1679,8 +1676,7 @@ Every other guest action that changes something has one row in
 A speaker split checks the setting again before it lands.
 
 Reading is unchanged. A refusal is HTTP 403 or a tool error with `assistant_link_limited`.
-Recording room links are marked too. A seat records, sends its recording and comments as usual,
-but the producer link cannot turn on **Guests see comments**, which the assistant is refused too.
+Recording room links are marked too. A seat records, sends its recording and comments as usual.
 
 An assistant is also not handed a person's link: the share list (`podcast review list-shares`)
 and `create_review_share_tool(listen=True)`, when the Listen link already exists, return the

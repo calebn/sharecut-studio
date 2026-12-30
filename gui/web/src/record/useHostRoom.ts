@@ -13,7 +13,6 @@ import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { errorMessage } from "../utils/apiError";
 import { sourceIdPointToTimeline } from "../utils/timebase";
-import { toastCopy } from "../utils/toastCatalog";
 import { type EndUnsavedRead, unsavedOf } from "./endRoom";
 import { startBlockerItems, TAKE_CONTROL } from "./hostControls";
 import {
@@ -146,13 +145,6 @@ export function useHostRoom(
   const dropped = useRecordHostStore((s) => s.dropped);
   const transportError = useRecordHostStore((s) => s.transportError);
   const setTransportError = useRecordHostStore((s) => s.setTransportError);
-  const [guestsSeeNotesError, setGuestsSeeNotesError] = useState<string | null>(
-    null,
-  );
-  const moreSheetOpenRef = useRef(false);
-  const setMoreSheetOpen = useCallback((open: boolean) => {
-    moreSheetOpenRef.current = open;
-  }, []);
   const transportRequestId = useRef(0);
   const sink = useRecordHostStore((s) => s.keeperSink);
   const sinkError = useRecordHostStore((s) => s.keeperStorageError);
@@ -394,54 +386,12 @@ export function useHostRoom(
       });
   };
 
-  const setGuestsSeeNotes = (enabled: boolean) => {
-    if (transportBusy) {
-      return;
-    }
-    const startedProject = projectPath;
-    const startedSession = snapshot?.session_id;
-    const requestId = ++transportRequestId.current;
-    setTransportBusy(true);
-    setGuestsSeeNotesError(null);
-    void submitHostRecordTransport("SetGuestsSeeNotes", { enabled })
-      .catch((err: unknown) => {
-        if (
-          useDawStore.getState().projectPath !== startedProject ||
-          useRecordHostStore.getState().snapshot?.session_id !== startedSession
-        ) {
-          return;
-        }
-        const message = errorMessage(err);
-        if (moreSheetOpenRef.current) {
-          setGuestsSeeNotesError(message);
-        } else {
-          useDawStore
-            .getState()
-            .announceStatus(toastCopy("record.guestsSeeNotesFailed", message), {
-              tone: "error",
-            });
-        }
-      })
-      .finally(() => {
-        if (transportRequestId.current === requestId) {
-          setTransportBusy(false);
-        }
-      });
-  };
-
-  const guestsSeeNotesValue = snapshot?.guests_see_notes;
-  const currentSessionId = snapshot?.session_id;
-  useEffect(() => {
-    setGuestsSeeNotesError(null);
-  }, [guestsSeeNotesValue, currentSessionId]);
-
   useEffect(
     () => () => {
       transportRequestId.current += 1;
       busyNow.current = false;
       setTransportBusy(false);
       setTransportError(null);
-      setGuestsSeeNotesError(null);
     },
     [projectPath, setTransportError],
   );
@@ -602,9 +552,6 @@ export function useHostRoom(
     forgetRoom,
     doneNotice,
     transportBusy,
-    guestsSeeNotesError,
-    setGuestsSeeNotes,
-    setMoreSheetOpen,
     micOn,
     setMicOn,
     runCommand,

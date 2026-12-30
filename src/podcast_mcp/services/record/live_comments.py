@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-import contextlib
 import re
 import sqlite3
 import threading
 import time
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.services.record.event_filter import is_marker_comment
 from podcast_mcp.services.record.live_comments_results import LiveCommentRow
 from podcast_mcp.services.session_sync import (
     cached_store,
@@ -24,14 +22,11 @@ from podcast_mcp.services.session_sync import (
     sync_db_path,
 )
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
-from podcast_mcp.util.sqlite_tx import add_missing_columns
 from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
 
 RECORD_LIVE_COMMENT_MAX = 500
 LIVE_COMMENT_ID_PREFIX = "live-"
 _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-LiveCommentVisibility = Literal["everyone", "hosts"]
-_VALID_VISIBILITIES: frozenset[str] = frozenset({"everyone", "hosts"})
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS record_live_comments (
@@ -44,7 +39,6 @@ CREATE TABLE IF NOT EXISTS record_live_comments (
   body TEXT NOT NULL,
   created_ns INTEGER NOT NULL,
   landed_ns INTEGER,
-  visibility TEXT,
   PRIMARY KEY (session_id, comment_id)
 );
 """
@@ -63,12 +57,6 @@ def _room_comment_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     landed = [i for i, row in enumerate(rows) if row["landed_ns"] is not None]
     dropped = set(landed[: max(0, len(landed) - _ROOM_LANDED_COMMENTS_MAX)])
     return [row for i, row in enumerate(rows) if i not in dropped]
-
-
-def as_hosts_only_if_unpinned(row: LiveCommentRow) -> LiveCommentRow:
-    if row.get("visibility") is not None or is_marker_comment(row):
-        return row
-    return {**row, "visibility": "hosts"}
 
 
 class RecordLiveCommentError(ValueError):
@@ -111,7 +99,6 @@ def upsert_live_comment(
     pressed_wall_ms: int,
     author: str,
     body: str,
-    visibility: LiveCommentVisibility | None = None,
 ) -> str:
     """Insert or update one live comment row; returns its id.
 
@@ -127,10 +114,6 @@ def upsert_live_comment(
     who = (author or "").strip()
     if not who:
         raise RecordLiveCommentError("author is required")
-    if visibility is not None and (
-        not isinstance(visibility, str) or visibility not in _VALID_VISIBILITIES
-    ):
-        raise RecordLiveCommentError("invalid comment visibility")
     now_ns = time.time_ns()
     existing = conn.execute(
         """
@@ -155,8 +138,8 @@ def upsert_live_comment(
             """
             INSERT INTO record_live_comments (
               session_id, comment_id, take_index, recording_ms,
-              pressed_wall_ms, author, body, created_ns, landed_ns, visibility
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+              pressed_wall_ms, author, body, created_ns, landed_ns
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
             """,
             (
                 session_id,
@@ -167,7 +150,6 @@ def upsert_live_comment(
                 who,
                 text,
                 now_ns,
-                visibility,
             ),
         )
     elif existing["landed_ns"] is None:
@@ -177,7 +159,7 @@ def upsert_live_comment(
             """
             UPDATE record_live_comments
             SET take_index = ?, recording_ms = ?, pressed_wall_ms = ?,
-                body = ?, visibility = ?
+                body = ?
             WHERE session_id = ? AND comment_id = ? AND landed_ns IS NULL
             """,
             (
@@ -185,7 +167,6 @@ def upsert_live_comment(
                 recording_ms,
                 pressed_wall_ms,
                 text,
-                visibility,
                 session_id,
                 cid,
             ),
@@ -204,53 +185,15 @@ class RecordLiveCommentStore:
             self._connection_finalizer = sqlite_connection_finalizer(
                 self, self._conn, lock=self._lock
             )
-            try:
-                with self._lock:
-                    add_missing_columns(self._conn, "record_live_comments", {"visibility": "TEXT"})
-            except BaseException:
-                with contextlib.suppress(BaseException):
-                    self.close()
-                raise
         register_workspace_store(self, self._workspace_ref)
 
     def close(self) -> None:
         with self._lock:
             close_sqlite_connection(self._conn, self._connection_finalizer)
 
-    def clear_all(self, project_comment_ids: Collection[str]) -> None:
+    def clear_all(self) -> None:
         with store_access(self._workspace_ref, self._lock):
-            self._conn.execute("DELETE FROM record_live_comments WHERE visibility IS NOT 'hosts'")
-            unlanded = self._conn.execute(
-                "SELECT comment_id FROM record_live_comments WHERE landed_ns IS NULL"
-            ).fetchall()
-            self._conn.executemany(
-                "DELETE FROM record_live_comments WHERE comment_id = ? AND landed_ns IS NULL",
-                [
-                    (row["comment_id"],)
-                    for row in unlanded
-                    if row["comment_id"] not in project_comment_ids
-                ],
-            )
-
-    def pin_unpinned_to_hosts(self, session_id: str) -> None:
-        with store_access(self._workspace_ref, self._lock):
-            self._conn.executemany(
-                """
-                UPDATE record_live_comments SET visibility = 'hosts'
-                WHERE session_id = ? AND comment_id = ?
-                """,
-                [(session_id, cid) for cid in self._unpinned_note_ids(session_id)],
-            )
-
-    def _unpinned_note_ids(self, session_id: str) -> list[str]:
-        rows = self._conn.execute(
-            """
-            SELECT comment_id, body FROM record_live_comments
-            WHERE session_id = ? AND visibility IS NULL
-            """,
-            (session_id,),
-        ).fetchall()
-        return [str(row["comment_id"]) for row in rows if not is_marker_comment(dict(row))]
+            self._conn.execute("DELETE FROM record_live_comments")
 
     def upsert(
         self,
@@ -262,7 +205,6 @@ class RecordLiveCommentStore:
         pressed_wall_ms: int,
         author: str,
         body: str,
-        visibility: LiveCommentVisibility | None = None,
     ) -> Mapping[str, Any]:
         with store_access(self._workspace_ref, self._lock):
             cid = upsert_live_comment(
@@ -274,7 +216,6 @@ class RecordLiveCommentStore:
                 pressed_wall_ms=pressed_wall_ms,
                 author=author,
                 body=body,
-                visibility=visibility,
             )
         return self.get(session_id, cid) or {}
 
@@ -283,7 +224,7 @@ class RecordLiveCommentStore:
             row = self._conn.execute(
                 """
                 SELECT session_id, comment_id, take_index, recording_ms,
-                       pressed_wall_ms, author, body, created_ns, landed_ns, visibility
+                       pressed_wall_ms, author, body, created_ns, landed_ns
                 FROM record_live_comments
                 WHERE session_id = ? AND comment_id = ?
                 """,
@@ -297,7 +238,7 @@ class RecordLiveCommentStore:
             rows = self._conn.execute(
                 """
                 SELECT session_id, comment_id, take_index, recording_ms,
-                       pressed_wall_ms, author, body, created_ns, landed_ns, visibility
+                       pressed_wall_ms, author, body, created_ns, landed_ns
                 FROM record_live_comments
                 WHERE session_id = ?
                 ORDER BY take_index, recording_ms, created_ns
@@ -306,27 +247,19 @@ class RecordLiveCommentStore:
             ).fetchall()
         return _room_comment_rows([dict(row) for row in rows])
 
-    def list_unlanded(self, session_id: str) -> list[LiveCommentRow]:
+    def list_unlanded(self, session_id: str) -> list[dict[str, Any]]:
         with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(
                 """
                 SELECT session_id, comment_id, take_index, recording_ms,
-                       pressed_wall_ms, author, body, created_ns, landed_ns, visibility
+                       pressed_wall_ms, author, body, created_ns, landed_ns
                 FROM record_live_comments
                 WHERE session_id = ? AND landed_ns IS NULL
                 ORDER BY recording_ms, created_ns
                 """,
                 (session_id,),
             ).fetchall()
-        return [cast(LiveCommentRow, dict(row)) for row in rows]
-
-    def hosts_only_ids(self, unshared_session_id: str | None) -> set[str]:
-        with store_access(self._workspace_ref, self._lock):
-            rows = self._conn.execute(
-                "SELECT comment_id FROM record_live_comments WHERE visibility = 'hosts'"
-            ).fetchall()
-            unpinned = self._unpinned_note_ids(unshared_session_id) if unshared_session_id else []
-        return {str(row["comment_id"]) for row in rows} | set(unpinned)
+        return [dict(row) for row in rows]
 
     def ids_for_take(self, session_id: str, take_index: int) -> list[str]:
         with store_access(self._workspace_ref, self._lock):

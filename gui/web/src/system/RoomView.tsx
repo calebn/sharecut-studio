@@ -91,7 +91,7 @@ export type RoomViewProps = {
   /** Owned by the caller so a remount keeps what the host has seen. Phone only; absent counts nothing. */
   unreadStore?: UnreadStore;
   notes: NoteItem[];
-  /** The viewer's own participant id, so a guest keeps their own comments. */
+  /** The viewer's own participant id, so their own comments are not counted unread. */
   selfId: string;
   /** `false` keeps the draft: the comment could not be sent (say, the take just ended). */
   onSendNote: (note: NoteDraft) => boolean | void;
@@ -133,16 +133,6 @@ export type RoomViewProps = {
   takes?: ReactNode;
   /** Why comments cannot be posted now (no take is open); the composer is disabled with this reason. */
   notesDisabledReason?: string;
-  /**
-   * Whether the Everyone toggle shows. Defaults on for the host and producers.
-   */
-  noteVisibility?: boolean;
-  /** Room-wide setting: whether guests see other people's live comments. */
-  guestsSeeNotes?: boolean;
-  /** When set, shows the "Guests see comments" room setting control in the Comments rail. */
-  onGuestsSeeNotesChange?: (enabled: boolean) => void;
-  guestsSeeNotesBusy?: boolean;
-  guestsSeeNotesError?: string | null;
   /** The Session target chip, shown in the header beside the status pill. */
   target?: ReactNode;
   /** A bare page: the room fills 100dvh and clears the top safe area. */
@@ -254,11 +244,6 @@ export function RoomView({
   startPrompt,
   takes,
   notesDisabledReason,
-  noteVisibility,
-  guestsSeeNotes,
-  onGuestsSeeNotesChange,
-  guestsSeeNotesBusy,
-  guestsSeeNotesError,
   target,
   page = false,
   statusKnown = true,
@@ -325,14 +310,6 @@ export function RoomView({
       phase.kind === "reconnecting");
   const notesOpen = notesChoice ?? (collapsed ? false : defaultNotesOpen);
   const [draft, setDraft] = useState("");
-  const defaultEveryone = guestsSeeNotes === true;
-  const [everyone, setEveryone] = useState(defaultEveryone);
-  const [syncedGuestsSeeNotes, setSyncedGuestsSeeNotes] =
-    useState(defaultEveryone);
-  if (syncedGuestsSeeNotes !== defaultEveryone) {
-    setSyncedGuestsSeeNotes(defaultEveryone);
-    setEveryone(defaultEveryone);
-  }
   const [detent, setDetent] = useState<DrawerDetent>("half");
   // The chip pins the live clock; clearing it makes the next comment a session comment.
   const [timeCleared, setTimeCleared] = useState<string | null>(null);
@@ -347,7 +324,6 @@ export function RoomView({
     recordedCap,
     canRecord: onStartTake !== undefined && onStopTake !== undefined,
     notes,
-    selfId,
     device,
   });
   useFrameAlertList(alertsInFrame ? roomAlertItems(model.alerts) : []);
@@ -411,24 +387,14 @@ export function RoomView({
   });
 
   const closeSheet = useCallback(() => setNotesChoice(false), []);
-  const showEveryone =
-    noteVisibility ?? (seat === "host" || seat === "producer");
   const rail = (
     <NotesRail
       items={notes}
-      viewer={seat}
-      selfId={selfId}
       draft={draft}
       onDraftChange={setDraft}
       draftTime={draftTime}
       onClearTime={() => setTimeCleared(phaseKey(phase))}
-      everyone={everyone}
-      onEveryoneChange={showEveryone ? setEveryone : undefined}
       disabledReason={notesDisabledReason}
-      guestsSeeNotes={guestsSeeNotes}
-      onGuestsSeeNotesChange={onGuestsSeeNotesChange}
-      guestsSeeNotesBusy={guestsSeeNotesBusy}
-      guestsSeeNotesError={guestsSeeNotesError}
       onSend={(note) => {
         if (onSendNote(note) === false) return;
         setDraft("");

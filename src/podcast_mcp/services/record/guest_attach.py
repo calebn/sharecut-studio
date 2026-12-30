@@ -9,7 +9,6 @@ from starlette.concurrency import run_in_threadpool
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import QuiesceOutcome, QuiesceRefused, WorkspaceQuiescingError
 from podcast_mcp.services.record import (
-    RecordAuthzError,
     RecordRole,
     RecordSessionService,
     filter_record_event_for_guest,
@@ -21,15 +20,6 @@ from podcast_mcp.services.session_sync import guest_display_name
 
 ThreadRunner = Callable[..., Awaitable[Any]]
 LookRefusal = Literal["room_ended", "invite_closed", "too_many"]
-
-
-def _shows_guests_the_notes(message: Mapping[str, Any]) -> bool:
-    payload = message.get("payload")
-    return (
-        message.get("command_type") == "SetGuestsSeeNotes"
-        and isinstance(payload, dict)
-        and payload.get("enabled") is True
-    )
 
 
 class GuestRecordAttachment:
@@ -44,7 +34,6 @@ class GuestRecordAttachment:
         connection_id: str,
         name: str | None,
         capabilities: list[str],
-        assistant_made: bool,
         watching: bool,
     ) -> None:
         self._project = project
@@ -55,7 +44,6 @@ class GuestRecordAttachment:
         self._connection_id = connection_id
         self._name = name
         self._capabilities = capabilities
-        self._assistant_made = assistant_made
         self._participant_id: str | None = None
         self._counted = False
         self._counted_at = 0
@@ -201,8 +189,6 @@ class GuestRecordAttachment:
     async def command(
         self, run: ThreadRunner, message: dict[str, Any], seq: int
     ) -> Mapping[str, Any]:
-        if self._assistant_made and _shows_guests_the_notes(message):
-            raise RecordAuthzError("the host turns this on in a room an assistant made")
         echo, _seq = await run(
             route_record_ws_message,
             self.record,

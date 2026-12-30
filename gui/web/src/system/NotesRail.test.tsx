@@ -1,18 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import preview from "../../.storybook/preview";
-import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { getByTip } from "../test/tipQueries";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { NotesRail, type NotesRailProps } from "./NotesRail";
-import * as railStories from "./NotesRail.stories";
 import type { NoteItem } from "./notesRailModel";
 
 const ITEMS: NoteItem[] = [
@@ -28,7 +24,6 @@ const ITEMS: NoteItem[] = [
     author: { id: "p_maya", name: "Maya Chen" },
     text: "Keep the laugh",
     time: "12:04",
-    visibility: "everyone",
   },
   {
     id: "n2",
@@ -36,7 +31,6 @@ const ITEMS: NoteItem[] = [
     author: { id: "p_rosa", name: "Rosa Diaz" },
     text: "Jon's level is low",
     time: "12:06",
-    visibility: "hosts",
   },
   {
     id: "n3",
@@ -44,21 +38,16 @@ const ITEMS: NoteItem[] = [
     author: { id: "p_maya", name: "Maya Chen" },
     text: "Cold open first",
     time: null,
-    visibility: "everyone",
   },
 ];
 
 function setup(over: Partial<NotesRailProps> = {}) {
   const props: NotesRailProps = {
     items: ITEMS,
-    viewer: "host",
-    selfId: "p_maya",
     draft: "",
     onDraftChange: vi.fn(),
     draftTime: "12:08",
     onClearTime: vi.fn(),
-    everyone: false,
-    onEveryoneChange: vi.fn(),
     onSend: vi.fn(),
     ...over,
   };
@@ -96,15 +85,6 @@ describe("NotesRail", () => {
     ).toBeInTheDocument();
   });
 
-  it("marks a hosts-only note as restricted in its row name", () => {
-    setup();
-    expect(
-      screen.getByRole("button", {
-        name: /Jon's level is low.*Host and producers only/,
-      }),
-    ).toBeInTheDocument();
-  });
-
   it("gives the full note text as the row button's title, not an inner span", () => {
     setup();
     const row = screen.getByRole("button", { name: /Keep the laugh/ });
@@ -121,18 +101,12 @@ describe("NotesRail", () => {
     for (const m of markers) expect(m).not.toHaveAttribute("data-tip");
   });
 
-  it("shows the empty line when a guest sees nothing", () => {
-    setup({ items: [], viewer: "guest" });
+  it("shows the empty line when there are no comments", () => {
+    setup({ items: [] });
     expect(
       screen.getByText("No comments yet. Comments pin to the recording time."),
     ).toBeVisible();
     expect(screen.queryByRole("list")).toBeNull();
-  });
-
-  it("hides a hosts-only note from a guest who did not write it", () => {
-    setup({ viewer: "guest", selfId: "p_sam" });
-    expect(screen.queryByText("Jon's level is low")).toBeNull();
-    expect(screen.getByText("Keep the laugh")).toBeVisible();
   });
 
   it("shows the paused line under the list and keeps the composer", () => {
@@ -143,16 +117,15 @@ describe("NotesRail", () => {
     expect(field()).toBeEnabled();
   });
 
-  it("sends the trimmed text, the pinned time and the everyone choice on Enter", async () => {
+  it("sends the trimmed text, and the pinned time on Enter", async () => {
     const user = userEvent.setup();
     const onSend = vi.fn();
-    setup({ draft: "  Is this dead air?  ", everyone: true, onSend });
+    setup({ draft: "  Is this dead air?  ", onSend });
     field().focus();
     await user.keyboard("{Enter}");
     expect(onSend).toHaveBeenCalledWith({
       text: "Is this dead air?",
       time: "12:08",
-      everyone: true,
     });
   });
 
@@ -199,7 +172,6 @@ describe("NotesRail", () => {
     expect(onSend).toHaveBeenCalledWith({
       text: "Keep it",
       time: null,
-      everyone: false,
     });
   });
 
@@ -234,19 +206,6 @@ describe("NotesRail", () => {
   it("shows no time chip when the draft is a session-level note", () => {
     setup({ draftTime: null });
     expect(screen.queryByRole("button", { name: /clear time/ })).toBeNull();
-  });
-
-  it("shows the Everyone toggle only when the caller can widen a note", async () => {
-    const user = userEvent.setup();
-    const onEveryoneChange = vi.fn();
-    const { unmount } = setup({ onEveryoneChange, everyone: false });
-    const toggle = screen.getByRole("button", { name: "Everyone" });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await user.click(toggle);
-    expect(onEveryoneChange).toHaveBeenCalledWith(true);
-    unmount();
-    setup({ onEveryoneChange: undefined });
-    expect(screen.queryByRole("button", { name: "Everyone" })).toBeNull();
   });
 
   it("disables the composer and names the reason when comments cannot be posted", async () => {
@@ -287,64 +246,6 @@ describe("NotesRail", () => {
   it("keeps the composer label and placeholder on one field", () => {
     setup();
     expect(field()).toHaveAttribute("placeholder", "Add a comment");
-  });
-
-  describe("Guests see comments setting", () => {
-    it("is hidden unless onGuestsSeeNotesChange is provided", () => {
-      setup();
-      expect(
-        screen.queryByRole("button", { name: "Guests see comments" }),
-      ).toBeNull();
-    });
-
-    it("renders toggle, toggles value, respects busy state, shows inline status error, and passes axe", async () => {
-      const user = userEvent.setup();
-      const onGuestsSeeNotesChange = vi.fn();
-      const { container, rerender, props } = setup({
-        guestsSeeNotes: false,
-        onGuestsSeeNotesChange,
-      });
-      const toggle = () =>
-        screen.getByRole("button", { name: "Guests see comments" });
-      expect(toggle()).toHaveAttribute("aria-pressed", "false");
-      expect(toggle()).toHaveAccessibleDescription(
-        "Off: guests see their own comments and everyone’s markers.",
-      );
-      await expectNoA11yViolations(container);
-
-      await user.click(toggle());
-      expect(onGuestsSeeNotesChange).toHaveBeenCalledWith(true);
-
-      rerender(
-        <NotesRail
-          {...props}
-          guestsSeeNotes={true}
-          onGuestsSeeNotesChange={onGuestsSeeNotesChange}
-          guestsSeeNotesBusy={true}
-        />,
-      );
-      expect(toggle()).toHaveAttribute("aria-pressed", "true");
-      expect(toggle()).toHaveAttribute("aria-disabled", "true");
-      expect(toggle()).toHaveAccessibleDescription(
-        "Wait for the current action to finish.",
-      );
-      await user.click(toggle());
-      expect(onGuestsSeeNotesChange).toHaveBeenCalledTimes(1);
-
-      rerender(
-        <NotesRail
-          {...props}
-          guestsSeeNotes={false}
-          onGuestsSeeNotesChange={onGuestsSeeNotesChange}
-          guestsSeeNotesBusy={false}
-          guestsSeeNotesError="The host's room doesn't allow that action."
-        />,
-      );
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "The host's room doesn't allow that action.",
-      );
-      await expectNoA11yViolations(container);
-    });
   });
 
   describe("growing field", () => {
@@ -423,19 +324,6 @@ describe("NotesRail", () => {
     expect(rule("sys-notes-input")).toMatch(/overflow-y:\s*auto/);
     expect(rule("sys-notes-field")).toMatch(/align-items:\s*flex-end/);
   });
-
-  it("keeps the send rule in the notes stylesheet and the lock rule in the review one", () => {
-    const record = readFileSync(
-      join(SRC_ROOT, "styles/partials/system-notes.css"),
-      "utf8",
-    );
-    const review = readFileSync(
-      join(SRC_ROOT, "styles/partials/system-review.css"),
-      "utf8",
-    );
-    expect(record).toMatch(/\.sys-notes-send\b/);
-    expect(review).toMatch(/\.sys-queue-restricted\s*\{/);
-  });
 });
 
 describe("NotesRail takes", () => {
@@ -445,7 +333,6 @@ describe("NotesRail takes", () => {
     author: { name: "Maya Chen" },
     text: "Keep the laugh",
     time: "0:00",
-    visibility: "everyone",
   };
 
   it("shows a divider per take and names each row's take to a screen reader", () => {
@@ -477,36 +364,5 @@ describe("NotesRail takes", () => {
   it("guard: shows no divider when no row names a take", () => {
     const { container } = setup();
     expect(container.querySelector(".sys-notes-take")).toBeNull();
-  });
-});
-
-setProjectAnnotations(preview);
-
-const mounted: HTMLElement[] = [];
-afterEach(() => {
-  for (const el of mounted.splice(0)) el.remove();
-});
-
-async function show(story: {
-  run: (options: { canvasElement: HTMLElement }) => Promise<void>;
-}) {
-  const canvasElement = document.body.appendChild(
-    document.createElement("div"),
-  );
-  mounted.push(canvasElement);
-  await story.run({ canvasElement });
-  return { canvasElement, canvas: within(canvasElement) };
-}
-
-const { GuestViewerSettingOff } = composeStories(railStories);
-
-describe("NotesRail stories", () => {
-  it("keeps a guest's own hosts-only note and hides another's", async () => {
-    const { canvas } = await show(GuestViewerSettingOff);
-    expect(
-      canvas.getByRole("button", { name: /Jon's mic drops out here/ }),
-    ).toBeVisible();
-    expect(canvas.getByRole("button", { name: /Marker/ })).toBeVisible();
-    expect(canvas.queryByText(/Jon's level is low/)).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Any
 
 from typing_extensions import TypedDict
 
@@ -14,7 +14,6 @@ class RecordSnapshotComment(TypedDict):
     author: str
     body: str
     landed: bool
-    visibility: Literal["everyone", "hosts"] | None
 
 
 class RecordSnapshotWire(TypedDict):
@@ -31,7 +30,6 @@ class RecordSnapshotWire(TypedDict):
     host_offline_gap_ms: int | None
     room_tone: dict[str, Any] | None
     target: dict[str, Any]
-    guests_see_notes: bool
     pre_roll: dict[str, Any] | None
     pre_roll_enabled: bool
     video_enabled: bool

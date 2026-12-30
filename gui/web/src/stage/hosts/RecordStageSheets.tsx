@@ -67,7 +67,6 @@ export function RecordStageSheets({
     <>
       <RecordMoreSheet
         open={moreOpen}
-        onOpenChange={room.setMoreSheetOpen}
         onClose={() => setMoreOpen(false)}
         busy={room.transportBusy}
         upload={room.upload}
@@ -80,9 +79,6 @@ export function RecordStageSheets({
           setMoreOpen(false);
           runPointerCommand("share.manage", { at: "record" });
         }}
-        guestsSeeNotes={snapshot.guests_see_notes === true}
-        onGuestsSeeNotesChange={room.setGuestsSeeNotes}
-        guestsSeeNotesError={room.guestsSeeNotesError}
         preRollEnabled={snapshot.pre_roll_enabled !== false}
         onPreRollChange={(enabled) =>
           room.runCommand("record.setPreRoll", { enabled })

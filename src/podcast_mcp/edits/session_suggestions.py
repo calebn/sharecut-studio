@@ -318,7 +318,6 @@ def _land_staged_comment(
         timeline_start=at_sec + comment.timeline_offset_s + comment.recording_ms / 1000.0,
         context=CommentContext(comment_id=comment.id),
     )
-    placed.visibility = comment.visibility or placed.visibility
     return {"id": placed.id, "timeline_start": placed.timeline_start}
 
 

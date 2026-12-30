@@ -10,7 +10,6 @@ const note = (id: string, over: Partial<TextNoteItem> = {}): TextNoteItem => ({
   author: { id: "p_ava", name: "Ava" },
   text: `text ${id}`,
   time: "0:01",
-  visibility: "everyone",
   ...over,
 });
 const marker = (

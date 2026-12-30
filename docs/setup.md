@@ -776,7 +776,7 @@ rules its MCP tools follow:
 - A refused command still runs with arguments that write nothing that waits: a `--dry-run` of
   `kit apply`; `storage collect`,
   `release-local`, `clear-other-previews` or `set-mode` without `--apply`; `storage sync` or `restore-local` with
-  `--verify-only`; `record guests-see-notes --off`; `feed set` or `unset` of a key outside
+  `--verify-only`; `feed set` or `unset` of a key outside
   `channel.`; and `review publish-version --no-activate` when no link would move.
 
 `storage byo add` and `byo remove`, `relay bucket-setup` (except `--dry-run`), `kit remove` and
@@ -791,7 +791,7 @@ At either setting an assistant still asks before anything Undo cannot reverse
 - These are refused: `feed write`, `review set-active` and `review approval clear` (their MCP
   tools ask the host instead); replacing a file (and export formats with `extra_args`); `review
   update-listen-link`, and `publish-version` when a link would play it; `record discard-take`,
-  `refuse-removed-audio`, `video-delete` and `guests-see-notes` on; `storage collect`, `release-local` and
+  `refuse-removed-audio` and `video-delete`; `storage collect`, `release-local` and
   `set-mode` with `--apply`; `feed set` or `unset` of a `channel.` key; `feed copy accept` and
   `reject`; `review backup-registry`; `fixture seed-transcript`; `episode mark-streams-current`; and the
   commands above that belong to no episode.

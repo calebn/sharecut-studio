@@ -162,7 +162,7 @@ For end-to-end encrypted live media (every media server room, and browser-to-bro
 
 **What is left of a guest's video.** A guest's page also tells the room how much camera video of a take is still to send (`VideoReport`, bytes, or unknown while recording or not yet read). A page that can't see device storage speaks only of takes it recorded itself, so a guest who reloads such a page with video unsent has lost it and the room goes on saying it is left. A page from before this command says nothing.
 
-Caps: `join` (be recorded), `monitor` (hear the room), `comment` (live comments, same create path as review comments with kind-scoped visibility, [Live comments](#live-comments)), and opt-in `video`. Later: `control`, `talk` (producer push-to-talk). Guest = `join monitor comment`; producer = `monitor comment` (and may set **Guests see comments**, except turning it on through a link an assistant made); host = all. Capture and upload authorize from the token's caps, never from client flags. Producers advertise `build.upload: false`.
+Caps: `join` (be recorded), `monitor` (hear the room), `comment` (live comments, same create path as review comments [Live comments](#live-comments)), and opt-in `video`. Later: `control`, `talk` (producer push-to-talk). Guest = `join monitor comment`; producer = `monitor comment`; host = all. Capture and upload authorize from the token's caps, never from client flags. Producers advertise `build.upload: false`.
 
 **End room** lives in the Record stage header. It stops a running take after the host confirms, waits until every recording owed for the take has landed and no live comment is pending, then revokes the links with the same restorable revoke as Invite ([share-tokens.md § Restorable revoke](share-tokens.md#restorable-revoke)): the links die at once, the end-of-session work waits 10 s, and Undo brings the same links back unless another room went live (409 `record_room_conflict`). If the room can't be read the room stays open. The Invite sheet ends only an earlier room, without checking guests or unsaved takes. The server does not enforce this gate, so CLI and MCP revoke are unchanged.
 
@@ -185,7 +185,7 @@ Each open keeper segment writes a small metadata record before capture with its 
 | Consents | Yes | Yes | No (not recorded) |
 | Start / stop / pause | Yes | No | No (`control` later) |
 | Adds live comments | Yes | Yes | Yes |
-| Sees live comments (in the recording room) | All | Own, markers, and `visibility="everyone"`; unpinned (`visibility=None`) comments only when `guests_see_notes` is on | All |
+| Sees live comments (in the recording room) | All | All | All |
 | Sees saving status ("Saving to project…", "Saved to project") | All participants, per segment | Own, per segment | None (no full-quality recording) |
 | Counts toward | Recorded cap (4, or 10 through a media server) | Recorded cap | Producer cap (2) |
 
@@ -730,15 +730,13 @@ The host's first Record of a room runs a 3 second "Quiet please" countdown that 
 - Only the tab that sent `PreRoll` times it; a reloaded or second tab never starts a take on its own. A refusal at zero reads "Ava needs to join again, so the take didn't start.", or "The countdown ended before the take could start. Press Record again." If the host tab closes mid-count no take starts.
 - One announcement speaks for every role: "Quiet please. Recording starts in 3 seconds." The numerals are `aria-hidden`; reduced motion swaps the numeral with no scale. The pill reads `Quiet please · 3`, `· 2`, `· 1`, then `Quiet please`; it never shows 0 or "Go".
 
-**CLI and MCP.** The host MCP lets an assistant make and end rooms and start, resume and record room tone on its own (owner, 2026-12-24); at either agent review setting it refuses `record_guests_see_notes_tool` with `enabled=true` and `record_discard_take_tool` ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)). `podcast record start` and `record_start_tool` start immediately by default; `--quiet-please` (`quiet_please=true`) runs the countdown when it applies, or joins one already open. `--without ID` (repeatable, `without=[...]`) starts without a guest who has not accepted; the refusal names each pending guest with an id, and the tool description tells the agent to ask the host first. `record_state_tool` shows `pre_roll_enabled`.
+**CLI and MCP.** The host MCP lets an assistant make and end rooms and start, resume and record room tone on its own (owner, 2026-12-24); at either agent review setting it refuses `record_discard_take_tool` ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)). `podcast record start` and `record_start_tool` start immediately by default; `--quiet-please` (`quiet_please=true`) runs the countdown when it applies, or joins one already open. `--without ID` (repeatable, `without=[...]`) starts without a guest who has not accepted; the refusal names each pending guest with an id, and the tool description tells the agent to ask the host first. `record_state_tool` shows `pre_roll_enabled`.
 
 ## Session target
 
 In Edit and Record, replacement ranges are bounded by the project's timeline duration; a range may extend beyond the last clip if it still ends within it.
 
 Every room has a `target`: where its session lands. `end` (default) appends; `start` puts the session at the front ([below](#sessions-that-start-the-episode)); `insert {at_sec}` and `replace {from_sec, to_sec, track_ids}` stage it as a suggestion ([Staged sessions](#staged-sessions-insert-and-replace)). Set it at mint (`POST /api/shares/record` `target`, `podcast review share --kind record --target`, `create_record_room_tool`); every mint states it (default `end`) and never inherits the previous room's. Change it with `SetTarget` (`podcast record target`, `record_target_tool`, command `record.setTarget`). Over WebSocket and HTTP the only accepted strings are `end` and `start`; CLI and MCP also parse a JSON object. A `replace` target must name tracks the episode has and end inside the timeline; an `insert` past the end lands at the end. The target is locked once any take exists, even if discarded. Guest sockets never receive it.
-
-**Guests see comments.** `SetGuestsSeeNotes` (host or a joined producer with `comment`; off by default, reset for each new room) lets guests see other people's unpinned typed comments. It is on the host's **More** sheet and the producer's Comments rail, `podcast record guests-see-notes --on/--off` and `record_guests_see_notes_tool` (turning it on is refused to an assistant). Each comment also has an **Everyone** toggle in the composer for the host and producers; in the recording room, comments marked "hosts" are not shown to guests. Markers and guest comments are always unpinned. A guest sees markers, their own comments, "everyone" comments and, while the setting is on, unpinned ones; the filter applies to every guest-facing room event.
 
 The session origin is, for `end`, the end of the last clip the session did not land itself plus the 2 s gap (0 s in an empty project); `start` 0; `insert` `at_sec`; `replace` `from_sec`. `end` takes follow each other with the 2 s gap, `insert` takes concatenate with no gap, and `replace` takes are alternatives that all start at `from_sec`.
 
@@ -851,9 +849,9 @@ field. Typed comments use the same path with a real `body`.
 }
 ```
 
-`recording_ms` is the **host** recording clock. Clients may estimate it; the **host rewrites** it on ingest from the room's now minus `pressed_ago_ms` (worked out on the page's own clock at each send, so a wrong clock doesn't matter) + `pauses[]` / `session_start`. **The host enforces visibility in the room**: host and producers receive all live comments; a guest receives their own, every marker, those marked **Everyone**, and unmarked ones only while **Guests see comments** is on. Hosts using CLI or MCP drop a marker with `podcast record marker [--body]` or `record_marker_tool`.
+`recording_ms` is the **host** recording clock. Clients may estimate it; the **host rewrites** it on ingest from the room's now minus `pressed_ago_ms` (worked out on the page's own clock at each send, so a wrong clock doesn't matter) + `pauses[]` / `session_start`. Everyone in the room receives every live comment. Hosts using CLI or MCP drop a marker with `podcast record marker [--body]` or `record_marker_tool`.
 
-Comments are stored in `sync.db` until landing, keyed by a client idempotency `id`, and stay in the room's list after landing under the same visibility rule (discarding the take removes them). A session holds at most 500 unlanded; the list keeps every unlanded one and the latest 500 landed, sorted take by take with a `Take 2` divider once there is more than one. At landing (for a staged `insert` or `replace` session, at **Accept**; a replace keeps only the placed take's) each becomes a normal, undoable `review.comments[]` entry at
+Comments are stored in `sync.db` until landing, keyed by a client idempotency `id`, and stay in the room's list after landing (discarding the take removes them). A session holds at most 500 unlanded; the list keeps every unlanded one and the latest 500 landed, sorted take by take with a `Take 2` divider once there is more than one. At landing (for a staged `insert` or `replace` session, at **Accept**; a replace keeps only the placed take's) each becomes a normal, undoable `review.comments[]` entry at
 
 ```text
 timeline_s = take_offset_s + recording_ms / 1000
@@ -869,6 +867,23 @@ sequenceDiagram
   H->>H: upsert; recording_ms from now minus the age + pauses[]
   H->>H: landing: add_comment under ProjectWorkspace.mutate() at take_offset + recording_ms
 ```
+
+### Decision: Everyone with access sees every comment
+
+<!-- decision
+id: D-comments-visible-to-all
+status: accepted
+date: 2026-12-30
+decided-by: calebn
+evidence:
+- owner, 2026-12-30: "I'd rather just allow anyone with access the ability to see anything"
+- owner, 2026-12-30: "we don't have users and nobody has any host only comments"
+enforced-by:
+- tests/test_record_live_comments.py::test_everyone_with_access_sees_a_host_note
+-->
+
+Anyone who can open the room or a share link sees every comment. No comment is private. This replaces
+the #2419 default.
 
 ## Join sheet, consent, room
 

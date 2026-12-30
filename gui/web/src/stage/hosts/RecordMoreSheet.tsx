@@ -1,4 +1,4 @@
-import { type ComponentProps, useEffect, useId } from "react";
+import { type ComponentProps, useId } from "react";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { UploadStatus } from "../../record";
 import { useDawStore } from "../../state/dawStore";
@@ -8,7 +8,6 @@ import { BUSY_REASON } from "../../ui/disabledReason";
 
 export type RecordMoreSheetProps = {
   open: boolean;
-  onOpenChange?: (open: boolean) => void;
   onClose: () => void;
   busy: boolean;
   upload: ComponentProps<typeof UploadStatus>["progress"];
@@ -18,9 +17,6 @@ export type RecordMoreSheetProps = {
   onResumeUpload: () => void;
   removedInvite: boolean;
   onInvite: () => void;
-  guestsSeeNotes: boolean;
-  onGuestsSeeNotesChange: (enabled: boolean) => void;
-  guestsSeeNotesError?: string | null;
   /** "Quiet please countdown": the 3 second count before the first take. */
   preRollEnabled: boolean;
   onPreRollChange: (enabled: boolean) => void;
@@ -39,7 +35,6 @@ export type RecordMoreSheetProps = {
 
 export function RecordMoreSheet({
   open,
-  onOpenChange,
   onClose,
   busy,
   upload,
@@ -48,9 +43,6 @@ export function RecordMoreSheet({
   onResumeUpload,
   removedInvite,
   onInvite,
-  guestsSeeNotes,
-  onGuestsSeeNotesChange,
-  guestsSeeNotesError,
   preRollEnabled,
   onPreRollChange,
   preRollReason,
@@ -62,11 +54,6 @@ export function RecordMoreSheet({
   micReason,
   kept,
 }: RecordMoreSheetProps) {
-  useEffect(() => {
-    onOpenChange?.(open);
-    return () => onOpenChange?.(false);
-  }, [onOpenChange, open]);
-  const helpId = useId();
   const micHelpId = useId();
   const toneHelpId = useId();
   const preRollHelpId = useId();
@@ -100,28 +87,6 @@ export function RecordMoreSheet({
             lease.
           </p>
         ) : null}
-        <ToggleButton
-          pressed={guestsSeeNotes}
-          aria-describedby={busy ? undefined : helpId}
-          aria-disabled={busy || undefined}
-          tip={busy ? BUSY_REASON : undefined}
-          onClick={() => {
-            if (!busy) {
-              onGuestsSeeNotesChange(!guestsSeeNotes);
-            }
-          }}
-        >
-          Guests see comments
-        </ToggleButton>
-        <p id={helpId} className="stage-host-note">
-          Off: guests see their own comments and everyone’s markers. On: they
-          also see other people’s comments.
-        </p>
-        <div role="status">
-          {guestsSeeNotesError ? (
-            <p className="inline-error pipeline-error">{guestsSeeNotesError}</p>
-          ) : null}
-        </div>
         <div role="status" className="sr-only">
           {preRollReason === undefined || micReason === undefined
             ? waitReason

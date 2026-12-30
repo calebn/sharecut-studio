@@ -436,20 +436,6 @@ export const MoreSheet: Story = {
   },
 };
 
-export const MoreSheetGuestsSeeNotes: Story = {
-  parameters: withRoom(
-    room({
-      state: "lobby",
-      take_index: -1,
-      recording_ms: 0,
-      guests_see_notes: true,
-    }),
-  ),
-  play: async ({ canvasElement }) => {
-    await openMoreSheet(canvasElement);
-  },
-};
-
 const openMoreSheet = async (canvasElement: HTMLElement) => {
   await userEvent.click(
     await within(canvasElement).findByRole("button", { name: "More" }),

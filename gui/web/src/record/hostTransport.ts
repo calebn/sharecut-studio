@@ -42,7 +42,6 @@ export async function submitHostRecordTransport(
     commandType === "PreRoll" ||
     commandType === "SetPreRoll" ||
     commandType === "SetTarget" ||
-    commandType === "SetGuestsSeeNotes" ||
     commandType === "Consent"
   ) {
     try {

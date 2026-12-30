@@ -18,7 +18,6 @@ class Effect(StrEnum):
     TAKE = "take"
     HELD_AUDIO = "held_audio"
     HELD_VIDEO = "held_video"
-    GUESTS_READ = "guests_read"
     HOST_JOB = "host_job"
     STAGED_SETTINGS = "staged_settings"
     ORIGINALS = "originals"
@@ -44,7 +43,6 @@ IRREVERSIBLE: Mapping[Effect, str] = {
     Effect.TAKE: "it deletes a recorded take for good",
     Effect.HELD_AUDIO: "audio refused from a removed guest can never be added",
     Effect.HELD_VIDEO: "it deletes camera video that may be the only copy",
-    Effect.GUESTS_READ: "guests read the comments at once, and they cannot unread them",
     Effect.HOST_JOB: "it stops an export you may be waiting for",
     Effect.STAGED_SETTINGS: "it discards the settings staged for the next run",
     Effect.ORIGINALS: "it can delete recordings or move where they are kept",

@@ -75,7 +75,6 @@ if TYPE_CHECKING:
         staged_bed_replace_ask,
     )
     from podcast_mcp.services.record.room_use import room_in_use
-    from podcast_mcp.services.record.runtime import host_only_live_comment_ids
     from podcast_mcp.services.record.service import (
         InviteClosure,
         LeaseInUseError,
@@ -375,7 +374,6 @@ __all__ = [
     "guest_video_span",
     "guest_video_status",
     "hold_staged_beds",
-    "host_only_live_comment_ids",
     "host_video_status",
     "ingest_part_from_file",
     "invalidate_record_session_cache",
@@ -628,7 +626,6 @@ _MODULE_BY_NAME = {
     "guest_video_consented": "video_guest_upload",
     "guest_video_span": "video_guest_upload",
     "guest_video_status": "video_guest_upload",
-    "host_only_live_comment_ids": "runtime",
     "presign_guest_video": "video_guest_upload",
     "noting_refusal": "video_refusals",
     "record_video_status": "video_status",
