@@ -55,7 +55,7 @@ class Room:
 
     def send(self, kind: str, who: str, role: str, payload: dict | None = None) -> None:
         self.seq += 1
-        command = RecordCommand(kind, payload or {}, who, role, who, self.seq)  # type: ignore[arg-type]
+        command = RecordCommand(kind, payload or {}, who, role, who, self.seq)
         with contextlib.suppress(RecordStateError):
             self.snap = apply_record_command(self.snap, command, now_wall_ms=self.now)
 
@@ -170,7 +170,7 @@ def test_a_yes_to_holding_is_never_a_no_later() -> None:
                     room.now = max(room.now, asked_ms - HOLD_MARGIN_MS + 1)
             windows = len(room.snap.takes[0].consent_windows.get(GUEST, []))
             pauses = len(room.snap.takes[0].pauses)
-            removed = find_participant(room.snap, GUEST).removed  # type: ignore[union-attr]
+            removed = find_participant(room.snap, GUEST).removed
             before = [w.end_wall_ms for w in room.snap.takes[0].consent_windows.get(GUEST, [])]
             room.step()
             take = room.snap.takes[0]
@@ -179,7 +179,7 @@ def test_a_yes_to_holding_is_never_a_no_later() -> None:
                     before != [w.end_wall_ms for w in take.consent_windows.get(GUEST, [])][:windows]
                 )
                 paused_after += len(take.pauses) > pauses
-                removed_after += find_participant(room.snap, GUEST).removed and not removed  # type: ignore[union-attr]
+                removed_after += find_participant(room.snap, GUEST).removed and not removed
             for said, asked_ms in held:
                 assert _refusals(room, said) == [], (seed, said, asked_ms, room.snap)
     # The histories reach what they are meant to test.
