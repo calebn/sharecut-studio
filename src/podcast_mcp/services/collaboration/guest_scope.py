@@ -54,12 +54,12 @@ def hidden_edit_ids(project: EpisodeProject) -> frozenset[str]:
 
 
 def host_only_comment_ids(project: EpisodeProject) -> frozenset[str]:
-    from podcast_mcp.services.record.live_comments import live_comment_store_for
+    from podcast_mcp.services.record.runtime import host_only_live_comment_ids
     from podcast_mcp.services.session_sync import sync_db_path
 
     ids = {c.id for c in project.comments if c.visibility == "hosts"}
     if sync_db_path(project).is_file():
-        ids |= live_comment_store_for(project).hosts_only_ids()
+        ids |= host_only_live_comment_ids(project)
     return frozenset(ids)
 
 
