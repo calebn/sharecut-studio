@@ -109,7 +109,7 @@ A published review version is made once, like the feed's guid, and is not undoab
 - A pipeline run records its starting state if it differs from the current step, then one step per changed state.
 - Each done or waive on the transcript or alignment check that changes the record is one step (`stamp_review_gate`), written by whoever signed off; a call that changes nothing records none.
 - A step whose only change is a sign-off edits no audio, so reviewer approval and exported files keep their basis. When a run reset or waived its own sign-off (after `align_tracks` or precorrect, or in an unattended run), Undo goes past that step to the edit under it, Redo brings it back with that edit, Studio's History does not list it, and after an Undo it records nothing, so Redo survives. A run that reset a person's sign-off records a step that Undo takes back.
-- Go back and Undo restore the sign-offs of the step. The preview names a check that changed, without its notes.
+- Go back and Undo restore the sign-offs of the step. For a check the step holds no sign-off for, an older build's status file counts, if the episode has one ([persistence.md](persistence.md)). The preview names a check that changed, without its notes.
 - When two writers change one sign-off at once, the one already saved wins.
 - When a save merges another request's change into a long job, History records `after merging concurrent edits`. An Undo made during the job that steps back past the state the job started from conflicts with it once the job records a step, and the job asks to be run again.
 
