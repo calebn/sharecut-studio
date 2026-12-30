@@ -353,11 +353,6 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     no lost glyph.
   - inventory.md has no rows for the Stage menu, the Tools button or the Tools
     sheet.
-  - [gui-mobile.md](gui-mobile.md) (line 341) states the short-frame trigger
-    with a Prepare floor (`--prepare-list-min`, 22 rem, portrait only) and no
-    rule for a Player over 40 % of the frame; the spec and `frameFolds` in
-    `stage/frame/useShortFrame.ts` have the 40 % rule, and the spec's "stage's
-    minimum body" includes the Prepare floor.
 
   Home-screen hint: the card reads "For full screen, tap Share, then Add to Home
   Screen." (`stages/home/HomeView.tsx`), where spec-review-deliver.md BAN-HOME-SCREEN-HINT (Spec)

@@ -27,6 +27,8 @@
   margin-inline: var(--timeline-lead, 0) var(--timeline-lead-end, 0);
 }
 
+/* No reserved gutter: Chromium shortens the scroll range by the gutter width,
+   which left the session end unreachable. */
 .timeline-area--fixed-playhead .timeline-scroll {
   overflow-y: auto;
 }

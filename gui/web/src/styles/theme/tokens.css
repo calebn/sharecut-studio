@@ -162,7 +162,8 @@
   --deliver-list-min: 20rem;
   /* The host Record room's floor: the room header, one alert row, the Comments
      peek, a 96px tile row and the stage padding. A frame shorter than this plus
-     its header and tab bar folds the tab bar into the header. */
+     its header and tab bar folds the tab bar into the header. Not gated on the
+     shell: a desktop room that short has no height to spare either. */
   --stage-record-room-min: calc(
     3 *
     var(--touch-min) +

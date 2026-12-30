@@ -53,6 +53,9 @@ function apply(key: string | null): void {
  * and ends the pan without an event, so after any trigger a frame loop re-reads it
  * while a pan is engaged and for `SETTLE_MS` after, and writes only on a change.
  * A frame runs after the event, so `useKeyboardInset` has already run.
+ * The pan moves the shell by offsets, not a transform: portaled menus already
+ * place themselves from `visualViewport.offsetTop`, so a transformed body would
+ * count it twice.
  */
 export function useViewportPan(): void {
   useEffect(() => {

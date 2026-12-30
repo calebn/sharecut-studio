@@ -510,10 +510,9 @@
   block-size: 0;
 }
 
-/* A phone or tablet held sideways at its shortest lets the marker row scroll
-   away (responsive.css, #1448), so under a scroll only the ruler is pinned. A
-   pinned 44 px finger box would then cover the top of a lane and take its taps:
-   there the box stops at the ruler. */
+/* On a phone or tablet at its shortest, a pinned 44 px finger box would reach
+   past the ruler over the pinned rows and lanes and take their taps: there the
+   box stops at the ruler. */
 /* stylelint-disable-next-line media-feature-name-disallowed-list -- user-approved: tablet short viewport, matches responsive.css */
 @media (max-height: 24rem) {
   html:is([data-shell="tablet"], [data-shell="phone"]) .sys-presence-hit {
