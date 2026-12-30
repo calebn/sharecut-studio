@@ -194,6 +194,20 @@ def test_sidecars_are_cut_to_the_range_and_start_at_zero(ws, premix) -> None:
     assert len(result.paths) == 5
 
 
+def test_a_part_has_the_episodes_title_in_a_player(ws, premix) -> None:
+    ws.project.name = "Who's next? A/B"
+    ws.save()
+    [mp3] = [
+        p
+        for p in PipelineService(ws).export_part(5.0, 7.0, [{"ext": "mp3"}]).paths
+        if p.suffix == ".mp3"
+    ]
+    asked = [FFmpegEngine().ffprobe, "-v", "error", "-of", "json", "-show_entries", "format_tags"]
+    found = subprocess.run([*asked, str(mp3)], check=True, capture_output=True, text=True)
+    tags = json.loads(found.stdout)["format"]["tags"]
+    assert (tags["title"], tags["album"]) == ("Who's next? A/B - Part 1", "Who's next? A/B")
+
+
 def test_the_next_part_is_two_and_the_first_is_left_intact(ws, premix) -> None:
     service = PipelineService(ws)
     first = service.export_part(5.0, 12.0, [{"ext": "mp3"}])

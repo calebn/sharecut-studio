@@ -269,6 +269,8 @@ def export_part(
     the system refuses can leave files and the journal behind. If the process dies mid-swap,
     ``recover_replace_journals`` rolls it back (or finishes it) on the next export or listing.
     """
+    from podcast_mcp.feed.audio_tags import audio_tags  # The feed imports the export names.
+
     export_cfg = defaults.get("export", {})
     window = (start_s, end_s)
     files = part_files(project, export_cfg, stem, start_s, end_s)
@@ -286,6 +288,8 @@ def export_part(
     for path, chapters in files.chapters.items():
         sidecars[path] = render_chapters_json(chapters)
     destinations = files.paths
+    tags = audio_tags(project)
+    tags["title"] = stem if number is None else f"{tags['title']} - Part {number}"
     workroot = project.artifacts_dir() / PARTS_WORKDIR
     workroot.mkdir(parents=True, exist_ok=True)
     mastering: list[PartMastering] = []
@@ -303,7 +307,7 @@ def export_part(
                 eng,
                 mastered,
                 list(zip(specs, temps[: len(specs)], strict=True)),
-                metadata={"title": stem, "album": project.name},
+                metadata=tags,
                 max_workers=defaults.get("performance", {}).get("max_workers"),
                 cancel_check=cancel_check,
             )
