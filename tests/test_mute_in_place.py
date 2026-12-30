@@ -1948,8 +1948,10 @@ def test_list_clips_reports_ignored_word_regions_without_storing_them(tmp_path, 
 
 
 @pytest.mark.parametrize("gain", [0.0, 0.25])
-def test_a_mute_too_short_for_both_ramps_is_cut_hard(gain):
-    expression = mute_gain_expression((MuteSampleEnvelope(10, 14, 5, 5, gain),))
+# 4 samples: each ramp alone is too long. 8 samples: each fits, their sum does not.
+@pytest.mark.parametrize("last", [14, 18])
+def test_a_mute_too_short_for_both_ramps_is_cut_hard(gain, last):
+    expression = mute_gain_expression((MuteSampleEnvelope(10, last, 5, 5, gain),))
     python = expression.replace("if(", "pick(")
 
     def at(n):
@@ -1964,4 +1966,4 @@ def test_a_mute_too_short_for_both_ramps_is_cut_hard(gain):
             },
         )
 
-    assert [at(n) for n in range(8, 16)] == [1, 1, gain, gain, gain, gain, 1, 1]
+    assert [at(n) for n in range(8, last + 2)] == [1, 1, *[gain] * (last - 10), 1, 1]

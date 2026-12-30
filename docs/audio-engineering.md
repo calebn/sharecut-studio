@@ -2,8 +2,8 @@
 
 Objective, evidence-based tools for judging recording and mix quality. An agent uses them
 before it recommends cleanup or mastering. All of this runs on FFmpeg filters
-and `numpy`, with no extra installs. This page covers what the readings mean, why the
-thresholds are what they are and what was measured; the code is in
+and `numpy`; only RNNoise needs a one-time model fetch. This page covers what the readings
+mean, why the thresholds are what they are and what was measured; the code is in
 [`engines/`](../src/podcast_mcp/engines/) and [`edits/`](../src/podcast_mcp/edits/).
 
 ## Tools
@@ -118,8 +118,8 @@ meets or exceeds `analysis.heuristics.bleed_ratio_warn_threshold` (default `0.2`
 gets a `high_bleed_warning` message and the summary line reads `HIGH BLEED (N% of words)`.
 That is strong evidence of real multi-mic bleed rather than isolated crosstalk. Transcript
 suppression (`reconcile`) only fixes text attribution; the wrong-mic audio is still audible
-in the mix. See [podcast-mute-bleed](../.agents/skills/podcast-mute-bleed/SKILL.md) to gate
-it out acoustically. If flagged bleed words are *louder* on the off-mic track than on the
+in the mix. See [podcast-mute-bleed](../.agents/skills/podcast-mute-bleed/SKILL.md) to reduce
+it acoustically. If flagged bleed words are *louder* on the off-mic track than on the
 direct mic as recorded, that points at a mic gain-staging or placement problem worth
 flagging for future recordings; no amount of post-processing removes it at the source.
 (`audibility_map_tool` rows are on the voice scale, so `own_rms_db` and `track_rms_db` read
@@ -451,9 +451,7 @@ renders digital silence; that is our own edit, decided by its own setting. A gat
 stay silent. A 20 ms hold sits at the profile's resolution: the steady-run rule rejects it
 on some tracks (12 to 18 of 21 seeds measure it with 9 closures, 19 to 20 with 39), while a
 30 ms hold is measured on every seed. A peer's bleed that fills most of every hold raises
-the median the holds are judged against, so it is read as part of the room. The credibility
-rule reads the speech level on a mono downmix, so on identical channels its margin is 12 dB
-rather than 15. The room-tone sampler also picks the quiet runs that the comfort-noise
+the median the holds are judged against, so it is read as part of the room. The room-tone sampler also picks the quiet runs that the comfort-noise
 fallback reads, on levels that keep the DC offset; the fill reads their spectrum with DC
 removed.
 
@@ -953,8 +951,8 @@ Acoustic bleed reduction runs in the `debleed_tracks` pipeline step: Pass 1 exec
 
 **Prepare and apply.** The stages run with no project lock and fill a cache under
 `artifacts/debleed/`; applying only sets `Track.debleed` and refuses with `debleed_stale` when
-the cache no longer matches the audio, settings or transcript. A run made before transcripts
-are reconciled keeps the Stage 1 and 2 output when there is disk room, so the room-tone run
+the cache no longer matches the audio, settings or transcript. A run made with matching transcripts
+that are not yet reconciled keeps the Stage 1 and 2 output when there is disk room, so the room-tone run
 does not repeat them ([`engines/debleed_stage.py`](../src/podcast_mcp/engines/debleed_stage.py)).
 
 The legacy transcript-coupled acoustic bleed stack (`bleed_gate`, `bleed_fill`, `off_speaker_mute`, `transcript_bleed_mute`, `retained_bleed_alignment`, `bleed_review`) is deleted with no runtime fallback. Manual user overrides remain simple and non-destructive: per-track bypass (`Track.debleed_disabled`, `set_track_debleed_tool`, `podcast edit set-debleed`) and per-clip selective raw-audio restoration (`Clip.bleed_restore`, `inspect_clip_bleed_tool`, `restore_clip_bleed_tool`).
