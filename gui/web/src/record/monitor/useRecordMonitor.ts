@@ -5,6 +5,7 @@ import { audioContextCtor } from "../../utils/audio";
 import { liveE2eeKey, MESH_E2EE_ON } from "../e2ee/liveSetup";
 import { E2eeRefusedError } from "../e2ee/refused";
 import type { RecordRole, RecordSnapshot } from "../types";
+import { attachRemoteSource } from "./attachRemoteSource";
 import type { CantHearReason } from "./e2eeBus";
 import { detachE2eRemote, injectE2eRemote, recordE2eEnabled } from "./e2eHook";
 import type { LiveE2eeSetup, SendE2ee } from "./liveKeys";
@@ -99,26 +100,6 @@ export function peerMuted(
 
 function connectionGen(person: RecordSnapshot["participants"][number]): number {
   return person.connected_wall_ms ?? person.joined_wall_ms ?? 0;
-}
-
-export function attachRemoteSource(
-  graph: MixMinusGraph,
-  sources: Map<string, AudioNode>,
-  peerId: string,
-  source: AudioNode,
-  muted: boolean,
-): void {
-  const prior = sources.get(peerId);
-  if (prior && prior !== source) {
-    try {
-      prior.disconnect();
-    } catch {
-      // already disconnected
-    }
-  }
-  sources.set(peerId, source);
-  graph.addRemote(peerId, source);
-  graph.setRemoteMuted(peerId, muted);
 }
 
 type MonitorInputs = Pick<
