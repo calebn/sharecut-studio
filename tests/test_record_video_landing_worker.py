@@ -993,40 +993,6 @@ class Forbidden:
         raise AssertionError(f"bucket call {name}")
 
 
-def test_a_take_that_starts_during_a_download_leaves_it_running_and_lands_it_after_stop(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from podcast_mcp.services.record import video_landing_cycle as cycle_mod
-
-    landed_world(world)
-    key = world.row(0, 0, world.mp4(2.0))
-    real_range = cycle_mod.CancellableObjects.get_range
-    attempts: list[int] = []
-
-    def starting(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if not attempts:
-            world.wall += 60_000
-            world.start_take()
-        attempts.append(1)
-        return real_range(self, *args, **kwargs)
-
-    monkeypatch.setattr(cycle_mod.CancellableObjects, "get_range", starting)
-    monkeypatch.setattr(cycle_mod, "LIVE_CHECK_S", 0.0)
-    worker = world.worker()
-    world.drain(worker)
-    assert len(attempts) == 1
-    row = world.get(key)
-    # The row's own take is over, but it was made less than the margin ago: not yet.
-    assert (row.state, row.reason) == (_S.UPLOADED, "take_open")
-    world.clock.advance(3600)
-    world.drain(worker)
-    row = world.get(key)
-    assert (row.state, len(attempts)) == (_S.STAGED, 1)
-    world.stop_take()
-    world.drain(worker)
-    assert world.get(key).state is _S.LANDED
-
-
 def test_a_decline_as_the_take_starts_is_refused_and_purged(world: World) -> None:
     world.start_take()
     _consent_at(world, False, 0)

@@ -53,8 +53,9 @@ function CameraVideoDetails({ people, roomNeeded }: LiveVideo) {
         </ul>
       ) : null}
       <p className="stage-host-note">
-        Video is saved on this computer as you record and joins the timeline
-        after you stop. Video a device hasn't started to send isn't counted.
+        Video is saved on this computer during the take or after, and joins the
+        timeline after you stop. Video a device hasn't started to send isn't
+        counted.
       </p>
       {roomNeeded ? (
         <p className="stage-host-note">

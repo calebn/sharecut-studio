@@ -336,7 +336,7 @@ def _probed_length(row: VideoSegmentRow) -> float | None:
 def may_hold(project: EpisodeProject, row: VideoSegmentRow, *, now_wall_ms: int) -> Verdict:
     """Whether the host may save this segment's file, also while a take runs.
 
-    ``GO`` or not yet (``WAIT``), never a refusal: what is refused is deleted, and a no given
+    ``GO``, not yet (``WAIT``) or ``DISCARDED``, never a refusal: what is refused is deleted, and a no given
     mid-take can be wrong. ``may_land`` refuses once no take runs.
     """
     room = _room_of(project, row)

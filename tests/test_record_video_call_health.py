@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from tests.video_guest_fixtures import video_room
 
 from podcast_mcp.services.record import LinkHealth, call_governor
 from podcast_mcp.services.record.video_call_health import (
+    BASE_HISTORY_SEC,
     LEAST_RATE,
     MBIT,
     MOST_RATE,
@@ -143,6 +145,49 @@ def test_reports_that_stop_coming_put_the_rate_back_to_the_start(clock: Clock) -
     clock.now += STALE_SEC + 0.1
     assert governor.rate() == START_RATE
     assert beat(governor, clock) == START_RATE + STEP_RATE
+
+
+def fetching(governor: CallGovernor, clock: Clock, link: Callable[[bool], LinkHealth]) -> float:
+    """A report after two seconds in which video came in as fast as it was allowed to; *link*
+    is told whether any did."""
+    rate = governor.rate()
+    governor.took(int(2 * rate))
+    return beat(governor, clock, link(rate > 0))
+
+
+def test_delay_that_stays_does_not_become_the_usual_for_ten_minutes(clock: Clock) -> None:
+    governor = CallGovernor(clock)
+    beat(governor, clock)
+    began = clock.now
+    late = LinkHealth("a", delay_ms=300.0)
+    rates = []
+    while clock.now + 2 < began + BASE_HISTORY_SEC:
+        rates.append(beat(governor, clock, late))
+    # A halving, then stopped but for the report that finds it still strained.
+    assert max(rates[2:]) <= START_RATE and rates.count(0) > 0.6 * len(rates)
+    clock.now += 2
+    for _ in range(5):
+        beat(governor, clock, late)
+    assert governor.rate() > START_RATE
+
+
+def test_a_guests_own_steady_loss_does_not_stop_the_download_all_take(clock: Clock) -> None:
+    governor = CallGovernor(clock)
+    own = LinkHealth("a", delay_ms=40.0, lost=0.03, concealed=0.015)
+    rates = [fetching(governor, clock, lambda _flowing: own) for _ in range(300)]
+    assert min(rates[20:]) > START_RATE
+
+
+def test_loss_that_the_download_causes_keeps_stopping_it(clock: Clock) -> None:
+    governor = CallGovernor(clock)
+
+    def link(flowing: bool) -> LinkHealth:
+        return LinkHealth("a", delay_ms=40.0, lost=0.08 if flowing else 0.03)
+
+    rates = [fetching(governor, clock, link) for _ in range(900)]
+    # Half an hour on, it is still stopped more often than not and never gets going.
+    late = rates[-300:]
+    assert late.count(0) > len(late) / 2 and max(late) <= START_RATE + STEP_RATE
 
 
 def test_the_host_pages_report_reaches_its_projects_governor(
