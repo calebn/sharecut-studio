@@ -54,7 +54,7 @@ def hidden_edit_ids(project: EpisodeProject) -> frozenset[str]:
 
 
 def host_only_comment_ids(project: EpisodeProject) -> frozenset[str]:
-    from podcast_mcp.services.record.runtime import host_only_live_comment_ids
+    from podcast_mcp.services.record import host_only_live_comment_ids
     from podcast_mcp.services.session_sync import sync_db_path
 
     ids = {c.id for c in project.comments if c.visibility == "hosts"}
@@ -144,7 +144,7 @@ def posted_reply(
 
 def _rewrite_snapshot_comments(
     snapshot: Mapping[str, Any], rewrite: Callable[[Any], Any]
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     out = dict(snapshot)
     if "comments" in out:
         out["comments"] = rewrite(out["comments"])

@@ -65,7 +65,7 @@ def _room_comment_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [row for i, row in enumerate(rows) if i not in dropped]
 
 
-def as_hosts_only_if_unpinned(row: dict[str, Any]) -> dict[str, Any]:
+def as_hosts_only_if_unpinned(row: LiveCommentRow) -> LiveCommentRow:
     if row.get("visibility") is not None or is_marker_comment(row):
         return row
     return {**row, "visibility": "hosts"}
@@ -306,7 +306,7 @@ class RecordLiveCommentStore:
             ).fetchall()
         return _room_comment_rows([dict(row) for row in rows])
 
-    def list_unlanded(self, session_id: str) -> list[dict[str, Any]]:
+    def list_unlanded(self, session_id: str) -> list[LiveCommentRow]:
         with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(
                 """
@@ -318,7 +318,7 @@ class RecordLiveCommentStore:
                 """,
                 (session_id,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [cast(LiveCommentRow, dict(row)) for row in rows]
 
     def hosts_only_ids(self, unshared_session_id: str | None) -> set[str]:
         with store_access(self._workspace_ref, self._lock):
