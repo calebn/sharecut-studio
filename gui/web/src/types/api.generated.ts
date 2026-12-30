@@ -696,6 +696,8 @@ export interface DocumentCommandResponse {
   review_result?: DocumentReviewResultResponse | null;
   split_outcome?: DocumentSplitOutcomeResponse | null;
   guest_step?: boolean | null;
+  outcome?: "held" | null;
+  proposal_ids?: Array<string> | null;
 }
 
 /** Wire payload for ``GET /api/document/comments`` when materialized. */

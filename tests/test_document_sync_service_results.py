@@ -171,7 +171,7 @@ def test_typeddict_required_and_optional_keys() -> None:
         {"ok", "type", "command", "snapshot", "server_seq", "idempotent"}
     )
     assert DocumentRetryReply.__optional_keys__ == frozenset(
-        {"needs_confirmation", "review_result", "split_outcome"}
+        {"needs_confirmation", "review_result", "split_outcome", "outcome", "proposal_ids"}
     )
     assert DocumentSubmitAppliedReply.__required_keys__ == (
         DocumentAppliedEvent.__required_keys__ | {"ok", "history_head_id"}

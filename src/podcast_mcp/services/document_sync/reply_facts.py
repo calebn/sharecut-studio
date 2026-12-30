@@ -241,6 +241,7 @@ def build_retry_reply(
         "server_seq": existing["server_seq"],
         "idempotent": True,
         **_stored_asks(existing),
+        **held_reply_facts(payload.get("result")),
         **_review_reply_facts(str(existing["type"]), payload.get("result"), audience),
         **_split_reply_facts(
             str(existing["type"]), payload.get("result"), payload.get("track_ids")

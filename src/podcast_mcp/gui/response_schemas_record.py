@@ -718,17 +718,8 @@ class DocumentCommandResponse(BaseModel):
     review_result: DocumentReviewResultResponse | None = None
     split_outcome: DocumentSplitOutcomeResponse | None = None
     guest_step: bool | None = None
-
-
-class McpEndpointDiscoveryResponse(BaseModel):
-    """Wire payload for ``GET /mcp/{token}``."""
-
-    ok: Literal[True]
-    token: str
-    mcp_path: str
-    mcp_alias_path: str
-    transport: Literal["streamable-http-json"]
-    note: str
+    outcome: Literal["held"] | None = None
+    proposal_ids: list[str] | None = None
 
 
 __all__ = [
@@ -750,7 +741,6 @@ __all__ = [
     "DocumentSplitPieceResponse",
     "DocumentStateResponse",
     "IceServerResponse",
-    "McpEndpointDiscoveryResponse",
     "RecordAssignTrackResponse",
     "RecordBootstrapBuildResponse",
     "RecordBootstrapEpisodeResponse",
