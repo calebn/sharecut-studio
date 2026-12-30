@@ -33,7 +33,6 @@ from podcast_mcp.services.document_sync import CLIENT_OUTDATED_CODE, DocumentCon
 from podcast_mcp.services.media import (
     PLAY_ID_PATTERN,
     SourceRestoringError,
-    TranscriptContextBusyError,
 )
 from podcast_mcp.services.session_sync import (
     HostCredential,
@@ -209,17 +208,17 @@ async def guard_exception_handler(request: Request, exc: Exception) -> Response:
 
 
 async def project_busy_exception_handler(request: Request, exc: Exception) -> Response:
-    """The one busy mapping: a lock ``Timeout``, busy transcript context, or quiescing workspace becomes 503 ``project_busy``.
+    """The one busy mapping: a lock ``Timeout`` or quiescing workspace becomes 503 ``project_busy``.
 
     Installed on the FastAPI app (``app.add_exception_handler``), so routes do not catch
     ``Timeout`` themselves (#488, #1810). The text is fixed and never names the lock path.
     Starlette only calls a handler registered on a class with an instance of it; the assert
     documents that and narrows the type. Busy answers are never cached.
     """
-    assert isinstance(exc, (Timeout, TranscriptContextBusyError, WorkspaceQuiescingError))
+    assert isinstance(exc, (Timeout, WorkspaceQuiescingError))
     if _is_guest_request(request):
         message = guest_message_for_code(PROJECT_BUSY_CODE)
-    elif isinstance(exc, (TranscriptContextBusyError, WorkspaceQuiescingError)):
+    elif isinstance(exc, WorkspaceQuiescingError):
         message = str(exc)
     else:
         message = busy_message(exc)

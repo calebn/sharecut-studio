@@ -448,11 +448,11 @@ def refuse_split_export(taken: str, *, steps_ran: bool) -> NoReturn:
 def refuse_beyond_vocabulary(settings: Collection[str], *, vocabulary_changes: bool) -> NoReturn:
     also = "also " if vocabulary_changes else ""
     why = (
-        f"Only terms and guest names can wait for the host, and this would {also}change "
+        f"An assistant can set only terms and guest names, and this would {also}change "
         f"{', '.join(settings)}. "
     )
     if vocabulary_changes:
-        why += "Leave that out to ask for the terms and guest names. With it, "
+        why += "Leave that out to set the terms and guest names. With it, "
     raise _refusal("transcript.context.set", current_actor(), None, why)
 
 

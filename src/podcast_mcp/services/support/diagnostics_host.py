@@ -14,7 +14,6 @@ from podcast_mcp.config.distribution import runtime_distribution_metadata
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import JobManager, JobSnapshot
-from podcast_mcp.services.media import TranscriptContextBusyError
 from podcast_mcp.services.support.diagnostics import (
     MAX_BUNDLE_BYTES,
     DiagnosticsService,
@@ -103,7 +102,7 @@ def collect_job_snapshots(jobs: JobManager | None) -> list[JobSnapshot]:
 
 def classify_episode_open_failure(exc: Exception) -> EpisodeOpenCode:
     """Map an episode-open exception onto a fixed, privacy-safe ``EpisodeOpenCode``."""
-    if isinstance(exc, Timeout | TranscriptContextBusyError):
+    if isinstance(exc, Timeout):
         return EpisodeOpenCode.BUSY
     code = getattr(exc, "code", None)
     if not isinstance(code, str):

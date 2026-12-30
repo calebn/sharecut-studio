@@ -303,9 +303,9 @@ def test_transcript_precorrect_routes_through_named_command(minimal_project: Pat
     assert outcome["glossary_applied"] == 1
     assert write_counts() == {"dispatcher": 1}
 
-    rows = DocumentSyncService.open(minimal_project).store.commands_after(0)
+    journal = DocumentSyncService.open(minimal_project).store.commands_after(0)
+    rows = [row for row in journal if row["type"] == "PrecorrectTranscript"]
     assert len(rows) == 1
-    assert rows[0]["type"] == "PrecorrectTranscript"
     assert rows[0]["payload"] == {
         "result": {"report_id": outcome["report_id"], "report_version": 1}
     }

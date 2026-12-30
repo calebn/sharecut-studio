@@ -12,7 +12,6 @@ class SpeakerDoctor(TypedDict):
 class SpeakerCountSaved(TypedDict):
     expected_speaker_count: int
     speaker_count_source: str
-    saved_to: str
 
 
 class SpeakerEnrollment(TypedDict):

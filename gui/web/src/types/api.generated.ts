@@ -1074,6 +1074,7 @@ export interface GlossaryAddResponse {
   already: boolean;
   entry: GlossaryEntryResponse;
   message: string;
+  history_head_id?: string | null;
 }
 
 export interface GlossaryEntryResponse {
@@ -1104,6 +1105,7 @@ export interface GlossaryListResponse {
 export interface GlossaryRemoveResponse {
   removed: boolean;
   entry: GlossaryEntryResponse | null;
+  history_head_id?: string | null;
 }
 
 export interface GlossarySuggestionResponse {

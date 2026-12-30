@@ -13,8 +13,7 @@ from podcast_mcp.cli.agent_policy import new_files_only, refuse_beyond_vocabular
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.export.transcript import CaptionLimits, format_clock, resolve_caption_limits
-from podcast_mcp.models.actor import agent_is_held, must_ask, writer_label
-from podcast_mcp.models.irreversible import Effect
+from podcast_mcp.models.actor import HostAgent, agent_is_held, peek_actor, writer_label
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService, WordTimingTarget
 from podcast_mcp.services.document_sync import (
@@ -27,12 +26,10 @@ from podcast_mcp.services.document_sync import (
 )
 from podcast_mcp.services.media import (
     GlossaryLearnService,
-    TranscriptContextBusyError,
     TranscriptPrecorrectService,
     TranscriptRefineService,
 )
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
 from podcast_mcp.util.text import has_meaningful_text
 
 transcript_app = typer.Typer(help="Transcript correction and export.")
@@ -552,23 +549,23 @@ def transcript_context_set_cmd(
             "remove_terms": remove_term,
             "remove_guest_names": remove_guest_name,
         }
-        held = svc.plan_vocabulary(**update) if must_ask(Effect.NO_STEP) else None
-        path = None if held else svc.update_context(**update)
+        asked = isinstance(peek_actor(), HostAgent)
+        plan = svc.plan_vocabulary(**update) if asked else None
+        if plan is not None and plan.beyond_vocabulary:
+            settings = [
+                "--show-title" if name == "show_title" and show_title else name
+                for name in plan.beyond_vocabulary
+            ]
+            asks = (plan.terms, plan.guest_names) != (plan.base_terms, plan.base_guest_names)
+            refuse_beyond_vocabulary(settings, vocabulary_changes=asks)
+        held = plan if plan is not None and agent_is_held(ws.project) else None
+        if held is None:
+            svc.update_context(**update)
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
-    except TranscriptContextBusyError as exc:
-        typer.echo(f"Error: {TRANSCRIPT_CONTEXT_BUSY_MESSAGE}", err=True)
-        raise typer.Exit(1) from exc
     if held is None:
-        typer.echo(f"Wrote {path}")
+        typer.echo("Saved")
         return
-    if held.beyond_vocabulary:
-        settings = [
-            "--show-title" if name == "show_title" and show_title else name
-            for name in held.beyond_vocabulary
-        ]
-        asks = (held.terms, held.guest_names) != (held.base_terms, held.base_guest_names)
-        refuse_beyond_vocabulary(settings, vocabulary_changes=asks)
     saved = submit_vocabulary(
         ws,
         terms=held.terms,
@@ -601,7 +598,7 @@ def transcript_glossary_add_cmd(
     corrected: str = typer.Option(..., "--corrected", help="The text as fixed."),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    if must_ask(Effect.NO_STEP):
+    if agent_is_held(ws.project):
         _echo_glossary(submit_glossary_add(ws, heard, corrected))
     else:
         _echo_glossary(GlossaryLearnService(ws).add(heard, corrected))
@@ -629,7 +626,7 @@ def transcript_glossary_remove_cmd(
     entry_id: str = typer.Option(..., "--id", help="Entry id from suggest, add or list."),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    if must_ask(Effect.NO_STEP):
+    if agent_is_held(ws.project):
         _echo_glossary(submit_glossary_remove(ws, entry_id))
     else:
         _echo_glossary(GlossaryLearnService(ws).remove(entry_id))

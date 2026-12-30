@@ -35,10 +35,12 @@ def svc(template: Path, tmp_path: Path) -> DocumentSyncService:
 
 
 async def _suggest(svc: DocumentSyncService) -> str:
-    asked = {"project_path": str(svc.ws.path), "heard": "wazoo", "corrected": "Wazzu"}
+    """A held file export: approving it writes a file and no History step."""
+    asked = {"project_path": str(svc.ws.path), "formats": ["md"]}
     with without_actor():
         async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
-            await client.call_tool("add_glossary_entry_tool", asked)
+            for _replacing in (False, True):
+                await client.call_tool("export_transcript", asked)
     svc.ws.reload()
     return _waiting(svc)[0]
 

@@ -4,26 +4,21 @@ import copy
 import hashlib
 import json
 from collections.abc import Mapping
-from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
 import yaml
-from filelock import FileLock
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import BAD_SCALAR, defaults_dir, load_defaults
 from podcast_mcp.engines.asr_timing import DEFAULT_MAX_WORD_DURATION_SEC
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.episode_setup import ContextLeaf
-from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dicts import deep_merge
-from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_mcp.util.hashing import short_digest
-from podcast_mcp.util.project_state import transcript_context_lock_path
 from podcast_mcp.util.wer import normalize_token
 
 _GLOBAL_DEFAULTS_PATH = defaults_dir() / "transcript_glossary.yaml"
@@ -210,35 +205,6 @@ class TranscriptContext:
             max_chars=self.initial_prompt_limit(max_chars=max_chars)
         )
         return truncated
-
-    def context_path(self, workspace: Path) -> Path:
-        return workspace / "transcript_context.yaml"
-
-    def save(self, workspace: Path, *, defaults: Mapping[str, Any] | None = None) -> Path:
-        """Atomically replace transcript_context.yaml under ``context_lock`` (re-entrant)."""
-        path = self.context_path(workspace)
-        lower = context_to_dict(context_from_dict(_lower_layers(workspace, defaults)))
-        episode = _episode_diff(dict(context_to_dict(self)), dict(lower))
-        text = yaml.safe_dump(episode, sort_keys=False)
-        with context_lock(workspace):
-            write_text_atomic(path, text)
-        return path
-
-
-CONTEXT_LOCK_TIMEOUT_SEC = 10.0
-
-
-def context_lock(workspace: Path) -> AbstractContextManager[FileLock]:
-    """Writer lock for ``transcript_context.yaml`` at ``artifacts/transcript_context.yaml.lock``.
-
-    One FileLock instance per workspace (``util.file_locks.shared_file_lock``), acquired with
-    this call's own ``CONTEXT_LOCK_TIMEOUT_SEC`` (``util.file_locks.hold_shared_file_lock``),
-    so ``TranscriptContext.save`` can re-enter it while a service holds it across
-    load-modify-save. Raises ``filelock.Timeout`` after ``CONTEXT_LOCK_TIMEOUT_SEC``.
-    """
-    return hold_shared_file_lock(
-        transcript_context_lock_path(workspace), timeout=CONTEXT_LOCK_TIMEOUT_SEC
-    )
 
 
 def new_vocabulary_revision() -> str:
@@ -616,44 +582,6 @@ def _lower_layers(workspace: Path, defaults: Mapping[str, Any] | None) -> dict[s
         global_layer.get("replacements"), show_layer.get("replacements")
     )
     return merged
-
-
-def _episode_diff(full: dict[str, Any], lower: dict[str, Any]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for key, value in full.items():
-        if key == "vocabulary_revision":
-            out[key] = value
-        elif key == "learned_replacements":
-            if value:
-                out[key] = value
-        elif key == "replacements":
-            known = {
-                (_replacement_key(row), row.get("replace"), row.get("match_type"))
-                for row in lower.get("replacements") or []
-            }
-            rows = [
-                row
-                for row in value
-                if (_replacement_key(row), row.get("replace"), row.get("match_type")) not in known
-            ]
-            if rows:
-                out[key] = rows
-        elif isinstance(value, dict) and isinstance(lower.get(key), dict):
-            nested = _episode_diff(value, lower[key])
-            if nested:
-                out[key] = nested
-        elif key not in lower or lower[key] != value:
-            out[key] = value
-    return out
-
-
-def write_learned_replacements(workspace: Path, rows: list[LearnedReplacement]) -> Path:
-    path = workspace / "transcript_context.yaml"
-    with context_lock(workspace):
-        raw = _load_yaml(path)
-        raw["learned_replacements"] = [learned_row(r) for r in rows]
-        write_text_atomic(path, yaml.safe_dump(raw, sort_keys=False))
-    return path
 
 
 _APP_OWNED = frozenset({"learned_replacements", "vocabulary_revision"})

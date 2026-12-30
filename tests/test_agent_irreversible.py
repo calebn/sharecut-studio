@@ -49,9 +49,10 @@ from podcast_mcp.models.actor import acting_as
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.models.irreversible import IRREVERSIBLE, Effect
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.project.transcript_context import learned_id
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review_shares import list_shares
-from podcast_mcp.services.document import AlignAcceptService
+from podcast_mcp.services.document import AlignAcceptService, HistoryService
 from podcast_mcp.services.document_sync import COMMANDS, DocumentSyncService
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.command_spec import Gap, Named
@@ -78,11 +79,7 @@ SECTION_6A: dict[str, Effect] = {
     "WriteFeed": Effect.FEED,
     "SetActiveReviewVersion": Effect.LINKS_PLAY,
     "ClearReviewApproval": Effect.REVIEWER_APPROVAL,
-    "SetTranscriptVocabulary": Effect.NO_STEP,
     "SetRoomToneExtract": Effect.NO_STEP,
-    "AddGlossaryEntry": Effect.NO_STEP,
-    "RemoveGlossaryEntry": Effect.NO_STEP,
-    "SetExpectedSpeakerCount": Effect.NO_STEP,
     "OpenNetworkViewer": Effect.NO_STEP,
 }
 
@@ -172,11 +169,23 @@ def _lost(before: dict[str, bytes], path: Path) -> list[str]:
 @pytest.fixture(scope="module")
 def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path = build_fixture_project(tmp_path_factory.mktemp("irreversible") / "template")
+    (path.parent / "transcript_context.yaml").write_text("terms: [Alpha]\n", encoding="utf-8")
     with acting_as(HOST_PERSON):
         AlignAcceptService(ProjectWorkspace.open(path)).mark_done(notes="host", source="user")
         TranscriptRefineService(ProjectWorkspace.open(path)).mark_done(notes="host", source="user")
     _review(path, "off")
     return path
+
+
+def _learned_rule(path: Path) -> str:
+    """Put the rule the remove sample names in the episode's file; its id."""
+    rule_id = learned_id("wazoo", "Wazzu")
+    (path.parent / "transcript_context.yaml").write_text(
+        "learned_replacements:\n"
+        f"- {{id: {rule_id}, match: wazoo, replace: Wazzu, match_type: word}}\n",
+        encoding="utf-8",
+    )
+    return rule_id
 
 
 UNASKED = sorted(t for t, s in COMMANDS.items() if s.loses is None)
@@ -187,11 +196,14 @@ def test_what_runs_unasked_is_undone_by_the_host(
     command_type: str, template: Path, tmp_path: Path
 ) -> None:
     path = shutil.copytree(template.parent, tmp_path / "cell") / template.name
+    asked: dict[str, str] = {}
+    if command_type == "RemoveGlossaryEntry":
+        asked["entry_id"] = _learned_rule(path)
     svc = DocumentSyncService.open(path)
     state, files = _state(path), _kept_files(path)
     head = svc.ws.project.history.head_id()
     try:
-        svc.submit(agent_command(svc, command_type), actor=HOST_AGENT)
+        svc.submit(agent_command(svc, command_type, **asked), actor=HOST_AGENT)
     except CodedPermissionError as exc:
         assert exc.code == "actor_not_permitted"
         assert (_state(path), _lost(files, path)) == (state, [])
@@ -469,21 +481,30 @@ def test_at_off_a_terminal_export_runs_once_then_is_refused(terminal: Path) -> N
 
 
 @pytest.mark.parametrize(
-    "argv",
+    ("argv", "operation"),
     [
-        "transcript glossary add --heard wazoo --corrected Wazzu",
-        "transcript context set --term Wazzu",
-        "speaker set-speaker-count --speakers 2",
+        ("transcript glossary add --heard wazoo --corrected Wazzu", "add_glossary_entry"),
+        ("transcript context set --term Wazzu", "set_transcript_vocabulary"),
+        ("speaker set-speaker-count --speakers 2", "set_expected_speaker_count"),
     ],
 )
-def test_at_off_a_terminal_word_list_or_speaker_count_waits(argv: str, terminal: Path) -> None:
-    before = _kept_files(terminal)
+def test_at_off_a_terminal_word_list_or_speaker_count_applies_as_a_step(
+    argv: str, operation: str, terminal: Path
+) -> None:
+    before, state = _kept_files(terminal), _state(terminal)
 
     result = RUN.invoke(app, [*argv.split(), "--project", str(terminal)])
 
-    assert "Held for host review" in result.output, result.output
-    assert _lost(before, terminal) == [] and _kept_files(terminal) == before
-    assert len(_pending(terminal)) == 1
+    assert result.exit_code == 0, result.output
+    assert _kept_files(terminal) == before and _pending(terminal) == []
+    history = load_project(terminal).history
+    head = history.entries[history.cursor]
+    assert (head.operation, head.author.split(":")[0]) == (operation, "agent")
+    assert _state(terminal) != state
+
+    with acting_as(HOST_PERSON), write_grant(WriteGrantKind.DISPATCHER):
+        HistoryService(ProjectWorkspace.open(terminal)).undo(expected_head_id=history.head_id())
+    assert _state(terminal) == state
 
 
 def test_at_off_the_terminal_replaces_no_named_output(terminal: Path) -> None:

@@ -115,7 +115,6 @@ from podcast_mcp.services.document import cross_process_bridge
 from podcast_mcp.services.jobs import SetupRunQueue, shared_job_manager
 from podcast_mcp.services.media import (
     SourceRestoringError,
-    TranscriptContextBusyError,
     video_prepare_queue,
 )
 from podcast_mcp.services.record import VideoLandingWorker
@@ -356,7 +355,6 @@ def _register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
     # The one busy mapping (#488, #1810): routes let a lock timeout or quiescence propagate to it.
     app.add_exception_handler(Timeout, project_busy_exception_handler)
-    app.add_exception_handler(TranscriptContextBusyError, project_busy_exception_handler)
     app.add_exception_handler(WorkspaceQuiescingError, project_busy_exception_handler)
     app.add_exception_handler(ProjectUnreadableError, project_unreadable_exception_handler)
     app.add_exception_handler(WorkspaceAuthorityError, project_unreadable_exception_handler)

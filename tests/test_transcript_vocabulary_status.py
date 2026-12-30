@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from context_helpers import write_files
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
 from podcast_mcp.models.project_format import ProjectVersionUnsupportedError
@@ -40,13 +41,16 @@ def test_status_complete_endpoint_parity_and_returned_lists_are_independent(
         Transcript(track_id="host", vocabulary_revision="current", user_edited=True),
     ]
     save_project(project, minimal_project)
-    TranscriptContext(
-        terms=["Alpha"],
-        guest_names=["Guest"],
-        show_title="Example show",
-        vocabulary_revision="current",
-        transcribe={"initial_prompt": enabled, "initial_prompt_max_chars": 123},
-    ).save(minimal_project.parent)
+    write_files(
+        TranscriptContext(
+            terms=["Alpha"],
+            guest_names=["Guest"],
+            show_title="Example show",
+            vocabulary_revision="current",
+            transcribe={"initial_prompt": enabled, "initial_prompt_max_chars": 123},
+        ),
+        minimal_project.parent,
+    )
     expected = _expected(minimal_project)
     client = _client()
     assert _get(client, minimal_project).json() == expected
@@ -76,7 +80,7 @@ def test_changed_project_refreshes_revisions_and_edited_tracks(minimal_project):
     client = _client()
     assert _get(client, minimal_project).json()["edited_tracks"] == []
     ctx = TranscriptContext(vocabulary_revision="current")
-    ctx.save(minimal_project.parent)
+    write_files(ctx, minimal_project.parent)
     project = load_project(minimal_project)
     project.transcripts = [
         Transcript(track_id="host", vocabulary_revision="current", user_edited=True)
@@ -96,7 +100,7 @@ def test_same_size_same_mtime_in_place_change_invalidates_by_ctime(minimal_proje
     project = load_project(minimal_project)
     project.transcripts = [Transcript(track_id="host", vocabulary_revision="alpha")]
     save_project(project, minimal_project)
-    TranscriptContext(vocabulary_revision="alpha").save(minimal_project.parent)
+    write_files(TranscriptContext(vocabulary_revision="alpha"), minimal_project.parent)
     client = _client()
     assert _get(client, minimal_project).json()["needs_retranscription"] is False
     before = minimal_project.stat()
@@ -119,12 +123,15 @@ def test_context_is_read_fresh_including_invalidity_and_show_layer(minimal_proje
     response = _get(client, minimal_project)
     assert response.json()["show_title"] == "New title"
     assert response.json()["terms"] == ["Beta"]
-    TranscriptContext(
-        show_title="Episode",
-        vocabulary_revision="new",
-        terms=["Gamma"],
-        transcribe={"initial_prompt": False, "initial_prompt_max_chars": 42},
-    ).save(minimal_project.parent)
+    write_files(
+        TranscriptContext(
+            show_title="Episode",
+            vocabulary_revision="new",
+            terms=["Gamma"],
+            transcribe={"initial_prompt": False, "initial_prompt_max_chars": 42},
+        ),
+        minimal_project.parent,
+    )
     assert _get(client, minimal_project).json() == _expected(minimal_project)
     assert _get(client, minimal_project).json()["prompt_limit"] is None
     (minimal_project.parent / "transcript_context.yaml").write_text("terms: [broken")
@@ -286,8 +293,8 @@ def test_workspace_with_symlinked_project_keeps_canonical_context(minimal_projec
     alias = tmp_path / "alias"
     alias.mkdir()
     (alias / "episode.sharecut").symlink_to(minimal_project)
-    TranscriptContext(show_title="Canonical").save(minimal_project.parent)
-    TranscriptContext(show_title="Alias").save(alias)
+    write_files(TranscriptContext(show_title="Canonical"), minimal_project.parent)
+    write_files(TranscriptContext(show_title="Alias"), alias)
     expected = _expected(alias)
     assert expected["show_title"] == "Canonical"
     assert TranscriptPrecorrectService.vocabulary_status(alias) == expected

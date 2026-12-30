@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import json
-import threading
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
-from filelock import Timeout
 from mcp.client import Client
 from mcp.types import Implementation
 
@@ -19,8 +16,8 @@ from podcast_mcp.mcp.tools.document import submit_document_command_tool
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.agent_policy import Verdict
-from podcast_mcp.project import transcript_context as tc_module
 from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
+from podcast_mcp.project.transcript_context import TranscriptContext, load_transcript_context
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.registry import COMMANDS
@@ -30,7 +27,6 @@ from podcast_mcp.services.media import (
     TranscriptPrecorrectService,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
-from podcast_mcp.util.project_state import ProjectBusyError
 
 CLAUDE = Implementation(name="claude-code", version="1")
 WRITERS = [
@@ -55,9 +51,21 @@ def _sidecar(svc: DocumentSyncService) -> Path:
     return Path(svc.ws.path).parent / "transcript_context.yaml"
 
 
-def _bytes(svc: DocumentSyncService) -> bytes | None:
+def _state(svc: DocumentSyncService) -> tuple[bytes | None, dict[str, Any]]:
+    """The hand-written file and what the project keeps over it."""
     path = _sidecar(svc)
-    return path.read_bytes() if path.exists() else None
+    project = load_project(Path(svc.ws.path))
+    kept = {key: leaf.model_dump() for key, leaf in project.setup.context.items()}
+    return (path.read_bytes() if path.exists() else None), kept
+
+
+def _context(svc: DocumentSyncService) -> TranscriptContext:
+    return load_transcript_context(load_project(Path(svc.ws.path)))
+
+
+def _steps(svc: DocumentSyncService) -> list[tuple[str, str]]:
+    svc.ws.reload()
+    return [(e.operation, e.author) for e in svc.ws.project.history.entries]
 
 
 def _set_review(svc: DocumentSyncService, review: str) -> None:
@@ -118,11 +126,11 @@ _ARGS = {
 async def test_each_context_tool_holds_for_an_agent_and_writes_nothing(
     svc: DocumentSyncService, tool: str
 ) -> None:
-    before = _bytes(svc)
+    before = _state(svc)
     reply = await _call(svc, tool, **_ARGS[tool])
     assert reply["status"] == "pending_host_approval"
     assert len(reply["proposal_ids"]) == 1
-    assert _bytes(svc) == before
+    assert _state(svc) == before
     assert _pending(svc) == reply["proposal_ids"]
 
 
@@ -142,23 +150,29 @@ async def test_a_held_glossary_add_has_no_entry_id_and_the_list_has_one_after_ap
 
 
 @pytest.mark.asyncio
-async def test_approving_held_context_writes_applies_each_with_no_history_step(
+async def test_approving_held_context_writes_applies_each_as_one_history_step(
     svc: DocumentSyncService,
 ) -> None:
     ids: list[str] = []
     for tool in sorted(_ARGS):
         ids += (await _call(svc, tool, **_ARGS[tool]))["proposal_ids"]
         svc.ws.reload()
-    steps = len(svc.ws.project.history.entries)
+    steps = len(_steps(svc))
+    file_before, _ = _state(svc)
     seq0 = head_seq(svc)
     result = _approve(svc, ids)
     assert sorted(result["approved_ids"]) == sorted(ids)
     assert held_items(svc) == []
-    assert len(svc.ws.project.history.entries) == steps
-    text = _sidecar(svc).read_text("utf-8")
-    assert "Wazzu" in text
-    assert "Ada" in text
-    assert "expected_speaker_count: 3" in text
+    assert sorted(operation for operation, _ in _steps(svc)[steps:]) == [
+        "add_glossary_entry",
+        "set_expected_speaker_count",
+        "set_transcript_vocabulary",
+    ]
+    context = _context(svc)
+    assert (context.terms, context.guest_names) == (["Wazzu"], ["Ada"])
+    assert context.speaker_id.expected_speaker_count == 3
+    assert [(r.match, r.replace) for r in context.learned_replacements] == [("wazoo", "Wazzu")]
+    assert _state(svc)[0] == file_before
     for command_type in ("SetTranscriptVocabulary", "AddGlossaryEntry", "SetExpectedSpeakerCount"):
         assert len(_rows(svc, command_type, seq0)) == 1
     assert all(any(i in r.decision_ids for r in svc.ws.project.editorial.edit_log) for i in ids)
@@ -183,11 +197,11 @@ async def test_a_held_remove_deletes_the_entry_only_when_approved(
 async def test_a_second_approval_finds_nothing(svc: DocumentSyncService) -> None:
     item_id = await _hold_add(svc)
     _approve(svc, [item_id])
-    stamped = _bytes(svc)
+    stamped = _state(svc)
     seq0 = head_seq(svc)
     assert _approve(svc, [item_id]) == {"count": 0}
     assert _rows(svc, "AddGlossaryEntry", seq0) == []
-    assert _bytes(svc) == stamped
+    assert _state(svc) == stamped
 
 
 @pytest.mark.asyncio
@@ -239,11 +253,11 @@ async def test_a_vocabulary_change_after_the_hold_keeps_the_item_pending(
     )["proposal_ids"]
     svc.ws.reload()
     host(svc, "SetTranscriptVocabulary", terms=["Other"], guest_names=[], base_revision=None)
-    before = _bytes(svc)
+    before = _state(svc)
     result = _approve(svc, [item_id])
     assert [h["code"] for h in result["held"]] == ["vocabulary_conflict"]
     assert _pending(svc) == [item_id]
-    assert _bytes(svc) == before
+    assert _state(svc) == before
 
 
 @pytest.mark.asyncio
@@ -257,11 +271,12 @@ async def test_a_hand_edit_after_the_hold_is_kept_and_the_item_stays_pending(
         host(svc, "SetTranscriptVocabulary", terms=["A"], guest_names=["Bo"], base_revision=None)
     else:
         _sidecar(svc).write_text("terms: [A]\nguest_names: [Bo]\n", encoding="utf-8")
-    saved = yaml.safe_load(_sidecar(svc).read_text("utf-8"))
+    context = _context(svc)
+    saved: dict[str, Any] = {"terms": context.terms, "guest_names": context.guest_names}
     asked = {
         "terms": ["A", "Zed"],
         "guest_names": ["Bo"],
-        "base_revision": saved.get("vocabulary_revision"),
+        "base_revision": context.vocabulary_revision,
     }
     if generic:
         item_id = await _hold_generic(svc, "SetTranscriptVocabulary", **asked)
@@ -270,11 +285,11 @@ async def test_a_hand_edit_after_the_hold_is_kept_and_the_item_stays_pending(
         svc.ws.reload()
     saved[edited].append("Typed by the host")
     _sidecar(svc).write_text(yaml.safe_dump(saved), encoding="utf-8")
-    before = _bytes(svc)
+    before = _state(svc)
     result = _approve(svc, [item_id])
     assert [h["code"] for h in result["held"]] == ["vocabulary_conflict"]
     assert _pending(svc) == [item_id]
-    assert _bytes(svc) == before
+    assert _state(svc) == before
 
 
 @pytest.mark.asyncio
@@ -293,7 +308,7 @@ async def test_an_item_held_before_the_lists_were_pinned_still_applies(
         save_project(project)
     svc.ws.reload()
     assert _approve(svc, [item_id])["approved_ids"] == [item_id]
-    assert "Zed" in _sidecar(svc).read_text("utf-8")
+    assert "Zed" in _context(svc).terms
 
 
 @pytest.mark.asyncio
@@ -306,8 +321,8 @@ async def test_an_old_term_over_the_limit_does_not_refuse_a_new_guest_name(
     (item_id,) = (await _call(svc, "set_transcript_vocabulary_tool", **asked))["proposal_ids"]
     svc.ws.reload()
     assert _approve(svc, [item_id])["approved_ids"] == [item_id]
-    saved = yaml.safe_load(_sidecar(svc).read_text("utf-8"))
-    assert (saved["terms"], saved["guest_names"]) == ([long], ["Ana"])
+    context = _context(svc)
+    assert (context.terms, context.guest_names) == ([long], ["Ana"])
 
 
 @pytest.mark.parametrize(
@@ -359,136 +374,64 @@ async def test_a_hand_typed_number_or_no_is_read_as_text_by_an_assistant_and_the
     (item_id,) = (await _call(svc, "set_transcript_vocabulary_tool", **asked))["proposal_ids"]
     svc.ws.reload()
     assert _approve(svc, [item_id])["approved_ids"] == [item_id]
-    _sidecar(svc).write_text("terms: [1984]\nguest_names: [No]\n", encoding="utf-8")
+    _sidecar(svc).write_text("terms: [1985]\nguest_names: [No]\n", encoding="utf-8")
     TranscriptPrecorrectService(svc.ws).update_context(values={"show_title": "Show"})
-    saved = yaml.safe_load(_sidecar(svc).read_text("utf-8"))
-    assert (saved["terms"], saved["guest_names"]) == (["1984"], ["False"])
+    context = _context(svc)
+    # The host edited the terms; the guest names in the file are as before, so the
+    # list the app keeps over them still applies.
+    assert (context.terms, context.guest_names) == (["1985"], ["False"])
 
 
 @pytest.mark.asyncio
-async def test_a_failed_save_restores_the_sidecar_and_a_reapproval_applies_once(
+async def test_a_failed_save_writes_nothing_and_a_reapproval_applies_once(
     svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     item_id = await _hold_add(svc)
-    before = _bytes(svc)
-    real = ProjectStore.commit
-    calls: list[int] = []
+    before = _state(svc)
+    steps = _steps(svc)
 
-    def flaky(self: ProjectStore, *args: Any, **kwargs: Any) -> Any:
-        calls.append(1)
-        if len(calls) == 1:
-            raise OSError("disk full")
-        return real(self, *args, **kwargs)
+    def broken(self: ProjectStore, *args: Any, **kwargs: Any) -> Any:
+        raise OSError("disk full")
 
-    monkeypatch.setattr(tc_module, "CONTEXT_LOCK_TIMEOUT_SEC", 0.1)
-    workspace = svc.ws.project.workspace_path()
-    outsider: list[bool] = []
-
-    def try_lock() -> None:
-        try:
-            with tc_module.context_lock(workspace):
-                outsider.append(True)
-        except Timeout:
-            outsider.append(False)
-
-    def locked_flaky(self: ProjectStore, *args: Any, **kwargs: Any) -> Any:
-        if not calls:
-            thread = threading.Thread(target=try_lock)
-            thread.start()
-            thread.join(timeout=5)
-        return flaky(self, *args, **kwargs)
-
-    monkeypatch.setattr(ProjectStore, "commit", locked_flaky)
-    seq0 = head_seq(svc)
-    first = _approve(svc, [item_id])
-    assert outsider == [False]
+    with monkeypatch.context() as patch:
+        patch.setattr(ProjectStore, "commit", broken)
+        first = _approve(svc, [item_id])
     assert first.get("approved_ids", []) == []
     assert _pending(svc) == [item_id]
-    assert _bytes(svc) == before
-    assert _entries(svc) == []
-    second = _approve(svc, [item_id])
-    assert second["approved_ids"] == [item_id]
+    assert _state(svc) == before
+    assert _steps(svc) == steps
+    seq0 = head_seq(svc)
+    assert _approve(svc, [item_id])["approved_ids"] == [item_id]
     assert len(_rows(svc, "AddGlossaryEntry", seq0)) == 1
     assert len(_entries(svc)) == 1
 
 
 @pytest.mark.asyncio
-async def test_a_failed_save_puts_an_edited_sidecar_back_byte_for_byte(
-    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    host(svc, "SetExpectedSpeakerCount", count=2)
-    before = _bytes(svc)
-    assert before is not None
-    (item_id,) = (await _call(svc, "speaker_set_count_tool", expected_speaker_count=5))[
-        "proposal_ids"
-    ]
-    svc.ws.reload()
-
-    def broken(self: ProjectStore, *args: Any, **kwargs: Any) -> Any:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(ProjectStore, "commit", broken)
-    _approve(svc, [item_id])
-    assert _bytes(svc) == before
-    assert _pending(svc) == [item_id]
-
-
-@pytest.mark.asyncio
-async def test_a_held_vocabulary_approval_times_out_cleanly_while_the_context_lock_is_held(
-    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (item_id,) = (
-        await _call(
-            svc, "set_transcript_vocabulary_tool", **_ARGS["set_transcript_vocabulary_tool"]
-        )
-    )["proposal_ids"]
-    svc.ws.reload()
-    monkeypatch.setattr(tc_module, "CONTEXT_LOCK_TIMEOUT_SEC", 0.1)
-    workspace = svc.ws.project.workspace_path()
-    started, release = threading.Event(), threading.Event()
-
-    def hold_lock() -> None:
-        with tc_module.context_lock(workspace):
-            started.set()
-            release.wait(timeout=10)
-
-    thread = threading.Thread(target=hold_lock)
-    thread.start()
-    try:
-        assert started.wait(timeout=5)
-        began = time.monotonic()
-        result = _approve(svc, [item_id])
-        assert time.monotonic() - began < 5
-        assert result.get("approved_ids", []) == []
-        assert [h["code"] for h in result["held"]] == ["replay_failed"]
-        assert "busy" in result["held"][0]["reason"]
-        assert _pending(svc) == [item_id]
-        assert _bytes(svc) is None
-    finally:
-        release.set()
-        thread.join(timeout=5)
-    assert _approve(svc, [item_id])["approved_ids"] == [item_id]
-    assert "Wazzu" in _sidecar(svc).read_text("utf-8")
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("tool", sorted(_ARGS))
-async def test_each_context_tool_waits_at_off(svc: DocumentSyncService, tool: str) -> None:
+async def test_each_context_tool_applies_at_off_as_one_step(
+    svc: DocumentSyncService, tool: str
+) -> None:
     _set_review(svc, "off")
-    before = _bytes(svc)
+    steps = len(_steps(svc))
     reply = await _call(svc, tool, **_ARGS[tool])
-    assert reply["status"] == "pending_host_approval"
-    assert _pending(svc) == reply["proposal_ids"]
-    assert _bytes(svc) == before
+    assert "proposal_ids" not in reply
+    assert _pending(svc) == []
+    ((_, author),) = _steps(svc)[steps:]
+    assert author == "agent:claude-code"
 
 
 @pytest.mark.asyncio
-async def test_a_removal_at_off_waits(svc: DocumentSyncService) -> None:
+async def test_a_removal_at_off_applies_and_undo_brings_the_rule_back(
+    svc: DocumentSyncService,
+) -> None:
     _approve(svc, [await _hold_add(svc)])
     (entry,) = _entries(svc)
     _set_review(svc, "off")
     reply = await _call(svc, "remove_glossary_entry_tool", entry_id=entry["id"])
-    assert reply["status"] == "pending_host_approval"
+    assert reply["removed"] is True
+    assert _entries(svc) == []
+    svc.ws.reload()
+    host(svc, "UndoHistory", expected_head_id=svc.ws.project.history.head_id())
     assert _entries(svc) == [entry]
 
 
@@ -501,7 +444,7 @@ async def test_an_agent_count_is_stamped_agent_and_a_split_will_not_trust_it(
     ]
     svc.ws.reload()
     _approve(svc, [item_id])
-    assert "speaker_count_source: agent" in _sidecar(svc).read_text("utf-8")
+    assert _context(svc).speaker_id.speaker_count_source == "agent"
     track = svc.ws.project.tracks[0].id
     with pytest.raises(CodedValueError) as refused:
         SpeakerService(svc.ws).check_split(track, speaker_count=None)
@@ -509,17 +452,16 @@ async def test_an_agent_count_is_stamped_agent_and_a_split_will_not_trust_it(
 
 
 @pytest.mark.asyncio
-async def test_an_agent_count_approved_at_off_is_stamped_agent(svc: DocumentSyncService) -> None:
+async def test_an_agent_count_applied_at_off_is_stamped_agent(svc: DocumentSyncService) -> None:
     _set_review(svc, "off")
-    reply = await _call(svc, "speaker_set_count_tool", expected_speaker_count=4)
-    _approve(svc, reply["proposal_ids"])
-    assert "speaker_count_source: agent" in _sidecar(svc).read_text("utf-8")
+    await _call(svc, "speaker_set_count_tool", expected_speaker_count=4)
+    assert _context(svc).speaker_id.speaker_count_source == "agent"
 
 
 def test_a_host_person_count_is_stamped_user(svc: DocumentSyncService) -> None:
     result = host(svc, "SetExpectedSpeakerCount", count=2)
     assert result["speaker_count_source"] == "user"
-    assert "speaker_count_source: user" in _sidecar(svc).read_text("utf-8")
+    assert _context(svc).speaker_id.speaker_count_source == "user"
 
 
 @pytest.mark.parametrize(
@@ -548,7 +490,7 @@ def test_a_guest_cannot_write_the_context(command_type: str) -> None:
     for role in ("guest_viewer", "guest_commenter", "guest_editor"):
         assert verdict(role, command_type) is Verdict.REFUSE
     assert verdict("host_agent", command_type) is Verdict.HOLD
-    assert verdict("host_agent", command_type, agent_review="off") is Verdict.HOLD
+    assert verdict("host_agent", command_type, agent_review="off") is Verdict.ALLOW
 
 
 def test_the_held_labels_lead_with_the_effect() -> None:
@@ -611,11 +553,11 @@ async def test_a_rule_the_host_added_meanwhile_settles_the_add(
 ) -> None:
     item_id = await _hold_add(svc)
     host(svc, "AddGlossaryEntry", heard="wazoo", corrected="Wazzu")
-    before = _bytes(svc)
+    before = _state(svc)
     result = _approve(svc, [item_id])
     assert (result["approved_ids"], result.get("held", [])) == ([item_id], [])
     assert _pending(svc) == []
-    assert _bytes(svc) == before
+    assert _state(svc) == before
 
 
 @pytest.mark.asyncio
@@ -627,11 +569,11 @@ async def test_an_entry_the_host_removed_meanwhile_settles_the_remove(
     held = await _call(svc, "remove_glossary_entry_tool", entry_id=entry["id"])
     svc.ws.reload()
     host(svc, "RemoveGlossaryEntry", entry_id=entry["id"], match="wazoo", replace="Wazzu")
-    before = _bytes(svc)
+    before = _state(svc)
     result = _approve(svc, held["proposal_ids"])
     assert (result["approved_ids"], result.get("held", [])) == (held["proposal_ids"], [])
     assert _pending(svc) == []
-    assert _bytes(svc) == before
+    assert _state(svc) == before
 
 
 @pytest.mark.asyncio
@@ -666,19 +608,3 @@ async def test_a_generic_no_op_vocabulary_is_settled_by_its_approval(
     result = _approve(svc, [item_id])
     assert (result["approved_ids"], result.get("held", [])) == ([item_id], [])
     assert _pending(svc) == []
-
-
-@pytest.mark.asyncio
-async def test_a_project_busy_save_is_not_reported_as_context_busy(
-    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    item_id = await _hold_add(svc)
-
-    def busy(self: ProjectStore, *args: Any, **kwargs: Any) -> Any:
-        raise ProjectBusyError("project is busy")
-
-    monkeypatch.setattr(ProjectStore, "commit", busy)
-    result = _approve(svc, [item_id])
-    assert result.get("approved_ids", []) == []
-    assert all("Transcript context is busy" not in h["reason"] for h in result["held"])
-    assert _pending(svc) == [item_id]

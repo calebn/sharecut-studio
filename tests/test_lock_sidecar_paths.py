@@ -14,7 +14,6 @@ from podcast_mcp.util.project_state import (
     record_land_lock_path,
     record_session_summaries_lock_path,
     render_lock_path,
-    transcript_context_lock_path,
     waveform_lock_path,
 )
 
@@ -34,9 +33,6 @@ def test_lock_sidecars_keep_their_names_on_disk(tmp_path: Path) -> None:
 
     assert _rel(project_commit_lock_path(project), root) == "artifacts/episode.sharecut.lock"
     assert _rel(render_lock_path(project), root) == "artifacts/render.lock"
-    assert (
-        _rel(transcript_context_lock_path(root), root) == "artifacts/transcript_context.yaml.lock"
-    )
     assert (
         _rel(asr_cache_lock_path(project, "host_0123456789abcdef"), root)
         == "artifacts/transcript-cache-host_0123456789abcdef.lock"

@@ -45,10 +45,11 @@ from podcast_mcp.models import EpisodeProject, SpeakerSplitCrosstalk
 from podcast_mcp.models.actor import writer_label
 from podcast_mcp.project.transcript_context import (
     TranscriptContext,
-    context_lock,
     load_transcript_context,
+    store_context,
 )
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.context_write import ContextChange, write_context
 from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.services.media.speaker_results import (
     AttributionSummary,
@@ -104,21 +105,25 @@ class SpeakerService:
         *,
         source: str | None = None,
     ) -> SpeakerCountSaved:
+        return write_context(self.ws, self.speaker_count_change(count, source=source)).result
+
+    def speaker_count_change(
+        self, count: int, *, source: str | None = None
+    ) -> ContextChange[SpeakerCountSaved]:
         source = source or writer_label("user")
-        workspace = self.ws.project.workspace_path()
-        with context_lock(workspace):
-            ctx = self._load_context()
+
+        def apply(project: EpisodeProject) -> SpeakerCountSaved:
+            defaults = self.ws.effective_config()
+            ctx = load_transcript_context(project, defaults=defaults)
             ctx.speaker_id = replace(
                 ctx.speaker_id,
                 expected_speaker_count=count,
                 speaker_count_source=source,
             )
-            path = ctx.save(workspace, defaults=self.ws.effective_config())
-        return {
-            "expected_speaker_count": count,
-            "speaker_count_source": source,
-            "saved_to": str(path),
-        }
+            store_context(project, ctx, defaults=defaults)
+            return {"expected_speaker_count": count, "speaker_count_source": source}
+
+        return ContextChange("set speaker count", "set_expected_speaker_count", apply)
 
     def enroll(
         self,
