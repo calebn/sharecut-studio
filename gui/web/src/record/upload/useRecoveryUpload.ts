@@ -9,71 +9,28 @@ import {
 import { useMountedRef } from "../../hooks/useMountedRef";
 import { useSingleFlight } from "../../hooks/useSingleFlight";
 import { errorMessage, isAbortError } from "../../utils/apiError";
-import {
-  canReclaimKeeperSegment,
-  createKeeperReclaimTracker,
-  reclaimKeeperWav,
-} from "../keeper/reclaim";
+import { createKeeperReclaimTracker } from "../keeper/reclaim";
 import type { ByteSink } from "../keeper/store";
 import type { RecordRecoveryBootstrap } from "../recordBootstrap";
 import { type TakeShortfall, takeShortfalls } from "../recoveryShortfall";
 import type { SegmentAckRow } from "../saveStatus";
-import { RECORD_UPLOAD_WAV_HEADER } from "./chunker";
 import {
   guestRecordUploadTransport,
-  isHostOfflineError,
   isPermanentUploadRefusal,
   isTransientUploadFailure,
 } from "./http";
-import { uploadKeeperWav } from "./pump";
+import { downloadLocalKeepers } from "./recovery";
+import { ROOM_TONE_SEGMENT, useKeeperSink } from "./recoveryEvidence";
 import {
-  downloadLocalKeepers,
-  recoverKeeperSegment,
-  type ScannedKeeperSegment,
-  scanParticipantKeepers,
-} from "./recovery";
-import {
-  computeLocalFlags,
-  hasRoomTone,
-  type LocalSegment,
-  ROOM_TONE_SEGMENT,
-  useKeeperSink,
-} from "./recoveryEvidence";
-import {
-  ackedBytesForSegment,
-  allRemoteTakesAcked,
-  computeEtaSeconds,
-  findRemoteRow,
-  segmentPcmBytes,
-} from "./recoveryRows";
-import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
+  type RecoveryPassState,
+  type RecoveryPhase,
+  runRecoveryUploadPass,
+} from "./runRecoveryUploadPass";
+import type { RecordUploadTransport } from "./transport";
 
-export type RecoveryPhase =
-  | "waiting-connection"
-  | "sending"
-  | "verifying"
-  | "saved"
-  | "paused"
-  | "host-offline"
-  | "different-browser"
-  | "unreadable-storage"
-  | "no-takes"
-  | "link-ended"
-  | "error";
+export type { RecoveryPhase };
 
-export type RecoveryUploadState = {
-  phase: RecoveryPhase;
-  sentBytes: number;
-  totalBytes: number;
-  etaSeconds: number | null;
-  hasLocalCopy: boolean;
-  localSegmentCount: number;
-  /**
-   * The files here that the direct route has not confirmed, and room tone while
-   * it may be here.
-   */
-  localSegments: readonly LocalSegment[];
-  errorDetail: string | null;
+export type RecoveryUploadState = RecoveryPassState & {
   downloadBusy: boolean;
   downloadError: string | null;
   downloadNotice: string | null;
@@ -133,12 +90,7 @@ export function useRecoveryUpload(
     notice: string | null;
   }>({ error: null, notice: null });
 
-  const [state, setState] = useState<
-    Omit<
-      RecoveryUploadState,
-      "downloadBusy" | "downloadError" | "downloadNotice"
-    >
-  >(() => ({
+  const [state, setState] = useState<RecoveryPassState>(() => ({
     phase: bootstrap.takes.length === 0 ? "no-takes" : "waiting-connection",
     sentBytes: 0,
     totalBytes: 0,
@@ -262,472 +214,25 @@ export function useRecoveryUpload(
       -1,
     );
 
-    const run = async () => {
-      let sink: ByteSink;
-      try {
-        sink = await openSink();
-      } catch {
-        if (cancelled) return;
-        const alreadySaved = allRemoteTakesAcked(
-          bootstrap.takes,
-          bootstrap.uploads.segments,
-          bootstrap.participant_id,
-        );
-        report((prev) => ({
-          ...prev,
-          phase: alreadySaved ? "saved" : "unreadable-storage",
-          etaSeconds: null,
-          errorDetail: null,
-        }));
-        return;
-      }
-
-      let scan: Awaited<ReturnType<typeof scanParticipantKeepers>>;
-      try {
-        scan = await scanParticipantKeepers(
-          sink,
-          bootstrap.session_id,
-          bootstrap.participant_id,
-          bootstrapMaxTake,
-        );
-      } catch {
-        if (cancelled) return;
-        const alreadySaved = allRemoteTakesAcked(
-          bootstrap.takes,
-          bootstrap.uploads.segments,
-          bootstrap.participant_id,
-        );
-        report((prev) => ({
-          ...prev,
-          phase: alreadySaved ? "saved" : "unreadable-storage",
-          etaSeconds: null,
-          errorDetail: null,
-        }));
-        return;
-      }
-
-      /* Not awaited: the direct route has no use for the answer. */
-      void hasRoomTone(
-        sink,
-        bootstrap.session_id,
-        bootstrap.participant_id,
-      ).then((tone) => {
-        if (!cancelled) setRoomTone(tone);
-      });
-      maxTakeRef.current = Math.max(bootstrapMaxTake, scan.maxTakeIndex);
-
-      let local = computeLocalFlags(scan.segments);
-
-      // Finalize any interrupted local segments before querying the host so
-      // recoverable OPFS WAVs have valid headers even if the host is 503/410.
-      let recoveryWriteError: string | null = null;
-      if (local.recoverable.length > 0) {
-        let recoveredAny = false;
-        for (const seg of local.recoverable) {
-          if (cancelled || !seg.plan) continue;
-          try {
-            await recoverKeeperSegment(sink, seg.wavPath, seg.plan);
-            recoveredAny = true;
-          } catch (err) {
-            if (cancelled || isAbortError(err)) return;
-            recoveryWriteError = errorMessage(err, undefined, { guest: true });
-          }
-        }
-        if (cancelled) return;
-        if (recoveredAny) {
-          try {
-            scan = await scanParticipantKeepers(
-              sink,
-              bootstrap.session_id,
-              bootstrap.participant_id,
-              bootstrapMaxTake,
-            );
-            local = computeLocalFlags(scan.segments);
-          } catch {
-            if (cancelled) return;
-            const alreadySaved = allRemoteTakesAcked(
-              bootstrap.takes,
-              bootstrap.uploads.segments,
-              bootstrap.participant_id,
-            );
-            report((prev) => ({
-              ...prev,
-              phase: alreadySaved ? "saved" : "unreadable-storage",
-              etaSeconds: null,
-              errorDetail: null,
-            }));
-            return;
-          }
-        }
-      }
-
-      let remote: RecordUploadStatus;
-      try {
-        remote = await transport.status(abort.signal);
-      } catch (err) {
-        if (cancelled || isAbortError(err)) return;
-        if (isPermanentUploadRefusal(err)) {
-          report((prev) => ({
-            ...prev,
-            phase: "link-ended",
-            hasLocalCopy: local.hasLocalCopy,
-            localSegmentCount: local.localSegmentCount,
-            localSegments: local.localSegments,
-            etaSeconds: null,
-            errorDetail: null,
-          }));
-          return;
-        }
-        if (isHostOfflineError(err)) {
-          const alreadySaved =
-            !local.hasLocalCopy &&
-            allRemoteTakesAcked(
-              bootstrap.takes,
-              bootstrap.uploads.segments,
-              bootstrap.participant_id,
-            );
-          report((prev) => ({
-            ...prev,
-            phase: alreadySaved ? "saved" : "host-offline",
-            hasLocalCopy: local.hasLocalCopy,
-            localSegmentCount: local.localSegmentCount,
-            localSegments: local.localSegments,
-            etaSeconds: null,
-            errorDetail: null,
-          }));
-          if (!alreadySaved) {
-            scheduleNext(offlinePollMs);
-          }
-          return;
-        }
-        report((prev) => ({
-          ...prev,
-          phase: "error",
-          hasLocalCopy: local.hasLocalCopy,
-          localSegmentCount: local.localSegmentCount,
-          localSegments: local.localSegments,
-          etaSeconds: null,
-          errorDetail: errorMessage(err, undefined, { guest: true }),
-        }));
-        return;
-      }
-
-      if (cancelled) return;
-      setFetchedRows({
-        from: bootstrap.uploads.segments,
-        rows: remote.segments,
-      });
-
-      if (recoveryWriteError !== null && local.recoverable.length > 0) {
-        report((prev) => ({
-          ...prev,
-          phase: "error",
-          hasLocalCopy: true,
-          localSegmentCount: local.localSegmentCount,
-          localSegments: local.localSegments,
-          etaSeconds: null,
-          errorDetail: recoveryWriteError,
-        }));
-        return;
-      }
-
-      // Safely reclaim already-landed complete segments whose fingerprint matches.
-      for (const seg of local.complete) {
-        const remoteSeg = findRemoteRow(
-          remote.segments,
-          seg.takeIndex,
-          seg.segmentIndex,
-          bootstrap.participant_id,
-        );
-        if (
-          canReclaimKeeperSegment({
-            remoteSeg,
-            take: seg.takeIndex,
-            takeIndex: maxTakeRef.current,
-            settled: true,
-          }) &&
-          remoteSeg
-        ) {
-          await reclaimKeeperWav(
-            sink,
-            seg.wavPath,
-            reclaimTracker.current,
-            remoteSeg,
-          );
-        }
-      }
-
-      const unsentComplete = local.complete.filter((seg) => {
-        const remoteSeg = findRemoteRow(
-          remote.segments,
-          seg.takeIndex,
-          seg.segmentIndex,
-          bootstrap.participant_id,
-        );
-        return !remoteSeg?.file_ack;
-      });
-
-      const remoteAllDone = allRemoteTakesAcked(
-        bootstrap.takes,
-        remote.segments,
-        bootstrap.participant_id,
-      );
-
-      if (unsentComplete.length === 0) {
-        if (local.unrecoverable.length > 0 || local.pruned.length > 0) {
-          if (remoteAllDone) {
-            report({
-              phase: "saved",
-              sentBytes: 0,
-              totalBytes: 0,
-              etaSeconds: null,
-              hasLocalCopy: false,
-              localSegmentCount: 0,
-              localSegments: local.stranded,
-              errorDetail: null,
-            });
-            return;
-          }
-          const reasons = [
-            ...local.unrecoverable.map((seg) => seg.reason).filter(Boolean),
-            local.pruned.length > 0
-              ? "An older segment expired after seven days and is no longer stored on this device."
-              : null,
-          ].filter(Boolean);
-          report({
-            phase: "error",
-            sentBytes: 0,
-            totalBytes: 0,
-            etaSeconds: null,
-            hasLocalCopy: local.hasLocalCopy,
-            localSegmentCount: local.localSegmentCount,
-            localSegments: local.localSegments,
-            errorDetail:
-              reasons.join(" ") ||
-              "Part of this device's recording couldn't be read automatically. Save a local copy and send it to the host.",
-          });
-          return;
-        }
-        if (remoteAllDone) {
-          const allLocalBytes = local.complete.reduce(
-            (sum, seg) => sum + segmentPcmBytes(seg.byteLength),
-            0,
-          );
-          report({
-            phase: "saved",
-            sentBytes: allLocalBytes,
-            totalBytes: allLocalBytes,
-            etaSeconds: null,
-            hasLocalCopy: false,
-            localSegmentCount: 0,
-            localSegments: local.stranded,
-            errorDetail: null,
-          });
-          return;
-        }
-        report({
-          phase: "different-browser",
-          sentBytes: 0,
-          totalBytes: 0,
-          etaSeconds: null,
-          hasLocalCopy: local.hasLocalCopy,
-          localSegmentCount: local.localSegmentCount,
-          localSegments: local.stranded,
-          errorDetail: null,
-        });
-        return;
-      }
-
-      // Compute exact byte totals across complete segments in this recovery session.
-      const totalBytes = local.complete.reduce(
-        (sum, seg) => sum + segmentPcmBytes(seg.byteLength),
-        0,
-      );
-      const segmentSentBytes = new Map<string, number>();
-      const segKey = (
-        seg: Pick<ScannedKeeperSegment, "takeIndex" | "segmentIndex">,
-      ) => `${seg.takeIndex}:${seg.segmentIndex}`;
-      for (const seg of local.complete) {
-        const pcmBytes = segmentPcmBytes(seg.byteLength);
-        const remoteSeg = findRemoteRow(
-          remote.segments,
-          seg.takeIndex,
-          seg.segmentIndex,
-          bootstrap.participant_id,
-        );
-        const acked = remoteSeg?.file_ack
-          ? pcmBytes
-          : ackedBytesForSegment(pcmBytes, remoteSeg?.acked_parts ?? []);
-        segmentSentBytes.set(segKey(seg), acked);
-      }
-
-      const sumSentBytes = () => {
-        let sum = 0;
-        for (const value of segmentSentBytes.values()) sum += value;
-        return Math.min(sum, totalBytes);
-      };
-
-      const initialSentBytes = sumSentBytes();
-      const startedAt = performance.now();
-      let partsAckedThisRun = 0;
-
-      report({
-        phase: "sending",
-        sentBytes: initialSentBytes,
-        totalBytes,
-        etaSeconds: null,
-        hasLocalCopy: true,
-        localSegmentCount: local.localSegmentCount,
-        localSegments: local.localSegments,
-        errorDetail: null,
-      });
-
-      try {
-        for (const seg of unsentComplete) {
-          abort.signal.throwIfAborted();
-          const wav = await sink.read(seg.wavPath);
-          if (!wav || wav.byteLength <= RECORD_UPLOAD_WAV_HEADER) continue;
-          const remoteSeg = findRemoteRow(
-            remote.segments,
-            seg.takeIndex,
-            seg.segmentIndex,
-            bootstrap.participant_id,
-          );
-          const key = segKey(seg);
-          let lastSegAckedParts = remoteSeg?.acked_parts.length ?? 0;
-
-          await uploadKeeperWav({
-            wav,
-            takeIndex: seg.takeIndex,
-            segmentIndex: seg.segmentIndex,
-            transport,
-            ackedParts: remoteSeg?.acked_parts ?? [],
-            fileAck: false,
-            joinOffsetMs: seg.joinOffsetMs,
-            clippingRegions: seg.clippingRegions,
-            clippingTruncated: seg.clippingTruncated,
-            signal: abort.signal,
-            onProgress: (progress) => {
-              if (cancelled || pausedRef.current) return;
-              if (progress.acked > lastSegAckedParts) {
-                partsAckedThisRun += progress.acked - lastSegAckedParts;
-                lastSegAckedParts = progress.acked;
-              }
-              segmentSentBytes.set(key, progress.ackedBytes);
-              const sent = sumSentBytes();
-              const remaining = Math.max(0, totalBytes - sent);
-              const etaSeconds = computeEtaSeconds(
-                sent - initialSentBytes,
-                performance.now() - startedAt,
-                remaining,
-                partsAckedThisRun,
-              );
-              report((prev) => ({
-                ...prev,
-                phase: "sending",
-                sentBytes: sent,
-                totalBytes,
-                etaSeconds,
-                hasLocalCopy: true,
-                localSegmentCount: local.localSegmentCount,
-                localSegments: local.localSegments,
-                errorDetail: null,
-              }));
-            },
-          });
-        }
-      } catch (err) {
-        failRun(err);
-        return;
-      }
-
-      if (cancelled || pausedRef.current) return;
-
-      // Never equate 100% bytes transferred with done: verify file_ack with the host.
-      report((prev) => ({
-        ...prev,
-        phase: "verifying",
-        sentBytes: totalBytes,
-        totalBytes,
-        etaSeconds: null,
-        errorDetail: null,
-      }));
-
-      try {
-        const verified = await transport.status(abort.signal);
-        if (cancelled || pausedRef.current) return;
-        setFetchedRows({
-          from: bootstrap.uploads.segments,
-          rows: verified.segments,
-        });
-
-        let allVerified = true;
-        for (const seg of local.complete) {
-          const remoteSeg = findRemoteRow(
-            verified.segments,
-            seg.takeIndex,
-            seg.segmentIndex,
-            bootstrap.participant_id,
-          );
-          if (!remoteSeg?.file_ack) {
-            allVerified = false;
-            continue;
-          }
-          if (
-            canReclaimKeeperSegment({
-              remoteSeg,
-              take: seg.takeIndex,
-              takeIndex: maxTakeRef.current,
-              settled: true,
-            })
-          ) {
-            await reclaimKeeperWav(
-              sink,
-              seg.wavPath,
-              reclaimTracker.current,
-              remoteSeg,
-            );
-          }
-        }
-
-        /* Files may be gone by now: a pause does not keep that unsaid. */
-        if (cancelled) return;
-        const verifiedAllRemote = allRemoteTakesAcked(
-          bootstrap.takes,
-          verified.segments,
-          bootstrap.participant_id,
-        );
-        if (allVerified && verifiedAllRemote) {
-          report({
-            phase: "saved",
-            sentBytes: totalBytes,
-            totalBytes,
-            etaSeconds: null,
-            hasLocalCopy: false,
-            localSegmentCount: 0,
-            localSegments: local.stranded,
-            errorDetail: null,
-          });
-        } else if (allVerified) {
-          report({
-            phase: "different-browser",
-            sentBytes: totalBytes,
-            totalBytes,
-            etaSeconds: null,
-            hasLocalCopy: false,
-            localSegmentCount: 0,
-            localSegments: local.stranded,
-            errorDetail: null,
-          });
-        } else {
-          scheduleNext(verifyPollMs);
-        }
-      } catch (err) {
-        failRun(err);
-      }
-    };
-
-    void run();
+    void runRecoveryUploadPass({
+      bootstrap,
+      bootstrapMaxTake,
+      transport,
+      openSink,
+      offlinePollMs,
+      verifyPollMs,
+      abortSignal: abort.signal,
+      reclaimTracker: reclaimTracker.current,
+      maxTakeRef,
+      pausedRef,
+      isCancelled: () => cancelled,
+      report,
+      scheduleNext,
+      failRun,
+      onRoomTone: setRoomTone,
+      onFetchedRows: (rows) =>
+        setFetchedRows({ from: bootstrap.uploads.segments, rows }),
+    });
 
     return () => {
       cancelled = true;
