@@ -7,9 +7,7 @@
     "python_functions": 120,
     "python_params": 10
   },
-  "python_files": {
-    "services/document_sync/registry.py": 965
-  },
+  "python_files": {},
   "web_files": {
     "styles/partials/system-record.css": 2282,
     "styles/partials/system.css": 9043,
