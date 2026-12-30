@@ -82,7 +82,7 @@ sessions on its own; a refusal is `actor_not_permitted`):
 | `record_marker_tool` | Stamp the open take now (`body` default `"Marker"`); lands as a timeline comment |
 | `record_land_tool` | Land saved full-quality recordings into `raw/` + clips (idempotent; also runs on file ACK). Refused with "Stop the take to land it on the timeline." while a take is recording or paused |
 | `record_refuse_removed_audio_tool` | Accept no more audio from a guest the host removed, for one `session_id` (open or ended; no active room needed). What is already in the episode stays; audio still uploading or in temporary storage is never added. A complete take file their page already sent to this computer can still land, as can camera video already sent. Final. Ask the host first. Refused to an assistant at either agent review setting |
-| `record_discard_take_tool` | Delete a terminal take (refused while its recordings are still saving; in a session that starts the episode only the last take, else `take_not_last`). Refused to an assistant at either agent review setting |
+| `record_discard_take_tool` | Delete a terminal take (refused while its recordings are still saving; in a session that starts the episode only the last take, else `take_not_last`). Camera video this computer has saved is kept and listed until the host deletes it. Refused to an assistant at either agent review setting |
 | `revoke_record_room_tool` | End both links |
 
 **CLI:**
