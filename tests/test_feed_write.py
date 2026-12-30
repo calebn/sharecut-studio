@@ -1153,3 +1153,29 @@ def test_the_feed_names_the_audio_of_the_last_export(episode: Path, store: ShowS
     assert enclosure is not None and enclosure.attrib["url"].endswith(".m4a")
     write_export_render(project, "after the cut", [directory / f"{stem}.mp3"])
     assert named() == f"{stem}.mp3"
+
+
+def test_two_episodes_with_one_audio_name_are_told(minimal_project: Path, store: ShowStore) -> None:
+    _complete(store)
+
+    def told(name: str, guid: str | None) -> list[str]:
+        project = load_project(minimal_project)
+        project.name, project.feed.guid = name, guid
+        save_project(project, minimal_project)
+        _export(minimal_project, mp3=b"x" * 10)
+        view = FeedService(ProjectWorkspace.open(minimal_project)).read()
+        return [f.message for f in view.findings if f.key == "item.enclosure.url"]
+
+    assert told("Bonus", "urn:uuid:first") == []
+    FeedService(ProjectWorkspace.open(minimal_project)).write()
+    assert told("Bonus", "urn:uuid:first") == []
+    [message] = told("bonus?", None)
+    assert message.startswith("Another episode of this show uses the file name bonus.mp3 too.")
+    assert told("Bonus 2", None) == []
+
+    told("Bonus", "urn:uuid:second")
+    _service(minimal_project).set("item.enclosure.url", "https://a.test/2/Bonus.mp3", "person")
+    assert told("Bonus", "urn:uuid:second") == []
+
+    FeedService(ProjectWorkspace.open(minimal_project)).write()
+    assert store.profile("the-long-river").audio_files == {"urn:uuid:first": "Bonus.mp3"}

@@ -158,7 +158,15 @@ def _write_locked(
     if first.show is not None and project.feed.guid:
         pin = project.feed.pins.get("item.episode")
         pinned = pin.value if pin is not None and isinstance(pin.value, int) else None
-        shows.number_for(first.show.id, project.feed.guid, pinned=pinned)
+        audio = first.files.audio
+        # An address of its own can't be taken by another episode of the show, nor take one.
+        shares = "item.enclosure.url" not in project.feed.pins and audio is not None
+        shows.number_for(
+            first.show.id,
+            project.feed.guid,
+            pinned=pinned,
+            audio=audio.name if shares and audio is not None else None,
+        )
     inputs = gather_inputs(project, shows)
     view = resolve(inputs, project.feed.pins)
     refuse_while_blocked(view)

@@ -14,6 +14,7 @@ from pydantic import AfterValidator, BeforeValidator, StringConstraints, TypeAda
 from podcast_mcp.clips.heard import clips_as_heard
 from podcast_mcp.engines.timeline_render import heard_duration_sec
 from podcast_mcp.export.chapters import chapters_in_show
+from podcast_mcp.export.names import name_key
 from podcast_mcp.feed import extras
 from podcast_mcp.feed.artwork import cover_file_name
 from podcast_mcp.feed.model import (
@@ -30,6 +31,7 @@ from podcast_mcp.feed.model import (
     InputFix,
     Measured,
     Minted,
+    Pinned,
     Resolved,
     Severity,
     ShowProfile,
@@ -288,6 +290,26 @@ def derive_enclosure_url(res: Resolution) -> Auto:
     return Found(
         hosted_url(template, audio.name), Derived(rule="the hosting address and the export")
     )
+
+
+def check_audio_name_is_its_own(res: Resolution, found: Found) -> Iterable[Finding]:
+    """Two episodes called "Bonus" would both be ``Bonus.mp3`` at the show's hosting address."""
+    audio, show = res.inputs.files.audio, res.show
+    if isinstance(found.source, Pinned) or audio is None or show is None:
+        return
+    own = res.inputs.project.feed.guid
+    if any(
+        guid != own and name_key(name) == name_key(audio.name)
+        for guid, name in show.audio_files.items()
+    ):
+        yield Finding(
+            key="item.enclosure.url",
+            severity="warn",
+            platform=None,
+            message=f"Another episode of this show uses the file name {audio.name} too. "
+            "Uploading this one would replace its audio. Rename this episode, then export it again.",
+            fix=None,
+        )
 
 
 def derive_enclosure_length(res: Resolution) -> Auto:
