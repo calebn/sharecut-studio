@@ -119,8 +119,6 @@ class ReviewGate:
         older versions wrote, which nothing writes now."""
         sign_off = project.setup.sign_offs.get(self.name)
         if sign_off is None:
-            # Not a format migration: a migration step edits one dict and cannot read this
-            # file, and older History entries hold no sign-off at all.
             return load_json_object(self.path(project))
         record = sign_off.model_dump(mode="json")
         record[self.fingerprint_key] = record.pop("fingerprint")
@@ -163,7 +161,6 @@ class ReviewGate:
         fields = dict(record)
         fields["fingerprint"] = fields.pop(self.fingerprint_key, None)
         sign_off = SignOff.model_validate(fields)
-        # A new model, never an edit in place: copies of the project share it.
         sign_offs = {**project.setup.sign_offs, self.name: sign_off}
         project.setup = project.setup.model_copy(update={"sign_offs": sign_offs})
 

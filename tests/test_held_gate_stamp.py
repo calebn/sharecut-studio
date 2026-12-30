@@ -125,6 +125,7 @@ async def test_approving_a_held_stamp_clears_the_gate_in_one_history_step(
     assert any(item_id in r.decision_ids for r in svc.ws.project.editorial.edit_log)
     assert len(svc.ws.project.history.entries) > steps
     assert svc.ws.project.history.entries[-1].operation == "stamp_review_gate"
+    assert svc.ws.project.history.entries[-1].label == "after mark refine done"
     assert len(_stamps(svc, seq0)) == 1
     (proposal,) = [r for r in journal(svc) if r["type"] == "ProposeCommand"]
     assert proposal["audit"]["actor_author"] == "agent:claude-code"

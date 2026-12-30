@@ -491,7 +491,6 @@ def test_transcript_refine_service_uses_dispatcher_and_keeps_lock_order(
     assert all(row["client_id"] == "system:refine" for row in rows)
     assert all(row["audit"]["actor_kind"] == "system" for row in rows)
 
-    # The alignment check is saved in the project the same way.
     reset_write_counts_for_tests()
     AlignAcceptService(ws).mark_done(notes="aligned")
     assert write_counts() == {"dispatcher": 1}

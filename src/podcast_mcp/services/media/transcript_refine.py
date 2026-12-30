@@ -59,7 +59,7 @@ class TranscriptRefineService(ReviewGateService):
         return self._stamp(
             lambda project: self.gate.mark_done(project, source=source, notes=notes),
             status="done",
-            label="mark refine done",
+            label=self.stamp_label(self.gate.name, "done"),
             before_write=_check,
         )
 

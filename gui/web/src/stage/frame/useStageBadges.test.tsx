@@ -721,7 +721,6 @@ describe("useStageBadges transcript check and unsure words", () => {
     });
     expect(result.current.review).toBeUndefined();
 
-    // Undo moves the History head, which refetches the check.
     serverStatus = checkPayload("pending");
     act(() => {
       useDawStore.setState((state) => ({

@@ -682,7 +682,6 @@ def snapshot_editable_state(project: Any) -> tuple[dict[str, Any], dict[str, byt
         "review": project.review.model_dump(mode="json"),
         "render_last_completed_step": project.render.last_completed_step,
         "meta": meta,
-        # Always present, so that "no sign-off" is a state History can go back to.
         "setup": project.setup.model_dump(mode="json"),
     }
     return state, packed.objects
