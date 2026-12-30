@@ -33,7 +33,6 @@ log = logging.getLogger(__name__)
 class _Filtered(NamedTuple):
     source: Sections
     hidden: frozenset[str]
-    private: frozenset[str]
     seen: Sections
 
 
@@ -49,11 +48,10 @@ class _FilteredViews:
         view: GuestView,
         source: Sections,
         hidden: frozenset[str],
-        private: frozenset[str],
     ) -> Sections | None:
         with self._lock:
             held = self._data.get(path, {}).get(view)
-            if held is None or (held.hidden, held.private) != (hidden, private):
+            if held is None or held.hidden != hidden:
                 return None
             if held.source.keys() != source.keys():
                 return None
@@ -104,17 +102,14 @@ def _project_lock(path: str) -> Iterator[None]:
                 del _PROJECT_LOCKS[path]
 
 
-def _filtered(
-    sections: Sections, hidden: frozenset[str], private: frozenset[str], view: GuestView
-) -> Sections:
+def _filtered(sections: Sections, hidden: frozenset[str], view: GuestView) -> Sections:
     from podcast_mcp.services.collaboration import (
-        drop_private_comments,
         sanitize_guest_project_view,
         unlink_hidden_in_event,
     )
 
     seen = sanitize_guest_project_view(
-        unlink_hidden_in_event(drop_private_comments(join(sections), private), hidden),
+        unlink_hidden_in_event(join(sections), hidden),
         words=view.words,
         cut_words=view.cut_words,
         built_words=True,
@@ -149,8 +144,7 @@ class GuestDeltas:
     """One command's delta for any guest view.
 
     ``before`` and ``after`` are what the host's pages hold, ``before`` cut to the roots of
-    ``after``. ``hidden`` are the edit ids guests do not see, before and after the command, and
-    ``private`` the hosts-only comment ids.
+    ``after``. ``hidden`` are the edit ids guests do not see, before and after the command.
     ``envelope`` is the host delta's frame: sequences, tokens, file and projection.
     """
 
@@ -158,7 +152,6 @@ class GuestDeltas:
     before: Sections
     after: Sections
     hidden: tuple[frozenset[str], frozenset[str]]
-    private: tuple[frozenset[str], frozenset[str]]
     envelope: Mapping[str, Any]
     _built: dict[GuestView, DocumentDeltaSnapshot | DocumentResyncSnapshot] = field(
         default_factory=dict, compare=False
@@ -189,14 +182,11 @@ class GuestDeltas:
         if any(self.before.get(key) is MIXED for key in (WORDS, ROWS)):
             return self.resync()
         hidden_before, hidden_after = self.hidden
-        private_before, private_after = self.private
-        old = filtered_views.get(self.path, view, self.before, hidden_before, private_before)
+        old = filtered_views.get(self.path, view, self.before, hidden_before)
         if old is None:
-            old = _filtered(_known(self.before), hidden_before, private_before, view)
-        new = _filtered(self.after, hidden_after, private_after, view)
-        filtered_views.keep(
-            self.path, view, _Filtered(self.after, hidden_after, private_after, new)
-        )
+            old = _filtered(_known(self.before), hidden_before, view)
+        new = _filtered(self.after, hidden_after, view)
+        filtered_views.keep(self.path, view, _Filtered(self.after, hidden_after, new))
         if _filter_dropped_words(self.before, old) or _filter_dropped_words(self.after, new):
             return self.resync()
         ops = diff_sections(old, new)

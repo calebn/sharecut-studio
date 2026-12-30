@@ -27,7 +27,6 @@ from podcast_mcp.services.collaboration import (
     FeedGuestEditRequest,
     episode_peaks,
     frozen_guest_document_state,
-    private_comment_ids,
     refuse_frozen_command,
     sanitize_guest_document_event,
     share_author,
@@ -411,9 +410,7 @@ def submit_guest_document_command(
         audience="guest",
         trusted_context=command_context_for_share(caps),
     )
-    return sanitize_guest_document_event(
-        event, capabilities=caps, viewer=viewer, private_comments=private_comment_ids(ws.path)
-    )
+    return sanitize_guest_document_event(event, capabilities=caps, viewer=viewer)
 
 
 def serve_daw_waveform_status(
@@ -438,7 +435,6 @@ def serve_daw_document_state(
         frozen_guest_document_state(row, ws, deps.document_sync_cls(ws), phase),
         reading=row.get("capabilities"),
         viewer=share_author(row),
-        private_comments=private_comment_ids(ws.path),
     )["snapshot"]
 
 

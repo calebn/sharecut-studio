@@ -212,16 +212,6 @@ class ShareFrozenState:
         with operation(self._workspace), self._lock:
             return served_version_id(row, self._current())
 
-    def private_comment_ids(self) -> frozenset[str] | None:
-        from podcast_mcp.services.collaboration.guest_scope import host_only_comment_ids
-
-        try:
-            with operation(self._workspace), self._lock:
-                return host_only_comment_ids(self._current().project)
-        except (CodedValueError, OSError, KeyError, ValueError, RuntimeError):
-            log.warning("Private comments unknown; guests get no comments", exc_info=True)
-            return None
-
     def shown_event(self, event: Mapping[str, Any]) -> Mapping[str, Any]:
         """:func:`frozen_guest_event`, its comments at the seconds of the timeline shown here."""
         try:

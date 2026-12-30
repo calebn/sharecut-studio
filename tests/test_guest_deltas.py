@@ -451,7 +451,6 @@ def test_each_side_is_filtered_with_the_edits_hidden_on_that_side() -> None:
         before=sections,
         after=sections,
         hidden=(frozenset({"e1"}), frozenset()),
-        private=(frozenset(), frozenset()),
         envelope={"server_seq": 2, "base_seq": 1, "base_token": "t", "projection": "shell"},
     )
 
@@ -459,20 +458,6 @@ def test_each_side_is_filtered_with_the_edits_hidden_on_that_side() -> None:
 
     assert op["section"] == "comments"
     assert '"edit_decision_id": "e1"' in json.dumps(op)
-
-
-def test_a_new_hosts_only_comment_is_no_operation_for_a_guest() -> None:
-    hosts_only = {"id": "c1", "body": "between hosts", "visibility": "hosts"}
-    deltas = GuestDeltas(
-        path="hosts-only-comment",
-        before=split({"comments": []}),
-        after=split({"comments": [hosts_only]}),
-        hidden=(frozenset(), frozenset()),
-        private=(frozenset(), frozenset({"c1"})),
-        envelope={"server_seq": 2, "base_seq": 1, "base_token": "t", "projection": "shell"},
-    )
-
-    assert deltas.for_view(GuestView.EDITOR)["delta"]["operations"] == []
 
 
 def test_different_projects_build_guest_deltas_in_parallel(
@@ -491,7 +476,6 @@ def test_different_projects_build_guest_deltas_in_parallel(
     def synced_filtered(
         sections: Any,
         hidden: frozenset[str],
-        private: frozenset[str],
         view: GuestView,
     ) -> Any:
         comments = sections.get("comments", ())
@@ -500,7 +484,7 @@ def test_different_projects_build_guest_deltas_in_parallel(
             entered.add(tag)
             # Both projects must be inside _filtered concurrently; a single global lock deadlocks.
             barrier.wait()
-        return real_filtered(sections, hidden, private, view)
+        return real_filtered(sections, hidden, view)
 
     monkeypatch.setattr(mod, "_filtered", synced_filtered)
 
@@ -509,7 +493,6 @@ def test_different_projects_build_guest_deltas_in_parallel(
         before=split({"comments": []}),
         after=split({"comments": [{"id": "proj-a", "body": "hello a"}]}),
         hidden=(frozenset(), frozenset()),
-        private=(frozenset(), frozenset()),
         envelope={"server_seq": 2, "base_seq": 1, "base_token": "ta", "projection": "shell"},
     )
     deltas_b = GuestDeltas(
@@ -517,7 +500,6 @@ def test_different_projects_build_guest_deltas_in_parallel(
         before=split({"comments": []}),
         after=split({"comments": [{"id": "proj-b", "body": "hello b"}]}),
         hidden=(frozenset(), frozenset()),
-        private=(frozenset(), frozenset()),
         envelope={"server_seq": 2, "base_seq": 1, "base_token": "tb", "projection": "shell"},
     )
 
@@ -560,7 +542,6 @@ def test_same_project_concurrent_views_build_once_and_release_lock_on_error(
         before=split({"comments": []}),
         after=split({"comments": [{"id": "c1", "body": "shared"}]}),
         hidden=(frozenset(), frozenset()),
-        private=(frozenset(), frozenset()),
         envelope={"server_seq": 2, "base_seq": 1, "base_token": "t", "projection": "shell"},
     )
 
@@ -586,7 +567,6 @@ def test_same_project_concurrent_views_build_once_and_release_lock_on_error(
         before=split({"comments": []}),
         after=split({"comments": []}),
         hidden=(frozenset(), frozenset()),
-        private=(frozenset(), frozenset()),
         envelope={"server_seq": 2, "base_seq": 1, "base_token": "t", "projection": "shell"},
     )
     with pytest.raises(RuntimeError, match="boom"):
@@ -612,7 +592,6 @@ def test_multi_project_guest_deltas_load_under_cache_eviction() -> None:
                 before=prev,
                 after=nxt,
                 hidden=(frozenset(), frozenset()),
-                private=(frozenset(), frozenset()),
                 envelope={
                     "server_seq": step + 1,
                     "base_seq": step,

@@ -75,7 +75,6 @@ async def _push_pause_transition(deps: GuestDocPumpDeps, *, frozen_now: bool) ->
             },
             capabilities=deps.capabilities,
             viewer=deps.viewer,
-            private_comments=await deps.run_in_threadpool(deps.frozen_state.private_comment_ids),
         )
     )
     await deps.send_json(
@@ -120,7 +119,6 @@ async def run_guest_doc_pump(
             shown = event
             if frozen_now:
                 shown = await deps.run_in_threadpool(deps.frozen_state.shown_event, event)
-            private = await deps.run_in_threadpool(deps.frozen_state.private_comment_ids)
             # Off the loop: a live link's delta is built here.
             frame = await deps.run_in_threadpool(
                 partial(
@@ -128,7 +126,6 @@ async def run_guest_doc_pump(
                     shown,
                     capabilities=deps.capabilities,
                     viewer=deps.viewer,
-                    private_comments=private,
                 )
             )
             await deps.send_json(frame)
