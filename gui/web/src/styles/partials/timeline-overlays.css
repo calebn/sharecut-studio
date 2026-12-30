@@ -1,0 +1,452 @@
+/* Timeline overlays, markers, prosody, recording, touch detents & create layer */
+
+.pending-label {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: var(--z-bubble);
+  inline-size: max-content;
+  max-inline-size: 14rem;
+  padding: var(--space-1) var(--space-3);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-overlay);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-caption);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+}
+
+.pending-label--floating {
+  position: fixed;
+  z-index: var(--z-menu);
+  pointer-events: none;
+}
+
+/* Applied seams/edges (#527): projected through current clips; the layer is
+   the canvas, so a tick can never widen the scroll range. Above clip-block (3). */
+.applied-edit-layer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  z-index: var(--z-handle);
+}
+
+.applied-tick {
+  position: absolute;
+  top: 0;
+  block-size: 100%;
+  inline-size: 0.125rem;
+  translate: -50% 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--color-applied-edit);
+  pointer-events: none;
+}
+
+.applied-tick::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  border-inline: 0.25rem solid transparent;
+  border-block-start: 0.375rem solid var(--color-applied-edit);
+}
+
+.applied-tick--mute::before {
+  border-block-start-color: var(--color-mark-mute);
+}
+
+.lane-envelope-window {
+  position: absolute;
+  inset-block: 0;
+  /* Above clip-block (3) so Levels points are draggable over clips. */
+  z-index: var(--z-edit-overlay);
+  pointer-events: none;
+}
+
+.lane-envelope-dips {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .timeline-skeleton-lane::after {
+    animation: timeline-shimmer var(--motion-loop-skeleton) linear infinite;
+  }
+}
+
+@keyframes timeline-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Lane-corner status caption: waveform (bottom) and the Prosody layer (top). */
+.lane-waveform-status,
+.lane-prosody-status {
+  position: absolute;
+  z-index: var(--z-status-overlay);
+  left: var(--space-3);
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+  pointer-events: none;
+}
+
+.lane-waveform-status {
+  bottom: var(--space-1);
+}
+
+/* Prosody layer (#719): read-only paint over the clips; never takes pointer input. */
+.prosody-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-handle);
+  pointer-events: none;
+}
+
+.prosody-overlay--stale {
+  opacity: 0.45;
+}
+
+.prosody-seg,
+.prosody-energy,
+.prosody-boundary,
+.prosody-prominent {
+  position: absolute;
+}
+
+.prosody-seg {
+  top: 0;
+  bottom: 0;
+  background: var(--color-prosody-band);
+}
+
+.prosody-seg[data-trend="falling"] {
+  background: var(--color-prosody-drop);
+}
+
+.prosody-energy {
+  block-size: 0.125rem;
+  transform: translateY(-50%);
+  background: var(--color-prosody-contour);
+}
+
+.prosody-boundary {
+  bottom: 0;
+  inline-size: 0;
+  border-left: 1px solid var(--color-prosody-boundary);
+}
+
+.prosody-boundary--end {
+  border-left-style: dashed;
+}
+
+.prosody-prominent {
+  top: var(--space-1);
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+  transform: translateX(-50%);
+  border-radius: var(--radius-xl);
+  background: var(--color-prosody-prominent);
+}
+
+.lane-prosody-status {
+  top: var(--space-1);
+}
+
+.timeline-time {
+  position: relative;
+}
+
+.recording-overlay {
+  position: absolute;
+  inset-block: var(--ruler-height) 0;
+  inset-inline-start: 0;
+  min-block-size: 2rem;
+  pointer-events: none;
+  z-index: var(--z-playhead);
+}
+
+.recording-scroll-extent {
+  flex: 0 0 auto;
+  block-size: 0;
+  pointer-events: none;
+}
+
+.recording-overlay-band {
+  position: absolute;
+  inset-block-start: 0;
+  block-size: 1.5rem;
+  background-color: var(--color-timeline-lane);
+  background-image: linear-gradient(
+    var(--color-record-subtle),
+    var(--color-record-subtle)
+  );
+  color: var(--color-text-primary);
+  border: 1px dashed var(--color-record);
+  font-size: var(--font-size-small);
+  white-space: nowrap;
+}
+
+.recording-overlay-band span {
+  padding-inline: var(--space-3);
+}
+
+.recording-overlay[data-state="paused"] .recording-overlay-band {
+  background: var(--color-bg-base);
+}
+
+.recording-overlay-needle {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 1px;
+  background: var(--color-record);
+}
+
+.lane-inner > .join-blend {
+  position: absolute;
+  top: var(--clip-inset-top);
+  height: calc(
+    var(--lane-height) -
+    var(--clip-inset-top) -
+    var(--clip-inset-bottom)
+  );
+  z-index: var(--z-join);
+  pointer-events: none;
+  overflow: visible;
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.join-blend path {
+  vector-effect: non-scaling-stroke;
+}
+
+/* Touch grammar: a finger may scroll from any target that is not
+   selected, in the lanes. The press layer then
+   decides tap or hold, and only a long press arms a target to drag. */
+[data-touch-press] [data-hit-kind]:not([data-hit-selected]) {
+  touch-action: pan-x pan-y;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .timeline-create-scrim,
+  .detent-mark {
+    animation: fade-in var(--motion-press) var(--motion-ease-out);
+  }
+}
+
+/* Armed (#1051 round 4b): the target a long-press picked up wears a
+   muted halo inside an accent ring set off from it (never the focus ring's
+   offset), until the finger lifts. */
+[data-hit-armed]:not(circle) {
+  box-shadow: 0 0 0 var(--space-1) var(--color-accent-muted);
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--space-1);
+}
+
+/* A held arrow key stopped this handle at a soft boundary or limit: the
+   strip's bump halo, on the handle itself. */
+.fade-corner[data-bump],
+.trim-handle[data-bump] {
+  box-shadow: 0 0 0 var(--space-1) var(--color-accent-muted);
+}
+
+/* A move pressed the clip against the session start, its hard limit: the
+   clip takes the bump tint and, motion allowing, the strip's bump. */
+.clip-hit[data-bump] {
+  background: var(--color-accent-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .clip-block:has(> .clip-hit[data-bump]) {
+    animation: nudge-bump var(--motion-state) var(--motion-ease-out);
+  }
+}
+
+.sys-env-point[data-hit-armed] .sys-env-dot {
+  box-shadow: 0 0 0 var(--focus-ring-width) var(--color-accent);
+}
+
+/* A drag held at a soft boundary: a line through the lanes there, and a
+   caption naming it, in the chooser caption's ink. */
+.detent-mark {
+  position: fixed;
+  z-index: var(--z-menu);
+  inline-size: 0;
+  border-inline-start: var(--focus-ring-width) solid var(--color-accent);
+  box-shadow: 0 0 0 var(--space-1) var(--color-accent-muted);
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.detent-mark-caption {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-start: var(--space-1);
+  padding: var(--space-0) var(--space-3);
+  border-radius: var(--radius-xs);
+  background: var(--color-overlay-black-90);
+  color: var(--color-clip-label);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* The create menu's layer and the target chooser's: a full-viewport sheet of
+   geometry the popover or chips are placed in. */
+.timeline-create-layer,
+.timeline-chooser-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-menu);
+}
+
+/* The create menu's host (timeline/TimelineCreateMenu): a full-viewport layer
+   the leaf menu is placed in, over a scrim that takes an outside press. The
+   dashed mark and the menu are the leaf's (stage-edit.css). */
+.timeline-create-layer .edit-create-menu:not([data-scrolls]) {
+  touch-action: none;
+}
+
+.timeline-create-layer .edit-create-menu[data-scrolls] {
+  touch-action: pan-y;
+}
+
+.timeline-create-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--color-scrim);
+  touch-action: none;
+}
+
+/* The phone's Sheet is non-modal and portals to the body on its own, so its
+   scrim lets presses through; this one sits just under it and is clear. */
+.timeline-create-scrim[data-phone] {
+  position: fixed;
+  z-index: var(--z-timeline-popover);
+  background: transparent;
+}
+
+/* In the top layer these are popovers: undo the UA's centered, bordered,
+   scrolling box so the layer stays a full-viewport sheet of geometry. */
+:is(.timeline-create-layer, .timeline-chooser-layer)[popover] {
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  color: inherit;
+}
+
+.lane-inner > .join-blend-waves,
+.lane-inner > .join-blend-seam {
+  position: absolute;
+  top: var(--clip-inset-top);
+  height: calc(
+    var(--lane-height) -
+    var(--clip-inset-top) -
+    var(--clip-inset-bottom)
+  );
+  z-index: var(--z-join);
+  pointer-events: none;
+}
+
+.join-blend-waves {
+  overflow: hidden;
+}
+
+.join-blend-wave {
+  position: absolute;
+  inset: 0;
+  opacity: 0.55;
+}
+
+.join-blend-waves .clip-waveform {
+  left: 0;
+  right: 0;
+}
+
+.join-blend-wave-left {
+  background: var(--color-join-wave-left);
+}
+
+.join-blend-wave-right {
+  background: var(--color-join-wave-right);
+}
+
+.join-blend-seam-left {
+  background: var(--color-join-seam-left);
+}
+
+.join-blend-seam-right {
+  background: var(--color-join-seam-right);
+}
+
+.join-blend-seam > span {
+  position: absolute;
+  inset: 0;
+}
+
+/* Kept clear of the edit corner, header column and playhead. The doubled
+   selector beats .ui-control's transparent fill and border. */
+.ui-control.timeline-follow-pill {
+  position: absolute;
+  inset-block-start: calc(
+    var(--ruler-height) +
+    var(--marker-lane-height, 0rem) +
+    var(--space-3)
+  );
+  inset-inline-end: calc(
+    var(--timeline-scrollbar-inline, 0rem) +
+    var(--space-4)
+  );
+  z-index: var(--z-timeline-chrome);
+  gap: var(--space-1);
+  min-block-size: 2rem;
+  padding-inline: var(--space-4);
+  border-color: var(--color-border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-overlay);
+  box-shadow: var(--shadow-floating);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-small);
+}
+
+@media (pointer: coarse) {
+  .ui-control.timeline-follow-pill {
+    min-block-size: var(--touch-min);
+  }
+}
+
+.timeline-scroll:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.timeline-scroll:focus-visible {
+  outline: none;
+}
+
+.timeline-area:has(.timeline-scroll:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-timeline-popover);
+  border: var(--focus-ring-width) solid var(--color-accent);
+  pointer-events: none;
+}

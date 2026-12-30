@@ -769,6 +769,7 @@ def test_timeline_partials_use_z_roles_for_positive_layers() -> None:
     """Timeline partials keep positive stacking values in the shared role registry."""
     timeline_partials = (
         "timeline.css",
+        "timeline-overlays.css",
         "layout.css",
         "panels.css",
         "ingest.css",
