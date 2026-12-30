@@ -37,6 +37,12 @@ from podcast_relay.offline import (
     offline_page,
     offline_record_script,
 )
+from podcast_relay.recording import (
+    can_record,
+    is_recording_path,
+    is_send_route,
+    is_take_upload,
+)
 from podcast_relay.state import PendingHttp, RelayState
 
 _OFFLINE_HTML = offline_page(
@@ -208,9 +214,14 @@ async def proxy_to_host(
 
     meter = session.meter
     notice_if_html = False
+    past_caps = False
     if meter is not None:
+        records = can_record(caps)
+        if records and not is_recording_path(path_suffix):
+            return JSONResponse({"detail": "share is for recording only"}, status_code=403)
+        past_caps = records and is_send_route(request.method, path_suffix)
         await state.notify_limit(session)
-        if meter.exhausted():
+        if meter.exhausted() and not past_caps:
             return _paused_response(path_suffix)
         if (
             state.unverified(session)
@@ -263,7 +274,10 @@ async def proxy_to_host(
         _release_gates()
         return payload_too_large_response(limit)
     if meter is not None:
-        meter.charge(len(body))
+        if not (past_caps and is_take_upload(request.method, path_suffix)):
+            meter.charge(len(body))
+        if past_caps:
+            await meter.pace(len(body))
 
     req_id = new_id()
     pending = PendingHttp()
@@ -337,7 +351,7 @@ async def proxy_to_host(
                         break
                     if meter is not None:
                         meter.charge(len(chunk))
-                        if meter.exhausted():
+                        if meter.exhausted() and not past_caps:
                             await state.notify_limit(session)
                             # Abort, so the client sees an incomplete transfer.
                             raise RuntimeError("relay byte cap reached")

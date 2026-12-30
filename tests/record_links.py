@@ -18,11 +18,11 @@ def make_project(workspace: Path, name: str = "episode") -> Path:
     return save_project(project)
 
 
-def mint_record_link(project_path: Path) -> str:
+def mint_record_link(project_path: Path, *, role: str = "guest") -> str:
     row = create_share(
         load_project(project_path),
         review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
         kind=SHARE_KIND_RECORD,
-        record=RecordShareTarget(role="guest", session_id="session-1"),
+        record=RecordShareTarget(role=role, session_id="session-1"),
     )
     return str(row["token"])

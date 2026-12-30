@@ -180,7 +180,7 @@ describe("tunnelStatusCopy", () => {
           "Online sharing is limited: some links may not open for guests",
         fix: {
           summary: "How to fix",
-          body: "Your links have used this month's online sharing allowance. Guests can open them again next month.",
+          body: "Your links have used this month's online sharing allowance. Recording still works. Guests can open your other links again next month.",
         },
       },
     ],
@@ -193,7 +193,7 @@ describe("tunnelStatusCopy", () => {
           "Online sharing is limited: some links may not open for guests",
         fix: {
           summary: "How to fix",
-          body: "Your links have used this month's online sharing allowance. Guests can open them again next month.",
+          body: "Your links have used this month's online sharing allowance. Recording still works. Guests can open your other links again next month.",
         },
       },
     ],

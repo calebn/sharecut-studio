@@ -283,14 +283,15 @@ issues). A guest of a denied install sees the offline page, because its tunnel i
 ### Caps
 
 Once a relay has a signing key, every tunnel is metered (`podcast_relay/caps.py`). A relay with no signing key builds
-no meter, so a self-hosted relay is not limited by these. Bytes are counted in both directions through the tunnel.
+no meter, so a self-hosted relay is not limited by these. Bytes are counted in both directions through the tunnel,
+except the take a guest sends (see [Recordings are never stopped](#recordings-are-never-stopped)).
 
 | Cap | Default | Env | When it is reached |
 |-----|---------|-----|--------------------|
-| Live shares per install | 5 | `PODCAST_RELAY_INSTALL_MAX_SHARES` | `register` still succeeds. Shares already live keep their place and new ones are left out. The ack carries `"limited": "shares"` (`"bandwidth"` when the month is spent too) and `"refused": N` |
-| Bytes per install per UTC month | 20 GB (`20000000000`) | `PODCAST_RELAY_INSTALL_MONTHLY_BYTES` | Guests get the paused page (below) until the month turns |
+| Live shares per install | 5 | `PODCAST_RELAY_INSTALL_MAX_SHARES` | `register` still succeeds. Shares already live keep their place and new ones are left out; recording links take no slot. The ack carries `"limited": "shares"` (`"bandwidth"` when the month is spent too) and `"refused": N` |
+| Bytes per install per UTC month | 20 GB (`20000000000`) | `PODCAST_RELAY_INSTALL_MONTHLY_BYTES` | Guests get the paused page (below) until the month turns; recording still reaches the host |
 | Bytes before review video stops | half of the month: 10 of 20 GB | `PODCAST_RELAY_SOUND_RESERVE_PERCENT` (50) | Video pauses on every link and a captured still shows where there is one; sound, comments and pages go on. The host is warned at 8 GB |
-| Byte rate per host connection | 4 MiB/s | `PODCAST_RELAY_SESSION_BYTES_PER_SEC` | Responses are paced, not refused |
+| Byte rate per host connection | 4 MiB/s | `PODCAST_RELAY_SESSION_BYTES_PER_SEC` | Responses and a recording link's uploads are paced, not refused |
 | Byte rate for the whole relay | 64 MiB/s | `PODCAST_RELAY_GLOBAL_BYTES_PER_SEC` | The same pacing, shared by every tunnel, so many farmed identities share one ceiling instead of starving real hosts |
 | Idle cutoff | 120 s | `PODCAST_RELAY_IDLE_SEC` | A guest socket with no frame either way for this long closes with `1001 idle`; a proxied response that sends nothing for this long is aborted, so a host that stays silent that long mid-response (a slow render, say) cuts its own guest off |
 
@@ -306,9 +307,23 @@ when the file cannot be read.
 So the relay counts every byte and tells the host to pause review video on every link once half is used, because sound
 must not run out. A link pinned to a version plays the review MP3, about 58 MB an hour (128 kbps), so 10 GB is some 170
 listens to a one-hour episode, but a version without an MP3 plays its WAV, about 700 MB for a stereo hour, a live link
-fetches every track, and uploads count too. The half is kept from review video only, so guest recording uploads and
-downloads still draw on it. The warning, `low`, is at 80% of video's half. A relay with no signing key has no month and
+fetches every track, and media a guest imports counts too. The half is kept from review video only; recording takes
+draw on neither half. The warning, `low`, is at 80% of video's half. A relay with no signing key has no month and
 so no video budget. The 5 GB a day for one link (`PODCAST_REVIEW_PICTURE_BYTES_BURST`) also applies.
+
+#### Recordings are never stopped
+
+No usage cap keeps a guest's recording from reaching the host. It applies to a link that records: its capabilities hold
+`join` or `recover` (`podcast_relay/recording.py`).
+
+- With the month spent, these stay open: `GET`/`HEAD` of `/rec/{token}` and `/rec/{token}/assets/…`, the recording
+  room's socket (`/api/rec/{token}/ws`, which needs `monitor`), and under `/api/rec/{token}/`: `GET bootstrap`,
+  `GET`/`POST`/`DELETE upload`, `POST upload/presign`, `POST upload/commit`, `GET video/segments`,
+  `POST video/segments/presign` and `POST video/segments/complete`. Every other route, and every link that cannot
+  record (a producer's included), gets the paused page.
+- A recording link takes no share slot, and it serves only `/rec/` and `/api/rec/` paths.
+- The bytes of `POST upload` are not counted against the month. Video goes to the object store or straight to the
+  host's page, so it never crosses the relay. Body size, rate, concurrency and record-socket limits apply as usual.
 
 **What each side sees.** A guest of a paused link gets the offline page with "This link is paused for now" (JSON
 `503 {"detail": "sharing paused"}` for the page's own API and agent calls). The host is told about a limit and the

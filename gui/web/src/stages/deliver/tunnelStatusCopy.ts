@@ -38,7 +38,7 @@ const LIMITED_FIX: Record<TunnelLimit, string> = {
   shares:
     "Only a few links can be open online at once. Turn off links you no longer need, then start online sharing again.",
   bandwidth:
-    "Your links have used this month's online sharing allowance. Guests can open them again next month.",
+    "Your links have used this month's online sharing allowance. Recording still works. Guests can open your other links again next month.",
 };
 
 const VIDEO_BUDGET_BODY: Record<VideoBudget, string> = {
