@@ -729,6 +729,8 @@ def map_edit_boundaries(project: EpisodeProject) -> list[dict[str, Any]]:
                         }
                         if word.suppressed:
                             ref["suppressed"] = True
+                        if word.ignored:
+                            ref["ignored"] = True
                         cutaway_word_ids.append(ref)
                 rows.append(
                     {
