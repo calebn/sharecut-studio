@@ -1,4 +1,5 @@
 import { renderHook } from "@testing-library/react";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { useDawStore } from "../../state/dawStore";
 import {
@@ -295,5 +296,50 @@ describe("player model", () => {
 
   it("draws no suggestion ticks over a zero duration", () => {
     expect(playerTicks([], [], 0, [3])).toEqual([]);
+  });
+
+  it("matches findLastIndex for chapterIndexAt on duplicates, boundaries, NaN, and unsorted fallback", async () => {
+    const dupes = [
+      { time: 0, title: "A" },
+      { time: 10, title: "B1" },
+      { time: 10, title: "B2" },
+      { time: 20, title: "C" },
+    ];
+    expect(chapterIndexAt([], 5)).toBeUndefined();
+    expect(chapterIndexAt(dupes, Number.NaN)).toBeUndefined();
+    expect(chapterIndexAt(dupes, -1)).toBeUndefined();
+    expect(chapterIndexAt(dupes, 0)).toBe(0);
+    expect(chapterIndexAt(dupes, 10)).toBe(2);
+    expect(chapterIndexAt(dupes, 25)).toBe(3);
+
+    const unsorted = [
+      { time: 20, title: "Late" },
+      { time: 5, title: "Early" },
+    ];
+    expect(chapterIndexAt(unsorted, 10)).toBe(1);
+
+    await fc.assert(
+      fc.property(
+        fc.array(
+          fc.double({
+            min: -10,
+            max: 100,
+            noNaN: true,
+            noDefaultInfinity: true,
+          }),
+          { minLength: 0, maxLength: 40 },
+        ),
+        fc.boolean(),
+        fc.double({ min: -15, max: 110, noNaN: true, noDefaultInfinity: true }),
+        (rawTimes, sorted, playheadSec) => {
+          const times = sorted ? [...rawTimes].sort((a, b) => a - b) : rawTimes;
+          const chapters = times.map((time, i) => ({ time, title: `C${i}` }));
+          const idx = chapters.findLastIndex((c) => c.time <= playheadSec);
+          const expected = idx < 0 ? undefined : idx;
+          expect(chapterIndexAt(chapters, playheadSec)).toBe(expected);
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 });

@@ -30,7 +30,7 @@ import type { ProsodyOverlayTrack } from "../types/prosody";
 import { trackOutputGainDb } from "../utils/audio";
 import type { RollPreview } from "../utils/clipEdgePreview";
 import { clipIdentityTrack, clipSpeakerLabel } from "../utils/clipLabels";
-import { EMPTY_ARR, EMPTY_OBJ } from "../utils/empty";
+import { EMPTY_ARR, EMPTY_OBJ, EMPTY_SET } from "../utils/empty";
 import { originTrackId } from "../utils/timebase";
 import { trimNeighborBounds } from "../utils/trimLimits";
 import { clipMediaRef } from "../waveform/mediaRef";
@@ -74,6 +74,34 @@ const NOOP = () => undefined;
  * where the saved trim puts them: the commit's round trip plus the slide.
  */
 const RIPPLE_SETTLE_MS = 1000;
+
+/**
+ * Canonical injective key for the set of currently moving clip IDs so
+ * `pointermove` frames updating preview start coordinates keep `isMoving`
+ * and `retainClipIds` stable.
+ */
+function movingClipIdsKey(
+  hideClipIds: ReadonlySet<string> | undefined,
+  previewStartById: Readonly<Record<string, number>>,
+): string {
+  const ids: string[] = [];
+  if (hideClipIds && hideClipIds.size > 0) {
+    for (const id of hideClipIds) ids.push(id);
+  }
+  for (const key in previewStartById) {
+    if (
+      Object.hasOwn(previewStartById, key) &&
+      previewStartById[key] != null &&
+      !hideClipIds?.has(key)
+    ) {
+      ids.push(key);
+    }
+  }
+  if (ids.length === 0) return "";
+  if (ids.length === 1) return JSON.stringify(ids);
+  ids.sort();
+  return JSON.stringify(ids);
+}
 
 interface TrackLaneProps {
   onRangeGesture?: RangeGesture;
@@ -270,10 +298,17 @@ export function TrackLaneView({
     (id: string) => onSelectAppliedMute(trackId, id),
     [onSelectAppliedMute, trackId],
   );
+  const movingIdsKey = movingClipIdsKey(hideClipIds, previewStartById);
+  const movingClipIds = useMemo<ReadonlySet<string>>(
+    () =>
+      movingIdsKey === ""
+        ? EMPTY_SET
+        : new Set<string>(JSON.parse(movingIdsKey) as string[]),
+    [movingIdsKey],
+  );
   const isMoving = useCallback(
-    (id: string) =>
-      Boolean(hideClipIds?.has(id) || previewStartById[id] != null),
-    [hideClipIds, previewStartById],
+    (id: string) => movingClipIds.has(id),
+    [movingClipIds],
   );
   const joins = useMemo(
     () => joinPairs(clips, rollPreview, isMoving),
@@ -283,10 +318,7 @@ export function TrackLaneView({
   const retainClipIds = useMemo(() => {
     const ids = new Set<string>(selectedClipIds);
     if (selectedClipId !== null) ids.add(selectedClipId);
-    for (const id of Object.keys(previewStartById)) ids.add(id);
-    if (hideClipIds) {
-      for (const id of hideClipIds) ids.add(id);
-    }
+    for (const id of movingClipIds) ids.add(id);
     if (rollPreview) {
       ids.add(rollPreview.leftClipId);
       ids.add(rollPreview.rightClipId);
@@ -300,8 +332,7 @@ export function TrackLaneView({
   }, [
     selectedClipIds,
     selectedClipId,
-    previewStartById,
-    hideClipIds,
+    movingClipIds,
     rollPreview,
     bleedInspection,
     track.id,
@@ -352,23 +383,27 @@ export function TrackLaneView({
   );
   const selectedEditId = selection?.kind === "pending" ? selection.id : null;
   const retimingEditId = useDawStore((s) => s.pendingRetimeInFlight);
+  const retainEditIds = useMemo<ReadonlySet<string>>(() => {
+    if (selectedEditId === null && retimingEditId === null) return EMPTY_SET;
+    const ids = new Set<string>();
+    if (selectedEditId !== null) ids.add(selectedEditId);
+    if (retimingEditId !== null) ids.add(retimingEditId);
+    return ids;
+  }, [selectedEditId, retimingEditId]);
   const entries = useMemo(
     () =>
       drawnLaneEntries({
         entries: allEntries,
         zoomPxPerSec,
         window: pendingWindow,
-        retainEditIds: new Set(
-          [selectedEditId, retimingEditId].filter((id) => id !== null),
-        ),
+        retainEditIds,
         focusedId: focusedClipId ?? focusedEditId,
       }),
     [
       allEntries,
       zoomPxPerSec,
       pendingWindow,
-      selectedEditId,
-      retimingEditId,
+      retainEditIds,
       focusedClipId,
       focusedEditId,
     ],

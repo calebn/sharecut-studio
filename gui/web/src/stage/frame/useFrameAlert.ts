@@ -12,6 +12,58 @@ export type FrameAlert = Omit<AlertSlotItem, "id">;
 
 type Entry = { priority: number; seq: number; item: AlertSlotItem };
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function shallowPlainEqual(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): boolean {
+  if (Object.is(a, b)) return true;
+  for (const key in a) {
+    if (Object.hasOwn(a, key) && !Object.is(a[key], b[key])) return false;
+  }
+  for (const key in b) {
+    if (
+      Object.hasOwn(b, key) &&
+      !Object.hasOwn(a, key) &&
+      b[key] !== undefined
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function alertsEqual(a: AlertSlotItem, b: FrameAlert): boolean {
+  const recA = a as Record<string, unknown>;
+  const recB = b as Record<string, unknown>;
+  for (const key in recA) {
+    if (!Object.hasOwn(recA, key) || key === "id") continue;
+    const va = recA[key];
+    const vb = recB[key];
+    if (Object.is(va, vb)) continue;
+    if (isPlainObject(va) && isPlainObject(vb) && shallowPlainEqual(va, vb)) {
+      continue;
+    }
+    return false;
+  }
+  for (const key in recB) {
+    if (
+      Object.hasOwn(recB, key) &&
+      key !== "id" &&
+      !Object.hasOwn(recA, key) &&
+      recB[key] !== undefined
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function createAlertStore() {
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
@@ -19,13 +71,21 @@ export function createAlertStore() {
   let seq = 0;
   return {
     set(id: string, priority: number, alert: FrameAlert | null) {
-      if (alert)
+      if (alert) {
+        const prev = entries.get(id);
+        if (
+          prev &&
+          prev.priority === priority &&
+          alertsEqual(prev.item, alert)
+        ) {
+          return;
+        }
         entries.set(id, {
           priority,
-          seq: entries.get(id)?.seq ?? seq++,
+          seq: prev?.seq ?? seq++,
           item: { ...alert, id },
         });
-      else if (!entries.delete(id)) return;
+      } else if (!entries.delete(id)) return;
       snapshot = [...entries.values()]
         .sort((a, b) => a.priority - b.priority || b.seq - a.seq)
         .map((entry) => entry.item);

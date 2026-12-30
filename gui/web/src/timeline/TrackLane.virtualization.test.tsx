@@ -12,12 +12,15 @@ import {
   sampleTrack,
 } from "../test/fixtures";
 import type { Selection } from "../types/project";
+import * as joinPairsModule from "./joinPairs";
+import * as laneEntriesModule from "./laneEntries";
 import {
   drawnLaneEntries,
   laneEntries,
   pendingLaneEntries,
 } from "./laneEntries";
 import * as lanePropsModule from "./laneProps";
+import * as lodLaneItemsModule from "./lodLaneItems";
 import * as pendingLabelModule from "./pendingOverlayLabel";
 import { TrackLane } from "./TrackLane";
 
@@ -547,5 +550,85 @@ describe("TrackLane horizontal viewport virtualization", () => {
       expect(leftPx).toBeGreaterThanOrEqual(59000);
       expect(leftPx).toBeLessThanOrEqual(62500);
     }
+  });
+
+  it("keeps joinPairs, lodClipPlan, visibleJoinPairs, and laneEntries cached across clip-drag preview coordinate updates", () => {
+    const { track, clips } = makeLongLane();
+    const width = CLIP_COUNT * CLIP_SEC * ZOOM_PX_PER_SEC;
+    useDawStore.setState({
+      projectPath: "/tmp/p.json",
+      project: minimalProject({
+        tracks: [track],
+        clips: { tracks: { host: clips }, clip_count: clips.length },
+        edit_boundaries: editBoundaries(clips),
+      }),
+      timelineViewportWidth: 1000,
+      scrollLeft: 0,
+    });
+
+    const joinPairsSpy = vi.spyOn(joinPairsModule, "joinPairs");
+    const lodPlanSpy = vi.spyOn(lodLaneItemsModule, "lodClipPlan");
+    const visibleJoinsSpy = vi.spyOn(lodLaneItemsModule, "visibleJoinPairs");
+    const laneEntriesSpy = vi.spyOn(laneEntriesModule, "laneEntries");
+    const drawnEntriesSpy = vi.spyOn(laneEntriesModule, "drawnLaneEntries");
+
+    const envelopes = [] as const;
+    const appliedRecords = [] as const;
+    const pendingEdits = [] as const;
+    const onSeek = vi.fn();
+    const onSelectClip = vi.fn();
+    const onSelectPending = vi.fn();
+    const onSelectSeam = vi.fn();
+
+    const renderLane = (previewStartById: Record<string, number>) => (
+      <TrackLane
+        track={track}
+        trackIndex={0}
+        clips={clips}
+        width={width}
+        laneHeight={104}
+        zoomPxPerSec={ZOOM_PX_PER_SEC}
+        projectPath="/tmp/p.json"
+        selection={null}
+        showLevels={false}
+        envelopes={envelopes}
+        appliedRecords={appliedRecords}
+        pendingEdits={pendingEdits}
+        previewStartById={previewStartById}
+        onSeek={onSeek}
+        onSelectClip={onSelectClip}
+        onSelectPending={onSelectPending}
+        onSelectSeam={onSelectSeam}
+      />
+    );
+
+    const { container, rerender } = render(renderLane({ c1: 10 }));
+    joinPairsSpy.mockClear();
+    lodPlanSpy.mockClear();
+    visibleJoinsSpy.mockClear();
+    laneEntriesSpy.mockClear();
+    drawnEntriesSpy.mockClear();
+
+    for (const startSec of [10.25, 10.5, 10.75]) {
+      rerender(renderLane({ c1: startSec }));
+      const movedClip = container.querySelector<HTMLElement>(
+        '[data-clip-id="c1"]',
+      );
+      expect(movedClip?.style.left).toBe(`${startSec * ZOOM_PX_PER_SEC}px`);
+    }
+
+    expect(joinPairsSpy).not.toHaveBeenCalled();
+    expect(lodPlanSpy).not.toHaveBeenCalled();
+    expect(visibleJoinsSpy).not.toHaveBeenCalled();
+    expect(laneEntriesSpy).not.toHaveBeenCalled();
+    expect(drawnEntriesSpy).not.toHaveBeenCalled();
+
+    // Changing which clip ID is moving must invalidate and recompute.
+    rerender(renderLane({ c2: 20.5 }));
+    expect(joinPairsSpy).toHaveBeenCalledTimes(1);
+    expect(lodPlanSpy).toHaveBeenCalledTimes(1);
+    expect(visibleJoinsSpy).toHaveBeenCalledTimes(1);
+    expect(laneEntriesSpy).toHaveBeenCalledTimes(1);
+    expect(drawnEntriesSpy).toHaveBeenCalledTimes(1);
   });
 });

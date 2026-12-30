@@ -29,7 +29,9 @@ const state = vi.hoisted(() => ({
     tiles: number[];
     priority: number;
   }[],
+  tileRequestCalls: 0,
   pcmRequests: [] as number[][],
+  pcmRequestCalls: 0,
   listeners: new Set<() => void>(),
   dropped: new Set<(key: string) => void>(),
   failed: new Set<(key: string) => void>(),
@@ -70,6 +72,7 @@ vi.mock("../waveform/pyramidStore", () => ({
       priority: number;
     }[],
   ) => {
+    state.tileRequestCalls += 1;
     state.tileRequests = requests.map((r) => ({
       ref: r.source.ref,
       level: r.level,
@@ -87,6 +90,7 @@ vi.mock("../waveform/pcmStore", () => ({
     _owner: string,
     requests: { b0: number; b1: number }[],
   ) => {
+    state.pcmRequestCalls += 1;
     state.pcmRequests = requests.map((r) => [r.b0, r.b1]);
   },
   getPcm: (_k: string, frameStart: number) =>
@@ -163,7 +167,9 @@ describe("WaveformLayer", () => {
     state.pcm = false;
     state.rasters = [];
     state.tileRequests = [];
+    state.tileRequestCalls = 0;
     state.pcmRequests = [];
+    state.pcmRequestCalls = 0;
     dom = stubWaveformLayerDom(drawImage);
     useDawStore.setState({
       projectPath: "/tmp/p.json",
@@ -493,5 +499,58 @@ describe("WaveformLayer", () => {
     const underPressure = mount();
     expect(underPressure.tiles()[0]!.width).toBe(512);
     expect(underPressure.tiles()[0]!.height).toBe(50);
+  });
+
+  it("does not re-invoke tile canvas refs or replace tile/pcm requests when showSilence toggles", () => {
+    useDawStore.setState({
+      layers: { ...useDawStore.getState().layers, showSilence: true },
+    });
+    const view = mount({ zoom: 100 });
+    expect(
+      view.container.querySelectorAll(".clip-waveform-quiet").length,
+    ).toBeGreaterThan(0);
+
+    const tileCallsBefore = state.tileRequestCalls;
+    const pcmCallsBefore = state.pcmRequestCalls;
+    const mapSetSpy = vi.spyOn(Map.prototype, "set");
+    const mapDeleteSpy = vi.spyOn(Map.prototype, "delete");
+
+    try {
+      act(() => {
+        useDawStore.setState({
+          layers: { ...useDawStore.getState().layers, showSilence: false },
+        });
+      });
+      expect(
+        view.container.querySelectorAll(".clip-waveform-quiet"),
+      ).toHaveLength(0);
+      expect(state.tileRequestCalls).toBe(tileCallsBefore);
+      expect(state.pcmRequestCalls).toBe(pcmCallsBefore);
+      expect(
+        mapSetSpy.mock.calls.filter(
+          ([, value]) => value instanceof HTMLCanvasElement,
+        ),
+      ).toHaveLength(0);
+      expect(mapDeleteSpy).not.toHaveBeenCalled();
+
+      act(() => {
+        useDawStore.setState({
+          layers: { ...useDawStore.getState().layers, showSilence: true },
+        });
+      });
+      expect(
+        view.container.querySelectorAll(".clip-waveform-quiet").length,
+      ).toBeGreaterThan(0);
+      expect(state.tileRequestCalls).toBe(tileCallsBefore);
+      expect(state.pcmRequestCalls).toBe(pcmCallsBefore);
+      expect(
+        mapSetSpy.mock.calls.filter(
+          ([, value]) => value instanceof HTMLCanvasElement,
+        ),
+      ).toHaveLength(0);
+    } finally {
+      mapSetSpy.mockRestore();
+      mapDeleteSpy.mockRestore();
+    }
   });
 });

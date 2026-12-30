@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { OverlayTimesBase } from "../document/timesHead";
 import {
@@ -393,4 +394,63 @@ describe("program payloads", () => {
       expect(payload).toEqual({ cam: "camA", ...kept });
     },
   );
+});
+
+describe("activeShotAt parity", () => {
+  it("handles empty, NaN, overlapping shots, zero-length shots, and unsorted fallback", () => {
+    expect(activeShotAt([], 5)).toBeNull();
+    const overlapping = [
+      programShot("s1", 0, 10, "camA"),
+      programShot("s2", 2, 15, "camB"),
+      programShot("zero", 5, 5, "camA"),
+      programShot("s3", 5, 8, "camC"),
+    ];
+    expect(activeShotAt(overlapping, Number.NaN)).toBeNull();
+    expect(activeShotAt(overlapping, 5)?.id).toBe("s1");
+    expect(activeShotAt(overlapping, 10)?.id).toBe("s2");
+    expect(activeShotAt(overlapping, 15)).toBeNull();
+
+    const unsorted = [
+      programShot("later", 10, 20, "camB"),
+      programShot("earlier", 0, 12, "camA"),
+    ];
+    expect(activeShotAt(unsorted, 11)?.id).toBe("later");
+    expect(activeShotAt(unsorted, 5)?.id).toBe("earlier");
+  });
+
+  it("matches linear shots.find across randomized sorted, overlapping, and unsorted shot arrays", async () => {
+    const shotArb = fc.record({
+      start: fc.double({
+        min: -5,
+        max: 100,
+        noNaN: true,
+        noDefaultInfinity: true,
+      }),
+      len: fc.double({
+        min: -2,
+        max: 30,
+        noNaN: true,
+        noDefaultInfinity: true,
+      }),
+    });
+    await fc.assert(
+      fc.property(
+        fc.array(shotArb, { minLength: 0, maxLength: 40 }),
+        fc.boolean(),
+        fc.double({ min: -10, max: 130, noNaN: true, noDefaultInfinity: true }),
+        (raw, sorted, sec) => {
+          const ordered = sorted
+            ? [...raw].sort((a, b) => a.start - b.start)
+            : raw;
+          const shots = ordered.map((r, i) =>
+            programShot(`s${i}`, r.start, r.start + r.len, "camA"),
+          );
+          const expected =
+            shots.find((s) => s.start <= sec && sec < s.end) ?? null;
+          expect(activeShotAt(shots, sec)).toBe(expected);
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
 });

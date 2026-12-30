@@ -61,16 +61,38 @@ export function usePlayheadShotId(): string | null {
 
 const NO_OVERLAYS: readonly ProgramOverlayView[] = [];
 
+/** Zero-alloc single-pass lookup matching `(selected ?? ahead[0] ?? overlays.at(-1))?.id ?? null`. */
+export function nextOverlayIdAt(
+  overlays: readonly ProgramOverlayView[],
+  playheadSec: number,
+  selectedId: string | null,
+): string | null {
+  let firstAhead: ProgramOverlayView | undefined;
+  for (let i = 0; i < overlays.length; i += 1) {
+    const overlay = overlays[i]!;
+    if (overlay.end > playheadSec) {
+      firstAhead ??= overlay;
+      if (
+        selectedId !== null &&
+        overlay.id === selectedId &&
+        overlay.start <= playheadSec
+      ) {
+        return overlay.id;
+      }
+    }
+  }
+  return (firstAhead ?? overlays.at(-1))?.id ?? null;
+}
+
 /** The overlay at the playhead or the next one, *selectedId* before others there. */
 export function useNextOverlayId(selectedId: string | null): string | null {
-  return useDawStore((s) => {
-    const overlays = s.project?.video?.overlays ?? NO_OVERLAYS;
-    const ahead = overlays.filter(({ end }) => end > s.playheadSec);
-    const selected = ahead.find(
-      ({ id, start }) => id === selectedId && start <= s.playheadSec,
-    );
-    return (selected ?? ahead[0] ?? overlays.at(-1))?.id ?? null;
-  });
+  return useDawStore((s) =>
+    nextOverlayIdAt(
+      s.project?.video?.overlays ?? NO_OVERLAYS,
+      s.playheadSec,
+      selectedId,
+    ),
+  );
 }
 
 export type UseVideoProgramOptions = {
