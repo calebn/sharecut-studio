@@ -79,13 +79,18 @@ def _stale(counts: dict[str, int], caps: dict[str, int]) -> list[str]:
     return sorted(f for f in caps if f not in counts)
 
 
-def test_ffmpeg_argv_lists_stay_within_the_allowlist() -> None:
-    over = _over_cap(_counts(), FFMPEG_ARGV)
+@pytest.fixture(scope="module")
+def repo_counts() -> dict[str, int]:
+    return _counts()
+
+
+def test_ffmpeg_argv_lists_stay_within_the_allowlist(repo_counts: dict[str, int]) -> None:
+    over = _over_cap(repo_counts, FFMPEG_ARGV)
     assert not over, f"ffmpeg argv outside engines/ffmpeg/ (cap in FFMPEG_ARGV): {over}"
 
 
-def test_the_allowlist_has_no_stale_files() -> None:
-    stale = _stale(_counts(), FFMPEG_ARGV)
+def test_the_allowlist_has_no_stale_files(repo_counts: dict[str, int]) -> None:
+    stale = _stale(repo_counts, FFMPEG_ARGV)
     assert not stale, f"remove from FFMPEG_ARGV, no ffmpeg argv left: {stale}"
 
 

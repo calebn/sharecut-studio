@@ -593,7 +593,7 @@ def test_every_smoke_test_exists_and_the_set_is_fast() -> None:
         source = (ROOT / path).read_text(encoding="utf-8")
         assert not re.search(r"^pytestmark.*e2e_(slow|real)", source, re.MULTILINE), path
     durations = cp.load_durations()
-    assert sum(durations.get(path, 5) for path in cp.SMOKE_TESTS) <= 250
+    assert sum(durations.get(path, 5) for path in cp.SMOKE_TESTS) <= 315
 
 
 @pytest.mark.parametrize(

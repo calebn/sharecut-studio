@@ -17,6 +17,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 
@@ -65,15 +67,20 @@ def _offenders() -> set[tuple[str, str]]:
     return out
 
 
-def test_src_does_not_import_the_torch_stack() -> None:
-    unexpected = sorted(_offenders() - ALLOWED_TORCH_STACK_IMPORTS.keys())
+@pytest.fixture(scope="module")
+def offenders() -> set[tuple[str, str]]:
+    return _offenders()
+
+
+def test_src_does_not_import_the_torch_stack(offenders: set[tuple[str, str]]) -> None:
+    unexpected = sorted(offenders - ALLOWED_TORCH_STACK_IMPORTS.keys())
     assert not unexpected, (
         f"{unexpected} import a banned package; use the ONNX path instead (#2257)"
     )
 
 
-def test_allow_list_has_no_stale_entries() -> None:
-    stale = sorted(ALLOWED_TORCH_STACK_IMPORTS.keys() - _offenders())
+def test_allow_list_has_no_stale_entries(offenders: set[tuple[str, str]]) -> None:
+    stale = sorted(ALLOWED_TORCH_STACK_IMPORTS.keys() - offenders)
     assert not stale, f"drop {stale} from ALLOWED_TORCH_STACK_IMPORTS: no longer imported"
 
 
