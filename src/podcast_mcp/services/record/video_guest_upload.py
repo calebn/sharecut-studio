@@ -25,6 +25,7 @@ from podcast_mcp.services.record.state import (
 )
 from podcast_mcp.services.record.upload import RecordUploadError
 from podcast_mcp.services.record.upload_direct import (
+    is_open_video_key,
     is_peer_video_key,
     plan_video_multipart,
     video_segment_object_key,
@@ -63,6 +64,7 @@ from podcast_mcp.services.record.video_upload_multipart import (
     abort_video_multipart,
     complete_video_multipart,
     discard_rejected_upload,
+    matching_uploaded_parts,
     presign_video_multipart_parts,
 )
 from podcast_mcp.services.session_sync import sync_db_path
@@ -93,7 +95,7 @@ _ABORT_ROUNDS = 3
 class GuestVideoPresign:
     take_index: int
     segment_index: int
-    sha256: str
+    sha256: str | None
     declared_bytes: int
     start_session_sec: float
     duration_sec: float
@@ -219,10 +221,13 @@ def _abort(client: PartStore, row: VideoSegmentRow, object_key: str, upload_id: 
 
 
 def _checked_parts(request: GuestVideoPresign) -> Mapping[int, str]:
-    count = video_part_count(check_video_declared(request.declared_bytes))
+    declared = check_video_declared(request.declared_bytes)
     check_video_timing(request.start_session_sec, request.duration_sec)
+    max_part = (
+        declared // VIDEO_PART_BYTES if request.sha256 is None else video_part_count(declared)
+    )
     digests = dict(request.parts)
-    if len(digests) != len(request.parts) or any(not 1 <= n <= count for n in digests):
+    if len(digests) != len(request.parts) or any(not 1 <= n <= max_part for n in digests):
         raise RecordUploadError("invalid parts")
     return digests
 
@@ -325,7 +330,7 @@ def _attach(
             row.take_index,
             row.segment_index,
             row.declared_bytes,
-            row.sha256,
+            None if is_open_video_key(row.object_key) else row.sha256,
             peer=is_peer_video_key(row.object_key),
         )
     done = store.set_upload_id(row.key, row.sha256, planned.upload_id, expected=expected)
@@ -340,7 +345,8 @@ def _attach(
 def _same_request(
     row: VideoSegmentRow, request: GuestVideoPresign, object_key: str
 ) -> VideoSegmentRow:
-    if row.sha256 != request.sha256 or row.declared_bytes != request.declared_bytes:
+    expected_sha = request.sha256 or ""
+    if row.sha256 != expected_sha or row.declared_bytes != request.declared_bytes:
         raise VideoSegmentConflictError("the video segment was replaced by other bytes")
     if row.state in {_S.FAILED, _S.EXPIRED} or row.object_key != object_key:
         raise VideoStoreUnavailableError("the video segment changed during the upload")
@@ -375,7 +381,11 @@ def _list_target(
     with _store_call():
         try:
             if not digests:
-                stored = client.list_parts(row.object_key, row.upload_id)
+                stored = matching_uploaded_parts(
+                    client.list_parts(row.object_key, row.upload_id),
+                    declared_bytes=row.declared_bytes,
+                    total_parts=video_part_count(row.declared_bytes),
+                )
                 return _answer(row, mode, tuple(part.part_number for part in stored))
             result = presign_video_multipart_parts(
                 client,
@@ -472,10 +482,29 @@ def _bucket_mode(
 def _kept_here(held: VideoSegmentRow, request: GuestVideoPresign) -> bool:
     """Whether this computer already got these bytes whole, whatever the bucket says now."""
     return (
-        held.state not in {_S.OPEN, _S.FAILED, _S.EXPIRED}
+        request.sha256 is not None
+        and held.state not in {_S.OPEN, _S.FAILED, _S.EXPIRED}
         and (held.sha256, held.declared_bytes) == (request.sha256, request.declared_bytes)
         and is_peer_video_key(held.object_key)
     )
+
+
+def _keep_open_key(held: VideoSegmentRow | None, request: GuestVideoPresign, *, peer: bool) -> bool:
+    """Whether a sealed presign continues an existing ``-open.mp4`` upload on the same store."""
+    if (
+        request.sha256 is None
+        or held is None
+        or held.state is not _S.OPEN
+        or not is_open_video_key(held.object_key)
+        or is_peer_video_key(held.object_key) != peer
+    ):
+        return False
+    if held.sha256 == "":
+        return (
+            abs(request.start_session_sec - held.start_session_sec) == 0
+            and request.rung_id == held.rung_id
+        )
+    return held.sha256 == request.sha256 and held.declared_bytes == request.declared_bytes
 
 
 def _take_span(ws: ProjectWorkspace, session_id: str, take_index: int) -> TakeSpan:
@@ -509,14 +538,25 @@ def presign_guest_video(
     if held is not None and _kept_here(held, request):
         return _answer(held, "sha256")
     stores = _PartStores(ws.project.workspace_path(), client)
-    slot = (session_id, participant_id, request.take_index, request.segment_index, request.sha256)
-    object_key = video_segment_object_key(*slot)
-    mode = _bucket_mode(client, object_key, put_allowed)
-    if mode is None:
+    probe_key = video_segment_object_key(
+        session_id, participant_id, request.take_index, request.segment_index, request.sha256
+    )
+    bucket_mode = _bucket_mode(client, probe_key, put_allowed)
+    peer = bucket_mode is None
+    if bucket_mode is None:
         if not host_takes_it:
             return None
-        object_key = video_segment_object_key(*slot, peer=True)
-        mode = "sha256"
+        mode: PartChecksumMode = "sha256"
+    else:
+        mode = bucket_mode
+    key_sha = (
+        None
+        if request.sha256 is None or _keep_open_key(held, request, peer=peer)
+        else request.sha256
+    )
+    object_key = video_segment_object_key(
+        session_id, participant_id, request.take_index, request.segment_index, key_sha, peer=peer
+    )
     if any(len(digest) != _DIGEST_CHARS[mode] for digest in digests.values()):
         # Made for the other store: the guest asks again and hears of the change.
         raise VideoStoreUnavailableError("the upload goes to another store now")
@@ -643,7 +683,7 @@ def complete_guest_video(
     for _ in range(2):
         if row is None or row.state is _S.EXPIRED:
             raise VideoUploadGoneError("there is no video upload to complete")
-        if row.sha256 != sha256:
+        if not row.sha256 or row.sha256 != sha256:
             raise VideoSegmentConflictError("the video segment holds other bytes")
         if row.state is _S.FAILED:
             raise VideoObjectRejectedError("the video segment was rejected")

@@ -67,7 +67,7 @@ class VideoMultipartSegmentTarget:
     participant_id: str
     take_index: int
     segment_index: int
-    sha256: str
+    sha256: str | None
     declared_bytes: int
 
 
@@ -118,14 +118,24 @@ class PresignedVideoPartsResult:
 
 
 def _verify_target_and_key(
-    target: VideoMultipartSegmentTarget, object_key: str
+    target: VideoMultipartSegmentTarget,
+    object_key: str,
+    *,
+    require_sha: bool = False,
 ) -> tuple[str, str, int, int, str, int]:
     sid = parse_session_id(target.session_id)
     pid = parse_participant_id(target.participant_id)
     take_idx = parse_video_index(target.take_index, name="take_index")
     seg_idx = parse_video_index(target.segment_index, name="segment_index")
     declared = check_video_declared(target.declared_bytes)
-    digest = target.sha256.strip().lower() if isinstance(target.sha256, str) else ""
+    if target.sha256 is None:
+        digest = ""
+    elif isinstance(target.sha256, str):
+        digest = target.sha256.strip().lower()
+    else:
+        raise RecordUploadError("invalid sha256")
+    if require_sha and not digest:
+        raise RecordUploadError("invalid sha256")
     if not verify_video_segment_key(
         object_key,
         session_id=sid,
@@ -133,6 +143,7 @@ def _verify_target_and_key(
         take_index=take_idx,
         segment_index=seg_idx,
         sha256=digest,
+        allow_open=True,
     ):
         raise RecordUploadError("invalid video segment object key")
     return sid, pid, take_idx, seg_idx, digest, declared
@@ -170,6 +181,21 @@ def _part_content_length(part_number: int, *, declared_bytes: int, total_parts: 
     if not 0 < remainder <= VIDEO_PART_BYTES:
         raise RecordUploadError("invalid final part byte length")
     return remainder
+
+
+def matching_uploaded_parts(
+    parts: Sequence[MultipartPart], *, declared_bytes: int, total_parts: int
+) -> tuple[MultipartPart, ...]:
+    """Parts whose number fits ``1..total_parts`` and whose size matches the current layout."""
+    return tuple(
+        part
+        for part in parts
+        if 1 <= part.part_number <= total_parts
+        and part.size
+        == _part_content_length(
+            part.part_number, declared_bytes=declared_bytes, total_parts=total_parts
+        )
+    )
 
 
 def _sha256_file(path: Path) -> str:
@@ -252,9 +278,12 @@ def presign_video_multipart_parts(
         raise RecordUploadError(f"unsupported part checksum mode {mode!r}")
 
     try:
-        uploaded_parts = tuple(client.list_parts(object_key, clean_upload_id))
+        raw_uploaded = client.list_parts(object_key, clean_upload_id)
     except MultipartUploadGoneError as exc:
         raise VideoUploadGoneError("the upload is gone") from exc
+    uploaded_parts = matching_uploaded_parts(
+        raw_uploaded, declared_bytes=declared, total_parts=total_parts
+    )
     uploaded_numbers = {part.part_number for part in uploaded_parts}
     digests = part_digests_b64 or {}
 
@@ -371,7 +400,9 @@ def stage_video_segment(
     on_staged: Callable[[StagedVideoSegment], None],
     cancel: Callable[[], bool] | None = None,
 ) -> StagedVideoSegment:
-    sid, pid, take_idx, seg_idx, sha_lower, declared = _verify_target_and_key(target, object_key)
+    sid, pid, take_idx, seg_idx, sha_lower, declared = _verify_target_and_key(
+        target, object_key, require_sha=True
+    )
     seg_rel = video_segment_relpath(sid, pid, take_idx, seg_idx, sha_lower)
     final_path = root / seg_rel
     # ``on_staged`` must raise when the ledger did not take the row: the file and the object
@@ -506,7 +537,10 @@ def video_upload_ready(
         if head is not None and head.size == declared:
             return VideoUploadReadiness.READY
         return VideoUploadReadiness.GONE
-    stored = {part.part_number for part in parts}
+    stored = {
+        part.part_number
+        for part in matching_uploaded_parts(parts, declared_bytes=declared, total_parts=total_parts)
+    }
     if stored.issuperset(range(1, total_parts + 1)):
         return VideoUploadReadiness.READY
     return VideoUploadReadiness.MISSING
@@ -520,13 +554,18 @@ def complete_video_multipart(
     upload_id: str,
     before_complete: Callable[[], None] | None = None,
 ) -> None:
-    _sid, _pid, _take, _seg, _sha, declared = _verify_target_and_key(target, object_key)
+    _sid, _pid, _take, _seg, _sha, declared = _verify_target_and_key(
+        target, object_key, require_sha=True
+    )
     clean_upload_id = _clean_upload_id(upload_id)
     total_parts = video_part_count(declared)
 
     try:
         parts = client.list_parts(object_key, clean_upload_id)
-        ordered = sorted(parts, key=lambda part: part.part_number)
+        ordered = sorted(
+            (part for part in parts if 1 <= part.part_number <= total_parts),
+            key=lambda part: part.part_number,
+        )
         stored = {part.part_number for part in ordered}
         if not stored.issuperset(range(1, total_parts + 1)):
             raise VideoPartsMissingError("not every part of the segment is stored yet")
@@ -572,7 +611,7 @@ def abort_video_multipart(
     participant_id: str,
     take_index: int,
     segment_index: int,
-    sha256: str,
+    sha256: str | None,
     object_key: str,
     upload_id: str,
 ) -> None:
@@ -584,6 +623,7 @@ def abort_video_multipart(
         take_index=take_index,
         segment_index=segment_index,
         sha256=sha256,
+        allow_open=True,
     ):
         raise RecordUploadError("invalid video segment object key")
     client.abort(object_key, _clean_upload_id(upload_id))
@@ -601,6 +641,7 @@ __all__ = [
     "discard_rejected_upload",
     "install_staged",
     "make_parents",
+    "matching_uploaded_parts",
     "presign_video_multipart_parts",
     "purge_video_segment_files",
     "stage_video_segment",

@@ -112,12 +112,22 @@ class VideoMultipartPlan:
 
 
 def _video_key_parts(
-    session_id: str, participant_id: str, take_index: int, segment_index: int, sha256: str
+    session_id: str,
+    participant_id: str,
+    take_index: int,
+    segment_index: int,
+    sha256: str | None,
+    *,
+    allow_open: bool = False,
 ) -> tuple[str, str, int, int, str]:
     sid = parse_session_id(session_id)
     pid = parse_participant_id(participant_id)
     take_idx = _non_neg_int(take_index, name="take_index")
     seg_idx = _non_neg_int(segment_index, name="segment_index")
+    if sha256 is None or sha256 == "":
+        if not allow_open:
+            raise RecordUploadError("invalid sha256")
+        return sid, pid, take_idx, seg_idx, ""
     digest = sha256 if isinstance(sha256, str) else ""
     if not _SHA256_RE.fullmatch(digest):
         raise RecordUploadError("invalid sha256")
@@ -129,19 +139,27 @@ def is_peer_video_key(object_key: str) -> bool:
     return object_key.startswith(PEER_VIDEO_ROOT)
 
 
+def is_open_video_key(object_key: str) -> bool:
+    """Whether this object key uses the unsealed ``-open.mp4`` slot name."""
+    return object_key.endswith("-open.mp4")
+
+
 def video_segment_object_key(
     session_id: str,
     participant_id: str,
     take_index: int,
     segment_index: int,
-    sha256: str,
+    sha256: str | None = None,
     *,
     peer: bool = False,
 ) -> str:
     sid, pid, take_idx, seg_idx, digest = _video_key_parts(
-        session_id, participant_id, take_index, segment_index, sha256
+        session_id, participant_id, take_index, segment_index, sha256, allow_open=True
     )
-    return f"{PEER_VIDEO_ROOT if peer else _BUCKET_ROOT}{sid}/video/{pid}/{take_idx}/{seg_idx}-{digest[:16]}.mp4"
+    tail = f"{digest[:16]}.mp4" if digest else "open.mp4"
+    return (
+        f"{PEER_VIDEO_ROOT if peer else _BUCKET_ROOT}{sid}/video/{pid}/{take_idx}/{seg_idx}-{tail}"
+    )
 
 
 def video_segment_relpath(
@@ -160,10 +178,12 @@ def verify_video_segment_key(
     participant_id: str,
     take_index: int,
     segment_index: int,
-    sha256: str,
+    sha256: str | None = None,
+    allow_open: bool = False,
 ) -> bool:
     if not isinstance(claimed_key, str):
         return False
+    peer = is_peer_video_key(claimed_key)
     try:
         expected = video_segment_object_key(
             session_id,
@@ -171,11 +191,23 @@ def verify_video_segment_key(
             take_index,
             segment_index,
             sha256,
-            peer=is_peer_video_key(claimed_key),
+            peer=peer,
         )
     except RecordUploadError:
         return False
-    return hmac.compare_digest(claimed_key, expected)
+    if hmac.compare_digest(claimed_key, expected):
+        return True
+    if not allow_open or not sha256:
+        return False
+    open_expected = video_segment_object_key(
+        session_id,
+        participant_id,
+        take_index,
+        segment_index,
+        None,
+        peer=peer,
+    )
+    return hmac.compare_digest(claimed_key, open_expected)
 
 
 def plan_video_multipart(
@@ -185,7 +217,7 @@ def plan_video_multipart(
     take_index: int,
     segment_index: int,
     declared_bytes: int,
-    sha256: str,
+    sha256: str | None = None,
     *,
     peer: bool = False,
 ) -> VideoMultipartPlan:

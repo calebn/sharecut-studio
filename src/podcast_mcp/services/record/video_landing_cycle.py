@@ -333,23 +333,24 @@ class VideoLandingCycle:
         return progress
 
     def _purge_row(self, row: VideoSegmentRow, used: set[str]) -> bool:
-        rel = video_segment_relpath(
-            row.session_id,
-            row.participant_id,
-            row.take_index,
-            row.segment_index,
-            row.sha256,
-        )
-        purge_video_segment_files(
-            self._root,
-            session_id=row.session_id,
-            participant_id=row.participant_id,
-            take_index=row.take_index,
-            segment_index=row.segment_index,
-            sha256=row.sha256,
-            keep_final=rel in used or row.relpath is not None,
-            keep_mismatch=row.state is not _S.REFUSED,
-        )
+        if row.sha256:
+            rel = video_segment_relpath(
+                row.session_id,
+                row.participant_id,
+                row.take_index,
+                row.segment_index,
+                row.sha256,
+            )
+            purge_video_segment_files(
+                self._root,
+                session_id=row.session_id,
+                participant_id=row.participant_id,
+                take_index=row.take_index,
+                segment_index=row.segment_index,
+                sha256=row.sha256,
+                keep_final=rel in used or row.relpath is not None,
+                keep_mismatch=row.state is not _S.REFUSED,
+            )
         client = self._part_store(row)
         if client is None:
             return False
@@ -665,7 +666,7 @@ class VideoLandingCycle:
         return False
 
     def _readiness(self, row: VideoSegmentRow, client: PartStore) -> VideoUploadReadiness:
-        if not row.upload_id:
+        if not row.upload_id or not row.sha256:
             return VideoUploadReadiness.MISSING
         return video_upload_ready(
             client,

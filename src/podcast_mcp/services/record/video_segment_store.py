@@ -37,7 +37,17 @@ from podcast_mcp.services.record.video_segment_rows import (
     row_of,
     stamp_text,
 )
-from podcast_mcp.services.record.video_segment_schema import SCHEMA, migrate
+from podcast_mcp.services.record.video_segment_schema import (
+    DELETE_REFUSAL,
+    SCHEMA,
+    SELECT_REFUSAL,
+    SELECT_SLOT,
+    SELECT_WORK,
+    SELECT_WORK_IN_SESSION,
+    SESSION_TOTALS,
+    SUM_TAKE_SEC,
+    migrate,
+)
 from podcast_mcp.services.record.video_segment_states import (
     CLEARING_MOVES,
     PURGE_STATES,
@@ -78,77 +88,6 @@ from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connect
 from podcast_mcp.util.sqlite_tx import immediate_transaction
 from podcast_mcp.util.workspace_admission import WorkspaceRef
 
-_SELECT_SLOT = (
-    "SELECT * FROM record_video_segments WHERE session_id = ? AND take_index = ? "
-    "AND participant_id = ? AND segment_index = ?"
-)
-_SELECT_REFUSAL = (
-    "SELECT sha256, reason, duration_sec, refused_ns FROM record_video_refusals "
-    "WHERE session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?"
-)
-_DELETE_REFUSAL = (
-    "DELETE FROM record_video_refusals "
-    "WHERE session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?"
-)
-# What the host holds or is getting. A failed or expired slot is sent again in its place, and a
-# discarded take gets no more video.
-# The host's own video is held to no length and takes none of the room's.
-_SUM_TAKE_SEC = (
-    "SELECT COALESCE(SUM(duration_sec), 0) AS room, "
-    "COALESCE(SUM(CASE WHEN participant_id = :participant THEN duration_sec END), 0) AS own "
-    "FROM record_video_segments "
-    "WHERE session_id = :session AND take_index = :take AND participant_id != :host "
-    "AND NOT (participant_id = :participant AND segment_index = :segment) "
-    "AND state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed', 'landed') "
-    "AND reason IS NOT 'deleted_by_host'"
-)
-_SELECT_WORK = (
-    "SELECT * FROM record_video_segments "
-    "WHERE state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed') "
-    "ORDER BY session_id, take_index, participant_id, segment_index"
-)
-_SELECT_WORK_IN_SESSION = (
-    "SELECT * FROM record_video_segments "
-    "WHERE state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed') "
-    "AND session_id = ? ORDER BY session_id, take_index, participant_id, segment_index"
-)
-
-
-_SESSION_TOTALS = """
-WITH said AS (
-  SELECT * FROM record_video_refusals AS r
-  WHERE r.session_id = :session
-    AND NOT (r.reason IN ('host_away', 'store_unreachable') AND r.refused_ns > :blip_after)
-    AND NOT EXISTS (
-      SELECT 1 FROM record_video_segments AS s
-      WHERE s.session_id = r.session_id AND s.take_index = r.take_index
-        AND s.participant_id = r.participant_id AND s.segment_index = r.segment_index
-        AND s.sha256 = r.sha256 AND s.state NOT IN ('open', 'failed', 'expired')
-    )
-)
-SELECT NULL AS state, participant_id, take_index, reason, 0 AS lapsed, 0 AS to_host,
-  SUM(duration_sec) AS total
-FROM said GROUP BY participant_id, take_index, reason
-UNION ALL
-SELECT state, participant_id, take_index, reason,
-  state = 'open' AND resumed_ns < :lapsed_before AS lapsed,
-  state = 'open' AND substr(object_key, 1, length(:peer_root)) = :peer_root AS to_host,
-  SUM(duration_sec) AS total
-FROM record_video_segments AS s
-WHERE s.session_id = :session
-  AND s.reason IS NOT 'deleted_by_host'
-  AND NOT (
-    s.state IN ('open', 'failed', 'expired')
-    AND EXISTS (
-      SELECT 1 FROM said
-      WHERE said.take_index = s.take_index AND said.participant_id = s.participant_id
-        AND said.segment_index = s.segment_index
-    )
-  )
-GROUP BY participant_id, take_index, state, reason, lapsed, to_host
-"""
-
-
 _S = VideoSegmentState
 
 
@@ -170,7 +109,7 @@ class VideoSegmentStore:
             close_sqlite_connection(self._conn, self._connection_finalizer)
 
     def _fetch(self, key: VideoSegmentKey) -> VideoSegmentRow | None:
-        raw = self._conn.execute(_SELECT_SLOT, tuple(key)).fetchone()
+        raw = self._conn.execute(SELECT_SLOT, tuple(key)).fetchone()
         return None if raw is None else row_of(raw)
 
     def _total(self, sql: str, params: tuple[object, ...]) -> int:
@@ -181,11 +120,83 @@ class VideoSegmentStore:
         with store_access(self._workspace_ref, self._lock):
             return self._fetch(slot)
 
+    def _try_update_open(
+        self,
+        existing: VideoSegmentRow,
+        *,
+        digest: str,
+        declared: int,
+        object_key: str,
+        start: float,
+        duration: float,
+        rung: str,
+        take_span: TakeSpan | None,
+        now: int,
+    ) -> VideoSegmentRow | None:
+        if (
+            existing.state is not _S.OPEN
+            or existing.sha256 != ""
+            or existing.object_key != object_key
+            or abs(start - existing.start_session_sec) != 0
+            or rung != existing.rung_id
+        ):
+            return None
+        if digest == "" and (
+            declared < existing.declared_bytes or duration < existing.duration_sec
+        ):
+            return None
+        self._check_guest_limits(existing.key, declared, duration, take_span)
+        self._conn.execute(
+            "UPDATE record_video_segments SET sha256 = ?, declared_bytes = ?, duration_sec = ?, "
+            "resumed_ns = ?, updated_ns = ? WHERE session_id = ? AND take_index = ? "
+            "AND participant_id = ? AND segment_index = ?",
+            (digest, declared, duration, now, now, *existing.key),
+        )
+        updated = self._fetch(existing.key)
+        assert updated is not None
+        return updated
+
+    def _write_open_row(
+        self,
+        slot: VideoSegmentKey,
+        *,
+        existing: VideoSegmentRow | None,
+        digest: str,
+        declared: int,
+        object_key: str,
+        start: float,
+        duration: float,
+        rung: str,
+        now: int,
+    ) -> VideoSegmentRow:
+        if existing is None:
+            self._conn.execute(
+                "INSERT INTO record_video_segments (session_id, take_index, participant_id, "
+                "segment_index, sha256, declared_bytes, object_key, start_session_sec, "
+                "duration_sec, rung_id, state, created_ns, updated_ns, resumed_ns) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)",
+                (*slot, digest, declared, object_key, start, duration, rung, now, now, now),
+            )
+        else:
+            self._conn.execute(
+                "UPDATE record_video_segments SET sha256 = ?, declared_bytes = ?, "
+                "object_key = ?, upload_id = NULL, start_session_sec = ?, duration_sec = ?, "
+                "rung_id = ?, state = 'open', reason = NULL, retry_after_ns = 0, "
+                "probe_json = NULL, relpath = NULL, file_stamp = NULL, media_id = NULL, "
+                "acked_ns = NULL, landed_ns = NULL, land_attempts = 0, resumed_ns = ?, "
+                "updated_ns = ? WHERE session_id = ? AND take_index = ? "
+                "AND participant_id = ? AND segment_index = ?",
+                (digest, declared, object_key, start, duration, rung, now, now, *slot),
+            )
+        created = self._fetch(slot)
+        assert created is not None
+        return created
+
     def reserve(
         self,
         key: VideoSegmentKey,
         *,
-        sha256: str,
+        sha256: str | None,
         declared_bytes: int,
         object_key: str,
         start_session_sec: float,
@@ -202,7 +213,7 @@ class VideoSegmentStore:
         the only copy, on this computer already.
         """
         slot = checked_key(key)
-        digest = checked_sha(sha256)
+        digest = checked_sha("" if sha256 is None else sha256, allow_empty=True)
         declared = check_video_declared(declared_bytes)
         start, duration = check_video_timing(start_session_sec, duration_sec)
         rung = checked_rung(rung_id)
@@ -213,13 +224,36 @@ class VideoSegmentStore:
             take_index=slot.take_index,
             segment_index=slot.segment_index,
             sha256=digest,
+            allow_open=True,
         ):
             raise RecordUploadError("invalid video segment object key")
         now = time.time_ns() if now_ns is None else now_ns
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             existing = self._fetch(slot)
+            if (
+                digest == ""
+                and existing is not None
+                and existing.sha256 != ""
+                and existing.state not in {_S.FAILED, _S.EXPIRED}
+            ):
+                raise VideoSegmentConflictError("video segment already sealed")
+            if existing is not None:
+                updated = self._try_update_open(
+                    existing,
+                    digest=digest,
+                    declared=declared,
+                    object_key=object_key,
+                    start=start,
+                    duration=duration,
+                    rung=rung,
+                    take_span=take_span,
+                    now=now,
+                )
+                if updated is not None:
+                    return ReserveResult(updated, False)
             same = (
-                existing is not None
+                digest != ""
+                and existing is not None
                 and existing.sha256 == digest
                 and existing.declared_bytes == declared
             )
@@ -263,28 +297,17 @@ class VideoSegmentStore:
                 and existing.upload_id != aborted_upload_id
             ):
                 raise VideoUploadNotAbortedError(existing)
-            if existing is None:
-                self._conn.execute(
-                    "INSERT INTO record_video_segments (session_id, take_index, participant_id, "
-                    "segment_index, sha256, declared_bytes, object_key, start_session_sec, "
-                    "duration_sec, rung_id, state, created_ns, updated_ns, resumed_ns) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)",
-                    (*slot, digest, declared, object_key, start, duration, rung, now, now, now),
-                )
-            else:
-                self._conn.execute(
-                    "UPDATE record_video_segments SET sha256 = ?, declared_bytes = ?, "
-                    "object_key = ?, upload_id = NULL, start_session_sec = ?, duration_sec = ?, "
-                    "rung_id = ?, state = 'open', reason = NULL, retry_after_ns = 0, "
-                    "probe_json = NULL, relpath = NULL, file_stamp = NULL, media_id = NULL, "
-                    "acked_ns = NULL, "
-                    "landed_ns = NULL, land_attempts = 0, resumed_ns = ?, "
-                    "updated_ns = ? WHERE session_id = ? AND take_index = ? "
-                    "AND participant_id = ? AND segment_index = ?",
-                    (digest, declared, object_key, start, duration, rung, now, now, *slot),
-                )
-            created = self._fetch(slot)
-            assert created is not None
+            created = self._write_open_row(
+                slot,
+                existing=existing,
+                digest=digest,
+                declared=declared,
+                object_key=object_key,
+                start=start,
+                duration=duration,
+                rung=rung,
+                now=now,
+            )
             return ReserveResult(created, True, existing)
 
     def _check_row_caps(self, slot: VideoSegmentKey) -> None:
@@ -311,7 +334,7 @@ class VideoSegmentStore:
             return
         check_video_rate(declared, duration)
         others = self._conn.execute(
-            _SUM_TAKE_SEC,
+            SUM_TAKE_SEC,
             {
                 "session": slot.session_id,
                 "take": slot.take_index,
@@ -323,20 +346,20 @@ class VideoSegmentStore:
         check_video_take_sum(others["own"] + duration, others["room"] + duration, take_span)
 
     def _refusal(self, slot: VideoSegmentKey) -> sqlite3.Row | None:
-        return self._conn.execute(_SELECT_REFUSAL, tuple(slot)).fetchone()
+        return self._conn.execute(SELECT_REFUSAL, tuple(slot)).fetchone()
 
     def note_refusal(
         self,
         key: VideoSegmentKey,
         *,
-        sha256: str,
+        sha256: str | None,
         reason: VideoRefusal,
         duration_sec: float,
         now_ns: int | None = None,
     ) -> None:
         """Keep the latest refusal of a slot; past the row caps a new slot is not kept."""
         slot = checked_key(key)
-        digest = checked_sha(sha256)
+        digest = checked_sha("" if sha256 is None else sha256, allow_empty=True)
         _, duration = check_video_timing(0.0, duration_sec)
         said = (digest, VideoRefusal(reason).value, duration)
         now = time.time_ns() if now_ns is None else now_ns
@@ -377,7 +400,7 @@ class VideoSegmentStore:
             if self._refusal(slot) is None:
                 return
             with immediate_transaction(self._conn):
-                self._conn.execute(_DELETE_REFUSAL, tuple(slot))
+                self._conn.execute(DELETE_REFUSAL, tuple(slot))
 
     def hold(self, key: VideoSegmentKey, sha256: str) -> None:
         """Mark the file as held by this computer, whatever became of the row meanwhile.
@@ -406,7 +429,7 @@ class VideoSegmentStore:
         expected: str | None = None,
     ) -> TransitionResult:
         slot = checked_key(key)
-        digest = checked_sha(sha256)
+        digest = checked_sha(sha256, allow_empty=True)
         clean_id = checked_upload_id(upload_id)
         old_id = None if expected is None else checked_upload_id(expected)
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
@@ -433,9 +456,12 @@ class VideoSegmentStore:
         upload_id: str | None = None,
     ) -> TransitionResult:
         slot = checked_key(key)
-        digest = checked_sha(sha256)
         source = checked_state(from_state)
         target = checked_state(to_state)
+        digest = checked_sha(
+            sha256,
+            allow_empty=source is _S.OPEN and target in {_S.EXPIRED, _S.REFUSED, _S.DISCARDED},
+        )
         reason_text = checked_reason(reason)
         path = checked_relpath(relpath, slot, digest)
         media = checked_media_id(media_id)
@@ -506,8 +532,8 @@ class VideoSegmentStore:
         now_ns: int | None = None,
     ) -> TransitionResult:
         slot = checked_key(key)
-        digest = checked_sha(sha256)
         wanted = checked_state(state)
+        digest = checked_sha(sha256, allow_empty=wanted is _S.OPEN)
         reason_text = checked_reason(reason)
         if reason_text is None:
             raise RecordUploadError("invalid reason")
@@ -559,7 +585,7 @@ class VideoSegmentStore:
         grace_ns = 0 if ended else VIDEO_REFUSAL_BLIP_S * 10**9
         with store_access(self._workspace_ref, self._lock):
             raw = self._conn.execute(
-                _SESSION_TOTALS,
+                SESSION_TOTALS,
                 {
                     "session": sid,
                     "blip_after": now - grace_ns,
@@ -592,9 +618,9 @@ class VideoSegmentStore:
         sid = None if session_id is None else parse_session_id(session_id)
         with store_access(self._workspace_ref, self._lock):
             if sid is None:
-                raw = self._conn.execute(_SELECT_WORK).fetchall()
+                raw = self._conn.execute(SELECT_WORK).fetchall()
             else:
-                raw = self._conn.execute(_SELECT_WORK_IN_SESSION, (sid,)).fetchall()
+                raw = self._conn.execute(SELECT_WORK_IN_SESSION, (sid,)).fetchall()
         return [row_of(item) for item in raw]
 
     def mark_take_discarded(
@@ -669,8 +695,8 @@ class VideoSegmentStore:
         self, key: VideoSegmentKey, sha256: str, state: VideoSegmentState
     ) -> TransitionResult:
         slot = checked_key(key)
-        digest = checked_sha(sha256)
         wanted = checked_state(state)
+        digest = checked_sha(sha256, allow_empty=wanted in PURGE_STATES)
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             cur = self._conn.execute(
                 "UPDATE record_video_segments SET purge_owed = 0 "
@@ -682,7 +708,7 @@ class VideoSegmentStore:
 
     def owe_purge(self, key: VideoSegmentKey, sha256: str) -> bool:
         slot = checked_key(key)
-        digest = checked_sha(sha256)
+        digest = checked_sha(sha256, allow_empty=True)
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             cur = self._conn.execute(
                 "UPDATE record_video_segments SET purge_owed = 1 "
@@ -713,7 +739,7 @@ class VideoSegmentStore:
                 ).fetchall()
             else:
                 raw = self._conn.execute(
-                    _SELECT_SLOT + " AND state = 'open' AND resumed_ns < ?", (*slot, cutoff)
+                    SELECT_SLOT + " AND state = 'open' AND resumed_ns < ?", (*slot, cutoff)
                 ).fetchall()
             expired = [row_of(item) for item in raw]
             for row in expired:

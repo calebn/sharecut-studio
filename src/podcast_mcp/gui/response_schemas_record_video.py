@@ -23,7 +23,7 @@ class VideoPresignRequest(BaseModel):
 
     take_index: VideoIndex
     segment_index: VideoIndex
-    sha256: VideoSha256
+    sha256: VideoSha256 | None = None
     declared_bytes: Annotated[int, Field(strict=True, ge=1)]
     start_session_sec: StartSec
     duration_sec: DurationSec

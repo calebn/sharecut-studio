@@ -46,7 +46,7 @@ from podcast_mcp.util.object_store import (
 STORE_DIR_NAME = "video_peer_uploads"
 _KEY = re.compile(
     r"peer-uploads/(?P<sid>[A-Za-z0-9._-]+)/video/(?P<pid>p_[A-Za-z0-9]+)"
-    r"/(?P<take>\d+)/(?P<segment>\d+)-(?P<sha>[0-9a-f]{16})\.mp4"
+    r"/(?P<take>\d+)/(?P<segment>\d+)-(?P<sha>[0-9a-f]{16}|open)\.mp4"
 )
 _PART = re.compile(r"(\d{5})\.part")
 _UPLOAD, _OBJECT, _TRASH = "upload-", "object-", "trash-"
@@ -158,12 +158,23 @@ class PeerVideoStore:
     ) -> str:
         validated_parts(parts, expected_size)
         folder = self._folder(object_key)
+        upload_dir = folder / f"{_UPLOAD}{upload_id}"
+        try:
+            entries = list(upload_dir.iterdir())
+        except FileNotFoundError as exc:
+            raise MultipartUploadGoneError(object_key) from exc
+        keep_numbers = {part.part_number for part in parts}
+        for entry in entries:
+            match = _PART.fullmatch(entry.name)
+            if match is not None and int(match[1]) not in keep_numbers:
+                with contextlib.suppress(FileNotFoundError):
+                    entry.unlink()
         done = folder / f"{_OBJECT}{upload_id}"
         for older in self._children(object_key, _OBJECT):
             if older != done:
                 self._take_away(older)
         try:
-            retry_windows_sharing(lambda: os.rename(folder / f"{_UPLOAD}{upload_id}", done))
+            retry_windows_sharing(lambda: os.rename(upload_dir, done))
         except FileNotFoundError as exc:
             raise MultipartUploadGoneError(object_key) from exc
         fsync_directory(folder)

@@ -177,10 +177,12 @@ def checked_key(key: VideoSegmentKey) -> VideoSegmentKey:
     )
 
 
-def checked_sha(sha256: str) -> str:
+def checked_sha(sha256: str, *, allow_empty: bool = False) -> str:
     if not isinstance(sha256, str):
         raise RecordUploadError("invalid sha256")
     digest = sha256.strip().lower()
+    if digest == "" and allow_empty:
+        return ""
     if not _SHA256.fullmatch(digest):
         raise RecordUploadError("invalid sha256")
     return digest
