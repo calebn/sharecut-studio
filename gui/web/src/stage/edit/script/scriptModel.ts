@@ -34,6 +34,15 @@ import {
   turnSeekSec,
   wordsForUtterance,
 } from "../../../utils/transcript";
+import {
+  getTurnMarks,
+  indexedHasMark,
+  indexedPlacesOf,
+  indexedPlaysInOrder,
+  indexedRangeSelectionOf,
+  inheritTurnsWordIndex,
+  registerTurnMarks,
+} from "./scriptModelIndex";
 
 /**
  * Where a Script word lives in the project: the pane only knows its window index.
@@ -107,6 +116,7 @@ type RecordingSlots = {
 };
 
 const NO_TIME = null;
+const EMPTY_MARK_IDS: ReadonlySet<string> = new Set();
 
 function wordSeek(word: TranscriptWordView): number | null {
   if (word.mappable === false) return NO_TIME;
@@ -149,7 +159,9 @@ type DraftWord = {
   sourceMid: number;
   seek: number | null;
   end: number | null;
-  mark?: ScriptMark;
+  timelineStart: number;
+  timelineEnd: number;
+  mark: ScriptMark | undefined;
   lowConfidence: boolean;
   hallucination: boolean;
   locked: boolean;
@@ -186,6 +198,8 @@ function cutWordsOf(
     sourceMid: Number.NaN,
     seek: NO_TIME,
     end: NO_TIME,
+    timelineStart: Number.POSITIVE_INFINITY,
+    timelineEnd: Number.POSITIVE_INFINITY,
     mark: {
       kind: "cut",
       id: boundary.id,
@@ -226,6 +240,7 @@ export function buildScriptBase(
       shownAtJoin.add(cutWordKey(cutawayRef(word), word.text));
     }
   }
+  const hasShownAtJoin = shownAtJoin.size > 0;
   const drafts: DraftTurn[] = grouped.map((turn) => {
     const words: DraftWord[] = [];
     for (const utterance of turn.utterances) {
@@ -235,22 +250,29 @@ export function buildScriptBase(
           sourceId: utterance.source_id ?? null,
           wordIndex: word.word_index ?? null,
         };
-        if (word.mappable === false && word.word_index != null) {
+        if (
+          hasShownAtJoin &&
+          word.mappable === false &&
+          word.word_index != null
+        ) {
           const cutKey = cutWordKey(ref, word.text);
           if (shownAtJoin.has(cutKey)) {
             droppedAt.push({ ref, cutKey });
             continue;
           }
         }
-        const mark = markOf(word);
+        const seek = wordSeek(word);
+        const end = word.timeline_end ?? NO_TIME;
         words.push({
           ref,
           text: word.text,
           start: word.start,
           sourceMid: (word.start + word.end) / 2,
-          seek: wordSeek(word),
-          end: word.timeline_end ?? NO_TIME,
-          ...(mark ? { mark } : {}),
+          seek,
+          end,
+          timelineStart: seek ?? Number.POSITIVE_INFINITY,
+          timelineEnd: end ?? Number.POSITIVE_INFINITY,
+          mark: markOf(word),
           lowConfidence: isLowConfidenceWord(word),
           hallucination: isSuspectHallucinationWord(word),
           locked: word.audibility_locked === true,
@@ -268,16 +290,7 @@ export function buildScriptBase(
   });
 
   if (boundaries.length > 0) {
-    const placements = placeEditBoundaries(
-      drafts.map((turn) => ({
-        trackId: turn.trackId,
-        words: turn.words.map((w) => ({
-          timelineStart: w.seek ?? Number.POSITIVE_INFINITY,
-          timelineEnd: w.end ?? Number.POSITIVE_INFINITY,
-        })),
-      })),
-      boundaries,
-    );
+    const placements = placeEditBoundaries(drafts, boundaries);
     // The placements come in order, so each turn is copied once, however many
     // cuts it holds.
     for (let at = 0; at < placements.length; ) {
@@ -296,10 +309,11 @@ export function buildScriptBase(
   }
 
   const refs: ScriptWordRef[] = [];
-  const times: Array<{ start: number; end: number } | null> = [];
   const cutAt: boolean[] = [];
   const seeks: Array<number | null> = [];
+  const ends: Array<number | null> = [];
   const starts: number[] = [];
+  const cutIds = new Set<string>();
   const recordings = new Map<string, RecordingSlots>();
   const slotsOf = (ref: ScriptWordRef): RecordingSlots => {
     const key = recordingKey(ref);
@@ -367,13 +381,9 @@ export function buildScriptBase(
       }
       refs.push(word.ref);
       seeks.push(word.seek);
+      ends.push(word.end);
       starts.push(word.start);
       cutAt.push(word.cut);
-      times.push(
-        word.seek != null && word.end != null
-          ? { start: word.seek, end: word.end }
-          : null,
-      );
       if (word.seek != null) {
         turnStart =
           turnStart == null ? word.seek : Math.min(turnStart, word.seek);
@@ -386,7 +396,7 @@ export function buildScriptBase(
       const base = `${slots.key}${wordIndex ?? `@${index}`}`;
       let repeat = 0;
       if (wordIndex != null) {
-        if (slots.first.has(wordIndex)) {
+        if (slots.first.get(wordIndex) !== undefined) {
           repeat = (slots.repeats.get(wordIndex) ?? 0) + 1;
           slots.repeats.set(wordIndex, repeat);
           slots.last.set(wordIndex, index);
@@ -405,7 +415,10 @@ export function buildScriptBase(
         text: word.text,
       };
       if (wordIndex != null && !word.cut) shown.anchor = anchorOf(wordIndex);
-      if (word.mark) shown.mark = word.mark;
+      if (word.mark) {
+        shown.mark = word.mark;
+        if (word.mark.kind === "cut") cutIds.add(word.mark.id);
+      }
       if (word.lowConfidence) shown.lowConfidence = true;
       if (word.hallucination) shown.hallucination = true;
       if (word.locked) shown.locked = true;
@@ -417,14 +430,15 @@ export function buildScriptBase(
       previousEnd != null && turnStart != null
         ? Math.max(0, turnStart - previousEnd)
         : undefined;
-    turns.push({
+    const builtTurn: ScriptTurn = {
       id: `${draft.trackId}:${words[0]?.key ?? turnAt}`,
       speakerId: draft.trackId,
       speaker: input.person(draft.trackId, draft.speaker),
       time: startSec == null ? "" : formatTimeShort(startSec),
-      ...(pauseBefore != null ? { pauseBefore } : {}),
       words,
-    });
+    };
+    if (pauseBefore != null) builtTurn.pauseBefore = pauseBefore;
+    turns.push(builtTurn);
     if (turnEnd != null) previousEnd = turnEnd;
   }
 
@@ -436,8 +450,16 @@ export function buildScriptBase(
     slots.last.set(ref.wordIndex, cutLast.get(cutKey) ?? at);
   }
 
-  for (const lane of lanes.values())
-    lane.sort((a, b) => a.sourceMid - b.sourceMid);
+  for (const lane of lanes.values()) {
+    for (let i = 1; i < lane.length; i++) {
+      if (lane[i]!.sourceMid < lane[i - 1]!.sourceMid) {
+        lane.sort((a, b) => a.sourceMid - b.sourceMid);
+        break;
+      }
+    }
+  }
+
+  registerTurnMarks(turns, cutIds, EMPTY_MARK_IDS);
 
   return {
     lanes,
@@ -452,7 +474,11 @@ export function buildScriptBase(
         : (slots?.last.get(ref.wordIndex) ?? first);
     },
     seekSecOf: (index) => seeks[index] ?? NO_TIME,
-    timeOf: (index) => times[index] ?? NO_TIME,
+    timeOf: (index) => {
+      const s = seeks[index];
+      const e = ends[index];
+      return s != null && e != null ? { start: s, end: e } : NO_TIME;
+    },
     isCut: (index) => cutAt[index] === true,
     starts,
   };
@@ -480,6 +506,7 @@ export function withSuggestions(
 ): ScriptModel {
   const marks = new Map<number, string>();
   const touched = new Set<number>();
+  const suggestedIds = new Set<string>();
   for (const [trackId, edits] of pendingByTrack(pending)) {
     const lane = lanes.get(trackId);
     if (!lane) continue;
@@ -490,6 +517,7 @@ export function withSuggestions(
         if (word.sourceMid > to) break;
         if (marks.has(word.index)) continue;
         marks.set(word.index, id);
+        suggestedIds.add(id);
         touched.add(word.turn);
       }
     }
@@ -508,6 +536,9 @@ export function withSuggestions(
       }),
     };
   }
+  const baseMarks = getTurnMarks(model.turns);
+  if (baseMarks) registerTurnMarks(turns, baseMarks.cut, suggestedIds);
+  inheritTurnsWordIndex(model.turns, turns);
   return { ...model, turns };
 }
 
@@ -550,6 +581,8 @@ function modelHasMark(
   kind: "cut" | "suggested",
   id: string,
 ): boolean {
+  const known = indexedHasMark(model.turns, kind, id);
+  if (known !== undefined) return known;
   return model.turns.some((turn) =>
     turn.words.some((w) => w.mark?.kind === kind && w.mark.id === id),
   );
@@ -580,9 +613,6 @@ export function scriptReviewSelectionOf(
   return null;
 }
 
-/** How far a word's time may stray from a stored range edge and still lie inside it. */
-const RANGE_EDGE_SEC = 1e-3;
-
 /**
  * A stored `range` (what a selection across tracks becomes) as the Script's
  * words: from the first to the last uncut word, on a track the range covers,
@@ -592,28 +622,7 @@ function rangeSelectionOf(
   model: ScriptModel,
   selection: Extract<Selection, { kind: "range" }>,
 ): ScriptSelection | null {
-  const { intervals, track_ids: tracks } = selection.target;
-  let first: number | undefined;
-  let last: number | undefined;
-  for (let at = 0; at < model.refs.length; at++) {
-    const ref = model.refs[at];
-    const time = model.timeOf(at);
-    if (!ref || !time || model.isCut(at) || !tracks.includes(ref.trackId))
-      continue;
-    if (
-      !intervals.some(
-        (r) =>
-          time.start >= r.start - RANGE_EDGE_SEC &&
-          time.end <= r.end + RANGE_EDGE_SEC,
-      )
-    )
-      continue;
-    first ??= at;
-    last = at;
-  }
-  return first === undefined || last === undefined
-    ? null
-    : { kind: "words", anchor: first, head: last };
+  return indexedRangeSelectionOf(model, selection);
 }
 
 /** What a settled words selection means for the project. */
@@ -656,72 +665,6 @@ export function wordBefore(model: ScriptModel, before: number): number | null {
 }
 
 /**
- * Whether the turns that `lo` to `hi` touch, and those with a word that plays
- * within `span`, play in the order the Script lists them.
- */
-function playsInOrder(
-  model: ScriptModel,
-  lo: number,
-  hi: number,
-  span: TimelineSpan,
-): boolean {
-  const lane = (at: number) => {
-    const ref = model.refs[at];
-    return ref && `${ref.trackId}:${ref.sourceId ?? ""}`;
-  };
-  let turn = Number.NEGATIVE_INFINITY;
-  for (let from = 0, to = 0; from < model.refs.length; from = to) {
-    let counts = false;
-    let ordered = true;
-    let opens: number | null = null;
-    let word = Number.NEGATIVE_INFINITY;
-    for (to = from; to < model.refs.length && lane(to) === lane(from); to++) {
-      const time = model.isCut(to) ? null : model.timeOf(to);
-      if (!time) continue;
-      counts ||=
-        (to >= lo && to <= hi) ||
-        (time.start < span.end - RANGE_EDGE_SEC &&
-          time.end > span.start + RANGE_EDGE_SEC);
-      ordered &&= time.start >= word - RANGE_EDGE_SEC;
-      opens ??= time.start;
-      word = time.start;
-    }
-    if (!counts || opens === null) continue;
-    if (!ordered || opens < turn - RANGE_EDGE_SEC) return false;
-    turn = opens;
-  }
-  return true;
-}
-
-/**
- * Where the words `lo` to `hi` play, apart where a word that was not chosen plays
- * between them. One that a chosen word talks over does not part them.
- */
-function placesOf(model: ScriptModel, lo: number, hi: number): TimelineSpan[] {
-  const heard = model.refs
-    .flatMap((_ref, at) => {
-      const time = model.isCut(at) ? null : model.timeOf(at);
-      return time ? [{ ...time, chosen: at >= lo && at <= hi }] : [];
-    })
-    .sort((a, b) => a.start - b.start);
-  const spans: TimelineSpan[] = [];
-  let between: TimelineSpan[] = [];
-  for (const { start, end, chosen } of heard) {
-    const last = spans.at(-1);
-    if (!chosen) {
-      if (last && start >= last.end - RANGE_EDGE_SEC)
-        between.push({ start, end });
-      continue;
-    }
-    const apart = between.some((word) => word.end <= start + RANGE_EDGE_SEC);
-    between = [];
-    if (last && !apart) last.end = Math.max(last.end, end);
-    else spans.push({ start, end });
-  }
-  return spans;
-}
-
-/**
  * The project meaning of a words selection, or null when it covers no word the
  * model knows. A time target needs timed words: a selection of cut words only
  * has no time and gives null.
@@ -737,7 +680,11 @@ export function wordsTargetOf(
   let last: ScriptWordRef | null = null;
   let sameLane = true;
   let start: number | null = null;
+  let maxStart: number | null = null;
   let end: number | null = null;
+  let minWordIdx = Number.POSITIVE_INFINITY;
+  let maxWordIdx = Number.NEGATIVE_INFINITY;
+  let hasWordIdx = false;
   for (let at = lo; at <= hi; at++) {
     const ref = model.refs[at];
     if (!ref) return null;
@@ -749,33 +696,32 @@ export function wordsTargetOf(
     if (ref.trackId !== first.trackId || ref.sourceId !== first.sourceId) {
       sameLane = false;
     }
+    if (ref.wordIndex != null) {
+      hasWordIdx = true;
+      if (ref.wordIndex < minWordIdx) minWordIdx = ref.wordIndex;
+      if (ref.wordIndex > maxWordIdx) maxWordIdx = ref.wordIndex;
+    }
     const time = model.timeOf(at);
     if (time) {
       start = start == null ? time.start : Math.min(start, time.start);
+      maxStart = maxStart == null ? time.start : Math.max(maxStart, time.start);
       end = end == null ? time.end : Math.max(end, time.end);
     }
   }
   if (first == null || last == null) return null;
-  if (sameLane) {
-    const indices = model.refs
-      .slice(lo, hi + 1)
-      .flatMap((ref, at) =>
-        model.isCut(lo + at) || ref.wordIndex == null ? [] : [ref.wordIndex],
-      );
-    if (indices.length > 0) {
-      return {
-        kind: "track",
-        trackId: first.trackId,
-        sourceId: first.sourceId,
-        startWordIndex: Math.min(...indices),
-        endWordIndex: Math.max(...indices),
-      };
-    }
+  if (sameLane && hasWordIdx) {
+    return {
+      kind: "track",
+      trackId: first.trackId,
+      sourceId: first.sourceId,
+      startWordIndex: minWordIdx,
+      endWordIndex: maxWordIdx,
+    };
   }
-  if (start == null || end == null) return null;
+  if (start == null || end == null || maxStart == null) return null;
   const whole = { start, end };
-  const spans = playsInOrder(model, lo, hi, whole)
+  const spans = indexedPlaysInOrder(model, lo, hi, whole)
     ? [whole]
-    : placesOf(model, lo, hi);
+    : indexedPlacesOf(model, lo, hi, start, maxStart);
   return { kind: "time", spans, trackIds: tracks };
 }
