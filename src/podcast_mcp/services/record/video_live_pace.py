@@ -15,7 +15,7 @@ LOCAL_RATE = 64 * 1024**2
 #: One connection and ranges of this size while a take runs. A range comes in as fast as the
 #: line allows until the receive buffer is full, however slowly it is read, so a large one
 #: fills the line's queue and delays the call.
-LIVE_RANGE_BYTES = 256 * 1024
+LIVE_RANGE_BYTES = 64 * 1024
 #: How often a download looks at the free space, in bytes read.
 CHECK_BYTES = 32 * 1024**2
 #: The longest one sleep, so that a new rate or a cancel is soon heard.
