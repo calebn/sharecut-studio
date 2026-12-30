@@ -1123,8 +1123,13 @@ with private paths and path-free diagnostic secrets.
   advertisement. Producer `/rec/` tokens are a silent mix-minus monitor and are not recorded (`build.monitor: true`);
   share them only with the producer. Links mint with no expiry unless you pass `--expires-at`. Record links do not
   support restricted access.
+- **Relay's own log**: `podcast-relay` (and `python -m podcast_relay.app`, which the image runs) masks the link token
+  or report id in its uvicorn request and WebSocket lines (`/r/<share-token>`), logs no query string, and logs a path
+  that is none of its routes as `/<redacted>` (`podcast_relay/log_redaction.py`). Its guest WebSocket close lines keep
+  the first and last four characters of a token. Tracebacks are not filtered, and neither is a relay served by
+  another uvicorn command.
 - **TLS**: Caddy handles HTTPS on the public edge.  The relay never sees plaintext from
-  the public internet in production. Access logs replace the share token with
+  the public internet in production. Caddy's access logs replace the share token with
   `-REDACTED` in the request path (`/r/{token}`, `/rec/{token}`, `/mcp/{token}`,
   `/api/review/{token}`, `/api/rec/{token}`, `/api/mcp/{token}`, `/api/reports/{id}` and
   `/api/reports/bundles/{id}`) and drop any query after it, for example
