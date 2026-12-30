@@ -17,6 +17,7 @@ from podcast_mcp.edits.breath_detect import (
 from podcast_mcp.edits.cut_placement import CutRejected, CutScopeHold
 from podcast_mcp.edits.cut_quality import (
     CutRisk,
+    CutRiskOptions,
     assess_cut_risk,
     recommend_cut_fade_ms,
     word_margin_violation_sec,
@@ -1586,9 +1587,8 @@ def test_assess_cut_risk_low_confidence_filler():
         "host",
         1.0,
         1.2,
-        filler_confidence=0.05,
-        boundary_confidence=0.2,
         defaults={"tighten": {"max_cut_risk_score": 0.65, "min_filler_confidence": 0.15}},
+        options=CutRiskOptions(filler_confidence=0.05, boundary_confidence=0.2),
     )
     assert risk.score > 0.4
     assert any("confidence" in r for r in risk.reasons)

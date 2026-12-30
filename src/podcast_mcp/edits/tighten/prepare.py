@@ -23,6 +23,7 @@ from podcast_mcp.edits.cut_placement import CutRejected
 from podcast_mcp.edits.cut_proof import shared_timeline_rms_caches
 from podcast_mcp.edits.cut_quality import (
     CutRisk,
+    CutRiskOptions,
     assess_cut_risk,
     optimize_and_assess,
     recommend_cut_fade_ms,
@@ -498,13 +499,15 @@ def _assess_shipped_cut(
             project,
             candidate.track_id,
             *span,
-            filler_confidence=candidate.filler_confidence,
-            boundary_confidence=opt.confidence,
             defaults=ctx.defaults,
-            cache=jump_cache,
-            audio_cache=ctx.audio_cache,
-            word_index=ctx.word_index,
-            score_joins=plan.checks.score_joins,
+            options=CutRiskOptions(
+                filler_confidence=candidate.filler_confidence,
+                boundary_confidence=opt.confidence,
+                cache=jump_cache,
+                audio_cache=ctx.audio_cache,
+                word_index=ctx.word_index,
+                score_joins=plan.checks.score_joins,
+            ),
         )
     return opt, risk
 

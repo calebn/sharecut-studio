@@ -23,6 +23,7 @@ from podcast_mcp.edits.audio_cache import (
 )
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.cut_quality import (
+    CutRiskOptions,
     _resume_edge_rms_db,
     assess_cut_risk,
     measure_join_jump_db,
@@ -843,10 +844,20 @@ def test_cached_uncached_and_equivalent_source_parity_on_gated_track(tmp_path: P
     assert abs(jump_uncached - jump_cached) <= 0.5
 
     risk_cached = assess_cut_risk(
-        proj, "host", closure_t, closure_t + 0.4, defaults=defaults, audio_cache=cache
+        proj,
+        "host",
+        closure_t,
+        closure_t + 0.4,
+        defaults=defaults,
+        options=CutRiskOptions(audio_cache=cache),
     )
     risk_uncached = assess_cut_risk(
-        proj, "host", closure_t, closure_t + 0.4, defaults=defaults, audio_cache=None
+        proj,
+        "host",
+        closure_t,
+        closure_t + 0.4,
+        defaults=defaults,
+        options=CutRiskOptions(audio_cache=None),
     )
     assert risk_uncached == risk_cached
     assert risk_uncached.reasons == []

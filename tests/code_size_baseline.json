@@ -14,7 +14,6 @@
     "cli/ingest.py::ingest_suggest_cmd": 11,
     "cli/play.py::play_cmd": 14,
     "cli/review.py::review_share_cmd": 14,
-    "edits/cut_quality.py::assess_cut_risk": 11,
     "mcp/tools/play.py::play_audio_tool": 12,
     "util/process.py::run": 11
   }
