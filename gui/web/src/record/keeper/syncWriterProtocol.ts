@@ -301,6 +301,7 @@ function createFileOpsHandler(
 
   const writeFile = async (path: string, bytes: Uint8Array): Promise<void> => {
     const journal = journalPath(path);
+    // An abandoned write may have left the target torn: finish it before the journal is replaced.
     await rollForward(path, journal);
     const record = await encodeJournal(bytes, engine.digest);
     const handle = await open(journal, true);
@@ -329,6 +330,8 @@ function createFileOpsHandler(
         throw new Error(KEEPER_REWRITE_CHANGED_MESSAGE);
       }
       await takingReserve(engine, reserve, async () => {
+        // Truncate first: recovery sizes PCM from the file length, so a crash with the
+        // header written first would bring back audio from after the pause cutoff.
         await handle.truncate(byteLength);
         await sync(handle);
         await writeExactly(handle, header, 0);

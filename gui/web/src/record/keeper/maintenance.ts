@@ -280,6 +280,8 @@ async function scan(
     state.nextPassAt = now + KEEPER_CLEANUP_INTERVAL_MS;
     if (state.rescanAt !== null && state.rescanAt <= now) state.rescanAt = null;
   }
+  // OPFS has no seekable directory iterator, so a restarted browser replays the saved
+  // prefix in bounded slices before it handles new entries.
   let live = iterators.get(sink);
   if (!live) {
     live = new Map();
