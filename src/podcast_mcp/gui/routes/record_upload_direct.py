@@ -52,6 +52,7 @@ from podcast_mcp.services.media import (
 from podcast_mcp.services.record import (
     DIRECT_UPLOAD_PRESIGN_TTL_S,
     RECORD_UPLOAD_MAX_PARTS,
+    UPLOAD_KIND_ROOM_TONE,
     RecordUploadError,
     RecordUploadService,
     StreamedPartSpec,
@@ -98,7 +99,7 @@ async def post_record_upload_presign(
     check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_record_link(token, "mutate")
     with guest_boundary(log, "record upload presign"):
-        _ws, session_id, pid, removal_cut = authorize_guest_record_upload(
+        ws, session_id, pid, removal_cut = authorize_guest_record_upload(
             token=token,
             participant_id=x_record_participant,
             lease=x_record_lease,
@@ -114,6 +115,8 @@ async def post_record_upload_presign(
             return payload_too_large_response(limit)
         if body.part_seq >= RECORD_UPLOAD_MAX_PARTS:
             raise RecordUploadError("part_seq exceeds max parts")
+        if parsed_kind != UPLOAD_KIND_ROOM_TONE:
+            RecordUploadService(ws.project).refuse_discarded(session_id, body.take_index)
         object_key = direct_upload_object_key(
             session_id,
             parsed_kind,
@@ -162,6 +165,20 @@ def _delete_staged_quiet(client: ObjectStoreClient, object_key: str) -> None:
         client.delete_object(object_key)
     except Exception as exc:
         log.warning("direct upload cleanup delete failed (%s)", type(exc).__name__)
+
+
+def _refuse_discarded(
+    uploader: RecordUploadService,
+    session_id: str,
+    take_index: int,
+    client: ObjectStoreClient,
+    staged_path: str,
+) -> None:
+    try:
+        uploader.refuse_discarded(session_id, take_index)
+    except RecordUploadError:
+        _delete_staged_quiet(client, staged_path)
+        raise
 
 
 def _cleanup_staging_files(staged_dest: Path) -> None:
@@ -322,7 +339,11 @@ async def post_record_upload_commit(
             )
         staged_path = body.object_key
 
-        def refuse_removed() -> None:
+        uploader = RecordUploadService(ws.project)
+
+        def refuse_unwanted() -> None:
+            if parsed_kind != UPLOAD_KIND_ROOM_TONE:
+                _refuse_discarded(uploader, session_id, body.take_index, client, staged_path)
             if before_ingest() is not None:
                 _delete_staged_quiet(client, staged_path)
                 raise coded_http_error(
@@ -331,7 +352,7 @@ async def post_record_upload_commit(
                     code="direct_upload_unavailable",
                 )
 
-        await asyncio.to_thread(refuse_removed)
+        await asyncio.to_thread(refuse_unwanted)
         limit = record_upload_body_limit(parsed_kind)
         head = await asyncio.to_thread(client.head_object, staged_path)
         if head is None:
@@ -343,7 +364,6 @@ async def post_record_upload_commit(
             raise RecordUploadError("empty part")
 
         input_device = parse_input_device(body.input_device)
-        uploader = RecordUploadService(ws.project)
         dest = (
             record_artifacts_dir(ws.project.workspace_dir)
             / "direct_staging"
@@ -373,7 +393,7 @@ async def post_record_upload_commit(
             limit=limit,
             uploader=uploader,
             spec=spec,
-            before_ingest=refuse_removed,
+            before_ingest=refuse_unwanted,
         )
         if isinstance(outcome, JSONResponse):
             return outcome

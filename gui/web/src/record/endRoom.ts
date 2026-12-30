@@ -10,7 +10,12 @@ import {
 } from "./hostControls";
 import { participantName } from "./participantName";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
-import type { RecordParticipant, RecordSnapshot, TakeState } from "./types";
+import {
+  discardedTakes,
+  type RecordParticipant,
+  type RecordSnapshot,
+  type TakeState,
+} from "./types";
 import type { RecordUploadStatus } from "./upload/transport";
 
 type Rows = RecordUploadStatus["segments"];
@@ -115,15 +120,6 @@ const landed = (row: Row) => row.landed === true && row.land_failed !== true;
 
 export const isLive = (snapshot: RecordSnapshot) =>
   snapshot.state === "recording" || snapshot.state === "paused";
-
-/** Takes the host threw away: nothing is owed for them. An absent flag (an older server) is false. */
-function discardedTakes(snapshot: RecordSnapshot): Set<number> {
-  return new Set(
-    (snapshot.takes ?? [])
-      .filter((take) => take.discarded === true)
-      .map((take) => take.take_index),
-  );
-}
 
 function takeIndexes(snapshot: RecordSnapshot): number[] {
   const dropped = discardedTakes(snapshot);

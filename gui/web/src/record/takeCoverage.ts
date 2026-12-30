@@ -1,4 +1,5 @@
 import { PCM_WAV_HEADER_BYTES } from "../audio/wavHeader";
+import { recordingMsAt } from "./clock";
 import type { KeeperMeta } from "./keeper/store";
 import type { SegmentAckRow } from "./saveStatus";
 import type { RecordSnapshot, TakeState } from "./types";
@@ -38,22 +39,7 @@ export function takeLengthMs(
   if (end === null) {
     return 0;
   }
-  const paused = take.pauses.reduce((sum, pause) => {
-    const resumed = pause.resume_wall_ms ?? end;
-    return sum + Math.max(0, resumed - pause.pause_wall_ms);
-  }, 0);
-  return Math.max(0, end - take.session_start_wall_ms - paused);
-}
-
-/** The take's recording clock at `wallMs`: active time since Start, pauses excluded. */
-function activeMsAt(take: TakeState, wallMs: number): number {
-  const end = take.stopped_wall_ms ?? wallMs;
-  const clamped = Math.min(Math.max(wallMs, take.session_start_wall_ms), end);
-  const paused = take.pauses.reduce((sum, pause) => {
-    const resumed = pause.resume_wall_ms ?? clamped;
-    return sum + Math.max(0, Math.min(resumed, clamped) - pause.pause_wall_ms);
-  }, 0);
-  return Math.max(0, clamped - take.session_start_wall_ms - paused);
+  return recordingMsAt(take, end);
 }
 
 /**
@@ -76,7 +62,7 @@ export function askedForMs(
   let atMs = 0;
   let pausedAtMs = 0;
   for (const pause of take.pauses) {
-    const pauseMs = activeMsAt(take, pause.pause_wall_ms);
+    const pauseMs = recordingMsAt(take, pause.pause_wall_ms);
     if (pauseMs <= startMs + ROUNDING_MS) continue;
     if (pause.pause_wall_ms >= over) break;
     const pausedAt = atMs + pauseMs - clockMs;
@@ -88,7 +74,7 @@ export function askedForMs(
     clockMs = pauseMs;
   }
   if (over === Number.POSITIVE_INFINITY) return lengthMs;
-  const leftMs = activeMsAt(take, over) - clockMs;
+  const leftMs = recordingMsAt(take, over) - clockMs;
   return leftMs > 0 ? Math.min(lengthMs, atMs + leftMs) : pausedAtMs;
 }
 
@@ -117,19 +103,19 @@ export function consentBounds(
     if (window.end_wall_ms == null) {
       return;
     }
-    const startMs = activeMsAt(take, window.end_wall_ms);
+    const startMs = recordingMsAt(take, window.end_wall_ms);
     const next = windows[index + 1];
     const endWall = next ? next.start_wall_ms : take.stopped_wall_ms;
     if (endWall == null) {
       return;
     }
-    const endMs = activeMsAt(take, endWall);
+    const endMs = recordingMsAt(take, endWall);
     if (endMs > startMs) {
       declined.push({ startMs, durationMs: endMs - startMs });
     }
   });
   return {
-    leadMs: activeMsAt(take, first.start_wall_ms),
+    leadMs: recordingMsAt(take, first.start_wall_ms),
     declined,
   };
 }
@@ -157,14 +143,7 @@ export function consentLeadMs(
   if (take.stopped_wall_ms != null && consentedWallMs > take.stopped_wall_ms) {
     return Number.POSITIVE_INFINITY;
   }
-  const paused = take.pauses.reduce((sum, pause) => {
-    const end = Math.min(
-      pause.resume_wall_ms ?? consentedWallMs,
-      consentedWallMs,
-    );
-    return sum + Math.max(0, end - pause.pause_wall_ms);
-  }, 0);
-  return Math.max(0, consentedWallMs - take.session_start_wall_ms - paused);
+  return recordingMsAt(take, consentedWallMs);
 }
 
 /**

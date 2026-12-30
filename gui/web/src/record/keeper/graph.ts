@@ -12,7 +12,13 @@ export type KeeperTap = {
   resume: () => Promise<AudioContextState>;
 };
 
-type PcmListener = (pcm: Float32Array, sampleRate: number) => void;
+/** `capturedAt` is the wall clock in the audio thread: a busy page gets chunks late. */
+type PcmListener = (
+  pcm: Float32Array,
+  sampleRate: number,
+  capturedAt: number,
+) => void;
+type PcmMessage = { pcm: Float32Array; capturedAt: number };
 type Subscriber = "keeper" | "room-tone";
 
 type SharedTap = {
@@ -68,10 +74,10 @@ function openShared(
       const node = new AudioWorkletNode(ctx, KEEPER_PROCESSOR_NAME);
       const silent = ctx.createGain();
       silent.gain.value = 0;
-      node.port.onmessage = (ev: MessageEvent<Float32Array>) => {
+      node.port.onmessage = (ev: MessageEvent<PcmMessage>) => {
         for (const listener of [...listeners]) {
           try {
-            listener(ev.data, opened.sampleRate);
+            listener(ev.data.pcm, opened.sampleRate, ev.data.capturedAt);
           } catch {
             // One subscriber's failure must not starve the keeper's PCM.
           }
@@ -172,7 +178,7 @@ export async function subscribeMicPcm(
     shared = created;
   }
   const tap = shared;
-  const listener: PcmListener = (pcm, rate) => onPcm(pcm, rate);
+  const listener: PcmListener = (...chunk) => onPcm(...chunk);
   tap.listeners.add(listener);
   logMicEvent({
     event: "tap-subscribe",

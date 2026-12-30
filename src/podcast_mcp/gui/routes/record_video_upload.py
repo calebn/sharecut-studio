@@ -170,9 +170,7 @@ def authorize_guest_video_person(
 
 def check_guest_video_segment(access: GuestVideoAccess, segment: GuestVideoSegment) -> None:
     """What they may send: a take that still counts, inside what they agreed to."""
-    uploads = RecordUploadService(access.ws.project)
-    if segment.take_index in uploads.tombstoned_takes(access.session_id):
-        raise RecordUploadError("the take was discarded", code="take_discarded")
+    RecordUploadService(access.ws.project).refuse_discarded(access.session_id, segment.take_index)
     _require_segment_consent(access, segment)
 
 

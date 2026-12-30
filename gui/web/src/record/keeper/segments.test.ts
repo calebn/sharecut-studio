@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KeeperGate } from "./segments";
-import {
-  emptyKeeperCursor,
-  planKeeperSegment,
-  reanchorJoinOffset,
-} from "./segments";
+import { emptyKeeperCursor, planKeeperSegment } from "./segments";
 
 function gate(partial: Partial<KeeperGate>): KeeperGate {
   return {
@@ -102,17 +98,5 @@ describe("planKeeperSegment", () => {
     expect(muted.write).toBe(true);
     expect(muted.muted).toBe(true);
     expect(muted.close).toBe(false);
-  });
-
-  it("reanchors an unstarted segment joinOffsetMs forward only when samples begin later", () => {
-    const open = { takeIndex: 0, segmentIndex: 0, joinOffsetMs: 0 };
-    expect(reanchorJoinOffset(open, 5_000.4)).toEqual({
-      takeIndex: 0,
-      segmentIndex: 0,
-      joinOffsetMs: 5_000,
-    });
-    expect(reanchorJoinOffset({ ...open, joinOffsetMs: 5_000 }, 3_000)).toEqual(
-      { takeIndex: 0, segmentIndex: 0, joinOffsetMs: 5_000 },
-    );
   });
 });

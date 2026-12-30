@@ -34,6 +34,7 @@ import {
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import {
   captureAttention,
+  discardedTakes,
   findCurrentTake,
   hostReconnectPauseCopyFromSnapshot,
   type RecordSnapshot,
@@ -252,6 +253,7 @@ export function useHostRoom(
     sink,
     captureExpected: hostInCurrentTake,
     retryNonce: uploadRetryNonce,
+    discardedTakes: discardedTakes(snapshot),
   });
   const keeperActions = useKeeperRecoveryActions({
     sink,

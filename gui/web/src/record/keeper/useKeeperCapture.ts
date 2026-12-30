@@ -13,6 +13,7 @@ import {
   type RecordRole,
   type RecordSnapshot,
 } from "../types";
+import { useScreenWakeLock } from "../useScreenWakeLock";
 import { type TakeClipping, takeRelativeMs } from "./clipRegions";
 import { dropPendingOpen, type KeeperTap, subscribeMicPcm } from "./graph";
 import { type KeeperClipEvent, KeeperSession } from "./session";
@@ -83,6 +84,8 @@ export function useKeeperCapture({
   } | null>(null);
   const onClipping = useCallback((event: KeeperClipEvent) => {
     let current = clipSegments.current;
+    // The take before may still be finishing its last file.
+    if (current && event.takeIndex < current.takeIndex) return;
     if (!current || current.takeIndex !== event.takeIndex) {
       current = { takeIndex: event.takeIndex, segments: new Map() };
       clipSegments.current = current;
@@ -131,7 +134,6 @@ export function useKeeperCapture({
   const [micCheckFailed, setMicCheckFailed] = useState(false);
   const watchdogRef = useRef(new SilentPcmWatchdog());
   const tapFailedRef = useRef(false);
-  const applyChain = useRef(Promise.resolve());
   const sessionId = snapshot?.session_id ?? null;
   const reportRef = useRef(reportSegments);
   reportRef.current = reportSegments;
@@ -218,6 +220,10 @@ export function useKeeperCapture({
         : 0,
     };
   }, []);
+  const hearRoom = useCallback((session: KeeperSession | null) => {
+    const { snapshot, receivedAt } = clockRef.current;
+    if (snapshot) session?.hear(snapshot, receivedAt);
+  }, []);
   const markUnfinalizedCapture = useCallback((value: boolean) => {
     unfinalizedCaptureRef.current = value;
     setUnfinalizedCapture(value);
@@ -243,19 +249,12 @@ export function useKeeperCapture({
         markUnfinalizedCapture(true);
       }
       const existingError = session.error;
-      const pauseCutoffMs =
-        gate.snapshot.state === "paused" &&
-        typeof gate.snapshot.recording_ms === "number" &&
-        gate.snapshot.recording_ms > 0
-          ? gate.snapshot.recording_ms
-          : undefined;
       await session.apply({
         role: gate.role,
         consented: gate.consented,
         roomState: gate.snapshot.state,
         takeIndex: gate.snapshot.take_index,
         recordingMs: gate.recordingMs,
-        ...(pauseCutoffMs !== undefined ? { pauseCutoffMs } : {}),
         muted: gate.muted,
         streamAvailable: gate.streamAvailable,
         sessionId: gate.snapshot.session_id,
@@ -274,8 +273,8 @@ export function useKeeperCapture({
         throw session.error;
       }
       // Keep close protection through the asynchronous Stop/stream-loss flush.
-      // The previous writable remains at risk until apply() has settled.
-      markUnfinalizedCapture(session.isWriting);
+      // A later take's file may still be on its way when this one's is saved.
+      markUnfinalizedCapture(session.isUnsaved);
       setWriting(session.isWriting && !tapFailedRef.current);
       setAudible(session.isWriting && !gate.muted);
       reportStopped(session, gate);
@@ -286,6 +285,7 @@ export function useKeeperCapture({
   const disposeSession = useCallback(
     (session: KeeperSession, fallbackParticipantId?: string | null) => {
       const stopped = gateRef.current;
+      hearRoom(session);
       const guardDuringDispose =
         session.isWriting ||
         writingRef.current ||
@@ -328,7 +328,7 @@ export function useKeeperCapture({
           }
         });
     },
-    [markUnfinalizedCapture, mountedRef, reportStopped],
+    [hearRoom, markUnfinalizedCapture, mountedRef, reportStopped],
   );
 
   useEffect(() => {
@@ -355,7 +355,8 @@ export function useKeeperCapture({
             if (cancelled || sessionRef.current !== session) {
               return;
             }
-            setWriting(false);
+            // An earlier file can fail while the one after it goes on.
+            if (session?.error) setWriting(false);
             setError(failure.message);
           },
           {
@@ -387,6 +388,7 @@ export function useKeeperCapture({
         }
         sessionRef.current = session;
         sessionParticipantRef.current = participantId;
+        hearRoom(session);
         await applyGate(session, captureGate());
         if (cancelled) {
           sessionRef.current = null;
@@ -432,6 +434,7 @@ export function useKeeperCapture({
     applyGate,
     captureGate,
     disposeSession,
+    hearRoom,
     onClipping,
     reportStopped,
     sendReport,
@@ -447,9 +450,9 @@ export function useKeeperCapture({
       try {
         const tap = await subscribeMicPcm(
           stream,
-          (pcm, rate) => {
+          (pcm, rate, capturedAt) => {
             const activeSession = sessionRef.current;
-            activeSession?.push(pcm, rate, captureGate().recordingMs);
+            activeSession?.push(pcm, rate, capturedAt);
             if (activeSession?.isWriting && !tapFailedRef.current) {
               onActivity?.();
             }
@@ -491,7 +494,12 @@ export function useKeeperCapture({
       tapRef.current = null;
       setOpenTap(null);
     };
-  }, [stream, epoch, tapAttempt, onActivity, captureGate]);
+  }, [stream, epoch, tapAttempt, onActivity]);
+
+  // Before the gate below, so that a pause or Stop it brings can cut the file it ends.
+  useEffect(() => {
+    if (snapshot) hearRoom(sessionRef.current);
+  }, [snapshot, epoch, hearRoom]);
 
   useEffect(() => {
     const session = sessionRef.current;
@@ -502,24 +510,19 @@ export function useKeeperCapture({
     // before this queued OPFS operation can run.
     const gate = captureGate();
     setAudible(false);
-    applyChain.current = applyChain.current
-      .then(() => {
-        if (sessionRef.current !== session) {
-          return;
-        }
-        return applyGate(session, gate);
-      })
-      .catch((err: unknown) => {
-        if (sessionRef.current !== session) {
-          return;
-        }
-        // A failed Stop/pause finalization can leave an incomplete local WAV.
-        // Keep native close protection armed even after writing turns false.
-        finalizationFailed.current = true;
-        setFinalizing(true);
-        setError(errorMessage(err, undefined, { guest: guestRef.current }));
-        setWriting(false);
-      });
+    // The session takes gates in order, so a Start need not wait here until
+    // the take before it is saved.
+    void applyGate(session, gate).catch((err: unknown) => {
+      if (sessionRef.current !== session) {
+        return;
+      }
+      // A failed Stop/pause finalization can leave an incomplete local WAV.
+      // Keep native close protection armed even after writing turns false.
+      finalizationFailed.current = true;
+      setFinalizing(true);
+      setError(errorMessage(err, undefined, { guest: guestRef.current }));
+      setWriting(false);
+    });
   }, [
     enabled,
     muted,
@@ -556,13 +559,10 @@ export function useKeeperCapture({
     if (session.error === null) {
       if (tapFailedRef.current) {
         setTapAttempt((n) => n + 1);
-      }
+      } else if (session.isWriting) setError(null);
       return;
     }
-    const retryRun = applyChain.current.then(async () => {
-      if (sessionRef.current !== session) {
-        return;
-      }
+    const retryRun = async () => {
       await applyGate(session, captureGate(), true);
       if (sessionRef.current !== session) {
         return;
@@ -571,14 +571,13 @@ export function useKeeperCapture({
       if (session.error === null) {
         // A retry of the current session cannot repair an older disposed WAV.
         finalizationFailed.current = disposalFailed.current;
-        markUnfinalizedCapture(session.isWriting);
+        markUnfinalizedCapture(session.isUnsaved);
         if (pendingDisposals.current === 0 && !disposalFailed.current) {
           setFinalizing(false);
         }
       }
-    });
-    applyChain.current = retryRun.catch(() => undefined);
-    void retryRun
+    };
+    void retryRun()
       .then(() => {
         if (sessionRef.current !== session) {
           return;
@@ -599,6 +598,11 @@ export function useKeeperCapture({
   };
 
   const recordingLocally = writing && stream !== null;
+  // A paused take can go on at any moment, so a phone stays awake for that too.
+  useScreenWakeLock(
+    recordingLocally ||
+      (enabled && stream !== null && snapshot?.state === "paused"),
+  );
   const watchdogActive =
     recordingLocally && !muted && snapshot?.state === "recording";
   useEffect(() => {

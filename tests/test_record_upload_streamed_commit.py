@@ -364,3 +364,51 @@ def test_ingest_part_from_file_handles_empty_final_and_digest_verification(
             ),
             part_path=part0_path,
         )
+
+
+def test_a_discarded_take_takes_no_more_audio_by_any_way(
+    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ws, room, pid, lease, store, client = _setup_direct_session(
+        minimal_project, sample_wav, monkeypatch
+    )
+    part, digest = _pcm_part(200)
+    whole = sha256_hex(pcm_wav_header(len(part)) + part)
+    names = {"take_index": 0, "segment_index": 0, "part_seq": 0, "sha256": digest}
+    final = {**names, "file_sha256": whole, "final": True, "expected_parts": 1}
+    key = direct_upload_object_key(room["session_id"], "keeper", pid, 0, 0, 0, digest)
+    store.objects[key] = part
+    uploader = RecordUploadService(ws.project)
+    uploader.tombstone_take(room["session_id"], 0)
+
+    base = f"/api/rec/{room['guest']['token']}/upload"
+    headers = {"X-Record-Participant": pid, "X-Record-Lease": lease}
+    answers = [
+        client.post(base, params=final, content=part, headers=headers),
+        client.post(f"{base}/presign", json={**names, "byte_length": len(part)}, headers=headers),
+        client.post(f"{base}/commit", json={**final, "object_key": key}, headers=headers),
+    ]
+    assert [(r.status_code, r.headers["x-sharecut-error-code"]) for r in answers] == [
+        (400, "take_discarded")
+    ] * 3
+    assert store.presign_calls == [] and key not in store.objects
+
+    # The take can be discarded while the part is on its way from the store.
+    staged = tmp_path / "part"
+    staged.write_bytes(part)
+    spec = StreamedPartSpec(
+        session_id=room["session_id"],
+        take_index=0,
+        participant_id=pid,
+        segment_index=0,
+        part_seq=0,
+        digest=digest,
+        file_sha256=whole,
+        final=True,
+        expected_parts=1,
+    )
+    with pytest.raises(RecordUploadError) as refused:
+        ingest_part_from_file(uploader, spec, part_path=staged)
+    assert refused.value.code == "take_discarded"
+    assert uploader.status(session_id=room["session_id"])["segments"] == []
+    assert not list(uploader._root.rglob("*.part"))

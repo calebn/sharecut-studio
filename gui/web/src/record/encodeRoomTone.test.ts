@@ -5,10 +5,14 @@ import { KEEPER_SAMPLE_RATE } from "./keeper/pcm";
 
 vi.mock("./keeper/graph", () => ({
   subscribeMicPcm: vi.fn(
-    async (_stream, onPcm: (pcm: Float32Array, rate: number) => void) => {
+    async (
+      _stream,
+      onPcm: (pcm: Float32Array, rate: number, at: number) => void,
+    ) => {
       onPcm(
         new Float32Array(KEEPER_SAMPLE_RATE).fill(0.01),
         KEEPER_SAMPLE_RATE,
+        0,
       );
       return {
         stop: () => undefined,
@@ -55,10 +59,14 @@ describe("encodeRoomToneWav", () => {
   it("stops the tap even when samples arrive during attach", async () => {
     const stop = vi.fn();
     vi.mocked(subscribeMicPcm).mockImplementationOnce(
-      async (_stream, onPcm: (pcm: Float32Array, rate: number) => void) => {
+      async (
+        _stream,
+        onPcm: (pcm: Float32Array, rate: number, at: number) => void,
+      ) => {
         onPcm(
           new Float32Array(KEEPER_SAMPLE_RATE).fill(0.01),
           KEEPER_SAMPLE_RATE,
+          0,
         );
         return { stop, resume: async () => "running" as AudioContextState };
       },
@@ -71,10 +79,14 @@ describe("encodeRoomToneWav", () => {
     const stop = vi.fn();
     const ender = new AbortController();
     vi.mocked(subscribeMicPcm).mockImplementationOnce(
-      async (_stream, onPcm: (pcm: Float32Array, rate: number) => void) => {
+      async (
+        _stream,
+        onPcm: (pcm: Float32Array, rate: number, at: number) => void,
+      ) => {
         onPcm(
           new Float32Array(KEEPER_SAMPLE_RATE * 12).fill(0.01),
           KEEPER_SAMPLE_RATE,
+          0,
         );
         queueMicrotask(() => ender.abort());
         return { stop, resume: async () => "running" as AudioContextState };
@@ -91,10 +103,14 @@ describe("encodeRoomToneWav", () => {
 
   it("defaults to one minute", async () => {
     vi.mocked(subscribeMicPcm).mockImplementationOnce(
-      async (_stream, onPcm: (pcm: Float32Array, rate: number) => void) => {
+      async (
+        _stream,
+        onPcm: (pcm: Float32Array, rate: number, at: number) => void,
+      ) => {
         onPcm(
           new Float32Array(KEEPER_SAMPLE_RATE * 75).fill(0.01),
           KEEPER_SAMPLE_RATE,
+          0,
         );
         return {
           stop: () => undefined,

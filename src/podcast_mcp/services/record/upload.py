@@ -434,6 +434,7 @@ class RecordUploadService(UploadLandState):
 
     def _ingest_part_locked(self, req: _IngestPartRequest) -> UploadPartAck:
         part = self._validate_part_request(req)
+        self.refuse_discarded(part.sid, part.take)
         if part.removed_cut is not None:
             self._admit_removed(
                 part.key,
@@ -538,6 +539,10 @@ class RecordUploadService(UploadLandState):
 
     def tombstoned_takes(self, session_id: str) -> set[int]:
         return self._store.tombstoned_takes(parse_session_id(session_id))
+
+    def refuse_discarded(self, session_id: str, take_index: int) -> None:
+        if take_index in self.tombstoned_takes(session_id):
+            raise RecordUploadError("the take was discarded", code="take_discarded")
 
     def segment_last_activity_ms(
         self, session_id: str, take_index: int, participant_id: str, segment_index: int

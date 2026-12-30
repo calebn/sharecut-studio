@@ -296,7 +296,7 @@ describe("transparent host keeper continuation", () => {
   );
 
   it.each(["close", "hash"] as const)(
-    "retains the two recoverable files when an earlier detached %s fails and retry advances",
+    "leaves only the file whose %s failed to recovery, and records on",
     async (operation) => {
       const sink = new MemorySink();
       const entered = deferred();
@@ -333,32 +333,23 @@ describe("transparent host keeper continuation", () => {
       await session.apply(gate({ recordingMs: 100 }));
       release.resolve();
       await vi.waitFor(() =>
-        expect(session.error?.message).toBe("synthetic keeper seal failed"),
+        expect(errors.map((e) => e.message)).toEqual([
+          "synthetic keeper seal failed",
+        ]),
       );
-      expect(session.isWriting).toBe(false);
-      expect(errors).toHaveLength(1);
-      expect(session.files).toHaveLength(0);
-      await session.retry();
       expect(session.error).toBeNull();
       expect(session.isWriting).toBe(true);
       session.push(packet(48, 128), rate);
       await session.apply(gate({ roomState: "stopped", recordingMs: 101 }));
-      for (const [i, frames] of [96, 32].entries()) {
-        const meta = parseKeeperMeta(await sink.read(keeperMetaPath(path(i))));
-        expect(meta?.complete).toBe(false);
-        expect((await sink.read(path(i)))?.length).toBe(44 + frames * 2);
-      }
+      const meta = parseKeeperMeta(await sink.read(keeperMetaPath(path(0))));
+      expect(meta?.complete).toBe(false);
+      expect((await sink.read(path(0)))?.length).toBe(44 + 96 * 2);
       expect(reports).toEqual([
         [0, 1],
         [0, 2],
-        [0, 3],
       ]);
-      expect(session.files.map((m) => m.segmentIndex)).toEqual([2]);
-      expect((await complete(sink, 2)).meta).toMatchObject({
-        segmentIndex: 2,
-        joinOffsetMs: 100,
-        samplesWritten: 48,
-      });
+      expect(session.files.map((m) => m.segmentIndex)).toEqual([1]);
+      expect((await complete(sink, 1)).meta.samplesWritten).toBe(80);
     },
   );
 

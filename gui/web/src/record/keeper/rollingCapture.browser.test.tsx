@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { parseWavHeader } from "../../audio/wavHeader";
+import { roomWord } from "../../test/roomWord";
 import { sha256Hex } from "./fingerprint";
 import { KEEPER_SAMPLE_RATE, toKeeperPcm } from "./pcm";
 import { KeeperSession } from "./session";
@@ -45,7 +46,7 @@ it.each(["default", "writable fallback", "safari-like"] as const)(
   },
 );
 
-it("truncates at the pause cutoff and finalizes meta with createWritable removed", async () => {
+it("truncates at a late pause and finalizes meta with createWritable removed", async () => {
   const restore = withoutCreateWritable();
   const sink = await createOpfsSink();
   const ids = {
@@ -65,19 +66,18 @@ it("truncates at the pause cutoff and finalizes meta with createWritable removed
   const session = new KeeperSession(sink);
   const path = keeperWavPath({ ...ids, takeIndex: 0, segmentIndex: 0 });
   try {
+    session.hear(roomWord(ids.sessionId, 0), 0);
     await session.apply(gate);
     session.push(
       Float32Array.from({ length: 19_200 }, (_, i) => Math.sin(i / 20) / 2),
       KEEPER_SAMPLE_RATE,
+      0,
     );
     await session.flush();
     expect(session.isWriting).toBe(true);
-    await session.apply({
-      ...gate,
-      roomState: "paused",
-      recordingMs: 150,
-      pauseCutoffMs: 150,
-    });
+    const pause = roomWord(ids.sessionId, 5_000, { pauses: [[150, null]] });
+    session.hear(pause, 5_000);
+    await session.apply({ ...gate, roomState: "paused", recordingMs: 150 });
     expect(session.error).toBeNull();
     await vi.waitFor(() => expect(session.files).toHaveLength(1));
     const kept = Math.round((150 * KEEPER_SAMPLE_RATE) / 1000);

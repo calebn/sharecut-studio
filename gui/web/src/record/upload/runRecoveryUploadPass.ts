@@ -9,7 +9,11 @@ import type { ByteSink } from "../keeper/store";
 import type { RecordRecoveryBootstrap } from "../recordBootstrap";
 import type { SegmentAckRow } from "../saveStatus";
 import { RECORD_UPLOAD_WAV_HEADER } from "./chunker";
-import { isHostOfflineError, isPermanentUploadRefusal } from "./http";
+import {
+  isDiscardedRefusal,
+  isHostOfflineError,
+  isPermanentUploadRefusal,
+} from "./http";
 import { uploadKeeperWav } from "./pump";
 import {
   recoverKeeperSegment,
@@ -74,6 +78,8 @@ export type RunRecoveryUploadPassArgs = {
   abortSignal: AbortSignal;
   reclaimTracker: KeeperReclaimTracker;
   maxTakeRef: { current: number };
+  /** Takes the host refused as discarded: their files stay here, unsent. */
+  discardedTakes: Set<number>;
   pausedRef: { readonly current: boolean };
   isCancelled: () => boolean;
   report: RecoveryReportFn;
@@ -133,7 +139,10 @@ async function recoverLocalSegments(
       ctx.bootstrapMaxTake,
     );
     if (ctx.isCancelled()) return null;
-    return { local: computeLocalFlags(scan.segments), recoveryWriteError };
+    return {
+      local: computeLocalFlags(scan.segments, ctx.discardedTakes),
+      recoveryWriteError,
+    };
   } catch {
     reportStorageFallback(ctx);
     return null;
@@ -354,6 +363,7 @@ async function uploadUnsentSegments(
     for (const seg of unsentComplete) {
       if (ctx.isCancelled()) return null;
       ctx.abortSignal.throwIfAborted();
+      if (ctx.discardedTakes.has(seg.takeIndex)) continue;
       const wav = await sink.read(seg.wavPath);
       if (ctx.isCancelled()) return null;
       if (!wav || wav.byteLength <= RECORD_UPLOAD_WAV_HEADER) continue;
@@ -404,6 +414,9 @@ async function uploadUnsentSegments(
             errorDetail: null,
           }));
         },
+      }).catch((error: unknown) => {
+        if (!isDiscardedRefusal(error)) throw error;
+        ctx.discardedTakes.add(seg.takeIndex);
       });
       if (ctx.isCancelled()) return null;
     }
@@ -507,7 +520,7 @@ export async function runRecoveryUploadPass(
   });
   ctx.maxTakeRef.current = Math.max(ctx.bootstrapMaxTake, scan.maxTakeIndex);
 
-  let local = computeLocalFlags(scan.segments);
+  let local = computeLocalFlags(scan.segments, ctx.discardedTakes);
   let recoveryWriteError: string | null = null;
   if (local.recoverable.length > 0) {
     const recovered = await recoverLocalSegments(ctx, sink, local.recoverable);
@@ -558,6 +571,7 @@ export async function runRecoveryUploadPass(
     return;
   }
 
+  const discardedBefore = ctx.discardedTakes.size;
   const totalBytes = await uploadUnsentSegments(
     ctx,
     sink,
@@ -567,6 +581,12 @@ export async function runRecoveryUploadPass(
   );
   if (totalBytes === null) return;
   if (ctx.isCancelled() || ctx.pausedRef.current) return;
+
+  if (ctx.discardedTakes.size > discardedBefore) {
+    // What is left to save has changed: look again without those takes.
+    ctx.scheduleNext(0);
+    return;
+  }
 
   // Never equate 100% bytes transferred with done: verify file_ack with the host.
   ctx.report((prev) => ({

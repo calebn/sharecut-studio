@@ -67,12 +67,12 @@ export function resampleLinear(
   input: Float32Array,
   fromRate: number,
   toRate: number,
+  outLen = Math.max(1, Math.round((input.length * toRate) / fromRate)),
 ): Float32Array {
   if (fromRate === toRate || input.length === 0) {
     return input;
   }
   const ratio = toRate / fromRate;
-  const outLen = Math.max(1, Math.round(input.length * ratio));
   const out = new Float32Array(outLen);
   const last = input.length - 1;
   for (let i = 0; i < outLen; i++) {

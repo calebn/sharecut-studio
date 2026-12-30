@@ -93,8 +93,7 @@ class PeerPartWrite:
         """The upload the ticket was made for must still be the segment's open one."""
         project = self._ws.project
         key = peer_segment_key(self._ticket.object_key)
-        if key.take_index in RecordUploadService(project).tombstoned_takes(key.session_id):
-            raise RecordUploadError("the take was discarded", code="take_discarded")
+        RecordUploadService(project).refuse_discarded(key.session_id, key.take_index)
         row = cached_video_segment_store(
             sync_db_path(project), workspace_ref=project_ref(project)
         ).get(key)
