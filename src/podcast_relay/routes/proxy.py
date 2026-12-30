@@ -273,16 +273,15 @@ async def proxy_to_host(
     except BodyTooLarge:
         _release_gates()
         return payload_too_large_response(limit)
-    if meter is not None:
-        if not (past_caps and is_take_upload(request.method, path_suffix)):
-            meter.charge(len(body))
-        if past_caps:
-            await meter.pace(len(body))
+    if meter is not None and not (past_caps and is_take_upload(request.method, path_suffix)):
+        meter.charge(len(body))
 
     req_id = new_id()
     pending = PendingHttp()
     session.pending[req_id] = pending
     try:
+        if meter is not None and past_caps:
+            await meter.pace(len(body))
         if session.writer.closed:
             session.pending.pop(req_id, None)
             _release_gates()

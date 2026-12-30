@@ -1102,7 +1102,7 @@ read pipeline settings.
 | `PODCAST_RELAY_ENROLL_POW_BITS` | `20` | Leading zero bits of the enrollment proof of work (relay process). |
 | `PODCAST_RELAY_USAGE_DB` |  | SQLite file for the relay's monthly usage counters, for example beside the deny file. Unset keeps them in memory and a restart forgets them (relay process). |
 | `PODCAST_RELAY_INSTALL_MAX_SHARES` | `5` | Live shares one enrolled install may advertise; 0 is no cap (relay process). |
-| `PODCAST_RELAY_INSTALL_MONTHLY_BYTES` | `20000000000` | Bytes one enrolled install may proxy per calendar month, both directions; 0 is no cap (relay process). |
+| `PODCAST_RELAY_INSTALL_MONTHLY_BYTES` | `20000000000` | Bytes one enrolled install may proxy per calendar month, both directions; recording takes are not counted and recording still reaches the host once it is used up; 0 is no cap (relay process). |
 | `PODCAST_RELAY_SOUND_RESERVE_PERCENT` | `50` | Part of each monthly allowance kept for everything but review video: past the rest, video pauses for guests and sound plays on; 0 lets video use it all (relay process). |
 | `PODCAST_RELAY_SESSION_BYTES_PER_SEC` | `4194304` | Byte rate one host connection may sustain toward guests; 0 is no cap (relay process). |
 | `PODCAST_RELAY_GLOBAL_BYTES_PER_SEC` | `67108864` | Byte rate the whole relay may sustain, so many identities cannot starve real ones; 0 is no cap (relay process). |
