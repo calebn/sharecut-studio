@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import subprocess
 import sys
@@ -9,6 +10,8 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 from textwrap import dedent
+from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -303,3 +306,56 @@ def test_two_other_lanes_are_compared_only_when_one_lacks_the_usual_reference(
     assert clock is not None and clock.steady
     assert len(clock.lanes) == 2
     assert len(compared) == (4 if cut else 2)
+
+
+@pytest.mark.parametrize(
+    ("third", "skipped"),
+    [({"ppm": {"lana": -150.0}}, True), ({"steps": {"lana": 0.2}, "gated": ("lana",)}, False)],
+    ids=["drifting", "stepping"],
+)
+def test_skipping_a_lane_pair_reads_the_same_as_comparing_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    third: dict[str, Any],
+    skipped: bool,
+) -> None:
+    class NeverSkipped(str):
+        def __ne__(self, other: object) -> bool:
+            return False
+
+    audio = bh.call(
+        latency={"caleb": 0.0, "audra": 0.1, "lana": 0.145},
+        repeats=1,
+        tail_sec={"caleb": 5.0},
+        **third,
+    )
+    sizes = {name: samples.size / bh.RATE for name, samples in audio.items()}
+    link = bleed_lag_session.link
+    compared: list[object] = []
+
+    def noted(*args, **kwargs):
+        compared.append(args[0])
+        return link(*args, **kwargs)
+
+    monkeypatch.setattr(bleed_lag_session, "link", noted)
+    every_pair = SimpleNamespace(
+        combinations=lambda tracks, size: (
+            (NeverSkipped(first), second) for first, second in itertools.combinations(tracks, size)
+        ),
+        pairwise=itertools.pairwise,
+    )
+    read, links = [], []
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = bh.workspace(tmp_path, audio, duration_sec=sizes)
+        for tools in (itertools, every_pair):
+            monkeypatch.setattr(bleed_lag_session, "itertools", tools)
+            compared.clear()
+            clock = align_lane_clock.session_clock(ws.project, bleed_latency.DEFAULT_SETTINGS, None)
+            assert clock is not None and not clock.steady
+            assert clock.reference == "caleb"
+            mutual = {track: lane.mutual for track, lane in clock.lanes.items()}
+            read.append((_read(clock), mutual, clock.stepping, clock.set_aside))
+            links.append(len(compared))
+
+    assert read[0] == read[1]
+    assert (links[0] < links[1]) == skipped
