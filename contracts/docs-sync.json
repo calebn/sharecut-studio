@@ -334,6 +334,7 @@
       "advisory": {
         "include": [
           "src/podcast_mcp/edits/join_continuity.py",
+          "src/podcast_mcp/edits/join_continuity_scoring.py",
           "src/podcast_mcp/edits/join_cost_spectral.py"
         ]
       }

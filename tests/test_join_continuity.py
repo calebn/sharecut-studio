@@ -112,16 +112,13 @@ def test_short_audio_fail_closed() -> None:
 
 
 def test_verdict_thresholds() -> None:
-    from podcast_mcp.edits.join_continuity import _finalize
+    from podcast_mcp.edits.join_continuity import JoinTarget, _finalize
 
     cfg = _cfg(pass_below=0.28, review_below=0.48)
     samples = np.random.default_rng(0).normal(0, 0.1, 16000)
     for risk, expected in ((0.1, "pass"), (0.35, "review"), (0.7, "fail")):
         rep = _finalize(
-            track_id="t",
-            mode="test",
-            join_sec=1.0,
-            timebase="source",
+            JoinTarget(track_id="t", mode="test", join_sec=1.0, timebase="source"),
             risk=risk,
             hits=[],
             samples=samples,
@@ -130,6 +127,25 @@ def test_verdict_thresholds() -> None:
         assert rep.verdict == expected
         assert "disclaimer" in rep.to_dict()
         assert rep.disclaimer
+
+
+def test_short_window_detector_fallbacks() -> None:
+    from dataclasses import replace
+
+    from podcast_mcp.edits.join_continuity_scoring import _onset_hit, _spectral_flux_hit
+    from podcast_mcp.edits.join_cost_spectral import measure_splice_side_features
+
+    base = measure_splice_side_features(
+        np.zeros(16, dtype=np.float32), sample_rate=16000, from_end=False
+    )
+    empty_side = replace(base, flux_mag=None, onset_early_db=None)
+    cfg = _cfg()
+    onset = _onset_hit(empty_side, cfg)
+    assert onset.score == 0.5
+    assert onset.detail == {"error": "short"}
+    flux = _spectral_flux_hit(empty_side, empty_side, cfg)
+    assert flux.score == 0.5
+    assert flux.detail == {"error": "short"}
 
 
 def test_short_audio_skips_calibration() -> None:

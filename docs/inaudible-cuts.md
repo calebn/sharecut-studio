@@ -2,7 +2,7 @@
 
 Cut-producing operations run a shared boundary optimizer by default so joins stay smooth: word-safe anchors on dialogue, waveform snapping on all tracks, and micro-fades at clip edges.
 
-Implementation: `edits/inaudible_cuts.py`, `edits/boundary_snap.py`, `edits/join_continuity.py`, `edits/join_splice_dsp.py`. Defaults: `.agents/defaults/pipeline.yaml` → `inaudible_cuts`.
+Implementation: `edits/inaudible_cuts.py`, `edits/boundary_snap.py`, `edits/join_continuity.py`, `edits/join_continuity_scoring.py`, `edits/join_splice_dsp.py`. Defaults: `.agents/defaults/pipeline.yaml` → `inaudible_cuts`.
 
 This is **not** effect/plugin smoothing — it only moves cut boundaries and fade lengths at timeline joins. Cleanup analysis and FFmpeg presets are separate (see `.agents/skills/podcast-audio-cleanup/SKILL.md` and `analysis.heuristics` in defaults).
 
@@ -212,7 +212,7 @@ with no gap (#2496).
 Render-side consequences (gap silence, crossfade overlap) are in
 [filler-cut-quality.md § Render joins](filler-cut-quality.md#render-joins).
 
-FOSS multi-detector join scoring (`edits/join_continuity.py`, `edits/join_splice_dsp.py`, + paper reimpl in
+FOSS multi-detector join scoring (`edits/join_continuity.py`, `edits/join_continuity_scoring.py`, `edits/join_splice_dsp.py`, + paper reimpl in
 `edits/join_cost_spectral.py`): post-fade/post-crossfade 48 kHz and 16 kHz click discrimination (evaluating the rendered `cut` / `fade` / `crossfade` abutment so un-faded DC/phase step clicks fail while cleanly crossfaded stop bursts pass), level, spectral flux, MFCC/LSF/MCA join
 costs (Vepa & King), `LevelProfile.room_db` noise floor (reporting the track's measured room floor and abstaining on live-room active-speech joins instead of scoring 3-frame speech dips), F0, onset, bicoherence proxy, and late-energy /
 RIR proxy (ignoring normal rising consonant-to-vowel ramps). This detector fusion is the only continuity measure: the

@@ -19,6 +19,8 @@ from podcast_mcp.edits.audio_cache import (
 )
 from podcast_mcp.edits.audition_timeline import word_boundary_pieces
 from podcast_mcp.edits.join_continuity import (
+    ExistingJoinContext,
+    JoinBaseline,
     JoinContinuityConfig,
     _assess_existing_join,
     _highrate_click_scorer,
@@ -329,12 +331,13 @@ def _window_join_continuity(
                         timebase="timeline",
                         config=track_cfg,
                         defaults=defaults,
-                        samples=samples,
-                        natural_p95=natural_p95,
-                        baseline_ready=True,
-                        timeline=timeline,
-                        resolved=info,
-                        click_score=click_score,
+                        context=ExistingJoinContext(
+                            samples=samples,
+                            baseline=JoinBaseline(natural_p95=natural_p95, ready=True),
+                            timeline=timeline,
+                            resolved=info,
+                            click_score=click_score,
+                        ),
                     )
                     verdict = rep.verdict
                     reasons = list(rep.reasons)
