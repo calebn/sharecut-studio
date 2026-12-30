@@ -8,7 +8,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_application
 from podcast_mcp.edits.project_copy import adopt_cut_copy, cut_copy
 from podcast_mcp.edits.staged_approval import approve_staged
-from podcast_mcp.edits.transcript_cuts import add_remove_decision
+from podcast_mcp.edits.transcript_cuts import SourceRemoveOptions, add_remove_decision
 from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.util.batch_scope import batch_scope
 
@@ -45,8 +45,8 @@ def apply_edit_plan(
             else bool(raw["review_required"]),
             crossfade_ms=int(raw.get("crossfade_ms", crossfade_ms)),
             use_inaudible_opt=raw.get("use_inaudible_opt", use_inaudible_opt),
-            merge_ids=merge_ids,
             defaults=defaults,
+            source=SourceRemoveOptions(merge_ids=merge_ids),
         )
         merged = prior_ids - {row.id for row in candidate.edit_decisions}
         created = [decision if row.id in merged else row for row in created]

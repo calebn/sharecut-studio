@@ -743,7 +743,11 @@ def test_coalescing_mixed_modes_preserves_protected_breath_on_default_apply(
 ) -> None:
     from podcast_mcp.edits.cut_safety import protect_cut_breaths
     from podcast_mcp.edits.tighten import apply_tighten_decisions
-    from podcast_mcp.edits.transcript_cuts import append_remove_decision, coalesce_edits
+    from podcast_mcp.edits.transcript_cuts import (
+        AppendDecisionOptions,
+        append_remove_decision,
+        coalesce_edits,
+    )
 
     if protected_edge == "end":
         cache = _cache_with_breaths((5.0, 5.12, 0.0008), (5.12, 5.26, 0.026))
@@ -769,8 +773,8 @@ def test_coalescing_mixed_modes_preserves_protected_breath_on_default_apply(
         *protected,
         reason="filler:protected",
         review_required=False,
-        boundary_mode="vocal_transcript_guided",
         defaults=load_defaults(),
+        options=AppendDecisionOptions(boundary_mode="vocal_transcript_guided"),
     )
     append_remove_decision(
         project,
@@ -778,8 +782,8 @@ def test_coalescing_mixed_modes_preserves_protected_breath_on_default_apply(
         *neighbor,
         reason="filler:um",
         review_required=False,
-        boundary_mode=neighbor_mode,
         defaults=load_defaults(),
+        options=AppendDecisionOptions(boundary_mode=neighbor_mode),
     )
     assert coalesce_edits(project, track_id="host", defaults=load_defaults()) == 0
     with patch(

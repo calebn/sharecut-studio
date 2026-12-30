@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -14,7 +15,6 @@ from podcast_mcp.edits.cut_inspect import (
 )
 from podcast_mcp.edits.cut_offers import assess_source_offer
 from podcast_mcp.edits.cut_placement import CutScopeHold
-from podcast_mcp.edits.cut_policy import decision_policy
 from podcast_mcp.edits.cut_safety import CutScopeUnavailable, resolve_cut_scope
 from podcast_mcp.edits.edit_author import current_authorship, current_queued_under
 from podcast_mcp.edits.edit_reasons import (
@@ -25,13 +25,24 @@ from podcast_mcp.edits.edit_reasons import (
     NL_UTTERANCE_REASON_PREFIX,
     NL_WORDS_REASON,
 )
-from podcast_mcp.edits.filler_pacing import paced_pad_for_span
-from podcast_mcp.edits.inaudible_cuts import CutWordIndex, optimize_source_cut_range
+from podcast_mcp.edits.filler_pacing import FillerPacingResult, paced_pad_for_span
+from podcast_mcp.edits.inaudible_cuts import (
+    CutWordIndex,
+    OptimizedCutRange,
+    optimize_source_cut_range,
+)
 from podcast_mcp.edits.placement_spans import placement_span_mapper, plays_whole
 from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.speech_energy_guard import PeerSpeechBlocked
-from podcast_mcp.edits.tighten_reasons import is_pause_reason
+from podcast_mcp.edits.transcript_cut_groups import (
+    _is_pause,
+    _joining_remove_ids,
+    _keeps_independent_review,
+    _merge_groups,
+    _ordinary_remove_survivor,
+    _same_merge_identity,
+)
 from podcast_mcp.edits.transcript_search import derive_combined_transcript, phrase_matches
 from podcast_mcp.engines.clip_origin import lane_player
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -45,7 +56,52 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.timebase import SourceSec
+from podcast_mcp.util.timebase import SourceSec, TimelineSec
+
+__all__ = [
+    "AppendDecisionOptions",
+    "SourceRemoveOptions",
+    "_is_pause",
+    "_joining_remove_ids",
+    "_keeps_independent_review",
+    "_merge_groups",
+    "_ordinary_remove_survivor",
+    "_same_merge_identity",
+    "add_remove_decision",
+    "append_remove_decision",
+    "append_split_decision",
+    "coalesce_edits",
+    "cut_text_match",
+    "cut_time_range",
+    "cut_utterance",
+    "cut_words",
+    "time_range_from_utterance",
+    "time_range_from_words",
+]
+
+
+@dataclass(frozen=True)
+class AppendDecisionOptions:
+    """Optional provenance and tuning metadata for :func:`append_remove_decision`."""
+
+    crossfade_ms: int = 10
+    cut_confidence: float | None = None
+    boundary_mode: str | None = None
+    replace_gap_sec: float | None = None
+    next_burst_sec: float | None = None
+    scope: str = "session"
+    decision_type: EditDecisionType = EditDecisionType.REMOVE
+    decision_id: str | None = None
+    author: str | None = None
+
+
+@dataclass(frozen=True)
+class SourceRemoveOptions:
+    """Source-placement and coalescing options for :func:`add_remove_decision`."""
+
+    source_id: str | None = None
+    source_aware: bool = False
+    merge_ids: set[str] | None = None
 
 
 def time_range_from_words(
@@ -90,44 +146,37 @@ def append_remove_decision(
     *,
     reason: str = NL_MANUAL_REASON,
     review_required: bool = True,
-    crossfade_ms: int = 10,
-    cut_confidence: float | None = None,
-    boundary_mode: str | None = None,
-    replace_gap_sec: float | None = None,
-    next_burst_sec: float | None = None,
-    scope: str = "session",
-    decision_type: EditDecisionType = EditDecisionType.REMOVE,
-    decision_id: str | None = None,
-    author: str | None = None,
     defaults: EffectiveConfig,
+    options: AppendDecisionOptions | None = None,
 ) -> EditDecision:
     """Append a remove or mute decision without waveform optimization or coalescing.
 
-    ``decision_id`` is the generator's stable hit id; omitted, the id is random.
+    ``options.decision_id`` is the generator's stable hit id; omitted, the id is random.
     """
+    opts = options or AppendDecisionOptions()
     if end <= start:
         raise CodedValueError(
             "end must be greater than start. Pick an end after the start.",
             code="range_end_before_start",
         )
-    if decision_type not in (EditDecisionType.REMOVE, EditDecisionType.MUTE):
+    if opts.decision_type not in (EditDecisionType.REMOVE, EditDecisionType.MUTE):
         raise CodedValueError("decision_type must be remove or mute", code="edit_type_invalid")
     decision = EditDecision(
-        id=decision_id or f"cut_{uuid.uuid4().hex[:8]}",
+        id=opts.decision_id or f"cut_{uuid.uuid4().hex[:8]}",
         track_id=track_id,
-        type=decision_type,
+        type=opts.decision_type,
         start=start,
         end=end,
-        crossfade_ms=crossfade_ms,
+        crossfade_ms=opts.crossfade_ms,
         reason=reason,
         review_required=review_required,
         applied=False,
-        cut_confidence=cut_confidence,
-        boundary_mode=boundary_mode,
-        replace_gap_sec=replace_gap_sec,
-        next_burst_sec=next_burst_sec,
-        scope=scope,
-        author=author,
+        cut_confidence=opts.cut_confidence,
+        boundary_mode=opts.boundary_mode,
+        replace_gap_sec=opts.replace_gap_sec,
+        next_burst_sec=opts.next_burst_sec,
+        scope=opts.scope,
+        author=opts.author,
         queued_under=current_queued_under(),
     )
 
@@ -182,43 +231,40 @@ def _stage_edit_decisions(project: EpisodeProject, extra: EditDecision) -> Episo
     return staged
 
 
-def add_remove_decision(
+def _resolve_initial_source_placement(
     project: EpisodeProject,
     track_id: str,
     start: float,
     end: float,
     *,
-    reason: str = NL_MANUAL_REASON,
-    review_required: bool = True,
-    crossfade_ms: int = 10,
-    use_inaudible_opt: bool | None = None,
-    defaults: EffectiveConfig,
-    source_id: str | None = None,
-    source_aware: bool = False,
-    merge_ids: set[str] | None = None,
-) -> EditDecision:
-    if end <= start:
+    reason: str,
+    source: SourceRemoveOptions,
+) -> tuple[
+    Transcript | None,
+    Callable[[float, float], list[tuple[TimelineSec, TimelineSec]]],
+    RangeInterval | None,
+]:
+    transcript = (
+        _cut_transcript_for_source(project, track_id, source.source_id)
+        if source.source_aware
+        else None
+    )
+    if source.source_aware and transcript is None and source.source_id is not None:
         raise CodedValueError(
-            "end must be greater than start. Pick an end after the start.",
-            code="range_end_before_start",
-        )
-
-    transcript = _cut_transcript_for_source(project, track_id, source_id) if source_aware else None
-    if source_aware and transcript is None and source_id is not None:
-        raise CodedValueError(
-            f"No transcript for track {track_id} source {source_id}. Transcribe that track first.",
+            f"No transcript for track {track_id} source {source.source_id}. "
+            "Transcribe that track first.",
             code="transcript_not_found",
         )
-    map_spans = placement_span_mapper(project, track_id, source_id)
-    initial_spans = map_spans(start, end) if source_aware else []
-    if source_aware and (
+    map_spans = placement_span_mapper(project, track_id, source.source_id)
+    initial_spans = map_spans(start, end) if source.source_aware else []
+    if source.source_aware and (
         len(initial_spans) != 1
-        or not plays_whole(project, track_id, source_id, (start, end), initial_spans[0])
+        or not plays_whole(project, track_id, source.source_id, (start, end), initial_spans[0])
     ):
         raise ScopeChangedAtApproval([CutScopeHold("source-request", (), "source_geometry")], {})
     placement_witness = (
         RangeInterval(start=float(initial_spans[0][0]), end=float(initial_spans[0][1]))
-        if source_aware
+        if source.source_aware
         else None
     )
     require_requested_source_span(
@@ -231,14 +277,28 @@ def add_remove_decision(
             end=end,
             reason=reason,
             applied=False,
-            source_id=source_id,
+            source_id=source.source_id,
             source_timeline_span=placement_witness,
         ),
     )
+    return transcript, map_spans, placement_witness
+
+
+def _pace_and_optimize_span(
+    project: EpisodeProject,
+    track_id: str,
+    start: float,
+    end: float,
+    *,
+    defaults: EffectiveConfig,
+    use_inaudible_opt: bool | None,
+    transcript: Transcript | None,
+    source: SourceRemoveOptions,
+) -> tuple[FillerPacingResult, OptimizedCutRange, float, float]:
     # Pace from the requested span first so waveform snap cannot pull a boundary
     # onto the next word and then room-tone-expand across real dialogue.
     pacing_kwargs: dict[str, Any] = {"defaults": defaults, "cut_kind": "nl"}
-    if source_aware:
+    if source.source_aware:
         pacing_kwargs["transcript"] = transcript
     paced = filler_pacing.apply_filler_pacing(project, track_id, start, end, **pacing_kwargs)
     if paced is None:
@@ -248,8 +308,8 @@ def add_remove_decision(
             code="filler_gap_too_small",
         )
     optimizer_kwargs: dict[str, Any] = {"force_enabled": use_inaudible_opt, "defaults": defaults}
-    if source_aware:
-        optimizer_kwargs.update(source_id=source_id)
+    if source.source_aware:
+        optimizer_kwargs.update(source_id=source.source_id)
         if transcript is not None:
             optimizer_kwargs["word_index"] = CutWordIndex.from_transcript(transcript, track_id)
     opt = optimize_source_cut_range(project, track_id, paced.start, paced.end, **optimizer_kwargs)
@@ -266,14 +326,89 @@ def add_remove_decision(
             cut_end = max(min(cut_end, paced.end), cut_start)
     if cut_end <= cut_start:
         cut_start, cut_end = paced.start, paced.end
+    return paced, opt, cut_start, cut_end
 
-    final_spans = map_spans(cut_start, cut_end) if source_aware else []
-    if source_aware and (
+
+def _stage_and_coalesce_remove(
+    project: EpisodeProject,
+    decision: EditDecision,
+    *,
+    track_id: str,
+    defaults: EffectiveConfig,
+    source: SourceRemoveOptions,
+) -> EditDecision:
+    staged = _stage_edit_decisions(project, decision)
+    complete_primary_witness = source.source_aware and source.source_id is None
+    joining_ids = _joining_remove_ids(
+        staged.edit_decisions,
+        decision.id,
+        merge_gap_sec=0.05,
+        allow_primary_witness_completion=complete_primary_witness,
+    )
+    if source.merge_ids is not None:
+        joining_ids &= source.merge_ids | {decision.id}
+    coalesce_edits(
+        staged,
+        track_id=track_id,
+        defaults=defaults,
+        merge_ids=joining_ids,
+        allow_primary_witness_completion=complete_primary_witness,
+    )
+    same_id = [row for row in staged.edit_decisions if row.id == decision.id]
+    candidates = same_id or [
+        row
+        for row in staged.edit_decisions
+        if row.id in joining_ids
+        and not _keeps_independent_review(row, decision)
+        and _ordinary_remove_survivor(row, decision)
+    ]
+    if len(candidates) != 1 or not _ordinary_remove_survivor(candidates[0], decision):
+        raise RuntimeError("source remove has no unique ordinary survivor")
+    survivor = candidates[0]
+    assess_source_offer(staged, survivor, defaults=defaults)
+    project.edit_decisions = staged.edit_decisions
+    return survivor
+
+
+def add_remove_decision(
+    project: EpisodeProject,
+    track_id: str,
+    start: float,
+    end: float,
+    *,
+    reason: str = NL_MANUAL_REASON,
+    review_required: bool = True,
+    crossfade_ms: int = 10,
+    use_inaudible_opt: bool | None = None,
+    defaults: EffectiveConfig,
+    source: SourceRemoveOptions | None = None,
+) -> EditDecision:
+    if end <= start:
+        raise CodedValueError(
+            "end must be greater than start. Pick an end after the start.",
+            code="range_end_before_start",
+        )
+    src = source or SourceRemoveOptions()
+    transcript, map_spans, placement_witness = _resolve_initial_source_placement(
+        project, track_id, start, end, reason=reason, source=src
+    )
+    paced, opt, cut_start, cut_end = _pace_and_optimize_span(
+        project,
+        track_id,
+        start,
+        end,
+        defaults=defaults,
+        use_inaudible_opt=use_inaudible_opt,
+        transcript=transcript,
+        source=src,
+    )
+    final_spans = map_spans(cut_start, cut_end) if src.source_aware else []
+    if src.source_aware and (
         len(final_spans) != 1
-        or not plays_whole(project, track_id, source_id, (cut_start, cut_end), final_spans[0])
+        or not plays_whole(project, track_id, src.source_id, (cut_start, cut_end), final_spans[0])
     ):
         raise ScopeChangedAtApproval([CutScopeHold("source-request", (), "source_geometry")], {})
-    if source_aware:
+    if src.source_aware:
         placement_witness = RangeInterval(
             start=float(final_spans[0][0]), end=float(final_spans[0][1])
         )
@@ -319,141 +454,16 @@ def add_remove_decision(
         cut_confidence=opt.confidence,
         boundary_mode=opt.mode,
         replace_gap_sec=replace_gap,
-        source_id=source_id if source_aware else None,
+        source_id=src.source_id if src.source_aware else None,
         source_timeline_span=placement_witness,
         **current_authorship(),
     )
     require_source_remove(project, decision)
     if guard is not None and guard.blocked:
         record_suggested_cut_speech(project, decision, defaults=defaults)
-    staged = _stage_edit_decisions(project, decision)
-    complete_primary_witness = source_aware and source_id is None
-    joining_ids = _joining_remove_ids(
-        staged.edit_decisions,
-        decision.id,
-        merge_gap_sec=0.05,
-        allow_primary_witness_completion=complete_primary_witness,
+    return _stage_and_coalesce_remove(
+        project, decision, track_id=track_id, defaults=defaults, source=src
     )
-    if merge_ids is not None:
-        joining_ids &= merge_ids | {decision.id}
-    coalesce_edits(
-        staged,
-        track_id=track_id,
-        defaults=defaults,
-        merge_ids=joining_ids,
-        allow_primary_witness_completion=complete_primary_witness,
-    )
-    same_id = [row for row in staged.edit_decisions if row.id == decision.id]
-    candidates = same_id or [
-        row
-        for row in staged.edit_decisions
-        if row.id in joining_ids
-        and not _keeps_independent_review(row, decision)
-        and _ordinary_remove_survivor(row, decision)
-    ]
-    if len(candidates) != 1 or not _ordinary_remove_survivor(candidates[0], decision):
-        raise RuntimeError("source remove has no unique ordinary survivor")
-    survivor = candidates[0]
-
-    assess_source_offer(staged, survivor, defaults=defaults)
-    project.edit_decisions = staged.edit_decisions
-    return survivor
-
-
-def _same_merge_identity(
-    left: EditDecision,
-    right: EditDecision,
-    *,
-    allow_primary_witness_completion: bool = False,
-) -> bool:
-    return (
-        left.track_id == right.track_id
-        and left.type == right.type
-        and left.timebase == right.timebase
-        and left.scope == right.scope
-        and left.author == right.author
-        and left.queued_under == right.queued_under
-        and left.applied == right.applied
-        and left.source_id == right.source_id
-        and (
-            (left.source_timeline_span is not None) == (right.source_timeline_span is not None)
-            or (
-                allow_primary_witness_completion
-                and left.source_id is None
-                and right.source_id is None
-            )
-        )
-        and boundary_snap.base_boundary_mode(left.boundary_mode)
-        == boundary_snap.base_boundary_mode(right.boundary_mode)
-        and left.cut_speech == right.cut_speech
-        and left.exact_range is None
-        and right.exact_range is None
-    )
-
-
-def _ordinary_remove_survivor(row: EditDecision, requested: EditDecision) -> bool:
-    return (
-        row.type == EditDecisionType.REMOVE
-        and row.timebase == "source"
-        and _same_merge_identity(row, requested)
-        and row.start <= requested.start
-        and row.end >= requested.end
-    )
-
-
-def _merge_groups(
-    rows: Sequence[EditDecision],
-    *,
-    merge_gap_sec: float,
-    allow_primary_witness_completion: bool = False,
-) -> tuple[tuple[EditDecision, ...], ...]:
-    by_key: dict[tuple[str, EditDecisionType], list[EditDecision]] = {}
-    for row in rows:
-        if (
-            row.type in (EditDecisionType.REMOVE, EditDecisionType.MUTE)
-            and row.exact_range is None
-            and row.track_id is not None
-        ):
-            by_key.setdefault((row.track_id, row.type), []).append(row)
-    groups: list[tuple[EditDecision, ...]] = []
-    for edits in by_key.values():
-        ordered = sorted(edits, key=lambda row: row.start)
-        group = [ordered[0]]
-        hull = ordered[0].model_copy(deep=True)
-        for row in ordered[1:]:
-            if (
-                row.start <= hull.end + merge_gap_sec
-                and _same_merge_identity(
-                    hull, row, allow_primary_witness_completion=allow_primary_witness_completion
-                )
-                and not _keeps_independent_review(hull, row)
-            ):
-                hull.end = max(hull.end, row.end)
-                hull.review_required = hull.review_required or row.review_required
-                group.append(row)
-            else:
-                groups.append(tuple(group))
-                group = [row]
-                hull = row.model_copy(deep=True)
-        groups.append(tuple(group))
-    return tuple(groups)
-
-
-def _joining_remove_ids(
-    rows: Sequence[EditDecision],
-    new_id: str,
-    *,
-    merge_gap_sec: float,
-    allow_primary_witness_completion: bool = False,
-) -> set[str]:
-    for group in _merge_groups(
-        rows,
-        merge_gap_sec=merge_gap_sec,
-        allow_primary_witness_completion=allow_primary_witness_completion,
-    ):
-        if any(row.id == new_id for row in group):
-            return {row.id for row in group}
-    raise RuntimeError("source remove has no coalescing group")
 
 
 def coalesce_edits(
@@ -604,38 +614,6 @@ def _merged_pad_sec(
     return pad_sec if pad_sec > 0 else None
 
 
-def _is_pause(edit: EditDecision) -> bool:
-    return is_pause_reason(edit.reason)
-
-
-def _keeps_independent_review(left: EditDecision, right: EditDecision) -> bool:
-    """Keep generated review-only proposals and approval state separate.
-
-    Repeat/restart, ``filler:acoustic`` and pause reasons and ids identify one
-    specific proposal a human must approve.  A neighboring filler can be safely
-    coalesced with ordinary cuts, but merging it into one of these proposals
-    loses that review context (or auto-applies an acoustic span nobody heard).
-    Decisions whose ``applied`` flags differ are never merged either: the merged
-    edit would silently apply the pending span or un-apply the approved one.
-    Nor are decisions with different authors: the merged edit keeps one author,
-    which would grant a share guest another author's span or drop its own. A pause
-    trim is one of these proposals (#1055), reviewed or applied: merged into a filler, a
-    track-local cut or an NL cut it would lose its label, its air-edge flag and its scope,
-    or hold the filler beside it back from applying on its own.
-    """
-    if left.applied != right.applied or left.author != right.author:
-        return True
-    return any(
-        _is_pause(decision)
-        or (
-            decision.review_required
-            and (policy := decision_policy(decision)) is not None
-            and policy.proposal_review
-        )
-        for decision in (left, right)
-    )
-
-
 def cut_time_range(
     project: EpisodeProject,
     track_id: str,
@@ -772,7 +750,6 @@ def _cut_transcript_source_range(
         reason=reason,
         review_required=review_required,
         use_inaudible_opt=use_inaudible_opt,
-        source_id=source_id,
-        source_aware=True,
         defaults=defaults,
+        source=SourceRemoveOptions(source_id=source_id, source_aware=True),
     )

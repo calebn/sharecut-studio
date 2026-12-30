@@ -7,6 +7,7 @@ import math
 from collections.abc import Callable, Mapping
 from typing import Any, TypeVar, cast
 
+from podcast_mcp.edits import transcript_cuts
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreTarget
 from podcast_mcp.edits.chapters import (
     add_chapter,
@@ -49,7 +50,6 @@ from podcast_mcp.edits.timeline_ops import (
     roll_clip_join,
     split_clips_at,
 )
-from podcast_mcp.edits.transcript_cuts import append_remove_decision, append_split_decision
 from podcast_mcp.engines.clips_ops import roll_step_stop
 from podcast_mcp.models import ChapterMarker, CutIntent, EditMode, EpisodeProject, FadeCurve
 from podcast_mcp.models.clipboard import CopiedLevels
@@ -586,7 +586,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
                 raise CodedValueError("no tracks to split", code="no_tracks_to_split")
             if propose:
                 edits = [
-                    append_split_decision(
+                    transcript_cuts.append_split_decision(
                         p,
                         t,
                         tids,
@@ -662,7 +662,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
                 edits = []
                 for cid in clip_ids:
                     clip = by_id[cid]
-                    decision = append_remove_decision(
+                    decision = transcript_cuts.append_remove_decision(
                         p,
                         clip.track_id,
                         float(clip.source_start),
@@ -674,9 +674,10 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
                             else GUEST_SUGGEST_DELETE_REASON
                         ),
                         review_required=True,
-                        scope="session" if ripple else "track",
-                        author=author,
                         defaults=self.ws.effective_config(),
+                        options=transcript_cuts.AppendDecisionOptions(
+                            scope="session" if ripple else "track", author=author
+                        ),
                     )
                     if ripple:
                         decision.cut_speech = assess_cut_speech(

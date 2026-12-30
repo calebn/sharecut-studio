@@ -36,7 +36,6 @@
     "styles/partials/ui.css": 1124
   },
   "python_functions": {
-    "edits/transcript_cuts.py::add_remove_decision": 176,
     "services/document_sync/service.py::DocumentSyncService._submit": 149,
     "services/record/upload.py::RecordUploadService._ingest_part_locked": 198
   },
@@ -52,8 +51,6 @@
     "edits/cut_holds.py::_completed_holds": 15,
     "edits/cut_quality.py::assess_cut_risk": 11,
     "edits/join_labels.py::record_label": 11,
-    "edits/transcript_cuts.py::add_remove_decision": 12,
-    "edits/transcript_cuts.py::append_remove_decision": 16,
     "engines/room_tone_synth.py::room_tone_for_gap": 11,
     "engines/timeline_render.py::_render_placed_track": 11,
     "gui/routes/pipeline_jobs.py::start_pipeline_job": 12,

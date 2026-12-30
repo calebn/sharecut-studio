@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any, cast
 
 from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
-from podcast_mcp.edits.transcript_cuts import append_remove_decision
+from podcast_mcp.edits.transcript_cuts import AppendDecisionOptions, append_remove_decision
 from podcast_mcp.models import EditDecisionType, EpisodeProject
 from podcast_mcp.services.document.edit_wire_results import SuggestedEdit
 from podcast_mcp.util.coded_error import CodedValueError
@@ -34,9 +34,8 @@ def suggest_mutation(
             float(end),
             reason=reason or GUEST_SUGGEST_REASON,
             review_required=True,
-            decision_type=decision_type,
-            author=author,
             defaults=defaults(),
+            options=AppendDecisionOptions(decision_type=decision_type, author=author),
         )
         return cast(SuggestedEdit, decision.model_dump(exclude={"bound_pad"}))
 

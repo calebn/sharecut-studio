@@ -7,7 +7,7 @@ import pytest
 from pause_policy_public_helpers import workspace
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
-from podcast_mcp.edits.transcript_cuts import append_remove_decision
+from podcast_mcp.edits.transcript_cuts import AppendDecisionOptions, append_remove_decision
 from podcast_mcp.models import CutIntent, load_project
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync.handlers.edits import approve_edits
@@ -21,10 +21,10 @@ def _with_plain_cut(tmp_path, monkeypatch):
         "host",
         3,
         3.3,
-        decision_id="plain",
         reason="nl:range",
         review_required=False,
         defaults=load_defaults(),
+        options=AppendDecisionOptions(decision_id="plain"),
     )
     return result, asked
 
@@ -86,9 +86,9 @@ def test_a_cut_beside_the_asked_one_waits_with_it(tmp_path, monkeypatch):
         "host",
         asked.end + 0.1,
         asked.end + 0.3,
-        decision_id="plain",
         reason="nl:range",
         defaults=load_defaults(),
+        options=AppendDecisionOptions(decision_id="plain"),
     )
     ws = workspace(result)
 
@@ -122,9 +122,9 @@ def test_approving_several_cuts_at_once_leaves_one_history_entry(tmp_path, monke
             "host",
             start,
             end,
-            decision_id=edit_id,
             reason="nl:range",
             defaults=load_defaults(),
+            options=AppendDecisionOptions(decision_id=edit_id),
         )
     ws = workspace(result)
     approve_edits(ws, {"ids": ["plain"]})  # the first mutation also writes the baseline entry
@@ -144,9 +144,9 @@ def test_approving_with_held_cuts_leaves_one_history_entry(tmp_path, monkeypatch
             "host",
             start,
             end,
-            decision_id=edit_id,
             reason="nl:range",
             defaults=load_defaults(),
+            options=AppendDecisionOptions(decision_id=edit_id),
         )
     ws = workspace(result)
     approve_edits(ws, {"ids": ["baseline"]})

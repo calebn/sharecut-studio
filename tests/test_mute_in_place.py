@@ -13,7 +13,7 @@ from podcast_mcp.edits.cut_prefix import apply_auto_edits
 from podcast_mcp.edits.decisions import reject_edits
 from podcast_mcp.edits.tighten import analyze_fillers_and_pauses, propose_tighten_edits
 from podcast_mcp.edits.transcript_correct import set_words_ignored
-from podcast_mcp.edits.transcript_cuts import append_remove_decision
+from podcast_mcp.edits.transcript_cuts import AppendDecisionOptions, append_remove_decision
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.audio import MuteEnvelope, MuteSampleEnvelope
 from podcast_mcp.engines.audio_audit import measure_window_rms_db
@@ -708,8 +708,8 @@ def test_suggest_pending_edit_accepts_mute(minimal_project):
             "host",
             0.1,
             0.2,
-            decision_type=EditDecisionType.SPLIT,
             defaults=load_defaults(),
+            options=AppendDecisionOptions(decision_type=EditDecisionType.SPLIT),
         )
 
 

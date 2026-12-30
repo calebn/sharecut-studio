@@ -15,7 +15,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import cut_safety
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.cut_proof import shared_timeline_rms_caches
-from podcast_mcp.edits.transcript_cuts import append_remove_decision
+from podcast_mcp.edits.transcript_cuts import AppendDecisionOptions, append_remove_decision
 from podcast_mcp.engines import track_evidence
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.models import ClipMuteRegion, EpisodeProject
@@ -41,9 +41,9 @@ def _project(tmp_path: Path) -> EpisodeProject:
         project,
         "caleb",
         *CUT,
-        decision_id="pause",
         review_required=False,
         defaults=load_defaults(),
+        options=AppendDecisionOptions(decision_id="pause"),
     )
     return project
 
