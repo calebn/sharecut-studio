@@ -15,7 +15,7 @@ from podcast_mcp.project.store import (
     write_grant,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import HistoryService
+from podcast_mcp.services.document import EpisodeService, HistoryService
 from podcast_mcp.services.document_sync import submit_host_history_command
 from script_loader import load_script
 
@@ -276,3 +276,18 @@ def test_history_diff_names_a_caption_only_and_a_camera_file_only_step(
     )
     assert storage.diff["video"]["sources_video_changed"] is True
     assert "camera files changed" in storage.summary
+
+
+def test_new_audio_on_a_show_without_video_is_no_change_to_camera_files(
+    minimal_project: Path, sample_wav: Path, tmp_path: Path
+) -> None:
+    EpisodeService(ProjectWorkspace.open(minimal_project)).add_track("host", str(sample_wav))
+    ws = ProjectWorkspace.open(minimal_project)
+    before = ws.project.history.head_id()
+    again = tmp_path / "again.wav"
+    again.write_bytes(sample_wav.read_bytes())
+    EpisodeService(ws).set_track_media("host", str(again))
+    preview = HistoryService(ProjectWorkspace.open(minimal_project)).preview(
+        entry_id=before, snapshot_id=None
+    )
+    assert "camera files changed" not in preview.summary

@@ -19,11 +19,7 @@ def _without_shots(program: dict[str, Any]) -> dict[str, Any]:
 
 
 def _source_video(snapshot: ProjectStateSnapshot) -> dict[str, tuple[Any, Any]]:
-    return {
-        s["id"]: (s.get("video"), s.get("storage"))
-        for s in snapshot.sources
-        if "video" in s or "storage" in s
-    }
+    return {s["id"]: (s["video"], s.get("storage")) for s in snapshot.sources if "video" in s}
 
 
 def _diff_dicts(
