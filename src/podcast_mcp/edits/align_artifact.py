@@ -52,8 +52,9 @@ def reference_clips(project: EpisodeProject, track_id: str) -> list[Clip]:
 def clip_drift_rows(project: EpisodeProject, reference_track_id: str) -> list[dict[str, Any]]:
     """Source range and relative drift vs the reference of each non-reference dialogue clip.
 
-    Recorded on locked artifact rows and on ``align done`` / a person's waive so export
-    QC can tell whether a clip still sits where it was placed. Drift accounts for its virtual pieces.
+    Recorded on locked artifact rows and on an ``align done`` or waive (not a run's unattended
+    waiver) so export QC can tell whether a clip still sits where it was placed. Drift accounts
+    for its virtual pieces.
     """
     project = recordings_only(project)
     st = SessionTimeline(project)
