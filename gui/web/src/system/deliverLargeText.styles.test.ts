@@ -8,7 +8,7 @@ const partials = join(
   "../styles/partials",
 );
 const read = (name: string) => readFileSync(join(partials, name), "utf8");
-const ui = read("ui.css");
+const uiToast = read("ui-toast.css");
 const stage = read("deliver-stage.css");
 const feed = read("deliver-feed.css");
 
@@ -81,14 +81,17 @@ describe("Deliver page at 200 to 300% text (#3787)", () => {
   });
 
   it("scrolls the toast message and note, not its Undo and Dismiss row", () => {
-    const toast = blockAt(ui, ui.indexOf(".ui-toast-region--app .ui-toast {"));
+    const toast = blockAt(
+      uiToast,
+      uiToast.indexOf(".ui-toast-region--app .ui-toast {"),
+    );
     expect(toast).not.toMatch(/overflow/);
     const cap = /30svh/;
-    const message = blockAt(ui, ui.indexOf(".ui-toast-message {"));
+    const message = blockAt(uiToast, uiToast.indexOf(".ui-toast-message {"));
     expect(message).toMatch(cap);
     expect(message).toMatch(/overflow-y:\s*auto/);
     expect(message).toMatch(/overflow-wrap:\s*anywhere/);
-    const note = blockAt(ui, ui.indexOf(".ui-toast-note {"));
+    const note = blockAt(uiToast, uiToast.indexOf(".ui-toast-note {"));
     expect(note).toMatch(/overflow-y:\s*auto/);
   });
 });

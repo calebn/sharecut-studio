@@ -1,0 +1,42 @@
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.ui-field-label {
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+}
+
+.ui-field-hint {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+}
+
+.ui-field-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.inline-error {
+  margin: 0;
+}
+
+.ui-empty-state {
+  /* Quiet by design: no fill or border, so it never reads as a field. */
+  margin: 0;
+  padding: var(--space-3) 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.ui-empty-state:is(.ui-empty-state--action, :has(button, a)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
