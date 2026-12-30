@@ -11,12 +11,22 @@ from __future__ import annotations
 import copy
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from podcast_mcp.models import EpisodeProject, Program
+from podcast_mcp.models import (
+    CombinedTranscript,
+    CombinedUtterances,
+    EpisodeProject,
+    Program,
+    TimelineSection,
+    Transcript,
+    TranscriptsSection,
+    TranscriptWords,
+)
 from podcast_mcp.models.episode_setup import EpisodeSetup
 from podcast_mcp.models.video import WHOLE
 from podcast_mcp.util.coded_error import CodedError
@@ -398,6 +408,164 @@ def _unique_snapshot_names(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
+_T = TypeVar("_T")
+
+
+def _adopt_element_list(
+    cur_items: Sequence[_T], new_items: Sequence[_T], memo: dict[int, Any]
+) -> tuple[list[_T], bool]:
+    """Adopt ``new_items`` keeping non-aliased equal items from ``cur_items``."""
+    deepcopy = copy.deepcopy
+    if cur_items is new_items:
+        return [deepcopy(item, memo) for item in new_items], True
+    cur_len = len(cur_items)
+    new_len = len(new_items)
+    if cur_len == new_len:
+        out: list[_T] = []
+        append = out.append
+        changed = False
+        for cur, new in zip(cur_items, new_items, strict=True):
+            if cur is not new and cur == new:
+                append(cur)
+            else:
+                changed = True
+                append(deepcopy(new, memo))
+        return out, changed
+    prefix = 0
+    limit = min(cur_len, new_len)
+    while prefix < limit:
+        cur = cur_items[prefix]
+        new = new_items[prefix]
+        if cur is new or cur != new:
+            break
+        prefix += 1
+    cur_end = cur_len
+    new_end = new_len
+    while cur_end > prefix and new_end > prefix:
+        cur = cur_items[cur_end - 1]
+        new = new_items[new_end - 1]
+        if cur is new or cur != new:
+            break
+        cur_end -= 1
+        new_end -= 1
+    return [
+        *cur_items[:prefix],
+        *(deepcopy(item, memo) for item in new_items[prefix:new_end]),
+        *cur_items[cur_end:],
+    ], True
+
+
+def _copy_model_shell_without_field(
+    source: _ModelT, field_name: str, replacement: object, memo: dict[int, Any]
+) -> _ModelT:
+    shell = source.model_copy(update={field_name: []})
+    copied = copy.deepcopy(shell, memo)
+    object.__setattr__(copied, "__pydantic_fields_set__", set(source.__pydantic_fields_set__))
+    copied.__dict__[field_name] = replacement
+    memo[id(source)] = copied
+    return copied
+
+
+def _adopt_timeline_section(
+    cur_tl: TimelineSection, new_tl: TimelineSection, memo: dict[int, Any]
+) -> TimelineSection | None:
+    if cur_tl is new_tl:
+        return copy.deepcopy(new_tl, memo)
+    adopted_clips, clips_changed = _adopt_element_list(cur_tl.clips, new_tl.clips, memo)
+    other_changed = any(
+        getattr(cur_tl, fname) != getattr(new_tl, fname)
+        for fname in TimelineSection.model_fields
+        if fname != "clips"
+    )
+    if not clips_changed and not other_changed:
+        return None
+    clips_out = adopted_clips if clips_changed else list(cur_tl.clips)
+    return _copy_model_shell_without_field(new_tl, "clips", clips_out, memo)
+
+
+def _adopt_single_transcript(
+    cur_tr: Transcript, new_tr: Transcript, memo: dict[int, Any]
+) -> Transcript:
+    if cur_tr is new_tr:
+        return copy.deepcopy(new_tr, memo)
+    adopted_words, words_changed = _adopt_element_list(cur_tr.words, new_tr.words, memo)
+    meta_changed = any(
+        getattr(cur_tr, fname) != getattr(new_tr, fname)
+        for fname in Transcript.model_fields
+        if fname != "words"
+    )
+    if not words_changed and not meta_changed:
+        return cur_tr
+    if not words_changed:
+        words_out: list[Any] = (
+            cur_tr.words.copy_preserving_memo()
+            if isinstance(cur_tr.words, TranscriptWords)
+            else list(cur_tr.words)
+        )
+    elif isinstance(new_tr.words, TranscriptWords):
+        words_out = TranscriptWords(adopted_words)
+    else:
+        words_out = adopted_words
+    return _copy_model_shell_without_field(new_tr, "words", words_out, memo)
+
+
+def _adopt_combined_transcript(
+    cur_cb: CombinedTranscript | None,
+    new_cb: CombinedTranscript | None,
+    memo: dict[int, Any],
+) -> CombinedTranscript | None:
+    if cur_cb is new_cb:
+        return None if new_cb is None else copy.deepcopy(new_cb, memo)
+    if cur_cb is None or new_cb is None:
+        return None if new_cb is None else copy.deepcopy(new_cb, memo)
+    adopted_utts, utts_changed = _adopt_element_list(cur_cb.utterances, new_cb.utterances, memo)
+    if not utts_changed:
+        return cur_cb
+    utts_out: list[Any] = (
+        CombinedUtterances(adopted_utts)
+        if isinstance(new_cb.utterances, CombinedUtterances)
+        else adopted_utts
+    )
+    return _copy_model_shell_without_field(new_cb, "utterances", utts_out, memo)
+
+
+def _adopt_transcripts_section(
+    cur_td: TranscriptsSection, new_td: TranscriptsSection, memo: dict[int, Any]
+) -> TranscriptsSection | None:
+    if cur_td is new_td:
+        return copy.deepcopy(new_td, memo)
+    cur_by_key: dict[tuple[str, str | None], Transcript] = {}
+    for tr in cur_td.per_track:
+        cur_by_key.setdefault(tr.key, tr)
+    unique_keys = len(cur_by_key) == len(cur_td.per_track)
+    adopted_tracks: list[Transcript] = []
+    for idx, new_tr in enumerate(new_td.per_track):
+        cur_tr = (
+            cur_by_key.get(new_tr.key)
+            if unique_keys
+            else (cur_td.per_track[idx] if idx < len(cur_td.per_track) else None)
+        )
+        adopted_tracks.append(
+            copy.deepcopy(new_tr, memo)
+            if cur_tr is None
+            else _adopt_single_transcript(cur_tr, new_tr, memo)
+        )
+    adopted_cb = _adopt_combined_transcript(cur_td.combined, new_td.combined, memo)
+    same_tracks = len(adopted_tracks) == len(cur_td.per_track) and all(
+        a is b for a, b in zip(adopted_tracks, cur_td.per_track, strict=True)
+    )
+    if same_tracks and adopted_cb is cur_td.combined:
+        return None
+    copied_td = new_td.model_copy()
+    copied_td.__dict__["per_track"] = adopted_tracks
+    copied_td.__dict__["combined"] = adopted_cb
+    memo[id(new_td)] = copied_td
+    return copied_td
+
+
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
+
+
 def adopt_project_state(
     target: EpisodeProject, source: EpisodeProject, *, keeps_source: bool = True
 ) -> None:
@@ -409,10 +577,28 @@ def adopt_project_state(
     ``source`` (a pipeline step's private copy may outlive the publish). ``keeps_source`` False
     is for one that nothing else holds, such as a merge just made: its sections are taken.
     """
+    if not keeps_source:
+        for name in type(target).model_fields:
+            value = getattr(source, name)
+            if getattr(target, name) != value:
+                setattr(target, name, value)
+        return
+    memo: dict[int, Any] = {}
     for name in type(target).model_fields:
         value = getattr(source, name)
-        if getattr(target, name) != value:
-            setattr(target, name, copy.deepcopy(value) if keeps_source else value)
+        if name == "timeline":
+            adopted_tl = _adopt_timeline_section(target.timeline, value, memo)
+            if adopted_tl is not None:
+                target.timeline = adopted_tl
+            continue
+        if name == "transcript_data":
+            adopted_td = _adopt_transcripts_section(target.transcript_data, value, memo)
+            if adopted_td is not None:
+                target.transcript_data = adopted_td
+            continue
+        current = getattr(target, name)
+        if current is value or current != value:
+            setattr(target, name, copy.deepcopy(value, memo))
 
 
 def publish_project_changes(
