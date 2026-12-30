@@ -46,7 +46,6 @@
   "python_functions": {
     "edits/cut_safety.py::complete_effect_acoustics": 248,
     "edits/cut_safety.py::complete_effect_placement": 144,
-    "edits/tighten/apply.py::_resolve_analyzed_cuts": 142,
     "edits/tighten/propose.py::propose_tighten_edits": 154,
     "edits/transcript_cuts.py::add_remove_decision": 176,
     "services/collaboration/review_versions.py::stage_version": 127,
