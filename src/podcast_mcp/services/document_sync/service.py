@@ -229,7 +229,7 @@ class DocumentSyncService:
         self.project = ws.project
         self._store: SyncStore | None = None
         self._project_key = document_hub_key(ws.project)
-        self._ownership = OwnershipGuard()
+        self._ownership = OwnershipGuard(ws)
         self._pending_cache: dict[SnapshotKey, dict[str, Any]] = {}
         self._writing = False
 
@@ -253,9 +253,9 @@ class DocumentSyncService:
             path = adopt_retired_entry_file(project_path)
             before = file_certificate(path)
             service = cls(ProjectWorkspace.open(path))
-            cert = attach_open_certificate(path, service.ws.loaded_file_revision, before)
-            if cert is not None:
-                service._certificate = cert
+            service._certificate = attach_open_certificate(
+                path, service.ws.loaded_file_revision, before
+            )
             return service
 
     @property
@@ -346,6 +346,7 @@ class DocumentSyncService:
             current_key_fn=self._snapshot_key,
             writing=self._writing,
             pending_cache=self._pending_cache,
+            server_seq_fn=self._current_server_seq,
         )
 
     def _cache_pending(self) -> None:

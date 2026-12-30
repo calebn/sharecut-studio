@@ -6,7 +6,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import MuteIndex, crossfade_borrow_sec
-from podcast_mcp.engines.mute_regions import IgnoredWordRegions
+from podcast_mcp.engines.mute_regions import IgnoredWordRegions, ignored_word_regions
 from podcast_mcp.engines.play_audit import mix_gains, premix_is_stale, premix_path, stem_is_fresh
 from podcast_mcp.engines.session_timeline import clip_source_at_timeline
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
@@ -84,7 +84,7 @@ def _within_window(clip: Clip, span: Span, window: Span) -> Span:
 def heard_pieces(project: EpisodeProject) -> Iterator[tuple[Clip, Span]]:
     with batch_scope():
         mutes = MuteIndex(project)
-        ignored = IgnoredWordRegions(project)
+        ignored = ignored_word_regions(project)
         for track in project.tracks:
             if track.muted:
                 continue

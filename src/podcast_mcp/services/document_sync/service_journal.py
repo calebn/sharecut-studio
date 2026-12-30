@@ -369,8 +369,14 @@ def stage_snapshot_entry(
     current_key_fn: Callable[[str], SnapshotKey],
     writing: bool,
     pending_cache: dict[SnapshotKey, dict[str, Any]],
+    server_seq_fn: Callable[[], int] | None = None,
 ) -> None:
-    if key != current_key_fn(key.projection):
+    still_valid = (
+        file_certificate(Path(key.path)) == key.revision and server_seq_fn() == key.head
+        if not writing and server_seq_fn is not None
+        else key == current_key_fn(key.projection)
+    )
+    if not still_valid:
         head = snapshot["server_seq"]
         snapshot.clear()
         snapshot.update(server_seq=head, resync=True)

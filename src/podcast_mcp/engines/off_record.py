@@ -72,24 +72,52 @@ def _masked(transcript: Transcript, spans: tuple[tuple[float, float], ...]) -> T
     return transcript.model_copy(update={"words": TranscriptWords(words)})
 
 
-def boundary_word_index(
+def _build_boundary_word_index(
     transcript: Transcript,
-) -> tuple[list[tuple[int, int, TranscriptWord]], HalfOpenIntervalIndex]:
+) -> tuple[tuple[tuple[int, int, TranscriptWord], ...], HalfOpenIntervalIndex]:
     active_words = transcript.words
-    preview_words: list[tuple[int, int, TranscriptWord]] = [
-        (index, ordinal, word)
-        for index, (ordinal, word) in enumerate(transcript.active_words_with_ordinals())
-        if not is_off_record(word)
-    ]
-    preview_words.extend(
-        (len(active_words) + index, entry.ordinal, entry.word)
-        for index, entry in enumerate(transcript.archived_words)
-    )
-    ordered = sorted(preview_words, key=lambda row: (row[2].start, row[1], row[0]))
+    if not transcript.archived_words:
+        preview_words = [
+            (index, index, word)
+            for index, word in enumerate(active_words)
+            if not (word.suppressed and not word.text)
+        ]
+    else:
+        preview_words = [
+            (index, ordinal, word)
+            for index, (ordinal, word) in enumerate(transcript.active_words_with_ordinals())
+            if not is_off_record(word)
+        ]
+        preview_words.extend(
+            (len(active_words) + index, entry.ordinal, entry.word)
+            for index, entry in enumerate(transcript.archived_words)
+        )
+    ordered = tuple(sorted(preview_words, key=lambda row: (row[2].start, row[1], row[0])))
     intervals = HalfOpenIntervalIndex.build(
         word_source_span(word.start, word.end) for _, _, word in ordered
     )
     return ordered, intervals
+
+
+def boundary_word_index(
+    transcript: Transcript,
+) -> tuple[list[tuple[int, int, TranscriptWord]], HalfOpenIntervalIndex]:
+    archived_inputs = tuple(
+        (
+            entry.ordinal,
+            entry.word.text,
+            float(entry.word.start),
+            float(entry.word.end),
+            bool(entry.word.suppressed),
+        )
+        for entry in transcript.archived_words
+    )
+    ordered, intervals = transcript.memoize_words(
+        "off_record.boundary_word_index",
+        lambda: _build_boundary_word_index(transcript),
+        inputs=archived_inputs,
+    )
+    return list(ordered), intervals
 
 
 def _recorded_ids(project: EpisodeProject, transcript: Transcript) -> frozenset[str | None] | None:

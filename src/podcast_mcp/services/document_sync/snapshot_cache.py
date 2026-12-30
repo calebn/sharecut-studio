@@ -34,12 +34,19 @@ class _WorkspaceFile(Protocol):
     @property
     def loaded_file_revision(self) -> tuple[int, int, int, int] | None: ...
 
+    @property
+    def loaded_file_stamp(self) -> FileCertificate | None: ...
+
 
 class OwnershipGuard:
     """Tracks the certified on-disk file stamp across nested project transactions."""
 
-    def __init__(self) -> None:
-        self.certificate: FileCertificate | None = None
+    def __init__(self, ws: _WorkspaceFile | None = None) -> None:
+        rev = None if ws is None else ws.loaded_file_revision
+        stamp = None if ws is None else getattr(ws, "loaded_file_stamp", None)
+        self.certificate: FileCertificate | None = (
+            stamp if rev is not None and stamp is not None and stamp[:4] == rev else None
+        )
         self._committed: FileCertificate | None = None
 
     def needs_reload(self, path: Path) -> bool:
