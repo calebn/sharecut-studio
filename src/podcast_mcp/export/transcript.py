@@ -241,9 +241,9 @@ def readable_transcript_entries(project: EpisodeProject) -> tuple[ReadableEntry,
         timeline = SessionTimeline(project, frozen=True)
         placements = ReadablePlacements(timeline)
         silences = MixSilences(timeline)
+        breaks: dict[str, list[float]] = {}
         for run in transcript_word_runs(project):
             groups: dict[tuple[str, int], list[WordPlay]] = {}
-            breaks: dict[str, list[float]] = {}
             for play in chain.from_iterable(word_plays(run, placements)):
                 word = HeardWord(run.words[play.index], play.start, play.end)
                 if silences.covers(run.track_id, word):

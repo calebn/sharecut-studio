@@ -57,7 +57,7 @@ class PeerSpeechIndex:
 
     @classmethod
     def build(cls, spans: Iterable[tuple[float, float, str]]) -> PeerSpeechIndex:
-        ordered = sorted((start, end, track_id) for start, end, track_id in spans)
+        ordered = sorted(spans)
         first_track: str | None = None
         second_track: str | None = None
         first_end = second_end = float("-inf")

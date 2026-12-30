@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterator
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import accumulate, pairwise
 
 from podcast_mcp.engines.session_timeline import (
     ZERO_LENGTH_WORD_PAD_SEC,
@@ -22,7 +23,6 @@ from podcast_mcp.export.readable_placements import ReadablePlacements
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.models.transcript import TranscriptWord
 from podcast_mcp.util.intervals import (
-    HalfOpenIntervalIndex,
     intersect_intervals,
     merge_intervals,
     subtract_intervals,
@@ -157,13 +157,22 @@ def _muted_and_audible(
 
 class _Spans:
     def __init__(self, spans: list[tuple[float, float]]) -> None:
-        self._spans = spans
-        self._index = HalfOpenIntervalIndex.build(spans)
+        self._starts = tuple(start for start, _ in spans)
+        self._ends = tuple(end for _, end in spans)
 
     def within(self, word: HeardWord) -> float:
         """The seconds of *word* that these spans cover."""
-        spans = [self._spans[i] for i in self._index.overlapping_ordinals(word.start, word.end)]
-        return sum(min(word.end, end) - max(word.start, start) for start, end in spans)
+        if word.end <= word.start:
+            return 0.0
+        starts = self._starts
+        ends = self._ends
+        i = bisect_right(ends, word.start)
+        n = len(starts)
+        total = 0.0
+        while i < n and starts[i] < word.end:
+            total += min(word.end, ends[i]) - max(word.start, starts[i])
+            i += 1
+        return total
 
 
 def placed_word_runs(timeline: SessionTimeline) -> list[HeardRun]:
@@ -193,12 +202,17 @@ def placed_word_runs(timeline: SessionTimeline) -> list[HeardRun]:
 def turns_play_in_pieces(project: EpisodeProject) -> bool:
     """Whether a turn can play twice, out of order, or with a pause that was put in it."""
     timeline = SessionTimeline(project, frozen=True)
+    by_track = _bucket_played_clips(timeline)
     return any(
         not _in_order(clips)
         or any(clip.timing is not None for clip in clips)
         or any(_pause_added(a, b) for a, b in pairwise(clips))
         for transcript in project.transcripts
-        if (clips := _played_clips(timeline, transcript.track_id, transcript.source_id))
+        if (
+            clips := _transcript_played_clips(
+                timeline, by_track, transcript.track_id, transcript.source_id
+            )
+        )
     )
 
 
@@ -208,21 +222,44 @@ def _pause_added(a: Clip, b: Clip) -> bool:
 
 
 def _shuffled_tracks(timeline: SessionTimeline) -> set[str]:
+    by_track = _bucket_played_clips(timeline)
     return {
         transcript.track_id
         for transcript in timeline.project.transcripts
-        if not _in_order(_played_clips(timeline, transcript.track_id, transcript.source_id))
+        if not _in_order(
+            _transcript_played_clips(timeline, by_track, transcript.track_id, transcript.source_id)
+        )
     }
 
 
-def _played_clips(timeline: SessionTimeline, track_id: str, source_id: str | None) -> list[Clip]:
-    """The clips of a recording, as the show plays them."""
-    ids = timeline.equivalent_source_ids(track_id, source_id)
+def _bucket_played_clips(timeline: SessionTimeline) -> dict[str, list[Clip]]:
+    """Group every clip by each transcript track whose recording it plays, in timeline order."""
+    track_ids = tuple(dict.fromkeys(tr.track_id for tr in timeline.project.transcripts))
+    if not track_ids:
+        return {}
     plays = timeline.lane_player()
-    return sorted(
-        (c for c in timeline.project.clips if c.source_id in ids and plays(c, track_id)),
-        key=lambda clip: clip.timeline_start,
-    )
+    by_track: dict[str, list[Clip]] = {tid: [] for tid in track_ids}
+    for clip in timeline.project.clips:
+        for tid in track_ids:
+            if plays(clip, tid):
+                by_track[tid].append(clip)
+    for clips in by_track.values():
+        if len(clips) > 1:
+            clips.sort(key=lambda clip: clip.timeline_start)
+    return by_track
+
+
+def _transcript_played_clips(
+    timeline: SessionTimeline,
+    by_track: dict[str, list[Clip]],
+    track_id: str,
+    source_id: str | None,
+) -> list[Clip]:
+    track_clips = by_track.get(track_id)
+    if not track_clips:
+        return []
+    ids = timeline.equivalent_source_ids(track_id, source_id)
+    return [c for c in track_clips if c.source_id in ids]
 
 
 def _in_order(clips: list[Clip]) -> bool:
@@ -261,17 +298,37 @@ def word_plays(run: TranscriptWordRun, placements: ReadablePlacements) -> list[l
     bounds = [(word.start, word.end) for word in run.words]
     extent = min(a for a, _ in bounds), max(max(b) for b in bounds)
     by_word: list[list[WordPlay]] = [[] for _ in bounds]
-    near = placements.near(run.track_id, run.source_id, *extent)
-    for clip in sorted(near, key=lambda clip: clip.timeline_start if clip else 0):
-        under = [
-            index
-            for index, (a, b) in enumerate(bounds)
-            if clip is None
-            or (
-                a <= clip.source_end + _EPS
-                and max(b, a + ZERO_LENGTH_WORD_PAD_SEC) >= clip.source_start - _EPS
+    near = list(placements.near(run.track_id, run.source_id, *extent))
+    if len(near) > 1:
+        near.sort(key=lambda clip: clip.timeline_start if clip else 0)
+    starts: list[float] | None = None
+    max_ends: list[float] | None = None
+    if len(bounds) > 32 or (len(bounds) > 8 and len(near) > 1):
+        cand_starts = [a for a, _ in bounds]
+        if all(a <= b for a, b in pairwise(cand_starts)):
+            starts = cand_starts
+            max_ends = list(
+                accumulate((max(b, a + ZERO_LENGTH_WORD_PAD_SEC) for a, b in bounds), max)
             )
-        ]
+    for clip in near:
+        if clip is None:
+            under = list(range(len(bounds)))
+        elif starts is not None and max_ends is not None:
+            lo = bisect_left(max_ends, clip.source_start - _EPS)
+            hi = bisect_right(starts, clip.source_end + _EPS)
+            under = [
+                index
+                for index in range(lo, hi)
+                if max(bounds[index][1], bounds[index][0] + ZERO_LENGTH_WORD_PAD_SEC)
+                >= clip.source_start - _EPS
+            ]
+        else:
+            under = [
+                index
+                for index, (a, b) in enumerate(bounds)
+                if a <= clip.source_end + _EPS
+                and max(b, a + ZERO_LENGTH_WORD_PAD_SEC) >= clip.source_start - _EPS
+            ]
         asked = [bounds[index] for index in under]
         mapped = (
             placements.timeline.map_word_spans(run.track_id, asked)

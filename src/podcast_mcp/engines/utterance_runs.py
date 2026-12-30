@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import threading
 import weakref
 from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any
 
@@ -220,14 +221,83 @@ def transcript_word_runs(project: EpisodeProject) -> list[TranscriptWordRun]:
     return out
 
 
+@dataclass(slots=True)
+class _FrozenPlacementCache:
+    known_tracks: frozenset[str]
+    clipped_tracks: set[str] = field(default_factory=set)
+    checked_extra: set[str] = field(default_factory=set)
+    clipped_ready: bool = False
+    placements: dict[tuple[str, str | None], frozenset[str | None] | None] = field(
+        default_factory=dict
+    )
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+_PLACEMENT_CACHE: weakref.WeakKeyDictionary[SessionTimeline, _FrozenPlacementCache] = (
+    weakref.WeakKeyDictionary()
+)
+_PLACEMENT_CACHE_LOCK = threading.Lock()
+
+
+def _frozen_placement_cache(timeline: SessionTimeline) -> _FrozenPlacementCache:
+    with _PLACEMENT_CACHE_LOCK:
+        entry = _PLACEMENT_CACHE.get(timeline)
+        if entry is None:
+            entry = _FrozenPlacementCache(
+                known_tracks=frozenset(track.id for track in timeline.project.tracks),
+            )
+            _PLACEMENT_CACHE[timeline] = entry
+        return entry
+
+
+def _clipped_tracks(timeline: SessionTimeline) -> set[str]:
+    remaining = {track.id for track in timeline.project.tracks}
+    clipped: set[str] = set()
+    if not remaining:
+        return clipped
+    plays = timeline.lane_player()
+    candidates = tuple(remaining)
+    for clip in timeline.project.clips:
+        changed = False
+        for tid in candidates:
+            if plays(clip, tid):
+                clipped.add(tid)
+                remaining.discard(tid)
+                changed = True
+        if changed:
+            if not remaining:
+                break
+            candidates = tuple(remaining)
+    return clipped
+
+
 def placement_ids(
     timeline: SessionTimeline, track_id: str, source_id: str | None
 ) -> frozenset[str | None] | None:
     """The source ids a recording is placed under, or ``None`` when its whole lane is unclipped."""
-    selected = timeline.equivalent_source_ids(track_id, source_id)
-    plays = timeline.lane_player()
-    clipped = any(plays(clip, track_id) for clip in timeline.project.clips)
-    return None if not clipped and None in selected else selected
+    if not getattr(timeline, "_frozen", False):
+        selected = timeline.equivalent_source_ids(track_id, source_id)
+        plays = timeline.lane_player()
+        clipped = any(plays(clip, track_id) for clip in timeline.project.clips)
+        return None if not clipped and None in selected else selected
+    entry = _frozen_placement_cache(timeline)
+    key = (track_id, source_id)
+    with entry.lock:
+        if key in entry.placements:
+            return entry.placements[key]
+        if not entry.clipped_ready:
+            entry.clipped_tracks.update(_clipped_tracks(timeline))
+            entry.clipped_ready = True
+        if track_id not in entry.known_tracks and track_id not in entry.checked_extra:
+            plays = timeline.lane_player()
+            if any(plays(clip, track_id) for clip in timeline.project.clips):
+                entry.clipped_tracks.add(track_id)
+            entry.checked_extra.add(track_id)
+        selected = timeline.equivalent_source_ids(track_id, source_id)
+        clipped = track_id in entry.clipped_tracks
+        result = None if not clipped and None in selected else selected
+        entry.placements[key] = result
+        return result
 
 
 def recording_span_mapper(

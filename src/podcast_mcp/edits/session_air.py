@@ -23,7 +23,7 @@ import threading
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterator, Mapping
 from functools import cached_property
-from itertools import accumulate
+from itertools import accumulate, pairwise
 from pathlib import Path
 
 import numpy as np
@@ -43,24 +43,12 @@ from podcast_mcp.edits.room_model import (
     read_unwatched_room,
     smoothed,
 )
-from podcast_mcp.edits.session_air_types import (
-    GeometricPause as GeometricPause,
-)
-from podcast_mcp.edits.session_air_types import (
-    MeasuredPause as MeasuredPause,
-)
-from podcast_mcp.edits.session_air_types import (
-    PauseActivity as PauseActivity,
-)
-from podcast_mcp.edits.session_air_types import (
-    PauseAirSkip as PauseAirSkip,
-)
-from podcast_mcp.edits.session_air_types import (
-    SessionSound as SessionSound,
-)
-from podcast_mcp.edits.session_air_types import (
-    _Reading,
-)
+from podcast_mcp.edits.session_air_types import GeometricPause as GeometricPause
+from podcast_mcp.edits.session_air_types import MeasuredPause as MeasuredPause
+from podcast_mcp.edits.session_air_types import PauseActivity as PauseActivity
+from podcast_mcp.edits.session_air_types import PauseAirSkip as PauseAirSkip
+from podcast_mcp.edits.session_air_types import SessionSound as SessionSound
+from podcast_mcp.edits.session_air_types import _Reading
 from podcast_mcp.edits.session_corridor import CollarVerdict, OriginalCorridor, archived_spans
 from podcast_mcp.edits.session_speaking import Speaking, frames_in
 from podcast_mcp.edits.sound_window import (
@@ -436,17 +424,27 @@ class SessionAir:
             if track.id not in dialogue_ids:
                 continue
             groups: list[_Recording] = []
+            by_key: dict[tuple[str | None, Path | None], _Recording] = {}
             carried = carried_placements(project, track)
             for placement in lane_placements(project, track):
-                group = next((held for held in groups if held.plays(placement)), None)
+                key = (placement.source_id, placement.media)
+                group = by_key.get(key) if placement.media is not None else None
+                if group is None:
+                    group = next((held for held in groups if held.plays(placement)), None)
                 if group is None:
                     group = _Recording(self, track.id, placement.source_id, placement.media, [])
                     groups.append(group)
+                if placement.media is not None:
+                    by_key[key] = group
                 group.placements.append(placement)
             lane: list[tuple[Placement, _Recording]] = []
             for index, recording in enumerate(groups):
                 recordings[(track.id, index)] = recording
-                lane += [(p, recording) for p in carried if recording.plays(p)]
+                sid, media = recording.source_id, recording.media
+                for p in carried:
+                    fast = p.source_id == sid and media is not None and p.media == media
+                    if fast or recording.plays(p):
+                        lane.append((p, recording))
             sorted_lane = sorted(lane, key=lambda pair: pair[0].tl_start)
             self._lanes[track.id] = sorted_lane
             starts = [pair[0].tl_start for pair in sorted_lane]
@@ -557,17 +555,24 @@ class SessionAir:
     def _placed_word_spans(self, *, audible: bool) -> Iterator[tuple[float, float, str]]:
         for recording in self._recordings.values():
             spans = recording.live_word_spans(audible=True) if audible else recording.spoken_spans()
-            words = np.array(spans, dtype=np.float64).reshape(-1, 2)
+            if not spans:
+                continue
+            if any(b[0] < a[0] for a, b in pairwise(spans)):
+                spans.sort(key=lambda span: span[0])
+            starts = [s for s, _ in spans]
+            max_ends = list(accumulate((e for _, e in spans), max))
             for placement in recording.placements:
-                heard = words[
-                    (words[:, 1] > placement.src_start) & (words[:, 0] < placement.src_end)
-                ]
-                for start, end in heard:
-                    spans = [(max(start, placement.src_start), min(end, placement.src_end))]
-                    if audible:
-                        spans = subtract_intervals(spans, placement.excluded_word_spans)
-                    for lo, hi in spans:
-                        yield placement.to_session(lo), placement.to_session(hi), placement.track_id
+                lo = bisect_right(max_ends, placement.src_start)
+                hi = bisect_left(starts, placement.src_end)
+                excl = placement.excluded_word_spans if audible else ()
+                to_session = placement.to_session
+                for start, end in spans[lo:hi]:
+                    if end <= placement.src_start:
+                        continue
+                    clamped = (max(start, placement.src_start), min(end, placement.src_end))
+                    out = subtract_intervals([clamped], excl) if excl else (clamped,)
+                    for sub_lo, sub_hi in out:
+                        yield to_session(sub_lo), to_session(sub_hi), placement.track_id
 
     def _build_speaking(self, pad: float) -> Speaking:
         return Speaking([(lo - pad, hi + pad) for lo, hi, _track in self.placed_word_spans()])
