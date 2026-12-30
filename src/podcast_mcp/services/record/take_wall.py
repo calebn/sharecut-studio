@@ -13,7 +13,11 @@ from collections.abc import Iterable
 
 from podcast_mcp.engines.video_segment_landing import SEGMENT_OVERLAP_MAX_SEC
 from podcast_mcp.services.record.landing_math import OVERRUN_TOLERANCE_SEC
-from podcast_mcp.services.record.state import FinishedPause, TakeState, finished_pauses
+from podcast_mcp.services.record.state import (
+    FinishedPause,
+    TakeState,
+    finished_pauses,
+)
 
 #: A page's clock can read this little before a pause when it starts to record right after it. A file
 #: cut from the recorder of the last one starts as close to that one's end.
@@ -46,6 +50,24 @@ def _spans(take: TakeState) -> list[tuple[float, float]]:
         before_ms += pause.length_ms
         spans.append((start_ms / 1000, (start_ms + pause.length_ms) / 1000))
     return spans
+
+
+def possible_starts(take: TakeState, start_sec: float) -> list[float]:
+    """Every place since Start that ``starts_in_take`` can give a file a page says starts at
+    *start_sec*, whatever that page says of its other files: with each count of the pauses
+    before it."""
+    latest = (start_sec + _ROUNDING_SEC) * 1000
+    starts = [start_sec]
+    for pause in _pauses(take):
+        if pause.at_ms <= latest:
+            starts.append(starts[-1] + pause.length_ms / 1000)
+    return starts
+
+
+def beyond_a_new_pause(start_sec: float, clock_ms: int) -> bool:
+    """Whether no pause from *clock_ms* of the take's clock on can move a file that starts at
+    *start_sec*. A pause still open is one of them."""
+    return (start_sec + _ROUNDING_SEC) * 1000 < clock_ms
 
 
 def clock_sec(take: TakeState, at_sec: float) -> float:
@@ -112,7 +134,9 @@ def shown_length(take: TakeState | None, start_sec: float, length_sec: float) ->
 
 
 __all__ = [
+    "beyond_a_new_pause",
     "clock_sec",
+    "possible_starts",
     "shown_length",
     "starts_in_take",
     "take_sec",

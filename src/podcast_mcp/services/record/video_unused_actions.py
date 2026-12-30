@@ -14,7 +14,7 @@ from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import VideoProxyService
 from podcast_mcp.services.record.upload import RecordUploadService
-from podcast_mcp.services.record.video_landing_authority import VerdictKind, decide, take_live
+from podcast_mcp.services.record.video_landing_authority import VerdictKind, may_land, take_live
 from podcast_mcp.services.record.video_landing_land import waits_for_audio
 from podcast_mcp.services.record.video_landing_worker import land_staged_now
 from podcast_mcp.services.record.video_segment_store import (
@@ -133,7 +133,7 @@ def _add(
     if take_live(ws.project):
         raise CodedValueError("Stop the recording, then add the video.", code="record_take_open")
     # Asked before anything changes: a refusal by the landing itself would delete the file.
-    verdicts = [decide(ws.project, found.row) for found in chosen]
+    verdicts = [may_land(ws.project, found.row) for found in chosen]
     if any(verdict.kind is not VerdictKind.GO for verdict in verdicts):
         raise CodedValueError(
             "ShareCut can't confirm this video may be added. The file is kept.",

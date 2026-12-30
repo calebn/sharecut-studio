@@ -23,7 +23,12 @@ from podcast_mcp.services.record.state import (
     take_consent_bounds,
     take_recording_duration_ms,
 )
-from podcast_mcp.services.record.take_wall import clock_sec, starts_in_take
+from podcast_mcp.services.record.take_wall import (
+    beyond_a_new_pause,
+    clock_sec,
+    possible_starts,
+    starts_in_take,
+)
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_verified import refused_people
 from podcast_mcp.services.record.video_segment_probe import VideoSegmentFacts
@@ -40,6 +45,8 @@ log = logging.getLogger(__name__)
 
 LIVE_STATES = ("recording", "paused")
 ROUNDING_MS = 1
+#: A command can be stamped just before a check and saved just after it.
+HOLD_MARGIN_MS = 2000
 
 
 class VerdictKind(StrEnum):
@@ -171,9 +178,12 @@ def outside_consent(
         return True
     end_sec = start_sec + (duration_sec or 0.0)
     slack_ms = ROUNDING_MS if cut is None or cut.cut_running else REMOVED_SEND_SLACK_MS
-    if _runs_into_a_decline(take, participant_id, start_sec * 1000, end_sec * 1000, slack_ms):
+    if _runs_into_a_decline(
+        take, participant_id, round(start_sec * 1000, 3), round(end_sec * 1000, 3), slack_ms
+    ):
         return True
-    start_ms, end_ms = (clock_sec(take, at) * 1000 for at in (start_sec, end_sec))
+    # Rounded: a start can sit exactly on a decline, and the sum that placed it must not decide.
+    start_ms, end_ms = (round(clock_sec(take, at) * 1000, 3) for at in (start_sec, end_sec))
     stopped = take.stopped_wall_ms is not None
     for begin, end in _declined_spans(take, participant_id, cut):
         if end is not None and start_ms >= end - ROUNDING_MS:
@@ -238,14 +248,58 @@ def segment_agreed(
     )
 
 
-def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
+def hold_agreed(
+    snap: RecordSnapshot,
+    person: ParticipantState,
+    take: TakeState,
+    start_session_sec: float,
+    duration_sec: float,
+    *,
+    reserved_ns: int | None,
+    now_wall_ms: int,
+) -> bool:
+    """Whether a segment is agreed time, in a way no later command of the room can undo.
+
+    *start_session_sec* is what the page said. The answer is for every place the segment can
+    be put. The row must be ``HOLD_MARGIN_MS`` old, and while the take runs all of the
+    segment must have been over for as long.
+    """
+    settled_ms = now_wall_ms - HOLD_MARGIN_MS
+    # A removal saved late can be stamped before the row was made, which then counts as after it.
+    if reserved_ns is not None and reserved_ns > settled_ms * 1_000_000:
+        return False
+    starts = possible_starts(take, start_session_sec)
+    if take.stopped_wall_ms is None:
+        clock_ms = recording_ms_at(take, wall_ms=settled_ms)
+        if (
+            not beyond_a_new_pause(start_session_sec, clock_ms)
+            or clock_sec(take, starts[-1] + duration_sec) * 1000 > clock_ms
+        ):
+            return False
+    return all(
+        segment_agreed(snap, person, take, start, duration_sec, reserved_ns=reserved_ns)
+        for start in starts
+    )
+
+
+@dataclass(frozen=True)
+class _Room:
+    """What the room says of the person and take of a row."""
+
+    snap: RecordSnapshot
+    take: TakeState
+    person: ParticipantState
+    #: The host accepts no more from them.
+    refused: bool
+
+
+def _room_of(project: EpisodeProject, row: VideoSegmentRow) -> _Room | Verdict:
+    """The room's facts about a row; a ``DISCARDED`` or ``WAIT`` verdict without them."""
     wait = Verdict(VerdictKind.WAIT)
     try:
         uploads = RecordUploadService(project)
         if row.take_index in uploads.tombstoned_takes(row.session_id):
             return Verdict(VerdictKind.DISCARDED)
-        if take_live(project):
-            return Verdict(VerdictKind.LIVE)
         snap = _roster(project, row.session_id)
         refused = row.participant_id in refused_people(uploads, row.session_id)
     except Exception as exc:
@@ -254,22 +308,61 @@ def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
     if snap is None:
         return wait
     take = next((item for item in snap.takes if item.take_index == row.take_index), None)
-    if take is None or take.stopped_wall_ms is None:
-        return wait
     person = find_participant(snap, row.participant_id)
-    if person is None:
+    if take is None or person is None:
         return wait
+    return _Room(snap, take, person, refused)
+
+
+def _probed_length(row: VideoSegmentRow) -> float | None:
+    probed = row.probe_json
+    return None if probed is None else VideoSegmentFacts.from_json(probed).duration_sec
+
+
+def may_hold(project: EpisodeProject, row: VideoSegmentRow, *, now_wall_ms: int) -> Verdict:
+    """Whether the host may save this segment's file, also while a take runs.
+
+    ``GO`` or not yet (``WAIT``), never a refusal: what is refused is deleted, and a no given
+    mid-take can be wrong. ``may_land`` refuses once no take runs.
+    """
+    room = _room_of(project, row)
+    if isinstance(room, Verdict):
+        return room
+    length = _probed_length(row)
+    agreed = room.person.role in RECORDED_ROLES and hold_agreed(
+        room.snap,
+        room.person,
+        room.take,
+        row.start_session_sec,
+        row.duration_sec if length is None else length,
+        reserved_ns=row.resumed_ns,
+        now_wall_ms=now_wall_ms,
+    )
+    return Verdict(VerdictKind.GO if agreed else VerdictKind.WAIT)
+
+
+def may_land(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
+    """Whether this segment goes on the timeline now, and where."""
+    room = _room_of(project, row)
+    if isinstance(room, Verdict) and room.kind is VerdictKind.DISCARDED:
+        return room
+    if take_live(project):
+        return Verdict(VerdictKind.LIVE)
+    if isinstance(room, Verdict):
+        return room
+    snap, take, person = room.snap, room.take, room.person
+    if take.stopped_wall_ms is None:
+        return Verdict(VerdictKind.WAIT)
     if person.role not in RECORDED_ROLES:
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.NOT_RECORDED_ROLE)
-    probed = row.probe_json
-    length = None if probed is None else VideoSegmentFacts.from_json(probed).duration_sec
+    length = _probed_length(row)
     start_sec = segment_start_sec(project, take, row.key, row.start_session_sec)
     if not segment_agreed(snap, person, take, start_sec, length, reserved_ns=row.resumed_ns):
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.CONSENT_WITHDRAWN)
     until = None
     cut = removed_cut(snap, person, take.take_index)
     # Someone the host accepts no more from can send nothing: only what is all stored lands.
-    if cut is not None and person.removed_wall_ms is not None and not refused:
+    if cut is not None and person.removed_wall_ms is not None and not room.refused:
         until = (removed_clock_ms(person) or 0) + REMOVED_SEND_MS
     placed = segment_start_sec(project, take, row.key, row.start_session_sec, apart=True)
     return Verdict(
@@ -278,10 +371,13 @@ def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
 
 
 __all__ = [
+    "HOLD_MARGIN_MS",
     "OVERRUN_TOLERANCE_SEC",
     "Verdict",
     "VerdictKind",
-    "decide",
+    "hold_agreed",
+    "may_hold",
+    "may_land",
     "outside_consent",
     "removed_cut",
     "segment_agreed",

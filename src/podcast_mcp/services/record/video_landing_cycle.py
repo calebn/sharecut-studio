@@ -27,7 +27,7 @@ from podcast_mcp.services.record.video_host_files import HostVideoFiles
 from podcast_mcp.services.record.video_landing_authority import (
     Verdict,
     VerdictKind,
-    decide,
+    may_land,
     take_live,
 )
 from podcast_mcp.services.record.video_landing_land import land_staged_row
@@ -436,7 +436,7 @@ class VideoLandingCycle:
         return True
 
     def verdict(self, row: VideoSegmentRow) -> Verdict | None:
-        verdict = decide(self.workspace().project, row)
+        verdict = may_land(self.workspace().project, row)
         return self.apply_verdict(row, verdict)
 
     def apply_verdict(self, row: VideoSegmentRow, verdict: Verdict) -> Verdict | None:
@@ -514,7 +514,7 @@ class VideoLandingCycle:
             relpath = staged.relpath
             facts = self._probe(self._root / relpath, cancel=cancelled)
             probed = replace(row, probe_json=facts.to_json())
-            verdict = decide(self.workspace().project, probed)
+            verdict = may_land(self.workspace().project, probed)
             if verdict.kind is not VerdictKind.GO:
                 raise _NotAllowed(verdict)
             moved = store.transition(
@@ -628,7 +628,7 @@ class VideoLandingCycle:
         return False
 
     def _settle_row(self, row: VideoSegmentRow) -> bool:
-        decided = decide(self.workspace().project, row)
+        decided = may_land(self.workspace().project, row)
         if decided.kind is VerdictKind.WAIT:
             return self._settle_unknown(row)
         verdict = self.apply_verdict(row, decided)
