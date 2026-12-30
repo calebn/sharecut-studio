@@ -690,6 +690,17 @@ class GuestDeliverStatusResponse(BaseModel):
     next: str | None = None
 
 
+class McpEndpointDiscoveryResponse(BaseModel):
+    """Wire payload for ``GET /mcp/{token}``."""
+
+    ok: Literal[True]
+    token: str
+    mcp_path: str
+    mcp_alias_path: str
+    transport: Literal["streamable-http-json"]
+    note: str
+
+
 __all__ = [
     "ApprovalStatus",
     "BoundaryContext",
@@ -750,6 +761,7 @@ __all__ = [
     "GuestTranscriptVocabularyResponse",
     "HostProxyManifestResponse",
     "LiveApprovalChangedBand",
+    "McpEndpointDiscoveryResponse",
     "MediaUploadCancelResponse",
     "MediaUploadResponse",
     "ProjectProjectionPatchResponse",

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 from actors import HOST_AGENT, HOST_PERSON, guest_actor
 from fixtures.command_samples import build_fixture_project
@@ -18,6 +19,7 @@ from hold_support import (
     open_cell,
 )
 from pending_baseline import pending_baseline
+from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
@@ -84,6 +86,27 @@ def test_an_agent_submit_holds_with_no_test_helper(svc: DocumentSyncService) -> 
     svc.submit(agent_command(svc, "SetEnvelope"), actor=HOST_AGENT)
     assert len(held_items(svc)) == 1
     assert [p.id for p in envelope_points(svc)] == ["p1"]
+
+
+def test_a_held_http_reply_and_its_retry_name_the_proposal(svc: DocumentSyncService) -> None:
+    command = agent_command(svc, "SetEnvelope", HELD_ID)
+    body = {
+        "type": command.type,
+        "payload": command.payload,
+        "client_id": command.client_id,
+        "role": "agent",
+        "command_id": HELD_ID,
+    }
+    client = TestClient(create_app())
+    url = "/api/document/command"
+    first = client.post(url, params={"path": str(svc.ws.path)}, json=body)
+    retry = client.post(url, params={"path": str(svc.ws.path)}, json=body)
+    assert first.status_code == 200, first.text
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["idempotent"] is True
+    (item,) = held_items(DocumentSyncService.open(Path(svc.ws.path)))
+    for reply in (first.json(), retry.json()):
+        assert (reply.get("outcome"), reply.get("proposal_ids")) == ("held", [item.id])
 
 
 def _propose(svc: DocumentSyncService, **payload: Any) -> DocumentCommand:

@@ -211,6 +211,8 @@ class DocumentRetryReply(TypedDict):
     needs_confirmation: NotRequired[Any]
     review_result: NotRequired[DocumentReviewResult]
     split_outcome: NotRequired[DocumentSplitOutcome]
+    outcome: NotRequired[Literal["held"]]
+    proposal_ids: NotRequired[list[str]]
 
 
 class DocumentSubmitAppliedReply(DocumentAppliedEvent):

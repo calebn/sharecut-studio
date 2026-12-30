@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from podcast_mcp.gui.response_schemas_record import McpEndpointDiscoveryResponse
+from podcast_mcp.gui.response_schemas_review import McpEndpointDiscoveryResponse
 from podcast_mcp.gui.routes.deps import coded_http_error
 from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_http_error
 from podcast_mcp.gui.routes.share_common import rate_limit_share
