@@ -146,7 +146,7 @@ export async function createOpfsSink(
     }
   };
   // Readers never write. The target is torn only while a whole journal exists, so take the
-  // journal's payload then, and read again when a write crossed the read.
+  // journal's payload then, and read again when a write overlapped the read.
   const resolveKeeper = async (
     path: string,
     lazy: boolean,

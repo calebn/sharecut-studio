@@ -301,7 +301,7 @@ function createFileOpsHandler(
 
   const writeFile = async (path: string, bytes: Uint8Array): Promise<void> => {
     const journal = journalPath(path);
-    // An abandoned write may have left the target torn: finish it before the journal is replaced.
+    // An abandoned write may have left the target torn, so finish it before replacing the journal.
     await rollForward(path, journal);
     const record = await encodeJournal(bytes, engine.digest);
     const handle = await open(journal, true);

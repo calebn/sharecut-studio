@@ -427,8 +427,8 @@ export class RecordMesh {
     watchIceTransports(slot.pc, slot.iceTransports, slot.onPairChange);
   }
 
-  // Only the impolite side makes a pair's first offer, so neither side rolls one back:
-  // in Chromium that left pairs that never connected.
+  // Only the impolite side makes a pair's first offer, so neither side rolls one back.
+  // In Chromium, rolling one back left pairs that never connected.
   private mayOffer(slot: PeerSlot): boolean {
     return !slot.polite || Boolean(slot.pc.remoteDescription);
   }
