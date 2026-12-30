@@ -275,7 +275,7 @@ The gate measures splice texture, not content: a cut that starts inside a word a
 continuous (audra 1485.417 s on the aligned lab run scores 0.28 `review`), while
 the same cut started in the gap reads as a level and spectral jump (0.61 `fail`),
 although the second is the shape of every natural word onset. Tighten proposals
-therefore settle their edges before the gate sees them (`fillers._check_voiced_speech`
+therefore settle their edges before the gate sees them (`cut_safety.assess_voiced_edges`
 over `edits/voiced_runs.py`, [filler-cut-quality.md § Policy](filler-cut-quality.md#policy)):
 an edge inside a kept word's voice is moved out of it or the cut is reviewed, so the
 gate never gets to bless an in-speech edge for texture. The gate's verdict still
