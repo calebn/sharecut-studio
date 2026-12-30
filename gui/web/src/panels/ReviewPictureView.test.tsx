@@ -186,7 +186,12 @@ describe("ReviewPictureView", () => {
       />
     );
     const { container, unmount } = render(view());
-    await user.click(screen.getByRole("radio", { name: "Off" }));
+    // Passing over a choice loads or drops nothing; Enter picks it.
+    screen.getByRole("radio", { name: "Auto" }).focus();
+    await user.keyboard("{End}");
+    expect(screen.getByRole("radio", { name: "Off" })).toHaveFocus();
+    expect(container.querySelector("video")).not.toBeNull();
+    await user.keyboard("{Enter}");
     expect(container.querySelector("video, img")).toBeNull();
     expect(
       screen.getByText("Picture is off. Audio plays as usual."),

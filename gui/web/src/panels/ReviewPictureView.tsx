@@ -234,7 +234,11 @@ export function ReviewPictureBody({
             </Pill>
           ) : null}
         </div>
-        <SegmentedControl label="Data saver mode" role="radiogroup">
+        <SegmentedControl
+          label="Data saver mode"
+          role="radiogroup"
+          arrows="focus"
+        >
           {SAVE_DATA_OPTIONS.map((option) => (
             <ToggleButton
               key={option.id}

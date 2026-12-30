@@ -92,6 +92,50 @@ describe("a guest's reply", () => {
     );
   });
 
+  it.each([
+    ["a guest's", key, undefined, "Reply posted"],
+    ["the host's", "/tmp/p.json", undefined, "Reply posted"],
+    [
+      "a kept",
+      key,
+      { kept: true, id: "k1" },
+      "Reply kept. It sends when you can reach the host.",
+    ],
+    ["a failed", key, new Error("No answer"), ""],
+  ])(
+    "tells a screen reader once about %s reply",
+    async (_who, path, answer, line) => {
+      addCommentReply.mockImplementation(async () => {
+        if (answer instanceof Error) throw answer;
+        return answer;
+      });
+      useDawStore.getState().hydrate(path, minimalProject());
+      useDawStore.setState({ statusAnnouncement: "", feedbackToast: null });
+      const { result } = renderHook(
+        () =>
+          useCommentActions({
+            role: path === key ? "guest" : "host",
+            author: "Ana",
+          }),
+        {
+          wrapper: ({ children }) => (
+            <DawProvider projectPath={path} initialProject={minimalProject()}>
+              {children}
+            </DawProvider>
+          ),
+        },
+      );
+      const before = useDawStore.getState().statusAnnouncementSeq;
+      await act(async () => {
+        await result.current.reply(sampleComment({ id: "c1" }), "Thanks");
+      });
+      const state = useDawStore.getState();
+      expect(state.statusAnnouncement).toBe(line);
+      expect(state.statusAnnouncementSeq - before).toBe(line ? 1 : 0);
+      if (line === "Reply posted") expect(state.feedbackToast).toBeNull();
+    },
+  );
+
   it("projects guest reply errors with guest-safe advice", async () => {
     addCommentReply.mockRejectedValueOnce(
       new Error("Reply failed: internal error"),

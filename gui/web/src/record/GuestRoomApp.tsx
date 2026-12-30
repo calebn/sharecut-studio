@@ -60,6 +60,7 @@ import {
 } from "./useRoomToneAnnouncement";
 import { useRoomToneRound } from "./useRoomToneRound";
 import { useRosterAnnouncer } from "./useRosterAnnouncer";
+import { useTakeAnnouncement } from "./useTakeAnnouncement";
 import { videoAllowsClose } from "./videoSendStatus";
 
 /**
@@ -244,6 +245,12 @@ function GuestRoomSession({
   const preRollAnnouncement = usePreRollAnnouncement(
     snapshot?.pre_roll?.round ?? null,
     snapshot !== null && snapshot !== undefined,
+  );
+  const takeAnnouncement = useTakeAnnouncement(
+    snapshot,
+    producer ? (me ? "producer" : null) : consented === true ? "guest" : null,
+    keeper.recordingLocally && !keeper.error && !keeper.noAudio,
+    !producer,
   );
   const saveLines = useMemo(
     () => ownSaveLines(upload.segments),
@@ -549,6 +556,7 @@ function GuestRoomSession({
         announcement={announcement}
         toneAnnouncement={toneAnnouncement}
         preRollAnnouncement={preRollAnnouncement}
+        takeAnnouncement={takeAnnouncement}
         leavePromptOpen={leavePromptOpen}
         leavePageOnly={video.asks && video.summary.pageOnly}
         onFinishSending={handleFinishSending}

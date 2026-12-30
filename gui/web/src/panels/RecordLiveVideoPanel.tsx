@@ -268,7 +268,11 @@ export function RecordLiveVideoBody({
             <Pill tone="neutral">{`${String(reservedKbps)} kbps audio reserved`}</Pill>
           ) : null}
         </div>
-        <SegmentedControl label="Room camera mode" role="radiogroup">
+        <SegmentedControl
+          label="Room camera mode"
+          role="radiogroup"
+          arrows="focus"
+        >
           {MODE_OPTIONS.map((option) => (
             <ToggleButton
               key={option.id}

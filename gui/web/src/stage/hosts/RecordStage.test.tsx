@@ -3060,6 +3060,29 @@ describe("Record stage capture and storage", () => {
     await expectNoA11yViolations(baseElement);
   });
 
+  it("tells a screen reader that the take paused, resumed and stopped, once each", () => {
+    const heard = () =>
+      screen.queryAllByText(/^Recording (started|paused|resumed|stopped)$/);
+    setRoom({ state: "recording", take_index: 0 });
+    mount();
+    expect(heard()).toEqual([]);
+    const spoken: Element[] = [];
+    for (const [state, text] of [
+      ["paused", "Recording paused"],
+      ["recording", "Recording resumed"],
+      ["paused", "Recording paused"],
+      ["stopped", "Recording stopped"],
+    ] as const) {
+      act(() => setRoom({ state, take_index: 0 }));
+      expect(heard().map((el) => el.textContent)).toEqual([text]);
+      const [line] = heard();
+      expect(line).toHaveClass("sr-only");
+      expect(line!.closest('[aria-live="polite"]')).not.toBeNull();
+      expect(spoken).not.toContain(line);
+      spoken.push(line!);
+    }
+  });
+
   it("does not claim local capture while a keeper failure is visible", async () => {
     setRoom({ state: "recording", take_index: 0 });
     const retry = vi.fn();

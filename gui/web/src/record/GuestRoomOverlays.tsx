@@ -13,6 +13,7 @@ import { HEARING_COPY, LOCAL_KEEPER_COPY } from "./types";
 import type { GuestRoom } from "./useGuestRoom";
 import { videoLeaveWords } from "./useGuestVideoSend";
 import { recordSyncErrorCopy } from "./useRecordSync";
+import type { useTakeAnnouncement } from "./useTakeAnnouncement";
 
 export type GuestRoomOverlaysProps = {
   room: GuestRoom;
@@ -44,6 +45,7 @@ export type GuestRoomOverlaysProps = {
   announcement: { text: string | null; seq: number };
   toneAnnouncement: { text: string; seq: number } | null;
   preRollAnnouncement: { text: string; seq: number } | null;
+  takeAnnouncement: ReturnType<typeof useTakeAnnouncement>;
   leavePromptOpen: boolean;
   leavePageOnly: boolean;
   onFinishSending: () => void;
@@ -74,6 +76,7 @@ export function GuestRoomOverlays({
   announcement,
   toneAnnouncement,
   preRollAnnouncement,
+  takeAnnouncement,
   leavePromptOpen,
   leavePageOnly,
   onFinishSending,
@@ -98,7 +101,6 @@ export function GuestRoomOverlays({
     output,
     roomTone,
     mic,
-    keeper,
     monitor,
     connected,
     keeperActions,
@@ -167,8 +169,11 @@ export function GuestRoomOverlays({
         />
       ) : null}
       <div aria-live="polite" className="sr-only">
-        {keeper.recordingLocally && !keeper.error && !keeper.noAudio ? (
-          <p>{LOCAL_KEEPER_COPY}</p>
+        {takeAnnouncement.deviceLine ? <p>{LOCAL_KEEPER_COPY}</p> : null}
+        {takeAnnouncement.line ? (
+          <p key={`take-${takeAnnouncement.line.seq}`}>
+            {takeAnnouncement.line.text}
+          </p>
         ) : null}
         {monitor.hearing && connected ? <p>{HEARING_COPY}</p> : null}
         {keeperActions.notice ? <p>{keeperActions.notice}</p> : null}

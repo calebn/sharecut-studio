@@ -221,7 +221,11 @@ function PhoneVideoControlsView({
         ) : null}
         <div className="phone-video-row">
           <PlayWithoutProgramRow />
-          <SegmentedControl label="Phone monitor size" role="radiogroup">
+          <SegmentedControl
+            label="Phone monitor size"
+            role="radiogroup"
+            arrows="focus"
+          >
             {MONITOR_SIZE_OPTIONS.map((option) => (
               <ToggleButton
                 key={option.id}

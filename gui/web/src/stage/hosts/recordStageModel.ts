@@ -15,6 +15,7 @@ import {
   type SessionTarget,
   type StartBlockerItem,
   type TakeInput as TrayInput,
+  type useTakeAnnouncement,
   type VideoArrival,
 } from "../../record";
 import { clockText } from "../../system/roomPhase";
@@ -229,9 +230,7 @@ export function moreSheetRoomToneReason(
 
 export type RecordStageNotesInput = {
   readonly snapshot: RecordSnapshot | null;
-  readonly recordingLocally: boolean;
-  readonly keeperError: string | null | undefined;
-  readonly noAudioNeedsAttention: boolean;
+  readonly takeAnnouncement: ReturnType<typeof useTakeAnnouncement>;
   readonly hearing: boolean;
   readonly lookingInAnnouncement: {
     readonly seq: number;
@@ -260,9 +259,7 @@ export type RecordStageNotesInput = {
 /** Derives visible inline notices and screen-reader-only status lines for RecordStage. */
 export function buildRecordStageNotes({
   snapshot,
-  recordingLocally,
-  keeperError,
-  noAudioNeedsAttention,
+  takeAnnouncement,
   hearing,
   lookingInAnnouncement,
   rosterAnnouncement,
@@ -284,8 +281,12 @@ export function buildRecordStageNotes({
   );
   // Failures live in the Alert slot (roomAlerts); the two always-on lines are for screen readers only, as on the guest page.
   const srNotes: SrNote[] = [];
-  if (recordingLocally && !keeperError && !noAudioNeedsAttention) {
+  const { line, deviceLine } = takeAnnouncement;
+  if (deviceLine) {
     srNotes.push({ key: LOCAL_KEEPER_COPY, text: LOCAL_KEEPER_COPY });
+  }
+  if (line) {
+    srNotes.push({ key: `take-${line.seq}`, text: line.text });
   }
   if (hearing) {
     srNotes.push({ key: HEARING_COPY, text: HEARING_COPY });

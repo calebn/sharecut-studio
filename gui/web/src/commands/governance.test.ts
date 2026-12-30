@@ -106,12 +106,13 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "stages/deliver/TunnelStatusLine.tsx",
   // The ARIA tablist pattern: arrows, Home and End move among the tabs.
   "ui/Tabs.tsx",
+  // The ARIA radiogroup pattern: arrows, Home and End move among the choices and pick, or only move with `arrows="focus"`.
+  "ui/SegmentedControl.tsx",
   "system/useToolbar.ts",
   // Arrows, Home and End move the one tab stop among the cards.
   "system/ProjectCard.tsx",
   // Enter and comma add a chip, and Backspace in an empty field removes the last term.
   "system/ChipInput.tsx",
-  "system/LoudnessControl.tsx", // radio group arrows
   "system/TimeGoTo.tsx",
   // Escape closes the Open other popover from its field and its buttons.
   "stages/home/OpenOther.tsx",
@@ -152,8 +153,6 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "system/ScrubInput.tsx",
   // The take switcher is a radiogroup-like control: Left, Right, Up and Down step the take and stop there.
   "system/TakeSwitcher.tsx",
-  // The Appearance radiogroup: the arrows pick the previous or next theme, wrapping at the ends.
-  "system/AppearanceControl.tsx",
   "system/StatusRow.tsx",
   "system/StatusList.tsx",
   "stages/deliver/DeliverWide.tsx",

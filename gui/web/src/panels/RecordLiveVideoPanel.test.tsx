@@ -267,7 +267,13 @@ describe("RecordLiveVideoPanel", () => {
     const audioOnlyRadio = screen.getByRole("radio", { name: "Audio only" });
     expect(audioOnlyRadio.getAttribute("aria-checked")).toBe("false");
 
-    await user.click(audioOnlyRadio);
+    // The room sees the camera go, so passing over the choice must not switch it.
+    screen.getByRole("radio", { name: "Camera on" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(audioOnlyRadio).toHaveFocus();
+    expect(audioOnlyRadio.getAttribute("aria-checked")).toBe("false");
+
+    await user.keyboard(" ");
 
     expect(audioOnlyRadio.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("Camera off")).toBeTruthy();
