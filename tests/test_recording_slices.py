@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import wave
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -13,6 +14,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import join_continuity as jc
 from podcast_mcp.edits import recording_slices as rs
 from podcast_mcp.edits.recording_slices import RecordingSlices, join_samples, once_per_recording
+from podcast_mcp.engines.windowed_rms import WindowedTrackRmsCache
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole, load_project
 from podcast_mcp.util.tracks import track_audio_path
 
@@ -183,3 +185,56 @@ def test_the_natural_baseline_is_kept_until_the_recording_changes(project: Episo
     assert len(runs) == 3
     once_per_recording(np.zeros(3), config, compute)
     assert len(runs) == 4
+
+
+def test_assess_existing_join_seeds_join_window_and_avoids_zero_read(
+    project: EpisodeProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[float, float]] = []
+    real_window = rs.windowed_recording_rms_cache
+
+    def spy_window(
+        path: Path, start_sec: float, end_sec: float, **kwargs: Any
+    ) -> WindowedTrackRmsCache | None:
+        calls.append((start_sec, end_sec))
+        return real_window(path, start_sec, end_sec, **kwargs)
+
+    monkeypatch.setattr(rs, "windowed_recording_rms_cache", spy_window)
+    cfg = jc.JoinContinuityConfig.from_defaults(load_defaults())
+    no_cal = jc.JoinContinuityConfig(**{**cfg.__dict__, "calibrate": False})
+
+    sliced = jc.assess_existing_join(project, "host", 20.0, config=no_cal, defaults=load_defaults())
+    assert len(calls) == 2
+    assert calls[0][0] > 19.0 and calls[0][1] > 21.0
+    assert (0.0, 0.0) not in calls
+    assert calls[1][0] > 60.0
+
+    monkeypatch.setattr(jc, "join_samples", lambda p, tid, sr, full: full(p, tid, sr))
+    whole = jc.assess_existing_join(project, "host", 20.0, config=no_cal, defaults=load_defaults())
+    assert sliced.to_dict() == whole.to_dict()
+
+
+def test_assess_existing_join_caps_seed_window_on_wide_gap(
+    project: EpisodeProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project.clips[1].source_start = 42.0
+    calls: list[tuple[float, float]] = []
+    real_window = rs.windowed_recording_rms_cache
+
+    def spy_window(
+        path: Path, start_sec: float, end_sec: float, **kwargs: Any
+    ) -> WindowedTrackRmsCache | None:
+        calls.append((start_sec, end_sec))
+        return real_window(path, start_sec, end_sec, **kwargs)
+
+    monkeypatch.setattr(rs, "windowed_recording_rms_cache", spy_window)
+    cfg = jc.JoinContinuityConfig.from_defaults(load_defaults())
+    no_cal = jc.JoinContinuityConfig(**{**cfg.__dict__, "calibrate": False})
+
+    sliced = jc.assess_existing_join(project, "host", 20.0, config=no_cal, defaults=load_defaults())
+    assert calls[0][1] - calls[0][0] < 2.0
+    assert calls[0][0] < 20.0 < calls[0][1]
+
+    monkeypatch.setattr(jc, "join_samples", lambda p, tid, sr, full: full(p, tid, sr))
+    whole = jc.assess_existing_join(project, "host", 20.0, config=no_cal, defaults=load_defaults())
+    assert sliced.to_dict() == whole.to_dict()

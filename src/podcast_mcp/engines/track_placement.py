@@ -23,7 +23,11 @@ from podcast_mcp.engines.audio import (
 )
 from podcast_mcp.engines.clip_sources import _cached_gate_fill, _placement_source_path
 from podcast_mcp.engines.clips_ops import JOIN_GAP_TOLERANCE_SEC, MuteIndex, crossfade_borrow_sec
-from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_spans_for_source_window
+from podcast_mcp.engines.mute_regions import (
+    IgnoredWordRegions,
+    ignored_word_regions,
+    mute_spans_for_source_window,
+)
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.room_tone_layout import _hole_room_tone, _room_tone_under_mutes
 from podcast_mcp.engines.session_timeline import clip_timeline_overlap_to_source
@@ -420,7 +424,11 @@ def _prepare_placed_clip(env: _PlacementEnv, index: int, clip: Clip) -> _Prepare
         fade_out_sec=fade_out_sec,
         fade_in_curve=clip.fade_in_curve if fade_in_sec > 0 else FadeCurve.LINEAR,
         fade_out_curve=clip.fade_out_curve if fade_out_sec > 0 else FadeCurve.LINEAR,
-        mute_spans=mute_spans_for_source_window(clip, source_start, source_end, extra=ignored),
+        mute_spans=(
+            mute_spans_for_source_window(clip, source_start, source_end, extra=ignored)
+            if clip.mute_regions or ignored
+            else ()
+        ),
         fill_path=fill,
         gain_db=clip.gain_db,
         clip_id=clip.id,
@@ -429,22 +437,25 @@ def _prepare_placed_clip(env: _PlacementEnv, index: int, clip: Clip) -> _Prepare
         reach_in=lead,
         reach_out=tail,
     )
-    stem_span = None
-    if env.window and any(region.fill is not None for region in clip.mute_regions):
-        if env.stem_borrow is None:
-            env.stem_borrow = _stem_borrows(env.project, env.sorted_clips, env.grid, env.mutes)
-        stem_span = _stem_leaf_bounds(clip, env.stem_borrow, index, env.grid, src)
-    tiles = _room_tone_under_mutes(
-        env.project,
-        env.track,
-        clip,
-        source_start,
-        source_end,
-        stem_span=stem_span,
-        grid=env.grid,
-        gain_db=clip.gain_db,
-        fill_paths=env.fill_paths,
-    )
+    if clip.mute_regions:
+        stem_span = None
+        if env.window and any(region.fill is not None for region in clip.mute_regions):
+            if env.stem_borrow is None:
+                env.stem_borrow = _stem_borrows(env.project, env.sorted_clips, env.grid, env.mutes)
+            stem_span = _stem_leaf_bounds(clip, env.stem_borrow, index, env.grid, src)
+        tiles = _room_tone_under_mutes(
+            env.project,
+            env.track,
+            clip,
+            source_start,
+            source_end,
+            stem_span=stem_span,
+            grid=env.grid,
+            gain_db=clip.gain_db,
+            fill_paths=env.fill_paths,
+        )
+    else:
+        tiles = []
     body: Audio = MixAudio(At(0.0, leaf), tuple(tiles)) if tiles else leaf
     if env.removed_regions and clip.id in env.removed_regions:
         windows = tuple(
@@ -486,7 +497,8 @@ def placed_track_audio(
     sorted_clips, holes, pieces = expand_timed_pieces(sorted_clips, micro_fade_ms=micro_fade_ms)
     clock_origin = window[0] if window else 0.0
     origin_frame = grid.frame(window[0]) if grid and window else 0
-    mutes = MuteIndex(project)
+    ignored_lookup = ignored_word_regions(project)
+    mutes = MuteIndex(project, ignored=ignored_lookup)
     source_paths: dict[Any, Any] = {}
     spans, cells, blends, borrow = _spans_and_borrow(
         project, track, sorted_clips, grid, window, origin_frame, mutes, source_paths
@@ -501,7 +513,7 @@ def placed_track_audio(
         clock_origin=clock_origin,
         origin_frame=origin_frame,
         mutes=mutes,
-        ignored_lookup=IgnoredWordRegions(project),
+        ignored_lookup=ignored_lookup,
         removed_regions=removed_regions,
         mask_clocks=mask_clocks,
         spans=spans,

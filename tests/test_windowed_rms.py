@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import shutil
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -28,7 +28,7 @@ from podcast_mcp.engines.audio import (
     SourceMuteEnvelope,
 )
 from podcast_mcp.engines.audio_audit import build_track_rms_caches
-from podcast_mcp.engines.audio_eval import ArrayReader, evaluate_resampled, plan_audio
+from podcast_mcp.engines.audio_eval import ArrayReader, Piece, evaluate_resampled, plan_audio
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.level_profile import LevelProfile, track_profile
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
@@ -1094,3 +1094,136 @@ def test_the_window_and_the_tail_are_converted_at_the_same_time(
     window, at, total = got
     assert total == whole.size
     assert _same(window, whole[at : min(last, total)])
+
+
+@pytest.mark.parametrize("extra", range(GRID))
+def test_resampled_window_cached_total_matches_uncached_and_skips_tail_spawn(
+    extra: int,
+) -> None:
+    _ffmpeg_or_skip()
+    samples = _noise(17 + extra, 9.0)[: 9 * SOURCE_RATE - 3 + extra]
+    whole = _whole(samples)
+    windowed_rms._RESAMPLED_TOTAL_CACHE.clear()
+
+    first_res = resampled_window(_Array(samples), SOURCE_RATE, RATE, 2_000, 4_000)
+    assert first_res is not None
+    assert first_res[2] == whole.size
+
+    # Second call on the same size/rates hits _RESAMPLED_TOTAL_CACHE (runs single conversion)
+    # and matches the uncached whole resample bit-for-bit.
+    second_res = resampled_window(_Array(samples), SOURCE_RATE, RATE, 10_000, 14_000)
+    assert second_res is not None
+    win, at, total = second_res
+    assert total == whole.size
+    assert _same(win, whole[at : min(14_000, total)])
+
+
+def test_resampled_window_mocked_resample_streams_bypasses_total_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _ffmpeg_or_skip()
+    samples = _noise(19, 9.0)
+    whole = _whole(samples)
+    windowed_rms._RESAMPLED_TOTAL_CACHE.clear()
+    # Populate the cache via the unpatched path first.
+    assert resampled_window(_Array(samples), SOURCE_RATE, RATE, 2_000, 4_000) is not None
+
+    calls: list[int] = []
+    real = FFmpegEngine.resample_streams
+
+    def spy(
+        chunks: Iterator[np.ndarray], from_rate: int, rates: Sequence[int]
+    ) -> dict[int, np.ndarray]:
+        chunk_list = list(chunks)
+        calls.append(sum(c.size for c in chunk_list))
+        return real(iter(chunk_list), from_rate, rates)
+
+    monkeypatch.setattr(FFmpegEngine, "resample_streams", staticmethod(spy))
+    got = resampled_window(_Array(samples), SOURCE_RATE, RATE, 10_000, 14_000)
+    assert got is not None
+    assert _same(got[0], whole[got[1] : min(14_000, whole.size)])
+    # Bypassed cache -> both the window and tail runs ran through the mocked function.
+    assert len(calls) == 2
+
+
+def test_batch_scoped_windowed_recording_rms_cache_reuses_covering_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import wave
+
+    _ffmpeg_or_skip()
+    wav_path = tmp_path / "long.wav"
+    samples = _noise(23, 6.0)
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2")
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SOURCE_RATE)
+        wf.writeframes(pcm.tobytes())
+
+    prof_a = LevelProfile(room_db=-60.0, speech_db=-20.0, loud_db=-12.0)
+    prof_b = LevelProfile(room_db=-55.0, speech_db=-18.0, loud_db=-10.0)
+    resamples = 0
+    real_resampled = windowed_rms.resampled_window
+
+    def spy_resampled(
+        piece: Piece, from_rate: int, rate: int, first: int, last: int
+    ) -> tuple[np.ndarray, int, int] | None:
+        nonlocal resamples
+        resamples += 1
+        return real_resampled(piece, from_rate, rate, first, last)
+
+    monkeypatch.setattr(windowed_rms, "resampled_window", spy_resampled)
+    with batch_scope():
+        wide = windowed_rms.windowed_recording_rms_cache(
+            wav_path, 1.0, 4.0, sample_rate=RATE, profile=lambda: prof_a
+        )
+        narrow = windowed_rms.windowed_recording_rms_cache(
+            wav_path, 2.0, 3.0, sample_rate=RATE, profile=lambda: prof_b
+        )
+        assert wide is not None and narrow is not None
+        assert resamples == 1
+        assert narrow.profile == prof_b
+        assert narrow.total_size == wide.total_size
+        assert _same(narrow.window(2.0, 3.0), wide.window(2.0, 3.0))
+
+    # Outside batch_scope, a new request is not served from the disposed batch store.
+    after = windowed_rms.windowed_recording_rms_cache(
+        wav_path, 2.0, 3.0, sample_rate=RATE, profile=lambda: prof_b
+    )
+    assert after is not None
+    assert resamples == 2
+
+
+def test_windowed_recording_rms_cache_rejects_truncated_wav_with_warm_total_cache(
+    tmp_path: Path,
+) -> None:
+    import wave
+
+    _ffmpeg_or_skip()
+    valid_path = tmp_path / "valid.wav"
+    samples = _noise(29, 3.0)
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2")
+    with wave.open(str(valid_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SOURCE_RATE)
+        wf.writeframes(pcm.tobytes())
+
+    windowed_rms._RESAMPLED_TOTAL_CACHE.clear()
+    warm = windowed_rms.windowed_recording_rms_cache(
+        valid_path, 0.2, 0.8, sample_rate=RATE, profile=lambda: BASE
+    )
+    assert warm is not None
+
+    truncated_path = tmp_path / "truncated.wav"
+    raw_bytes = valid_path.read_bytes()
+    # Keep header (claiming 3.0 s) intact while truncating the payload well before the end.
+    truncated_path.write_bytes(raw_bytes[: len(raw_bytes) // 2])
+
+    assert (
+        windowed_rms.windowed_recording_rms_cache(
+            truncated_path, 0.2, 0.8, sample_rate=RATE, profile=lambda: BASE
+        )
+        is None
+    )
