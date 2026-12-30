@@ -365,7 +365,11 @@ class TranscriptService(WorkspaceService):
         limits = limits or _configured_limits(defaults)
         result = self._export_result(p, with_text, limits)
         if result.turns == 0:
-            if not any(row.words for row in p.transcript_data.per_track):
+            has_per_track = any(row.words for row in p.transcript_data.per_track)
+            has_combined = bool(
+                p.transcript_data.combined and p.transcript_data.combined.utterances
+            )
+            if not (has_per_track or has_combined):
                 raise TranscriptMissingError(
                     "This episode has no transcript yet. Transcribe it, then export."
                 )

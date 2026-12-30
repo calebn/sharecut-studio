@@ -24,6 +24,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.guest_requests import GuestTranscriptExportRequest
 from podcast_mcp.services.document import TranscriptService
 from podcast_mcp.services.document.export_files import ExportFilesService
+from podcast_mcp.services.document.transcript import TranscriptEmptyError, TranscriptMissingError
 from podcast_mcp.util.coded_error import CodedFileNotFoundError
 
 
@@ -238,8 +239,15 @@ def test_combined_only_intact_and_fully_removed_utterances(minimal_project: Path
         Clip(id="outside", track_id="host", source_start=2, source_end=3, timeline_start=0)
     ]
     save_project(project, ws.path)
-    with pytest.raises(ValueError, match="Every word is cut"):
+    with pytest.raises(TranscriptEmptyError, match="Every word is cut") as empty_err:
         TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
+    assert empty_err.value.code == "transcript_empty"
+
+    project.combined_transcript = CombinedTranscript(utterances=[])
+    save_project(project, ws.path)
+    with pytest.raises(TranscriptMissingError, match="no transcript yet") as missing_err:
+        TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
+    assert missing_err.value.code == "transcript_missing"
 
 
 def test_blank_entries_do_not_choose_the_turn_header(minimal_project: Path) -> None:
