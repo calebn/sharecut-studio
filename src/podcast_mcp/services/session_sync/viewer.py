@@ -139,6 +139,8 @@ def _publish_viewer_durable_deltas(
     # Paused scrub only - never journal playhead while transport is rolling
     # (local or remote). PresenceHeartbeat above already carries live playhead.
     # An invalid playhead (negative, NaN, inf, bool) is skipped, not journaled.
+    # Compared with the snapshot read before this publish, so a seek an agent makes
+    # meanwhile is not mistaken for a local scrub.
     scrub_sec = normalize_presence_playhead(snapshot.get("playhead_sec"))
     if (
         scrub_sec is not None

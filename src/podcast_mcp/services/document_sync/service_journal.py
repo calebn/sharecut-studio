@@ -474,6 +474,8 @@ def publish_foreign_head(
     seq = _journal_server_seq(store)
     if not hub.unpublished_seqs(project_key, after, seq):
         return None
+    # Shell, whatever the rows' own projections: they collapse into one event, and a
+    # narrower view would drop another row's structural change.
     api_snap = snapshot_or_resync_fn("shell", seq)
     head = int(api_snap.get("server_seq") or seq)
     seqs = hub.unpublished_seqs(project_key, after, head)
