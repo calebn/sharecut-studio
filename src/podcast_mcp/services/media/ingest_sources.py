@@ -9,6 +9,7 @@ from pathlib import Path
 
 from podcast_mcp.edits.camera_places import follow_copy, followed_ids, forget_recordings
 from podcast_mcp.engines.camera_frame import camera_syncs
+from podcast_mcp.engines.track_media import holds_recorded_audio
 from podcast_mcp.ingest.consolidate import (
     ConsolidateResult,
     output_stem,
@@ -80,7 +81,7 @@ class CamerasBefore:
         A *trimmed* one begins at another second."""
         again: set[str] = set()
         for old, new, was, now in () if trimmed else self.extracted_again(project, project.sources):
-            later = known_distance(was, now)
+            later = known_distance(was, now) if holds_recorded_audio(project, was, [old]) else None
             if later is not None:
                 again.add(new.id)
                 follow_copy(project, {old.id}, new.id, later)

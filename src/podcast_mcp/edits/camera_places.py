@@ -10,6 +10,7 @@ from pathlib import Path
 from podcast_mcp.edits.program_direct import camera_media_spans, redirect_after_media, spans_by_file
 from podcast_mcp.engines.camera_frame import camera_syncs, on_other_lead
 from podcast_mcp.engines.off_record import RECORD_SOURCE_ID
+from podcast_mcp.engines.track_media import holds_recorded_audio
 from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_segment_leads import leave_places, move_rows, take_off_rows
 from podcast_mcp.models import (
@@ -37,6 +38,7 @@ class PlacesBefore:
     synced: frozenset[str] = frozenset()
     #: Where each of those showed, for the automatic cut.
     shown: Mapping[str, Sequence[tuple[float, float]]] = field(default_factory=dict)
+    changed: bool = False
 
 
 def _files(project: EpisodeProject) -> list[CameraMedia]:
@@ -62,6 +64,7 @@ def places_before(project: EpisodeProject, track_id: str) -> PlacesBefore:
     if not project.timeline.cameras:
         return PlacesBefore(track_id)
     synced = _in_sync(project, track_id)
+    heard = followed_file(project, track_id)
     auto = project.timeline.program.director.enabled
     return PlacesBefore(
         track_id,
@@ -69,6 +72,7 @@ def places_before(project: EpisodeProject, track_id: str) -> PlacesBefore:
         _played(project, track_id),
         synced,
         spans_by_file(project, set(synced)) if auto and synced else {},
+        heard is not None and not holds_recorded_audio(project, heard, project.sources),
     )
 
 
@@ -95,7 +99,7 @@ def carry_places(
     The copy has the same sound *later_sec* later. Without it nothing says where the cameras are.
     """
     new = next((source.id for source in project.sources if source.path == path), None)
-    if new is None or new in before.own or later_sec is None:
+    if new is None or new in before.own or later_sec is None or before.changed:
         return
     follow_copy(project, before.own, new, later_sec)
     if later_sec:
@@ -127,6 +131,8 @@ def set_aside_places(project: EpisodeProject, before: PlacesBefore) -> None:
     playing = {source_id for track in project.tracks for source_id in _played(project, track.id)}
     gone = before.played - playing
     for media in _files(project):
+        if before.changed:
+            take_off_rows(media, before.own & playing)
         if media.kind == "segment":
             leave_places(media, [row for row in media.sync if row.lead_source_id in gone])
             take_off_rows(media, gone)

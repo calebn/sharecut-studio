@@ -22,6 +22,7 @@ from podcast_mcp.engines.clips_ops import (
 from podcast_mcp.engines.split_lanes import leave_split
 from podcast_mcp.engines.track_media import (
     apply_full_span_media_asset,
+    record_audio,
     refresh_timeline_duration,
     register_media_sources,
 )
@@ -106,6 +107,7 @@ def replace_track_audio(
             ]
     refresh_timeline_duration(project)
     register_media_sources(project)
+    record_audio(project, media.path)
     if handed:
         own_words = {t.key for t in project.transcripts if t.track_id == track.id}
         archive_unplayed_words(project, handed | own_words)

@@ -412,7 +412,11 @@ class IngestService:
             warnings[:] = result.sound_notes
             from podcast_mcp.edits.ingest_placement import place_ingest_sources
             from podcast_mcp.engines.clips_ops import new_clip_id, set_track_clips
-            from podcast_mcp.engines.track_media import full_span_clip, refresh_timeline_duration
+            from podcast_mcp.engines.track_media import (
+                full_span_clip,
+                record_audio,
+                refresh_timeline_duration,
+            )
 
             ws_path = p.workspace_path().resolve()
             kept, cameras = kept_sources(p), CamerasBefore.of(p)
@@ -421,6 +425,8 @@ class IngestService:
             p.timeline.clips = []
             align_meta: dict[str, SpeakerIngestAlignment] = {}
             p.sources = consolidated_sources(result, ws_path, source_durations, kept)
+            for made in p.sources:
+                record_audio(p, made.path)
 
             for name, media in media_by_speaker.items():
                 tid = track_ids[name]

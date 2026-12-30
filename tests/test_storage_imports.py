@@ -17,6 +17,7 @@ from tests.test_storage_restore import KEY_ID, SECRET, MemStore
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.waveform_media import MediaKind, ensure_project_waveforms
 from podcast_mcp.ingest.consolidate import AlignmentResult, ConsolidateResult, SpeakerAlignment
 from podcast_mcp.ingest.manifest import IngestManifest, SpeakerGroup
@@ -183,7 +184,10 @@ def test_an_import_registers_one_source_and_leaves_clips_alone(
         rel = _batch(episode, audio, "host")
 
     [row] = _sources(episode)
-    assert (row.path, row.id.startswith("src_"), row.storage) == (rel, True, None)
+    assert (row.path, row.id.startswith("src_")) == (rel, True)
+    assert row.storage == MediaStorage(
+        mode="copy", quick_fp=compute_quick_fp(_file(episode, rel)).digest
+    )
     assert row.duration_sec and row.sample_rate and row.channels
     assert [clip.source_id for clip in load_project(episode).clips] == [None]
 

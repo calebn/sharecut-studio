@@ -29,6 +29,7 @@ from podcast_mcp.edits.camera_places import places_to_keep
 from podcast_mcp.engines.camera_frame import CameraFrame
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.track_media import record_audio
 from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_segment_leads import LeadFile, rows_beside
 from podcast_mcp.engines.video_sync import CameraSyncMeasurement, FloatArray
@@ -265,6 +266,7 @@ def test_a_copy_that_begins_elsewhere_keeps_the_picture_with_the_sound(
 
 def test_a_copy_by_an_encoder_is_heard_as_one(show: Path, tmp_path: Path) -> None:
     write_wav(show.parent / "raw" / "host.wav", 200 * room_sound(12.0, seed=1))
+    edit(show, lambda project: record_audio(project, "raw/host.wav"))
     put(show, "wide", "wide_file", "sound", -3.0)
     copy = tmp_path / "host.mp3"
     convert(show.parent / "raw" / "host.wav", copy)
@@ -339,7 +341,7 @@ def test_a_recording_with_nothing_recorded_of_it_is_not_taken_for_the_one_the_ca
     edit(show, lambda project: setattr(project.sources[0], "storage", None))
     own = show.parent / "raw" / "host.wav"
     assert swap(show, own, "tool") == ["wide"]
-    put(show, "wide", "wide_file", "sound", -3.0)
+    put(show, "wide", "wide_file", "hand", -3.0)
     assert swap(show, own, "tool") == []
 
 
@@ -1021,3 +1023,14 @@ def test_tracks_made_anew_leave_a_camera_with_the_recording_it_followed(show: Pa
     assert pictures(show) == before
     assert consolidate(show, "host_2.wav", trimmed=True) == told
     assert project_invariant_violations(ProjectWorkspace.open(show).project) == []
+
+
+def test_tracks_made_anew_over_an_overwritten_file_leave_the_camera_to_be_synced(
+    show: Path,
+) -> None:
+    assert consolidate(show, "host.wav") == []
+    put(show, "wide", "wide_file", "sound", -3.0)
+    write_wav(show.parent / "raw" / "host.wav", room_sound(12.0, seed=99))
+    told = ["wide is not in sync any more. Sync it in Video, Cameras."]
+    assert consolidate(show, "host.wav") == told
+    assert media_of(show, "wide").sync == []
