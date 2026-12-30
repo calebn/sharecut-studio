@@ -8,7 +8,7 @@ import type { TrackView } from "../../types/project";
 import { Button, Field, SegmentedControl, ToggleButton } from "../../ui";
 import { useDisabledReasonNote } from "../../ui/disabledReason";
 import type { SplitSpeakersPreviewResult } from "../../utils/speakerSplit";
-import { formatTimeShort } from "../../utils/time";
+import { formatTimeShort, parseTimecode } from "../../utils/time";
 import { trackLabel } from "./prepareSessions";
 import { startSoloSpanPreview, stopSoloSpanPreview } from "./soloSpanPreview";
 import {
@@ -17,7 +17,6 @@ import {
   MAX_SPLIT_SPEAKERS,
   MIN_SPLIT_SPEAKERS,
   mapSourceSpanToTimeline,
-  parseSampleTimeSec,
   parseSpeakerCountInput,
   resolveSplitDraft,
   type SpeakerDraftRow,
@@ -355,8 +354,8 @@ export function SplitSpeakersPanel({
           >
             {rows.map((row, index) => {
               const who = row.name.trim() || defaultSpeakerName(index);
-              const startSec = parseSampleTimeSec(row.sampleFrom);
-              const endSec = parseSampleTimeSec(row.sampleTo);
+              const startSec = parseTimecode(row.sampleFrom);
+              const endSec = parseTimecode(row.sampleTo);
               const mapped =
                 startSec !== null && endSec !== null && endSec > startSec
                   ? mapSourceSpanToTimeline(trackClips, startSec, endSec)

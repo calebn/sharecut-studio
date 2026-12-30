@@ -154,6 +154,8 @@ describe("FixTextField", () => {
   it("waits while an input method is composing", () => {
     const { field, onDone } = setup();
     fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(field, { key: "Escape", keyCode: 229 });
     expect(onDone).not.toHaveBeenCalled();
   });
 

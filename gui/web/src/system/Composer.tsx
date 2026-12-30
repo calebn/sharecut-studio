@@ -10,13 +10,13 @@ import {
 import { Button, Field } from "../ui";
 import { useDisabledReasonNote } from "../ui/disabledReason";
 import { tip } from "../ui/tip";
+import { isImeKey } from "../utils/imeKey";
 import {
   type AnchorIntent,
   type ComposerAnchor,
   formatAnchor,
 } from "./composerAnchor";
 import { composerBlock, WRITE_REASON } from "./composerBlock";
-import { isImeKey } from "./imeKey";
 import { StatusGlyph } from "./StatusGlyph";
 import { SystemIcon } from "./SystemIcon";
 import { verbOf } from "./verbDisplay";

@@ -95,6 +95,13 @@ const KEYDOWN_LISTENER_ALLOWLIST = new Set([
   "keymap/listener.test.tsx",
 ]);
 
+/** Files that read isComposing themselves: `isImeKey`, and two that read it from an input event, not a key. */
+const IME_READERS = new Set([
+  "utils/imeKey.ts",
+  "system/Composer.tsx",
+  "system/InspectorSheet.tsx",
+]);
+
 const ON_KEY_DOWN_ALLOWLIST = new Set([
   // Escape with focus inside the message card dismisses it.
   "ui/Toast.tsx",
@@ -756,6 +763,18 @@ describe("command governance", () => {
         offenders.push(rel);
       }
     }
+    expect(offenders).toEqual([]);
+  });
+
+  it("tells an input method's own key only through isImeKey", () => {
+    const offenders = [...sourceFiles()]
+      .filter(
+        ({ rel, text }) =>
+          !/\.(test|stories)\.tsx?$/.test(rel) &&
+          !IME_READERS.has(rel) &&
+          /\.(isComposing|keyCode)\b/.test(text),
+      )
+      .map(({ rel }) => rel);
     expect(offenders).toEqual([]);
   });
 

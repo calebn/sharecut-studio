@@ -132,6 +132,7 @@ export const VIEW_KEY_BINDINGS: readonly KeyBinding[] = [
     bareKey: false,
     requireMod: true,
     requireShift: false,
+    noRepeat: true,
     notes: "Mod+I: Menu or drop on arrange",
   },
 ];

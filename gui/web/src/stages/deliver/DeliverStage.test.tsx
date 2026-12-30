@@ -4331,7 +4331,7 @@ describe("round eight of the audit", () => {
     ).toEqual(["a", "b", "c", "d"]);
   });
 
-  it.each(["1:23,4", "1;23", "1e3", "0x10", "Infinity", "NaN", "1:23:45"])(
+  it.each(["1:23.4,5", "1;23", "1e3", "0x10", "Infinity", "NaN", "1:23:45"])(
     "keeps the old chapter time when %j is committed",
     async (typed) => {
       const { all } = setup({ open: "chapters" });

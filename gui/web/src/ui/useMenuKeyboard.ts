@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useEffectEvent } from "react";
+import { isImeKey } from "../utils/imeKey";
 import { firstOn } from "./focusTarget";
 import { noteMenuOpen } from "./modalGate";
 import { openerControl } from "./pressedControl";
@@ -56,6 +57,7 @@ export function useMenuKeyboard({
       prevKey: string,
       nextKey: string,
     ) => {
+      if (isImeKey(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -211,6 +213,7 @@ export function usePopoverKeyboard({
 }): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       const panel = panelRef.current;
       const active = document.activeElement;
       if (!panel || !active || !panel.contains(active)) {

@@ -34,7 +34,32 @@ function eventKeyCandidates(
 export type MatchableKeyEvent = Pick<
   KeyboardEvent,
   "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
->;
+> &
+  Partial<Pick<KeyboardEvent, "getModifierState">>;
+
+const ASCII_SIGN = /^[!-/:-@[-`{-~]$/;
+
+/**
+ * The press as its bare sign, when the layout needs AltGr or Option to type it ("]" on German).
+ * Null for a chord: off Apple platforms only AltGraph types, and Alt or Ctrl+Alt does not.
+ */
+function signTypedWithAlt(
+  e: MatchableKeyEvent,
+  apple: boolean,
+): MatchableKeyEvent | null {
+  if (!e.altKey || e.metaKey || !ASCII_SIGN.test(e.key)) return null;
+  const typed = apple ? !e.ctrlKey : e.getModifierState?.("AltGraph") === true;
+  if (!typed) return null;
+  // Without the code, only the sign itself can match.
+  return {
+    key: e.key,
+    code: "",
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: e.shiftKey,
+  };
+}
 
 export function matchKeymapCommandsIn(
   commands: readonly KeymapCommand[],
@@ -91,9 +116,15 @@ export function matchKeymapCommandsIn(
     );
     if (matched) {
       out.push(cmd);
+    } else if (cmd.requireMod) {
+      physicalRows.push(cmd);
     }
   }
   const digit = physicalDigitFor(e, out.length > 0);
+  if (out.length === 0) {
+    const sign = signTypedWithAlt(e, apple);
+    if (sign) out.push(...matchKeymapCommandsIn(commands, sign, apple));
+  }
   if (digit) {
     out.push(
       ...physicalRows.filter((cmd) => effectiveKeys(cmd).includes(digit)),

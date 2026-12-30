@@ -3,7 +3,6 @@ import { sampleTrack } from "../../test/fixtures";
 import type { ClipRow } from "../../types/project";
 import {
   mapSourceSpanToTimeline,
-  parseSampleTimeSec,
   parseSpeakerCountInput,
   resolveSplitDraft,
   splittableTracksOf,
@@ -19,20 +18,6 @@ describe("parseSpeakerCountInput", () => {
     expect(parseSpeakerCountInput("two")).toBeNull();
     expect(parseSpeakerCountInput("2")).toBe(2);
     expect(parseSpeakerCountInput("8")).toBe(8);
-  });
-});
-
-describe("parseSampleTimeSec", () => {
-  it("parses seconds, mm:ss, and h:mm:ss and rejects malformed inputs", () => {
-    expect(parseSampleTimeSec("")).toBeNull();
-    expect(parseSampleTimeSec("12")).toBe(12);
-    expect(parseSampleTimeSec("12.5")).toBe(12.5);
-    expect(parseSampleTimeSec("0:05")).toBe(5);
-    expect(parseSampleTimeSec("1:02.5")).toBe(62.5);
-    expect(parseSampleTimeSec("1:02:03")).toBe(3723);
-    expect(parseSampleTimeSec("-1")).toBeNull();
-    expect(parseSampleTimeSec("1:75")).toBeNull();
-    expect(parseSampleTimeSec("abc")).toBeNull();
   });
 });
 

@@ -6,8 +6,8 @@ import {
   useState,
 } from "react";
 import { Button, Field, StatusLiveRegion } from "../ui";
+import { isImeKey } from "../utils/imeKey";
 import { CHIP_INPUT_CHARS } from "./chipInputBudget";
-import { isImeKey } from "./imeKey";
 import { SystemIcon } from "./SystemIcon";
 
 /** At most 100 entries of at most 100 characters, as in transcript_context.py. */

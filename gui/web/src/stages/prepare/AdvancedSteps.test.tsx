@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -413,6 +413,18 @@ describe("AdvancedSteps", () => {
       screen.getByRole("button", { name: "Reset to default: Language" }),
     ).toBeInTheDocument();
     expect(language).toHaveValue("Ukrainian");
+  });
+
+  it("leaves an input method's own Enter and Escape to it", async () => {
+    const user = userEvent.setup();
+    const onParam = vi.fn();
+    render(<Host selected="transcribe" spy={{ onParam }} />);
+    const language = screen.getByRole("combobox", { name: "Language" });
+    await user.click(language);
+    fireEvent.keyDown(language, { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(language, { key: "Escape", isComposing: true });
+    expect(onParam).not.toHaveBeenCalled();
+    expect(screen.getByRole("listbox")).toBeVisible();
   });
 
   it("picks Detect automatically explicitly", async () => {

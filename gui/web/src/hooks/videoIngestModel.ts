@@ -5,6 +5,7 @@ import type {
   VideoFolderDiscoveryResponse,
   VideoStorageMode,
 } from "../api";
+import { plainNumberText } from "../utils/typedNumber";
 
 export type DiscoveredCameraCandidate = {
   readonly sourcePaths: readonly string[];
@@ -132,8 +133,8 @@ export function splitLines(text: string): string[] {
     .filter((entry) => entry.length > 0);
 }
 
-function parseFinite(text: string, ask: string): number {
-  const num = Number(text);
+function parseFinite(text: string, unit: string, ask: string): number {
+  const num = Number(plainNumberText(text, unit));
   if (!Number.isFinite(num)) throw new Error(ask);
   return num;
 }
@@ -141,6 +142,7 @@ function parseFinite(text: string, ask: string): number {
 export function parseManualOffset(text: string): number {
   return parseFinite(
     text,
+    "s",
     "Type the manual offset as a number of seconds, like 1.5.",
   );
 }
@@ -148,6 +150,7 @@ export function parseManualOffset(text: string): number {
 export function parseLipOffset(text: string): number {
   return parseFinite(
     text,
+    "ms",
     "Type the lip-sync offset as a number of milliseconds, like 40.",
   );
 }

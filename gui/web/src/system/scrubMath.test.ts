@@ -78,6 +78,20 @@ describe("scrubMath", () => {
     expect(parseScrub("1,5.2")).toBeNull();
   });
 
+  it("reads a lone comma in seconds as the decimal point", () => {
+    expect(parseScrub("12,345", "s")).toBe(12.345);
+    expect(parseScrub("0,125 s", "s")).toBe(0.125);
+    expect(parseScrub("1:02,5", "s")).toBe(62.5);
+    expect(parseScrub("1,234.5", "s")).toBeNull();
+  });
+
+  it("reads a unit in any case and full-width digits", () => {
+    expect(parseScrub("-3db", "dB")).toBe(-3);
+    expect(parseScrub("120 MS", "ms")).toBe(120);
+    expect(parseScrub("\uff0d\uff13", "dB")).toBe(-3);
+    expect(parseScrub("5 ms", "s")).toBeNull();
+  });
+
   it("rejects a number too large to hold", () => {
     expect(parseScrub("1".repeat(400))).toBeNull();
     expect(roundTo(1e308, 1)).toBe(1e308);

@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "../ui/Button";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { isImeKey } from "../utils/imeKey";
 
 export type InlineEditEnd = "enter" | "escape" | "blur";
 
@@ -161,15 +162,11 @@ export function InlineEdit({
     onEnd?.(how);
   };
   const keys = (event: React.KeyboardEvent) => {
-    if (readOnly) return;
+    if (readOnly || isImeKey(event)) return;
     if (event.key === "Escape") {
       if (text !== value) event.preventDefault();
       finish("escape");
-    } else if (
-      event.key === "Enter" &&
-      !(multiline && event.shiftKey) &&
-      !event.nativeEvent.isComposing
-    ) {
+    } else if (event.key === "Enter" && !(multiline && event.shiftKey)) {
       event.preventDefault();
       finish("enter");
     }

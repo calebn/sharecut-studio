@@ -12,6 +12,7 @@ import { SystemIcon } from "../../system/SystemIcon";
 import { Button, Dialog } from "../../ui";
 import { isUnavailable, unavailableReason } from "../../ui/disabledReason";
 import { claimEscape } from "../../ui/modalGate";
+import { isImeKey } from "../../utils/imeKey";
 import {
   groupPaletteCommands,
   groupPaletteEntries,
@@ -247,7 +248,7 @@ export function CommandPaletteView({
   }
 
   function onSearchKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (!listed) {
+    if (!listed || isImeKey(e)) {
       return;
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -621,6 +622,7 @@ function RemapField({
           dirty.current = true;
         }}
         onKeyDown={(e) => {
+          if (isImeKey(e)) return;
           if (e.key === "Enter") {
             e.preventDefault();
             finish(typed(e.currentTarget));

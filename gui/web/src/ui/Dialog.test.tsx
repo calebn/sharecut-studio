@@ -44,6 +44,20 @@ it("keeps a dialog usable outside inert application chrome", async () => {
   expect(trigger).toHaveFocus();
 });
 
+it("stays open for the Escape that drops an input method's candidate", () => {
+  const onClose = vi.fn();
+  render(
+    <Dialog open onClose={onClose} title="Rename">
+      <input aria-label="Name" />
+    </Dialog>,
+  );
+  const field = screen.getByLabelText("Name");
+  fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
 it("pins a footer below the scrolling body", async () => {
   const { baseElement } = render(
     <Dialog

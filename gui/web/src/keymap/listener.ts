@@ -13,6 +13,7 @@ import {
   overlayOpen,
   subscribeModalOpen,
 } from "../ui/modalGate";
+import { isImeKey } from "../utils/imeKey";
 import { hasInlineConfirm } from "../utils/inlineConfirmGate";
 import { latinKeyOf } from "./physicalKeys";
 import {
@@ -150,9 +151,7 @@ export function useDawKeymapListener(): void {
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === " " && !e.repeat) spaceTaken = false;
-      if (e.isComposing || e.keyCode === 229) {
-        return;
-      }
+      if (isImeKey(e)) return;
       if (e.key === "Escape" && overlayOpen()) {
         if (!handedOnEscape(e) || !claimEscape(e)) return;
       }
@@ -352,7 +351,7 @@ export function passKeysFrom(view: Window): () => void {
       window.focus();
       return;
     }
-    const { type, key, code, location, repeat, isComposing } = event;
+    const { type, key, code, location, repeat } = event;
     const { shiftKey, ctrlKey, altKey, metaKey } = event;
     const taken = !keyLanding().dispatchEvent(
       new KeyboardEvent(type, {
@@ -360,7 +359,7 @@ export function passKeysFrom(view: Window): () => void {
         code,
         location,
         repeat,
-        isComposing,
+        isComposing: isImeKey(event),
         shiftKey,
         ctrlKey,
         altKey,

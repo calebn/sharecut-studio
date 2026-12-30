@@ -14,6 +14,7 @@ import {
 import { HANDLE_DRAG_MIN_PX, TOUCH_SLOP_PX } from "../hooks/gestureConstants";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { chapterTitle } from "../utils/chapterTitle";
+import { isImeKey } from "../utils/imeKey";
 import { clamp } from "../utils/math";
 import { formatRulerTime, formatTime } from "../utils/time";
 import { useStableCallback } from "../utils/useStableCallback";
@@ -238,8 +239,8 @@ function AddField({
           setEmpty(false);
         }}
         onKeyDown={(event) => {
+          if (isImeKey(event)) return;
           if (event.key !== "Escape" && event.key !== "Enter") return;
-          if (event.key === "Enter" && event.nativeEvent.isComposing) return;
           event.preventDefault();
           event.stopPropagation();
           finish(event.key === "Enter");

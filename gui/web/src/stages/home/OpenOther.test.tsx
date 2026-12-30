@@ -1,5 +1,5 @@
 import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
-import { within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import preview from "../../../.storybook/preview";
@@ -25,4 +25,11 @@ describe("OpenOther picker", () => {
     await userEvent.click(canvas.getByRole("button", { name: "Open other…" }));
     expect(Picker.args.onChooseFolder).toHaveBeenCalledOnce();
   });
+});
+
+it("keeps the path form for the Escape that drops an input method's candidate", () => {
+  render(<composed.PathFallback />);
+  const field = screen.getByRole("textbox", { name: "Folder of the episode" });
+  fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+  expect(field).toBeVisible();
 });
