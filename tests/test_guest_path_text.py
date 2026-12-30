@@ -28,6 +28,7 @@ def test_guest_document_state_loads_with_path_led_text(
     with write_grant(WriteGrantKind.DISPATCHER):
         ws = seed_transcript_project(minimal_project, sample_wav, with_take=False)
         ws.project.tracks[0].label = PATH_TEXT
+        ws.project.tracks[0].speaker = PATH_TEXT
         ws.project.transcripts[0].words[0].text = PATH_TEXT
         ws.project.chapters = [ChapterMarker(time=0.0, title=PATH_TEXT)]
         ws.project.comments = [
@@ -51,9 +52,18 @@ def test_guest_document_state_loads_with_path_led_text(
         follow_latest=follow_latest,
     )["token"]
 
-    res = TestClient(create_app()).get(f"/api/review/{token}/daw/document/state?phase=full")
+    client = TestClient(create_app())
+    state = f"/api/review/{token}/daw/document/state"
+    res = client.get(f"{state}?phase=full")
+    shell = client.get(f"{state}?phase=shell")
 
     assert res.status_code == 200, res.text
+    assert shell.status_code == 200, shell.text
+    assert "/srv/x" not in shell.text
+    # A shell read sends no words, so the Script splits the row text and speaker name.
+    row = shell.json()["project"]["transcript"]["utterances"][0]
+    assert row["text"] == row["speaker"] == HIDDEN
+    assert not row.get("words")
     assert "/srv/x" not in res.text
     body = res.json()
     comment = body["comments"][0]
@@ -63,21 +73,32 @@ def test_guest_document_state_loads_with_path_led_text(
     assert comment["resolved_by"] is None
     assert body["project"]["tracks"][0]["label"] == HIDDEN
     assert body["project"]["chapters"][0]["title"] == HIDDEN
-    # A shell read sends no words, so the Script splits the row text.
-    assert body["project"]["transcript"]["utterances"][0]["text"] == HIDDEN
+    row = body["project"]["transcript"]["utterances"][0]
+    assert row["text"] == row["speaker"] == HIDDEN
 
 
 def test_path_guard_keeps_required_text_a_string_and_nulls_the_rest() -> None:
-    required = ("author", "body", "display_name", "label", "name", "participant_name", "title")
-    other = {"resolved_by": "/srv/x", "speaker": "C:\\take.wav", "media_path": "/srv/a.wav"}
+    required = (
+        "author",
+        "body",
+        "display_label",
+        "display_name",
+        "label",
+        "name",
+        "participant_name",
+        "speaker",
+        "title",
+    )
+    other = {"resolved_by": "/srv/x", "media_path": "C:\\take.wav"}
 
     action_item = {"text": PATH_TEXT, "done": False}
-    spoken = {"text": PATH_TEXT}
+    spoken = {"text": PATH_TEXT, "word_index": 0}
+    preview = {"text": PATH_TEXT, "word_index": 0, "source_id": None}
 
     row = {"text": PATH_TEXT, "speaker": "Ann"}
 
     once = drop_absolute_path_strings(
-        {"rows": [dict.fromkeys(required, PATH_TEXT) | other, action_item, row, spoken]}
+        {"rows": [dict.fromkeys(required, PATH_TEXT) | other, action_item, row, spoken, preview]}
     )
 
     assert once == {
@@ -85,7 +106,8 @@ def test_path_guard_keeps_required_text_a_string_and_nulls_the_rest() -> None:
             dict.fromkeys(required, HIDDEN) | dict.fromkeys(other),
             {"text": HIDDEN, "done": False},
             {"text": HIDDEN, "speaker": "Ann"},
-            {"text": None},
+            {"text": None, "word_index": 0},
+            {"text": HIDDEN, "word_index": 0, "source_id": None},
         ]
     }
     assert drop_absolute_path_strings(once) == once
