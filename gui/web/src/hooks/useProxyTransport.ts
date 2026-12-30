@@ -7,11 +7,11 @@ import {
   useState,
 } from "react";
 import {
+  hostAnswers,
   isFrozenReviewKey,
   loadProxyManifest,
   NETWORK_ERROR_CODE,
 } from "../api";
-import { hostAnswers } from "../api/http";
 import { cachedFetchArrayBuffer } from "../audio/chunkCache";
 import { ChunkHold, chunkWaitReason } from "../audio/chunkWait";
 import { installTransportE2eHook } from "../audio/e2eTransportHook";

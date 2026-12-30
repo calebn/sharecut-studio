@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { hostAnswers } from "../api/http";
+import { hostAnswers } from "../api";
 import { loadDocumentState, UnusableAnswerError } from "../api/project";
 import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import {
