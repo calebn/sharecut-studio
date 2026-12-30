@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.models.timeline import SourceRecording
+from podcast_mcp.models.video import MediaStorage
 
 
 def with_remote_copy(sources: Sequence[SourceRecording]) -> list[SourceRecording]:
@@ -80,6 +81,16 @@ def _in_the_old_place(live: dict[str, Any], saved: dict[str, Any] | None) -> dic
     return {**live, "path": saved["path"], "storage": saved["storage"]}
 
 
+def without_copy(storage: MediaStorage) -> MediaStorage | None:
+    """*storage* without its bucket copy, nor the sha256 and size that were recorded with it.
+
+    None where nothing else is left, which is what history has for such a source: a sync is no edit.
+    """
+    if storage.mode == "copy" and storage.quick_fp is None and storage.bookmark is None:
+        return None
+    return storage.model_copy(update={"remote": None, "sha256": None, "size_bytes": None})
+
+
 def _with_held_remote(source: SourceRecording, held: SourceRecording) -> SourceRecording:
     if _only_here_now(source, held):
         return source.model_copy(update={"path": held.path, "storage": held.storage})
@@ -91,7 +102,12 @@ def _with_held_remote(source: SourceRecording, held: SourceRecording) -> SourceR
     if storage.remote == remote:
         return source
     if now is None or remote is None:
-        return source.model_copy(update={"storage": storage.model_copy(update={"remote": None})})
+        kept = (
+            without_copy(storage)
+            if source.video is None
+            else storage.model_copy(update={"remote": None})
+        )
+        return source.model_copy(update={"storage": kept})
     try:
         merged = type(storage).model_validate(
             {**storage.model_dump(), "remote": remote.model_dump()}
