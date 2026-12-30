@@ -29,7 +29,6 @@ import shutil
 import struct
 import threading
 import time
-import wave
 from collections import OrderedDict
 from collections.abc import Callable, Generator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
@@ -39,7 +38,8 @@ from typing import IO, Any
 
 import numpy as np
 
-from podcast_mcp.engines.ffmpeg import PCM_STREAM_CHUNK_FRAMES, FFmpegEngine
+from podcast_mcp.engines import waveform_pcm as _waveform_pcm
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.track_ids import SAFE_TRACK_ID
 from podcast_mcp.engines.waveform_levels import (
     BIN_DTYPE,
@@ -49,9 +49,15 @@ from podcast_mcp.engines.waveform_levels import (
     bin_counts,
     ceil_div,
     knobs,
-    sanitize_pcm,
     spool_levels,
 )
+from podcast_mcp.engines.waveform_pcm import PCM_WINDOW_MAX_BLOCKS as PCM_WINDOW_MAX_BLOCKS
+from podcast_mcp.engines.waveform_pcm import PcmSource as PcmSource
+from podcast_mcp.engines.waveform_pcm import _iter_wav as _iter_wav
+from podcast_mcp.engines.waveform_pcm import _minmax_int16 as _minmax_int16
+from podcast_mcp.engines.waveform_pcm import _only_riff_chunks as _only_riff_chunks
+from podcast_mcp.engines.waveform_pcm import _wav_info as _wav_info
+from podcast_mcp.engines.waveform_pcm import _WavInfo as _WavInfo
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
@@ -60,12 +66,7 @@ from podcast_mcp.util.parallel import spare_core_workers
 from podcast_mcp.util.process import current_niceness, low_priority
 from podcast_mcp.util.progress import progress_task
 from podcast_mcp.util.project_state import waveform_lock_path
-from podcast_mcp.util.timeline_zoom import (
-    pcm_block_frames,
-    waveform_format_version,
-)
-from podcast_mcp.util.wav import open_wav
-from podcast_mcp.util.wav_pcm import decode_integer_pcm
+from podcast_mcp.util.timeline_zoom import waveform_format_version
 from podcast_mcp.util.workspace_admission import WorkspaceRef, reserve_worker
 from podcast_mcp.util.workspace_paths import resolve_within
 
@@ -78,8 +79,6 @@ BIN_BYTES = 6
 TMP_MAX_AGE_SEC = 86_400.0
 PYRAMID_LOCK_TIMEOUT_SEC = 30.0
 _BUILD_REVISION = 2
-# read_pcm_minmax windows are capped at this many contract PCM blocks.
-PCM_WINDOW_MAX_BLOCKS = 4
 
 # magic, version, header_bytes, sample_rate, channels, total_frames, base_spp,
 # level_factor, level_count, bins_per_tile, bin_bytes, flags, 24 reserved bytes.
@@ -278,100 +277,6 @@ def pyramid_peak(
 # --- Decode --------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class _WavInfo:
-    sample_rate: int
-    channels: int
-    width: int
-    frames: int
-
-
-_RIFF_METADATA_IDS = {
-    b"LIST",
-    b"id3 ",
-    b"ID3 ",
-    b"JUNK",
-    b"bext",
-    b"iXML",
-    b"cue ",
-    b"smpl",
-    b"PAD ",
-}
-_MAX_TRAILING_CHUNKS = 16
-
-
-def _only_riff_chunks(path: Path, offset: int, size: int) -> bool:
-    """True when bytes ``[offset, size)`` of *path* are whole RIFF chunks (e.g. ``LIST``).
-
-    Tells an empty ``data`` chunk followed by metadata apart from a 0-size
-    header in front of real samples. A missing final pad byte is tolerated.
-    """
-    pos = offset
-    with path.open("rb") as fh:
-        for _ in range(_MAX_TRAILING_CHUNKS):
-            if size - pos < 8:
-                break
-            fh.seek(pos)
-            head = fh.read(8)
-            if head[:4] not in _RIFF_METADATA_IDS:
-                return False
-            chunk_size = int.from_bytes(head[4:8], "little")
-            pos += 8 + chunk_size + (chunk_size & 1)
-    return pos in (size, size + 1)
-
-
-def _wav_info(path: Path) -> _WavInfo | None:
-    """Integer-PCM WAV params for the stdlib fast path, else ``None`` (use ffmpeg).
-
-    The header's ``data`` size must fit the file: a streamed or truncated WAV
-    that declares 0, ``0xFFFFFFFF`` or more bytes than it holds goes to ffmpeg,
-    which decodes what is actually there. An empty ``data`` chunk followed only by
-    whole RIFF chunks (``LIST``, ``id3 ``) stays on the fast path.
-    """
-    try:
-        with path.open("rb") as fh, open_wav(fh) as wf:
-            data_offset = fh.tell()  # ``wave`` stops right after the data chunk header
-            info = _WavInfo(
-                wf.getframerate(), wf.getnchannels(), wf.getsampwidth(), wf.getnframes()
-            )
-            comptype = wf.getcomptype()
-            size = os.fstat(fh.fileno()).st_size
-    except (wave.Error, EOFError):
-        return None
-    if comptype != "NONE" or info.width not in (1, 2, 3, 4) or info.sample_rate < 1:
-        return None
-    frame_bytes = info.width * info.channels
-    available = size - data_offset
-    if info.frames * frame_bytes > available:
-        return None  # overstated or 0xFFFFFFFF data size
-    if (
-        info.frames == 0
-        and available >= frame_bytes
-        and not _only_riff_chunks(path, data_offset, size)
-    ):
-        return None  # 0-size header in front of real samples
-    return info
-
-
-def _iter_wav(path: Path, info: _WavInfo, chunk_frames: int) -> Generator[np.ndarray, None, None]:
-    frame_bytes = info.width * info.channels
-    with open_wav(path) as wf:
-        while True:
-            want = chunk_frames * frame_bytes
-            buf = bytearray()
-            while len(buf) < want:
-                part = wf.readframes((want - len(buf)) // frame_bytes)
-                if not part:
-                    break
-                buf += part
-            if len(buf) >= frame_bytes:
-                yield decode_integer_pcm(
-                    buf, width=info.width, channels=info.channels, dtype="float32"
-                )
-            if len(buf) < want:
-                return
-
-
 def decode_media(
     path: Path, *, engine: FFmpegEngine | None = None, timeout_sec: float | None = None
 ) -> tuple[int, int, Generator[np.ndarray, None, None]]:
@@ -383,52 +288,14 @@ def decode_media(
     compressed media) streams through ``FFmpegEngine.stream_pcm_f32``, which alone honors
     ``timeout_sec``.
     """
-    info = _wav_info(path)
-    if info is not None:
-        return info.sample_rate, info.channels, _iter_wav(path, info, PCM_STREAM_CHUNK_FRAMES)
-    eng = engine or FFmpegEngine()
-    return eng.stream_pcm_f32(path, timeout_sec=timeout_sec)
-
-
-def _minmax_int16(data: np.ndarray) -> np.ndarray:
-    """Per-frame ``(min, max)`` across channels as int16, floored/ceiled outward.
-
-    NaN counts as 0 and ±inf as ±1 (``sanitize_pcm``, shared with ``spool_levels``).
-    """
-    full = float(INT16_FULL_SCALE)
-    out = np.empty((len(data), 2), dtype=np.int16)
-    if len(data):
-        # A NaN would win min/max and cast to an undefined int16, hiding the
-        # other channels' peaks.
-        data = sanitize_pcm(data)
-        # Reduce across channels in float32 (exact), then widen only (n,) arrays.
-        lo = data.min(axis=1).astype(np.float64)
-        hi = data.max(axis=1).astype(np.float64)
-        out[:, 0] = np.clip(np.floor(lo * full), -full, full)
-        out[:, 1] = np.clip(np.ceil(hi * full), -full, full)
-    return out
-
-
-@dataclass(frozen=True)
-class PcmSource:
-    """Which path ``read_pcm_minmax`` takes for *path*: the WAV fast path or ffmpeg.
-
-    Built by ``probe_pcm_source``; pass it back as ``read_pcm_minmax(..., source=)``
-    so the header is parsed once per request.
-    """
-
-    path: Path
-    wav: _WavInfo | None
-
-    @property
-    def needs_decode(self) -> bool:
-        """True when ``read_pcm_minmax`` decodes *path* through ffmpeg."""
-        return self.wav is None
+    return _waveform_pcm.decode_media(
+        path, engine=engine, timeout_sec=timeout_sec, wav_info_fn=_wav_info
+    )
 
 
 def probe_pcm_source(path: Path) -> PcmSource:
     """Probe *path* once for ``read_pcm_minmax``. ``OSError`` when it cannot be opened."""
-    return PcmSource(path, _wav_info(path))
+    return _waveform_pcm.probe_pcm_source(path, wav_info_fn=_wav_info)
 
 
 def read_pcm_minmax(
@@ -450,38 +317,16 @@ def read_pcm_minmax(
     windows raise ``ValueError``. *source* (from ``probe_pcm_source(path)``) skips
     parsing the WAV header again; it must be for *path* (``ValueError`` otherwise).
     """
-    if start_frame < 0 or frames < 0:
-        raise CodedValueError(
-            "start_frame and frames must be >= 0. Pass 0 or more.", code="invalid_waveform_request"
-        )
-    max_frames = PCM_WINDOW_MAX_BLOCKS * pcm_block_frames()
-    if frames > max_frames:
-        raise CodedValueError(
-            f"PCM window of {frames} frames exceeds {max_frames}. Ask for a smaller window.",
-            code="invalid_waveform_request",
-        )
-    if source is None:
-        source = probe_pcm_source(path)
-    elif source.path != path:
-        raise CodedValueError(
-            "source was probed for a different path. Probe the source again.",
-            code="invalid_waveform_request",
-        )
-    info = source.wav
-    if info is not None:
-        start = min(start_frame, info.frames)
-        count = min(frames, info.frames - start)
-        with open_wav(path) as wf:
-            wf.setpos(start)
-            raw = wf.readframes(count)
-        return _minmax_int16(
-            decode_integer_pcm(raw, width=info.width, channels=info.channels, dtype="float32")
-        )
-    eng = engine or FFmpegEngine()
-    if sample_rate is None or channels is None:
-        probe = eng.probe(path, untrusted=True)
-        sample_rate, channels = probe.sample_rate, max(1, probe.channels)
-    return _minmax_int16(eng.decode_window_f32(path, start_frame, frames, sample_rate, channels))
+    return _waveform_pcm.read_pcm_minmax(
+        path,
+        start_frame,
+        frames,
+        sample_rate=sample_rate,
+        channels=channels,
+        engine=engine,
+        source=source,
+        probe_fn=probe_pcm_source,
+    )
 
 
 # --- Keys and files -------------------------------------------------------------
