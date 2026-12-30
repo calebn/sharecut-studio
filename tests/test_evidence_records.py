@@ -700,7 +700,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # #7368: windowed_rms.py caches deterministic resampled_window total sample counts (keyed with
 # ffmpeg_build_id), reuses batch-scoped windowed_recording_rms_cache buffers, and checks the last
 # WAV frame before accepting a cached total; whole-track evidence samples/keys are bit-identical.
-EVIDENCE_CODE_PIN = "67da39cfbaabc84f"
+# #7445: ungated_audio.py persists calibrated resampler_locality widths by ffmpeg_build_id and
+# searches warm_up/guard in parallel on cold miss; evaluated samples/keys are bit-identical.
+EVIDENCE_CODE_PIN = "58a5fac5b2a39615"
 EVIDENCE_RECORD_REV_PIN = 5
 
 
