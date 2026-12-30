@@ -15,6 +15,7 @@ from hold_support import host
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
 from podcast_mcp.project.transcript_context import load_transcript_context
+from podcast_mcp.services.app.recent_projects import duplicate_project
 from podcast_mcp.services.document_sync import DocumentSyncService
 
 OLDER = Path(__file__).parent / "fixtures" / "context_2_41"
@@ -113,6 +114,17 @@ def test_an_older_episode_goes_back_to_its_files_values_one_change_at_a_time(
         assert _read(older) == expected
     assert _read(DocumentSyncService.open(older.ws.path)) == seen[-1]
     assert _yaml(older) == file_before
+
+
+def test_a_duplicate_keeps_the_settings_the_app_set(older: DocumentSyncService) -> None:
+    _vocabulary(older, ["Alpha", "Beta"], ["Nadia"])
+    host(older, "AddGlossaryEntry", heard="pie torch", corrected="PyTorch")
+    _remove(older, "wazoo")
+    host(older, "SetExpectedSpeakerCount", count=5)
+
+    copy_file, _name = duplicate_project(older.ws.path)
+
+    assert _read(DocumentSyncService.open(copy_file)) == _read(older)
 
 
 def test_a_hand_edit_between_writes_survives_undo_and_redo(older: DocumentSyncService) -> None:
