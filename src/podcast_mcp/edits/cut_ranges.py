@@ -5,7 +5,7 @@ from __future__ import annotations
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_effects, cut_safety
 from podcast_mcp.edits.audio_check_override import is_human_intent
-from podcast_mcp.edits.cut_holds import _completed_holds
+from podcast_mcp.edits.cut_holds import CompletedHoldContext, _completed_holds
 from podcast_mcp.edits.project_copy import adopt_cut_copy
 from podcast_mcp.edits.project_copy import cut_copy as _cut_copy
 from podcast_mcp.edits.range_punch import archive_range_edits, write_range_edits
@@ -72,14 +72,16 @@ def _ripple_ranges(
         candidate,
         frozenset(edit.id for edit in edits),
         defaults=defaults,
-        peers=cut_safety.PeerObservations(None, speech),
-        owned=True,
-        manual_ids=frozenset(
-            edit.id
-            for edit in edits
-            if is_human_intent(application_intent) or is_human_intent(edit.boundary_intent)
+        context=CompletedHoldContext(
+            peers=cut_safety.PeerObservations(None, speech),
+            owned=True,
+            manual_ids=frozenset(
+                edit.id
+                for edit in edits
+                if is_human_intent(application_intent) or is_human_intent(edit.boundary_intent)
+            ),
+            mode="ripple",
         ),
-        mode="ripple",
     )
     if held:
         raise ScopeChangedAtApproval.for_project(published, held, edits)
@@ -118,11 +120,13 @@ def _punch_range_candidate(
         project,
         ids,
         defaults=defaults,
-        exact_ranges={edit.id: target for edit, target in plans},
-        manual_ids=frozenset(
-            edit.id
-            for edit in edits
-            if is_human_intent(application_intent) or is_human_intent(edit.boundary_intent)
+        context=CompletedHoldContext(
+            exact_ranges={edit.id: target for edit, target in plans},
+            manual_ids=frozenset(
+                edit.id
+                for edit in edits
+                if is_human_intent(application_intent) or is_human_intent(edit.boundary_intent)
+            ),
         ),
     )
     if held:

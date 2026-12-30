@@ -148,19 +148,29 @@ def _run_is_voiced(samples: np.ndarray, sample_rate: int, i: int, j: int, hop: i
     return total_energy > 0.0 and voiced_energy * 2.0 >= total_energy
 
 
+@dataclass(frozen=True)
+class GapScanOptions:
+    """Bounds and VAD configuration for scanning one inter-word gap."""
+
+    min_gap_sec: float = MIN_GAP_SEC_FLOOR
+    min_run_sec: float = MIN_RUN_SEC_FLOOR
+    max_run_sec: float = MAX_RUN_SEC_CEIL
+    max_frames: int = MAX_FRAMES_CEIL
+    vad_backend: str = "heuristic"
+    speech_reference_rms: float | None = None
+    on_breath_rejected: Callable[[], None] | None = None
+
+
+_DEFAULT_GAP_SCAN_OPTIONS = GapScanOptions()
+
+
 def find_voiced_gap_runs(
     cache: TrackAudioCache,
     gap_start: float,
     gap_end: float,
     *,
-    min_gap_sec: float = MIN_GAP_SEC_FLOOR,
-    min_run_sec: float = MIN_RUN_SEC_FLOOR,
-    max_run_sec: float = MAX_RUN_SEC_CEIL,
-    max_frames: int = MAX_FRAMES_CEIL,
-    vad_backend: str = "heuristic",
     defaults: EffectiveConfig,
-    speech_reference_rms: float | None = None,
-    on_breath_rejected: Callable[[], None] | None = None,
+    options: GapScanOptions = _DEFAULT_GAP_SCAN_OPTIONS,
 ) -> list[AcousticGapRun]:
     """Find short voiced runs wholly inside one inter-word gap.
 
@@ -176,12 +186,12 @@ def find_voiced_gap_runs(
     (``edits/acoustic_laugh.py``). The scan never reads beyond the cache's decoded source span.
     """
     gap = gap_end - gap_start
-    if gap < min_gap_sec or gap <= 0:
+    if gap < options.min_gap_sec or gap <= 0:
         return []
     sr = int(cache.waveform.sample_rate)
     frame = max(1, round(sr * _FRAME_SEC))
     hop = max(1, round(sr * _HOP_SEC))
-    window_sec = (max_frames - 1) * hop / sr + frame / sr
+    window_sec = (options.max_frames - 1) * hop / sr + frame / sr
 
     def scan(start: float, end: float) -> list[AcousticGapRun]:
         return _scan_window(
@@ -190,18 +200,13 @@ def find_voiced_gap_runs(
             end,
             frame=frame,
             hop=hop,
-            max_frames=max_frames,
-            min_run_sec=min_run_sec,
-            max_run_sec=max_run_sec,
-            vad_backend=vad_backend,
             defaults=defaults,
-            speech_reference_rms=speech_reference_rms,
-            on_breath_rejected=on_breath_rejected,
+            options=options,
         )
 
     if gap <= window_sec:
         return scan(gap_start, gap_end)
-    stride = window_sec - (max_run_sec + 2 * _SEAM_SEC)
+    stride = window_sec - (options.max_run_sec + 2 * _SEAM_SEC)
     if stride <= 0:
         return []
     runs: list[AcousticGapRun] = []
@@ -229,13 +234,8 @@ def _scan_window(
     *,
     frame: int,
     hop: int,
-    max_frames: int,
-    min_run_sec: float,
-    max_run_sec: float,
-    vad_backend: str,
     defaults: EffectiveConfig,
-    speech_reference_rms: float | None,
-    on_breath_rejected: Callable[[], None] | None,
+    options: GapScanOptions,
 ) -> list[AcousticGapRun]:
     """The voiced runs inside one window of at most ``max_frames`` frames."""
     sr = int(cache.waveform.sample_rate)
@@ -245,7 +245,7 @@ def _scan_window(
         samples,
         frame,
         hop,
-        max_frames=max_frames,
+        max_frames=options.max_frames,
         floor_db=cache.profile.room_db,
     )
     if levels.size == 0:
@@ -263,7 +263,10 @@ def _scan_window(
         run_start = start + i * hop / sr
         run_end = min(end, start + ((j - 1) * hop + frame) / sr)
         dur = run_end - run_start
-        if not (min_run_sec <= dur <= max_run_sec) or dur > _MAX_GAP_COVERAGE * window:
+        if (
+            not (options.min_run_sec <= dur <= options.max_run_sec)
+            or dur > _MAX_GAP_COVERAGE * window
+        ):
             continue
         if not _run_is_voiced(samples, sr, i, j, hop):
             continue
@@ -275,15 +278,15 @@ def _scan_window(
                 run_samples,
                 run_start,
                 sample_rate=sr,
-                vad_backend=vad_backend,
+                vad_backend=options.vad_backend,
                 defaults=defaults,
                 candidate_run=True,
-                speech_reference_rms=speech_reference_rms,
+                speech_reference_rms=options.speech_reference_rms,
             )
             is not None
         ):
-            if on_breath_rejected is not None:
-                on_breath_rejected()
+            if options.on_breath_rejected is not None:
+                options.on_breath_rejected()
             continue
         confidence = (float(np.mean(levels[i:j])) - floor) / 24.0
         runs.append(

@@ -9,6 +9,7 @@ from podcast_mcp.edits.join_continuity import (
     JoinContinuityReport,
 )
 from podcast_mcp.edits.join_labels import (
+    JoinLabelMeta,
     export_training_table,
     load_labels,
     record_label,
@@ -28,15 +29,19 @@ def test_record_load_export_roundtrip(minimal_project: Path) -> None:
         track_id="host",
         join_sec=1.5,
         verdict="fail",
-        features={"risk": 0.7, "detectors": {"click": 0.9}},
-        note="unit",
+        meta=JoinLabelMeta(
+            features={"risk": 0.7, "detectors": {"click": 0.9}},
+            note="unit",
+        ),
     )
     record_label(
         project,
         track_id="host",
         join_sec=2.0,
         verdict="pass",
-        features={"risk": 0.1, "detectors": {"click": 0.05}},
+        meta=JoinLabelMeta(
+            features={"risk": 0.1, "detectors": {"click": 0.05}},
+        ),
     )
     labels = load_labels(project)
     assert len(labels) == 2
@@ -54,10 +59,12 @@ def test_train_ranker_fail_closed(minimal_project: Path, tmp_path: Path) -> None
             track_id="host",
             join_sec=float(i),
             verdict="fail" if i < 15 else "pass",
-            features={
-                "risk": 0.7 if i < 15 else 0.1,
-                "detectors": {"click": 0.8 if i < 15 else 0.05},
-            },
+            meta=JoinLabelMeta(
+                features={
+                    "risk": 0.7 if i < 15 else 0.1,
+                    "detectors": {"click": 0.8 if i < 15 else 0.05},
+                },
+            ),
         )
     labels = load_labels(project)
     model = train_join_ranker(labels)

@@ -151,20 +151,27 @@ def build_visual_events(
     return cap_visual_events(other + word_events)
 
 
+@dataclass(frozen=True)
+class _VisualEnrichContext:
+    """Timeline, word, and plot inputs shared across visual enrichment."""
+
+    project: EpisodeProject
+    timeline: SessionTimeline
+    timeline_start: float
+    timeline_end: float
+    words_timeline: dict[str, list[_VisualWord]]
+    rendered_words: Mapping[str, Sequence[_PlacedWord]]
+    comments: list[dict[str, Any]]
+    edits: dict[str, Any]
+    hypotheses: list[dict[str, Any]]
+    staged_plot_dirs: dict[Path, Path]
+    include_combined: bool
+
+
 def _enrich_visuals(
     visuals: list[dict[str, Any]],
     *,
-    project: EpisodeProject,
-    timeline: SessionTimeline,
-    timeline_start: float,
-    timeline_end: float,
-    words_timeline: dict[str, list[_VisualWord]],
-    rendered_words: Mapping[str, Sequence[_PlacedWord]],
-    comments: list[dict[str, Any]],
-    edits: dict[str, Any],
-    hypotheses: list[dict[str, Any]],
-    staged_plot_dirs: dict[Path, Path],
-    include_combined: bool,
+    context: _VisualEnrichContext,
 ) -> CombinedWaveform | None:
 
     plot = {
@@ -174,18 +181,23 @@ def _enrich_visuals(
         "freq": "log",
         "read_for": "degradation_not_asr",
     }
-    pending = edits.get("pending") or []
+    pending = context.edits.get("pending") or []
     for vis in visuals:
         if vis.get("dsp_unavailable") or vis.get("error"):
             continue
         tid = vis["track_id"]
-        start, end = timeline_start, timeline_end
+        start, end = context.timeline_start, context.timeline_end
         if "window_render" in vis:
             start, end = vis["window"]["start"], vis["window"]["end"]
-        words = words_timeline.get(tid) or []
+        words = context.words_timeline.get(tid) or []
         if vis.get("_window_clock_proven"):
             boundaries = _visual_word_boundaries(
-                project, timeline, tid, start, end, placed=rendered_words.get(tid)
+                context.project,
+                context.timeline,
+                tid,
+                start,
+                end,
+                placed=context.rendered_words.get(tid),
             )
             vis["word_boundaries"] = boundaries
             words = [
@@ -199,18 +211,26 @@ def _enrich_visuals(
             window_start=start,
             window_end=end,
             words=words,
-            comments=comments,
+            comments=context.comments,
             pending_edits=pending,
-            hypotheses=hypotheses,
+            hypotheses=context.hypotheses,
         )
     combined = (
         build_combined_waveform(
-            project, timeline, visuals, staged_plot_dirs, _burn_marks, timeline_start, timeline_end
+            context.project,
+            context.timeline,
+            visuals,
+            context.staged_plot_dirs,
+            _burn_marks,
+            context.timeline_start,
+            context.timeline_end,
         )
-        if include_combined
+        if context.include_combined
         else None
     )
-    _publish_visuals(visuals, timeline_start, timeline_end, staged_plot_dirs)
+    _publish_visuals(
+        visuals, context.timeline_start, context.timeline_end, context.staged_plot_dirs
+    )
     return combined
 
 

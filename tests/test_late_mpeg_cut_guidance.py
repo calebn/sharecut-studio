@@ -208,8 +208,10 @@ def test_unavailable_findings_respect_manual_and_rejected_pause_precedence(tmp_p
         project.model_copy(deep=True),
         frozenset({"manual", "pause", "cut"}),
         defaults={},
-        manual_ids=frozenset({"manual"}),
-        pauses={"pause": CutRejected("pause_support_unavailable")},
+        context=cut_holds.CompletedHoldContext(
+            manual_ids=frozenset({"manual"}),
+            pauses={"pause": CutRejected("pause_support_unavailable")},
+        ),
     )
     assert [(hold.edit_id, hold.reason, hold.detail) for hold in holds] == [
         ("pause", "pause_air", "pause_support_unavailable"),

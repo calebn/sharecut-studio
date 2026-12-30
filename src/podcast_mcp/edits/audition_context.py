@@ -53,7 +53,11 @@ from podcast_mcp.edits.audition_timeline import (
     once_each,
     placed_words_in_window,
 )
-from podcast_mcp.edits.audition_visuals import _enrich_visuals, _VisualWord
+from podcast_mcp.edits.audition_visuals import (
+    _enrich_visuals,
+    _VisualEnrichContext,
+    _VisualWord,
+)
 from podcast_mcp.edits.audition_window_rows import (
     _active_effects,
     _auxiliary_tracks,
@@ -362,17 +366,19 @@ def _run_dsp_and_visuals(
             visuals = dsp
             combined_waveform = _enrich_visuals(
                 visuals,
-                project=opts.project,
-                timeline=opts.st,
-                timeline_start=opts.timeline_start,
-                timeline_end=opts.timeline_end,
-                words_timeline=state.words_timeline,
-                rendered_words=state.rendered_words,
-                comments=comments,
-                edits=edits,
-                hypotheses=hypotheses,
-                staged_plot_dirs=staged_plot_dirs,
-                include_combined=opts.include_dsp and opts.pngs_requested,
+                context=_VisualEnrichContext(
+                    project=opts.project,
+                    timeline=opts.st,
+                    timeline_start=opts.timeline_start,
+                    timeline_end=opts.timeline_end,
+                    words_timeline=state.words_timeline,
+                    rendered_words=state.rendered_words,
+                    comments=comments,
+                    edits=edits,
+                    hypotheses=hypotheses,
+                    staged_plot_dirs=staged_plot_dirs,
+                    include_combined=opts.include_dsp and opts.pngs_requested,
+                ),
             )
     return dsp, visuals, combined_waveform, echo_skipped
 

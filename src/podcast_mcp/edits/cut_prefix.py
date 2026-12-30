@@ -7,7 +7,7 @@ from typing import Any
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_effects
 from podcast_mcp.edits.audio_check_override import is_human_intent
-from podcast_mcp.edits.cut_holds import _completed_holds
+from podcast_mcp.edits.cut_holds import CompletedHoldContext, _completed_holds
 from podcast_mcp.edits.cut_mutes import _apply_mute_edit
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.cut_proof import RebuiltTimelineRms
@@ -149,6 +149,41 @@ def _apply_auto_removes(
     return project, held
 
 
+def _apply_prefix_mutes(
+    project: EpisodeProject,
+    mutes: list[EditDecision],
+    *,
+    config_key: str,
+    defaults: EffectiveConfig,
+) -> tuple[EpisodeProject, set[str]]:
+    """Apply and archive prefix MUTE decisions in reverse source order."""
+    held_mutes: set[str] = set()
+    for edit in sorted(mutes, key=lambda e: e.start, reverse=True):
+        previous = project
+        muted = _apply_mute_edit(project, edit, defaults=defaults)
+        if isinstance(muted, CutScopeHold):
+            held_mutes.add(edit.id)
+            continue
+        project, mute_report = muted
+        tl_start, tl_end, track_ids, params, inverse = mute_report
+        if not track_ids:
+            continue
+        archive_decision(
+            project,
+            edit,
+            operation="apply_prefix_edits",
+            timeline_start=tl_start,
+            timeline_end=tl_end,
+            track_ids=track_ids,
+            params={**params, "config_key": config_key},
+            inverse=inverse,
+        )
+        if cut_effects.complete_effect_receipts(previous, project, [edit]):
+            held_mutes.add(edit.id)
+            project = previous
+    return project, held_mutes
+
+
 @batch_scope()
 def apply_prefix_edits(
     project: EpisodeProject,
@@ -190,31 +225,9 @@ def apply_prefix_edits(
 
     mutes = [e for e in applied_decisions if e.type == EditDecisionType.MUTE]
     removes = [e for e in applied_decisions if e.type == EditDecisionType.REMOVE]
-    held_mutes: set[str] = set()
-    for edit in sorted(mutes, key=lambda e: e.start, reverse=True):
-        previous = project
-        muted = _apply_mute_edit(project, edit, defaults=defaults)
-        if isinstance(muted, CutScopeHold):
-            held_mutes.add(edit.id)
-            continue
-        project, mute_report = muted
-        tl_start, tl_end, track_ids, params, inverse = mute_report
-        if not track_ids:
-            continue
-        params = {**params, "config_key": config_key}
-        archive_decision(
-            project,
-            edit,
-            operation="apply_prefix_edits",
-            timeline_start=tl_start,
-            timeline_end=tl_end,
-            track_ids=track_ids,
-            params=params,
-            inverse=inverse,
-        )
-        if cut_effects.complete_effect_receipts(previous, project, [edit]):
-            held_mutes.add(edit.id)
-            project = previous
+    project, held_mutes = _apply_prefix_mutes(
+        project, mutes, config_key=config_key, defaults=defaults
+    )
     remove_ids = {e.id for e in removes}
     held: set[str] = set()
     while True:
@@ -244,10 +257,12 @@ def apply_prefix_edits(
             working,
             frozenset(remove_ids - held),
             defaults=defaults,
-            manual_ids=frozenset(
-                e.id for e in applied_decisions if is_human_intent(e.boundary_intent)
+            context=CompletedHoldContext(
+                manual_ids=frozenset(
+                    e.id for e in applied_decisions if is_human_intent(e.boundary_intent)
+                ),
+                contributors_by_clip=fades["contributors"],
             ),
-            contributors_by_clip=fades["contributors"],
         )
         if effects_held:
             held.update(h.edit_id for h in effects_held)

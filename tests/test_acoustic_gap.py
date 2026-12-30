@@ -14,6 +14,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.acoustic_gap import (
     AcousticGapConfig,
     AcousticGapRun,
+    GapScanOptions,
     _voiced,
     find_voiced_gap_runs,
 )
@@ -234,7 +235,12 @@ def test_window_too_short_to_hold_a_run_whole_scans_no_longer_gap() -> None:
 
     assert find_voiced_gap_runs(cache, 0.4, 2.0, defaults=load_defaults())
     # 100 frames ~= 1.0 s of analysis, under the longest run plus its seam margins.
-    assert find_voiced_gap_runs(cache, 0.4, 2.0, max_frames=100, defaults=load_defaults()) == []
+    assert (
+        find_voiced_gap_runs(
+            cache, 0.4, 2.0, defaults=load_defaults(), options=GapScanOptions(max_frames=100)
+        )
+        == []
+    )
 
 
 def _bursts(total_sec: float, starts: list[float], length: float = 0.3) -> np.ndarray:
@@ -401,7 +407,9 @@ def test_acoustic_gap_silero_is_opt_in_and_receives_only_candidate_samples() -> 
     with patch(
         "podcast_mcp.edits.acoustic_gap.classify_breath_samples", return_value=None
     ) as classify:
-        assert find_voiced_gap_runs(cache, 0.2, 1.4, vad_backend="silero", defaults=load_defaults())
+        assert find_voiced_gap_runs(
+            cache, 0.2, 1.4, defaults=load_defaults(), options=GapScanOptions(vad_backend="silero")
+        )
 
     assert classify.call_count == 1
     assert classify.call_args.kwargs["vad_backend"] == "silero"
@@ -467,7 +475,7 @@ def test_configured_breath_backend_reaches_acoustic_detector() -> None:
         _add_acoustic_candidates([], _two_words(), defaults, audio_cache=_cache(np.zeros(RATE * 3)))
 
     detector.assert_called_once()
-    assert detector.call_args.kwargs["vad_backend"] == "silero"
+    assert detector.call_args.kwargs["options"].vad_backend == "silero"
 
 
 def test_missing_audio_is_counted_only_when_there_is_a_gap_to_scan() -> None:

@@ -14,6 +14,7 @@ import numpy as np
 from podcast_mcp.edits.acoustic_gap import (
     AcousticGapConfig,
     AcousticGapRun,
+    GapScanOptions,
     find_voiced_gap_runs,
 )
 from podcast_mcp.edits.acoustic_phrase import phrase_hit_indexes, word_silence_ceiling
@@ -231,13 +232,15 @@ def _collect_acoustic_candidates(
             audio_cache,
             gap_start,
             gap_end,
-            min_gap_sec=cfg.min_gap_sec,
-            max_run_sec=cfg.max_run_sec,
-            max_frames=cfg.max_frames,
-            vad_backend=cfg.vad_backend,
             defaults=defaults,
-            speech_reference_rms=reference,
-            on_breath_rejected=count_breath_rejection,
+            options=GapScanOptions(
+                min_gap_sec=cfg.min_gap_sec,
+                max_run_sec=cfg.max_run_sec,
+                max_frames=cfg.max_frames,
+                vad_backend=cfg.vad_backend,
+                speech_reference_rms=reference,
+                on_breath_rejected=count_breath_rejection,
+            ),
         )
         lo, hi = gap_start + _ACOUSTIC_EDGE_MARGIN_SEC, gap_end - _ACOUSTIC_EDGE_MARGIN_SEC
         own_runs: list[AcousticGapRun] = []
