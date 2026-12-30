@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from podcast_mcp.edits.comment_versions import comments_in_version
@@ -142,24 +142,25 @@ def posted_reply(
     return {**posted, "time_mentions": [mention.model_dump() for mention in mentions]}
 
 
-def unlink_hidden_edits_in_snapshot(snapshot: Mapping[str, Any], hidden: frozenset[str]) -> Any:
+def _rewrite_snapshot_comments(
+    snapshot: Mapping[str, Any], rewrite: Callable[[Any], Any]
+) -> dict[str, Any]:
     out = dict(snapshot)
     if "comments" in out:
-        out["comments"] = unlink_hidden_edits(out["comments"], hidden)
+        out["comments"] = rewrite(out["comments"])
     for key in ("project", "patch"):
         if isinstance(out.get(key), Mapping) and "comments" in out[key]:
-            out[key] = {**out[key], "comments": unlink_hidden_edits(out[key]["comments"], hidden)}
+            out[key] = {**out[key], "comments": rewrite(out[key]["comments"])}
     return out
 
 
+def unlink_hidden_edits_in_snapshot(snapshot: Mapping[str, Any], hidden: frozenset[str]) -> Any:
+    return _rewrite_snapshot_comments(snapshot, lambda rows: unlink_hidden_edits(rows, hidden))
+
+
 def unlink_edits(project: EpisodeProject, snapshot: Mapping[str, Any]) -> Any:
-    out = dict(snapshot)
-    if "comments" in out:
-        out["comments"] = without_host_only(project, out["comments"])
-    for key in ("project", "patch"):
-        if isinstance(out.get(key), Mapping) and "comments" in out[key]:
-            out[key] = {**out[key], "comments": without_host_only(project, out[key]["comments"])}
-    return unlink_hidden_edits_in_snapshot(out, hidden_edit_ids(project))
+    shown = _rewrite_snapshot_comments(snapshot, lambda rows: without_host_only(project, rows))
+    return unlink_hidden_edits_in_snapshot(shown, hidden_edit_ids(project))
 
 
 def guest_visible_project(project: EpisodeProject) -> EpisodeProject:
