@@ -4904,7 +4904,7 @@ def test_a_landing_that_crashed_before_the_ledger_is_recorded_then_discard_and_u
         start_session_sec=0.0,
         duration_sec=2.0,
         rung_id="720p",
-        recorded=None,
+        take_span=None,
     )
     for before, after in (
         (VideoSegmentState.OPEN, VideoSegmentState.COMPLETING),
@@ -4960,7 +4960,7 @@ def test_discard_before_landing_marks_rows_and_marking_failure_does_not_fail_it(
         start_session_sec=0.0,
         duration_sec=2.0,
         rung_id="720p",
-        recorded=None,
+        take_span=None,
     )
     RecordLandingService(ws).delete_take(1)
     row = store.get(key)
@@ -4975,7 +4975,7 @@ def test_discard_before_landing_marks_rows_and_marking_failure_does_not_fail_it(
         start_session_sec=0.0,
         duration_sec=2.0,
         rung_id="720p",
-        recorded=None,
+        take_span=None,
     )
 
     def boom(self, *_a, **_k):

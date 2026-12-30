@@ -72,7 +72,7 @@ _Answer = TypeVar("_Answer", bound=GuestVideoTarget | None)
 
 def _refusal_of(exc: Exception) -> VideoRefusal | None:
     if isinstance(exc, VideoQuotaExceededError) and exc.limit == "live_take":
-        return None  # The take's clock still grows, so the guest's page tries again.
+        return None  # The take is still getting longer, so the guest's page tries again.
     if isinstance(exc, VideoStoreUnavailableError) and exc.purge_owed:
         return None
     if isinstance(exc, CodedError) and exc.code == "record_consent_required":

@@ -159,7 +159,7 @@ def test_a_bucket_that_fails_after_the_row_is_reserved_stays_noted(
     assert noted(room) == [(0, 0, "store_unreachable")]
 
 
-def test_a_segment_past_what_the_take_recorded_is_noted(room: VideoRoom) -> None:
+def test_a_segment_past_what_the_take_lasted_is_noted(room: VideoRoom) -> None:
     assert room.presign(PAYLOAD, duration_sec=900.0).status_code == 200
     status, _body, cache, _retry, code = _answer(
         room.presign(PAYLOAD, segment_index=1, duration_sec=20.5)
@@ -177,8 +177,30 @@ def test_bytes_past_what_the_length_could_hold_are_noted_as_too_large(room: Vide
     assert noted(room) == [(0, 0, "too_large")]
 
 
+def test_a_page_that_recorded_through_a_pause_it_missed_can_send_all_of_it(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reset_host_limiters_for_tests()
+    with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
+        service = built.service()
+        service.submit(_cmd("Pause"), now_wall_ms=600_000)
+        service.submit(_cmd("Resume"), now_wall_ms=2_400_000)
+        service.submit(_cmd("Stop"), now_wall_ms=3_000_000)
+        answers = [
+            built.presign(
+                PAYLOAD, segment_index=n, start_session_sec=300.0 * n, duration_sec=300.0
+            ).status_code
+            for n in range(10)
+        ]
+        assert answers == [200] * 10
+        assert noted(built) == []
+
+
 @pytest.mark.parametrize("paused", [False, True])
-def test_a_running_take_takes_what_it_recorded_and_counts_no_pause(
+def test_a_running_take_takes_as_much_as_it_has_lasted(
     minimal_project: Path,
     sample_wav: Path,
     tmp_workspace: Path,
@@ -193,14 +215,12 @@ def test_a_running_take_takes_what_it_recorded_and_counts_no_pause(
         if paused:
             built.service().submit(_cmd("Pause"), now_wall_ms=started + 10_000)
         assert built.presign(PAYLOAD, duration_sec=900.0).status_code == 200
-        response = built.presign(PAYLOAD, segment_index=1, duration_sec=900.0)
-        assert noted(built) == []
-        if not paused:
-            assert response.status_code == 200
-            return
+        assert built.presign(PAYLOAD, segment_index=1, duration_sec=900.0).status_code == 200
+        response = built.presign(PAYLOAD, segment_index=2, duration_sec=200.0)
         assert response.status_code == 413
         assert response.headers["x-sharecut-error-code"] == "video_quota_exceeded"
-        assert built.row(segment=1) is None
+        assert noted(built) == []
+        assert built.row(segment=2) is None
 
 
 def test_a_row_cap_is_noted_as_a_session_limit(

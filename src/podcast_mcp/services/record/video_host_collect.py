@@ -80,7 +80,7 @@ def _collect(cycle: VideoLandingCycle, files: HostVideoFiles, found: HostVideoSe
         start_session_sec=segment.start_session_sec,
         duration_sec=length_sec(fragments),
         rung_id=segment.rung_id,
-        recorded=None,
+        take_span=None,
     )
     cycle.store().hold(key, digest)
     # In its place before the ledger says so: the staging that follows finds it there and copies

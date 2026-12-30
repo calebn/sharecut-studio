@@ -57,7 +57,7 @@ CREATE TABLE record_video_segments (
 
 
 #: A stopped take long enough that no test meets its limit by accident.
-_LONG_TAKE = caps.TakeClock(86_400.0, live=False)
+_LONG_TAKE = caps.TakeSpan(86_400.0, live=False)
 
 
 def _sha(seed: str) -> str:
@@ -81,7 +81,7 @@ def _reserve(
     rung: str = "1080p",
     now_ns: int | None = None,
     aborted: str | None = None,
-    recorded: caps.TakeClock | None = _LONG_TAKE,
+    take_span: caps.TakeSpan | None = _LONG_TAKE,
 ) -> object:
     sha = _sha(seed)
     return store.reserve(
@@ -96,7 +96,7 @@ def _reserve(
         rung_id=rung,
         now_ns=now_ns,
         aborted_upload_id=aborted,
-        recorded=recorded,
+        take_span=take_span,
     )
 
 
@@ -304,7 +304,7 @@ def test_a_key_that_does_not_match_the_slot_is_refused(store: VideoSegmentStore)
             start_session_sec=0.0,
             duration_sec=1.0,
             rung_id="1080p",
-            recorded=None,
+            take_span=None,
         )
     assert store.rows_for_participant(SESSION, PID) == []
 
@@ -806,8 +806,8 @@ def test_failed_and_expired_rows_wait_for_the_guest_and_are_not_worker_work(
     assert store.non_terminal_rows() == []
 
 
-def _clock(recorded_sec: float, *, live: bool = False) -> caps.TakeClock:
-    return caps.TakeClock(recorded_sec, live=live)
+def _clock(lasted_sec: float, *, live: bool = False) -> caps.TakeSpan:
+    return caps.TakeSpan(lasted_sec, live=live)
 
 
 @pytest.mark.parametrize("duration", [0.5, 2.0, 300.0])
@@ -838,44 +838,44 @@ def test_an_open_segment_cannot_be_shortened_under_its_bytes(store: VideoSegment
 
 
 @pytest.mark.parametrize(("live", "limit"), [(False, "session"), (True, "live_take")])
-def test_lengths_add_to_at_most_the_recording_clock_and_one_segment(
+def test_lengths_add_to_at_most_what_the_take_lasted_and_one_segment(
     store: VideoSegmentStore, live: bool, limit: str
 ) -> None:
     clock = _clock(600.0, live=live)
-    _reserve(store, _key(0), duration=900.0, recorded=clock)
-    _reserve(store, _key(1), duration=600.0, recorded=clock)
+    _reserve(store, _key(0), duration=900.0, take_span=clock)
+    _reserve(store, _key(1), duration=600.0, take_span=clock)
     with pytest.raises(caps.VideoQuotaExceededError) as caught:
-        _reserve(store, _key(2), duration=0.5, recorded=clock)
+        _reserve(store, _key(2), duration=0.5, take_span=clock)
     assert (caught.value.code, caught.value.limit) == ("video_quota_exceeded", limit)
     assert store.get(_key(2)) is None
 
 
-def test_a_segment_over_a_running_take_goes_in_once_more_was_recorded(
+def test_a_segment_over_a_running_take_goes_in_once_it_has_lasted_longer(
     store: VideoSegmentStore,
 ) -> None:
-    _reserve(store, _key(0), duration=900.0, recorded=_clock(0.0, live=True))
+    _reserve(store, _key(0), duration=900.0, take_span=_clock(0.0, live=True))
     with pytest.raises(caps.VideoQuotaExceededError):
-        _reserve(store, _key(1), duration=300.0, recorded=_clock(299.0, live=True))
-    again = _reserve(store, _key(1), duration=300.0, recorded=_clock(300.0, live=True))
+        _reserve(store, _key(1), duration=300.0, take_span=_clock(299.0, live=True))
+    again = _reserve(store, _key(1), duration=300.0, take_span=_clock(300.0, live=True))
     assert again.created is True
 
 
 def test_the_length_limit_is_per_person_and_per_take(store: VideoSegmentStore) -> None:
     clock = _clock(0.0)
-    _reserve(store, _key(0), duration=900.0, recorded=clock)
+    _reserve(store, _key(0), duration=900.0, take_span=clock)
     for other in (_key(0, take=1), _key(0, pid="p_guesttwo"), _key(0, session="rec_sess_other")):
-        assert _reserve(store, other, duration=900.0, recorded=clock).created is True
+        assert _reserve(store, other, duration=900.0, take_span=clock).created is True
 
 
 def test_an_open_segment_is_charged_only_its_own_length_again(store: VideoSegmentStore) -> None:
     clock = _clock(0.0)
-    _reserve(store, _key(0), duration=600.0, recorded=clock)
-    _reserve(store, _key(1), duration=300.0, recorded=clock)
-    assert _reserve(store, _key(1), duration=300.0, recorded=clock).created is False
-    assert _reserve(store, _key(1), duration=300.0, recorded=clock, seed="b").created is True
+    _reserve(store, _key(0), duration=600.0, take_span=clock)
+    _reserve(store, _key(1), duration=300.0, take_span=clock)
+    assert _reserve(store, _key(1), duration=300.0, take_span=clock).created is False
+    assert _reserve(store, _key(1), duration=300.0, take_span=clock, seed="b").created is True
     for seed in ("b", "c"):
         with pytest.raises(caps.VideoQuotaExceededError):
-            _reserve(store, _key(1), duration=301.0, recorded=clock, seed=seed)
+            _reserve(store, _key(1), duration=301.0, take_span=clock, seed=seed)
     held = store.get(_key(1))
     assert (held.sha256, held.duration_sec) == (_sha("b"), 300.0)
 
@@ -913,7 +913,7 @@ def test_video_held_or_on_its_way_counts_toward_the_length(
 ) -> None:
     _put_in(store, state)
     with pytest.raises(caps.VideoQuotaExceededError):
-        _reserve(store, _key(1), duration=1.0, recorded=_clock(0.0))
+        _reserve(store, _key(1), duration=1.0, take_span=_clock(0.0))
 
 
 @pytest.mark.parametrize("state", ["refused", "discarded", "failed", "expired", "deleted_by_host"])
@@ -921,7 +921,7 @@ def test_video_given_up_does_not_count_toward_the_length(
     store: VideoSegmentStore, state: str
 ) -> None:
     _put_in(store, state)
-    assert _reserve(store, _key(1), duration=900.0, recorded=_clock(0.0)).created is True
+    assert _reserve(store, _key(1), duration=900.0, take_span=_clock(0.0)).created is True
 
 
 def test_a_failed_landing_stays_work(store: VideoSegmentStore) -> None:
@@ -937,10 +937,10 @@ def test_no_byte_total_is_set_for_a_person_or_a_session(store: VideoSegmentStore
     assert len(store.rows_for_session(SESSION)) == 85
 
 
-def test_the_hosts_own_file_is_held_to_no_recorded_time(store: VideoSegmentStore) -> None:
+def test_the_hosts_own_file_is_held_to_no_take_length(store: VideoSegmentStore) -> None:
     for index in range(3):
         key = _key(index, pid="p_host")
-        made = _reserve(store, key, declared=4 * GIB, duration=1.0, recorded=None)
+        made = _reserve(store, key, declared=4 * GIB, duration=1.0, take_span=None)
         assert made.created is True
 
 
@@ -970,7 +970,7 @@ def _race(
         key, declared = jobs[slot]
         gate.wait()
         try:
-            _reserve(opened, key, declared=declared, duration=300.0, recorded=_clock(300.0))
+            _reserve(opened, key, declared=declared, duration=300.0, take_span=_clock(300.0))
             outcomes[slot] = True
         except CodedError as exc:
             assert exc.code == "video_quota_exceeded"
@@ -999,7 +999,7 @@ def _race_on_fresh_stores(tmp_path: Path, jobs: list[tuple[VideoSegmentKey, int]
     return outcomes
 
 
-def test_threads_racing_one_person_never_pass_the_recorded_time(tmp_path: Path) -> None:
+def test_threads_racing_one_person_never_pass_what_the_take_lasted(tmp_path: Path) -> None:
     outcomes = _race_on_fresh_stores(tmp_path, [(_key(index), 1024) for index in range(12)])
     assert outcomes.count(True) == 4
     check = VideoSegmentStore(tmp_path / "sync.db")
@@ -1189,7 +1189,7 @@ def test_a_missing_sha_or_rung_and_a_huge_start_are_refused_by_reserve(
         "start_session_sec": 0.0,
         "duration_sec": 1.0,
         "rung_id": "1080p",
-        "recorded": None,
+        "take_span": None,
     }
     for override in ({"sha256": None}, {"rung_id": None}, {"start_session_sec": 10**400}):
         arguments = {"sha256": sha, **good, **override}
@@ -1408,12 +1408,12 @@ def test_the_same_sha_with_a_new_size_is_a_replacement_charged_to_the_quota(
 def test_a_new_length_that_does_not_fit_leaves_the_row_alone(
     store: VideoSegmentStore,
 ) -> None:
-    _reserve(store, _key(1), duration=800.0, recorded=_clock(0.0))
-    _reserve(store, _key(), declared=1, recorded=_clock(0.0))
+    _reserve(store, _key(1), duration=800.0, take_span=_clock(0.0))
+    _reserve(store, _key(), declared=1, take_span=_clock(0.0))
     store.set_upload_id(_key(), _sha("a"), "upload-1")
     before = store.get(_key())
     with pytest.raises(CodedError) as caught:
-        _reserve(store, _key(), declared=GIB, duration=101.0, recorded=_clock(0.0))
+        _reserve(store, _key(), declared=GIB, duration=101.0, take_span=_clock(0.0))
     assert caught.value.code == "video_quota_exceeded"
     assert store.get(_key()) == before
 
@@ -1422,13 +1422,13 @@ def test_a_new_length_that_does_not_fit_leaves_the_row_alone(
 def test_reopening_a_closed_row_with_a_new_length_is_checked_again(
     store: VideoSegmentStore, closed: str
 ) -> None:
-    _reserve(store, _key(1), duration=800.0, recorded=_clock(0.0))
-    _reserve(store, _key(), declared=1, now_ns=1_000, recorded=_clock(0.0))
+    _reserve(store, _key(1), duration=800.0, take_span=_clock(0.0))
+    _reserve(store, _key(), declared=1, now_ns=1_000, take_span=_clock(0.0))
     with sqlite3.connect(store.db_path) as raw:
         raw.execute("UPDATE record_video_segments SET state = ? WHERE segment_index = 0", (closed,))
     before = store.get(_key())
     with pytest.raises(CodedError) as caught:
-        _reserve(store, _key(), declared=GIB, duration=101.0, recorded=_clock(0.0))
+        _reserve(store, _key(), declared=GIB, duration=101.0, take_span=_clock(0.0))
     assert caught.value.code == "video_quota_exceeded"
     assert store.get(_key()) == before
     reopened = _reserve(store, _key(), declared=1)

@@ -22,7 +22,6 @@ from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import (
     RecordSnapshot,
     find_participant,
-    recording_ms_at,
 )
 from podcast_mcp.services.record.upload import RecordUploadError
 from podcast_mcp.services.record.upload_direct import (
@@ -48,7 +47,7 @@ from podcast_mcp.services.record.video_segment_store import (
 from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_PART_BYTES,
     VIDEO_PRESIGN_TTL_S,
-    TakeClock,
+    TakeSpan,
     VideoObjectRejectedError,
     VideoPartsMissingError,
     VideoSegmentConflictError,
@@ -280,7 +279,7 @@ def _reserve(
     key: VideoSegmentKey,
     object_key: str,
     request: GuestVideoPresign,
-    recorded: TakeClock,
+    take_span: TakeSpan,
 ) -> VideoSegmentRow:
     aborted: str | None = None
     for _ in range(_ABORT_ROUNDS):
@@ -293,7 +292,7 @@ def _reserve(
                 start_session_sec=request.start_session_sec,
                 duration_sec=request.duration_sec,
                 rung_id=request.rung_id,
-                recorded=recorded,
+                take_span=take_span,
                 aborted_upload_id=aborted,
             )
         except VideoUploadNotAbortedError as exc:
@@ -479,14 +478,17 @@ def _kept_here(held: VideoSegmentRow, request: GuestVideoPresign) -> bool:
     )
 
 
-def _take_clock(ws: ProjectWorkspace, session_id: str, take_index: int) -> TakeClock:
+def _take_span(ws: ProjectWorkspace, session_id: str, take_index: int) -> TakeSpan:
     session = RecordSessionService(ws.project, session_id=session_id)
     takes = RecordSnapshot.model_validate(session.snapshot()).takes
     take = next((item for item in takes if item.take_index == take_index), None)
     if take is None:
         raise RecordUploadError("invalid take_index")
-    recorded_ms = recording_ms_at(take, wall_ms=time.time_ns() // 1_000_000)
-    return TakeClock(recorded_ms / 1000, live=take.stopped_wall_ms is None)
+    end_ms = take.stopped_wall_ms
+    live = end_ms is None
+    if end_ms is None:
+        end_ms = time.time_ns() // 1_000_000
+    return TakeSpan(max(0, end_ms - take.session_start_wall_ms) / 1000, live=live)
 
 
 def presign_guest_video(
@@ -518,8 +520,8 @@ def presign_guest_video(
     if any(len(digest) != _DIGEST_CHARS[mode] for digest in digests.values()):
         # Made for the other store: the guest asks again and hears of the change.
         raise VideoStoreUnavailableError("the upload goes to another store now")
-    recorded = _take_clock(ws, session_id, request.take_index)
-    row = _reserve(store, stores, key, object_key, request, recorded)
+    take_span = _take_span(ws, session_id, request.take_index)
+    row = _reserve(store, stores, key, object_key, request, take_span)
     if row.state is not _S.OPEN:
         return _answer(row, mode)
     parts = stores.of(object_key)

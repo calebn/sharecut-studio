@@ -124,10 +124,13 @@ def check_video_timing(start_session_sec: float, duration_sec: float) -> tuple[f
 
 
 @dataclass(frozen=True)
-class TakeClock:
-    """A take's recording clock, pauses left out, and whether it has yet to stop."""
+class TakeSpan:
+    """How long a take has lasted from Start, pauses included, and whether it has yet to stop.
 
-    recorded_sec: float
+    Pauses count because a page that was offline records through one it never heard of.
+    """
+
+    lasted_sec: float
     live: bool
 
 
@@ -137,16 +140,16 @@ def check_video_rate(declared_bytes: int, duration_sec: float) -> None:
         raise VideoSegmentTooLargeError("video segment too large for its length")
 
 
-def check_video_recorded(total_sec: float, clock: TakeClock) -> None:
-    """One person's segments of a take, *total_sec* long, against what the take recorded.
+def check_video_take_sum(total_sec: float, take: TakeSpan) -> None:
+    """One person's segments of a take, *total_sec* long, against how long the take lasted.
 
-    They may pass the clock by the length of one longest segment. While the take runs the
-    clock still grows, so what is over now may go in later.
+    A segment more than that is allowed. While the take runs it still grows, so what is
+    over now may go in later.
     """
-    if total_sec > clock.recorded_sec + VIDEO_DURATION_MAX_SEC:
+    if total_sec > take.lasted_sec + VIDEO_DURATION_MAX_SEC:
         raise VideoQuotaExceededError(
-            "more video than the take has recorded",
-            limit="live_take" if clock.live else "session",
+            "more video than the take lasted",
+            limit="live_take" if take.live else "session",
         )
 
 
@@ -179,7 +182,7 @@ __all__ = [
     "VIDEO_SEGMENT_OVERHEAD_BYTES",
     "VIDEO_SESSION_MAX_ROWS",
     "VIDEO_START_MAX_SEC",
-    "TakeClock",
+    "TakeSpan",
     "VideoAttemptsExceededError",
     "VideoDiskFullError",
     "VideoGapError",
@@ -194,7 +197,7 @@ __all__ = [
     "VideoUploadNotAbortedError",
     "check_video_declared",
     "check_video_rate",
-    "check_video_recorded",
+    "check_video_take_sum",
     "check_video_timing",
     "parse_video_index",
     "video_part_count",
