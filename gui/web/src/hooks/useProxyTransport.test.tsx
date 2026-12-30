@@ -45,6 +45,8 @@ import {
   AUDIO_ENGINE_LOAD_FAILED,
   AUDIO_ENGINE_STOPPED,
   AUDIO_ENGINE_UNSUPPORTED,
+  AUDIO_WAITING_HOST,
+  AUDIO_WAITING_PAUSED,
   PLAYBACK_AUDIO_UNAVAILABLE,
   PLAYBACK_TRACK_MISMATCH,
   RECONNECT_FOR_SAVED_AUDIO,
@@ -742,7 +744,7 @@ describe("useProxyTransport", () => {
     act(() => useDawStore.getState().setIsPlaying(true));
     const failure = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[2].onFailure;
     act(() =>
-      failure?.(new ApiError("Couldn't reach the server", NETWORK_ERROR_CODE), {
+      failure?.(new ApiError("Failed to load audio", null, 500), {
         kind: "track",
         artifactId: "host",
         hash: "a".repeat(16),
@@ -2635,5 +2637,159 @@ describe("useProxyTransport", () => {
       );
       await vi.waitFor(() => expect(result.current).toBe(true));
     });
+  });
+});
+
+describe("useProxyTransport: audio that cannot be fetched for now", () => {
+  const ref = {
+    kind: "track",
+    artifactId: "host",
+    hash: "a".repeat(16),
+    index: 1,
+    url: "chunk-url",
+  } as const;
+  const offline = () =>
+    new ApiError("host offline", null, 503, null, { detail: "host offline" });
+  const paused = () =>
+    new ApiError(
+      "sharing paused",
+      null,
+      503,
+      null,
+      { detail: "sharing paused" },
+      3600,
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useDawStore.setState(useDawStore.getInitialState(), true);
+    audioContexts.instances.length = 0;
+    resetDocumentAuthority(shareProjectKey("tok"));
+    vi.mocked(loadProxyManifest).mockImplementation(async () => manifestFor());
+    vi.mocked(loadOfflineSnapshot).mockResolvedValue(undefined);
+    vi.mocked(loadCommandQueue).mockResolvedValue([]);
+    engine.pause.mockReturnValue(26);
+    engine.currentTimeSec.mockReturnValue(30);
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    useDawStore
+      .getState()
+      .hydrate(
+        shareProjectKey("tok"),
+        minimalProject({ tracks: [sampleTrack({ id: "host" })] }),
+      );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function playing() {
+    const hook = renderHook(() => useProxyTransport());
+    await ready();
+    act(() => useDawStore.getState().setIsPlaying(true));
+    vi.useFakeTimers();
+    engine.play.mockClear();
+    const failure = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[2].onFailure;
+    const fail = (error: unknown) => act(() => failure?.(error, ref));
+    const wait = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    return { hook, fail, wait };
+  }
+
+  it("says the host is away, keeps the play intent and resumes when a chunk arrives", async () => {
+    const { fail, wait } = await playing();
+    vi.mocked(cachedFetchArrayBuffer).mockRejectedValue(offline());
+    fail(offline());
+    expect(useDawStore.getState().audioError).toBe(AUDIO_WAITING_HOST);
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    await wait(120_000);
+    const tries = vi.mocked(cachedFetchArrayBuffer).mock.calls.length;
+    expect(tries).toBeGreaterThan(1);
+    expect(tries).toBeLessThan(10);
+    expect(engine.play).not.toHaveBeenCalled();
+    vi.mocked(cachedFetchArrayBuffer).mockResolvedValue(new ArrayBuffer(1));
+    await wait(60_000);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    expect(useDawStore.getState().audioError).toBeNull();
+    expect(useDawStore.getState().isPlaying).toBe(true);
+  });
+
+  it("says the link is paused and waits as long as Retry-After asks", async () => {
+    const { fail, wait } = await playing();
+    fail(paused());
+    expect(useDawStore.getState().audioError).toBe(AUDIO_WAITING_PAUSED);
+    await wait(3_500_000);
+    expect(cachedFetchArrayBuffer).not.toHaveBeenCalled();
+    vi.mocked(cachedFetchArrayBuffer).mockResolvedValue(new ArrayBuffer(1));
+    await wait(2_000_000);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks at once when the host answers again", async () => {
+    const { fail, wait } = await playing();
+    vi.mocked(cachedFetchArrayBuffer).mockResolvedValue(new ArrayBuffer(1));
+    fail(paused());
+    act(() => {
+      noteReviewTransportFailure("tok");
+      noteReviewTransportFailure("tok");
+    });
+    act(() => noteReviewAnswer("tok"));
+    await wait(0);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays quiet through a short rate limit", async () => {
+    const { fail, wait } = await playing();
+    vi.mocked(cachedFetchArrayBuffer).mockResolvedValue(new ArrayBuffer(1));
+    fail(new ApiError("slow down", "rate_limited", 429, null, null, 1));
+    expect(useDawStore.getState().audioError).toBeNull();
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    await wait(2_000);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+  });
+
+  it("Pause ends the wait: nothing resumes later", async () => {
+    const { fail, wait } = await playing();
+    vi.mocked(cachedFetchArrayBuffer).mockResolvedValue(new ArrayBuffer(1));
+    fail(offline());
+    act(() => useDawStore.getState().setIsPlaying(false));
+    expect(useDawStore.getState().audioError).toBeNull();
+    await wait(60_000);
+    expect(cachedFetchArrayBuffer).not.toHaveBeenCalled();
+    expect(engine.play).not.toHaveBeenCalled();
+  });
+
+  it("a seek while waiting tries the new place at once", async () => {
+    const { fail, wait } = await playing();
+    fail(offline());
+    act(() => useDawStore.getState().setPlayheadSec(1));
+    await wait(0);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    expect(useDawStore.getState().audioError).toBeNull();
+  });
+
+  it("clearing the error (the Retry button) tries at once", async () => {
+    const { fail, wait } = await playing();
+    fail(offline());
+    act(() => useDawStore.getState().setAudioError(null));
+    await wait(0);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops asking once the host says the link is gone", async () => {
+    const { fail, wait } = await playing();
+    vi.mocked(cachedFetchArrayBuffer).mockRejectedValue(
+      new ApiError("This link isn't available", "share_not_found", 404),
+    );
+    fail(offline());
+    await wait(600_000);
+    expect(cachedFetchArrayBuffer).toHaveBeenCalledTimes(1);
+    expect(useDawStore.getState().isPlaying).toBe(false);
+    expect(engine.play).not.toHaveBeenCalled();
   });
 });

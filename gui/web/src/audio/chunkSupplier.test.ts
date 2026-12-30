@@ -464,25 +464,25 @@ describe("ChunkSupplier retry and give-up", () => {
     return h;
   }
 
-  it("retries after 1, 2, 4 and then 4 seconds with no attempt cap while far from the playhead", async () => {
+  it("retries after 1, 2, 4, 8 and 16 seconds with no attempt cap while far from the playhead", async () => {
     const h = far();
     h.need(1, 1);
     await h.flush();
     const seen: number[] = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 5; i++) {
       const count = h.fetches.length;
       await h.fail(10);
       const started = h.state.clock;
       let waited = 0;
-      while (h.fetches.length === count && waited < 10000) {
+      while (h.fetches.length === count && waited < 40000) {
         await h.advance(100);
         waited += 100;
       }
       seen.push(h.state.clock - started);
     }
-    expect(seen).toEqual([1000, 2000, 4000, 4000, 4000, 4000, 4000]);
+    expect(seen).toEqual([1000, 2000, 4000, 8000, 16000]);
     expect(h.failures).toEqual([]);
-    expect(h.diagnostics.filter((d) => d.kind === "retry")).toHaveLength(7);
+    expect(h.diagnostics.filter((d) => d.kind === "retry")).toHaveLength(5);
   });
 
   it("gives up when the span is five seconds from sounding, and retries until then", async () => {

@@ -32,6 +32,30 @@ export const PLAYBACK_AUDIO_UNAVAILABLE =
 export const PLAYBACK_TRACK_MISMATCH =
   "Audio tracks don't match the open project. Reload the page to refresh playback.";
 
+/** Playback is held because audio cannot be fetched for now; it goes on by itself. */
+export const AUDIO_WAITING_HOST =
+  "The host's computer is asleep. Playback resumes by itself when it's back.";
+export const AUDIO_WAITING_PAUSED =
+  "Sharing for this link is paused for now because it has reached its limit. Playback resumes by itself when the pause lifts.";
+export const AUDIO_WAITING_DEVICE =
+  "You're offline. Playback resumes by itself when your connection is back.";
+export const AUDIO_WAITING_SERVER =
+  "Couldn't reach the server. Playback resumes by itself when it answers.";
+export const AUDIO_WAITING_BUSY =
+  "This link is busy right now. Playback resumes by itself in a moment.";
+
+const WAITING_LABELS: ReadonlyMap<string, string> = new Map([
+  [AUDIO_WAITING_HOST, "Host's computer is asleep"],
+  [AUDIO_WAITING_PAUSED, "Link paused for now"],
+  [AUDIO_WAITING_DEVICE, "You're offline"],
+  [AUDIO_WAITING_SERVER, "Can't reach the server"],
+  [AUDIO_WAITING_BUSY, "Link is busy"],
+]);
+
+export function isAudioWaiting(message: string | null): boolean {
+  return message !== null && WAITING_LABELS.has(message);
+}
+
 export function transportUnavailableMessage(error: {
   readonly reason: string;
 }): string {
@@ -66,6 +90,7 @@ const WHOLE_MESSAGES: ReadonlySet<string> = new Set([
   AUDIO_ENGINE_STOPPED,
   PLAYBACK_AUDIO_UNAVAILABLE,
   PLAYBACK_TRACK_MISMATCH,
+  ...WAITING_LABELS.keys(),
 ]);
 
 /** The error in a sentence, where there is room for one. */
@@ -79,6 +104,8 @@ export function audioErrorSentence(message: string): string {
  */
 export function audioErrorLabel(message: string): string {
   if (message === RECONNECT_FOR_SAVED_AUDIO) return message;
+  const waiting = WAITING_LABELS.get(message);
+  if (waiting !== undefined) return waiting;
   if (message === RELEASED_AUDIO_PRESS_PLAY) return "Press Play to fetch audio";
   if (message === RELEASED_AUDIO_ASK_HOST)
     return "Ask the host to restore audio";

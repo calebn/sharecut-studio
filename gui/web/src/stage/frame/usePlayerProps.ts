@@ -49,6 +49,7 @@ import { soloPillCopy } from "../../tracks/trackMuteCopy";
 import type { AuditionMode } from "../../types/session";
 import {
   audioErrorLabel,
+  isAudioWaiting,
   NO_PREVIEW_ERROR,
   RECONNECT_FOR_SAVED_AUDIO,
   SHARED_AUDIO_UNAVAILABLE,
@@ -86,6 +87,8 @@ const NONE: never[] = [];
 
 function retryEpisodeAudio() {
   const state = useDawStore.getState();
+  // Playback is only held: clearing the message asks for the audio again now.
+  if (isAudioWaiting(state.audioError)) return state.setAudioError(null);
   if (state.audioError !== SHARED_AUDIO_UNAVAILABLE) state.setAudioError(null);
   runPointerCommand("transport.togglePlay", { episodeOnly: true });
 }
@@ -248,8 +251,11 @@ export function usePlayerProps(
     audioError !== null && audioError !== NO_PREVIEW_ERROR && !frameRecovery;
   useSaidAudioError(
     hasAudioError ? audioError : null,
-    // It has room for the icon only, and touch shows no tooltip.
-    form !== "expanded" && (shellBreakpoint === "phone" || handheldLandscape),
+    // It has room for the icon only, and touch shows no tooltip. A held
+    // playback is always said in full.
+    isAudioWaiting(audioError) ||
+      (form !== "expanded" &&
+        (shellBreakpoint === "phone" || handheldLandscape)),
   );
   const [, setRebuildTick] = useState(0);
   const guestOffline =
