@@ -21,6 +21,8 @@ export type GuestScriptProps = {
   script: GuestScriptModel;
   playing: number | readonly number[] | undefined;
   playheadWord?: number;
+  /** Words already cut on the host whose replacement transcript has not landed yet. */
+  struck?: readonly number[];
   /** Some lines are still being refreshed: the pane says so and follow mode holds still. */
   refreshing?: boolean;
   selectionRefreshing?: boolean;
@@ -41,6 +43,7 @@ export function GuestScript({
   script,
   playing,
   playheadWord,
+  struck,
   refreshing = false,
   selectionRefreshing = false,
   onSeek,
@@ -89,6 +92,7 @@ export function GuestScript({
       guest={guest}
       playing={playing}
       playheadWord={playheadWord}
+      struck={struck}
       following={reading.following}
       busy={refreshing}
       selectionRefreshing={selectionRefreshing}

@@ -27,6 +27,7 @@ import { stageRoleOf } from "../../state/stageRoutes";
 import type { WordsSelection } from "../../system/scriptPieces";
 import { isHostRole } from "../../utils/can";
 import { scriptGuestOf } from "../edit/script/scriptGuest";
+import { useStruckWords } from "../edit/script/useScriptModel";
 import { useScriptSelection } from "../edit/script/useScriptSelection";
 import { playerPlacementOf } from "../frame/playerPlacement";
 import { GuestSelectionBar } from "./GuestSelectionBar";
@@ -106,6 +107,7 @@ function GuestScriptHostAdapter({
   const hidden = !isHostRole(role) && ((short && !listening) || !mayRange);
   const wasHidden = useRef(hidden);
   const model = useMemo(() => guestScriptModelOf(script), [script]);
+  const struck = useStruckWords(script.turns);
   const range = useScriptSelection(model, mayRange, NOOP);
   const selectRange = range.onSelect;
   const lastNotice = useRef(Number.NEGATIVE_INFINITY);
@@ -228,6 +230,7 @@ function GuestScriptHostAdapter({
         script={script}
         playing={playing}
         playheadWord={playheadWord}
+        struck={struck}
         reading={reading}
         refreshing={shown.refreshing}
         selectionRefreshing={
