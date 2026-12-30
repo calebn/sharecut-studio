@@ -567,6 +567,7 @@ export function AppHeader({
   const editorOnPhone = guestCanEdit && guest.compact === true;
   const rightGivesWay = narrow || compact || editorOnPhone;
   const rightFolded = rightGivesWay || (phoneFold && !guest);
+  // A phone has no Esc, so the header keeps a button that stops following.
   const keepsFollowPill =
     phoneFold && !guest && !rightGivesWay && Boolean(followPillSlot);
   // What the right side holds moves into the Stage menu while it gives way, so
