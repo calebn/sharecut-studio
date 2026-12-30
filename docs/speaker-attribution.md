@@ -50,7 +50,7 @@ Prefer segment enroll from clean owner-only spans when auto-enroll would bake bl
 
 ## Known speaker count
 
-Store `analysis.speaker_id.expected_speaker_count` in `transcript_context.yaml` (or the host's `podcast speaker set-speaker-count`). Agents should ask the user when reachable; batch pipeline infers from dialogue track count when unset. Home-gate warns when distinct winning identities exceed the expected count.
+Set `analysis.speaker_id.expected_speaker_count` with `podcast speaker set-speaker-count` (one History step), or write it by hand in `transcript_context.yaml`. Agents should ask the user when reachable; batch pipeline infers from dialogue track count when unset. Home-gate warns when distinct winning identities exceed the expected count.
 
 ## Multi-speaker on one track
 
@@ -92,7 +92,7 @@ Bleed mute uses enrolled profiles to keep owner speech open across short inter-w
 - `speaker_compare_pair_tool`
 - `speaker_label_tool`
 - `speaker_gate_track_tool` (`track_id`, `dry_run`, `plan_token`; the dry run returns `plan_token` when it would change a word (null when the project folder cannot be written), and an agent's apply is held for the host by default and applies at once at agent review `off`)
-- `speaker_set_count_tool` (an agent's call is held for the host at either agent review setting and recorded as an agent count, which `speaker_split_tool` does not trust: pass `speaker_count` to the split)
+- `speaker_set_count_tool` (one History step; while agent review is `required` an agent's call is held for the host; it is recorded as an agent count, which `speaker_split_tool` does not trust: pass `speaker_count` to the split)
 - `speaker_attribute_tool` (`dry_run`, `plan_token`; held and applied like `speaker_gate_track_tool`)
 - `speaker_split_tool` (`track_id`, `speaker_count`, optional `names`, `enrollment` `{name: [[start, end], …]}` source seconds for some or all speakers, `crosstalk_mode` `owner` (default)/`both`/`lane`, `room_tone_fill`, `dry_run`, `plan_token`; the dry run returns `preview` clips and `plan_token` (null when the project folder cannot be written); an agent's apply is held for the host by default and applies at once at agent review `off`; on apply returns `crosstalk_sec`, `low_confidence_sec` and `history_head_id`)
 - `speaker_move_lane_span_tool` (`from_lane`, `to_lane`, `source_start`, `source_end` source seconds on sibling split lanes; one undo; returns `history_head_id`; an agent's call is held for the host by default and worked out again at approval)

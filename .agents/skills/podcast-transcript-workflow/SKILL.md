@@ -56,19 +56,19 @@ variant per recording job and audio hash. A pruned cache may require ASR again;
 stored project transcripts and undo history remain authoritative.
 
 Vocabulary edits are available through the host's CLI `context set --remove-term NAME`
-(and `--remove-guest-name NAME`, which from your terminal wait for the host at either agent review setting) or MCP `get_transcript_vocabulary_tool` /
+(and `--remove-guest-name NAME`, which from your terminal wait for the host while agent review is `required`) or MCP `get_transcript_vocabulary_tool` /
 `set_transcript_vocabulary_tool`. Read first and pass its exact revision as the
 required `base_revision`; null is valid only when the read revision is null.
 The MCP setter replaces both lists and preserves other context. An agent's call is
-held for the host at either agent review setting (`pending_host_approval`; nothing is saved until the
+held for the host while agent review is `required` (`pending_host_approval`; nothing is saved until the
 host approves, so stop and wait, do not retry), then read the vocabulary again for
-its new revision. Reload and review after a revision conflict. With CLI `--file`, flags add to merged values
+its new revision. At `off` it applies at once. Either way it is one History step. Reload and review after a revision conflict. With CLI `--file`, flags add to merged values
 and removals apply last; absent removals are harmless. These edits affect future
 ASR prompts and leave existing words unchanged.
 
 ## Workspace setup
 
-Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; from your terminal the CLI commands wait for the host at either agent review setting, and `context set` is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal):
+Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; while agent review is `required` the CLI commands wait for the host from your terminal, and `context set` is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal):
 
 ```bash
 podcast transcript context set --project PATH --show-title "..." --guest-name "..." --term "..."

@@ -20,7 +20,7 @@ Prerequisite: `{workspace}/show_glossary.yaml` for show-specific replacements. F
 
 After pass 1 `reconcile_transcript` (stems from `render_dialogue_stems` exist). Before **podcast-transcript-refine** agent gate.
 
-Host CLI (an agent uses `set_transcript_vocabulary_tool`; from your terminal `context set` waits for the host at either agent review setting, and is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed):
+Host CLI (an agent uses `set_transcript_vocabulary_tool`; while agent review is `required` `context set` waits for the host from your terminal, and is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed):
 
 ```bash
 podcast transcript context set --project PATH --show-title "..." --term "..." --guest-name "..."
@@ -31,13 +31,13 @@ podcast transcript precorrect --project PATH --apply
 Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). Spec: [docs/progress.md](../../../docs/progress.md). Long CLI runs: `--json-progress` ([cli-progress.md](../../../docs/cli-progress.md)).
 
 Vocabulary edits are available through the host's CLI `context set --remove-term NAME`
-(and `--remove-guest-name NAME`, which from your terminal wait for the host at either agent review setting) or MCP `get_transcript_vocabulary_tool` /
+(and `--remove-guest-name NAME`, which from your terminal wait for the host while agent review is `required`) or MCP `get_transcript_vocabulary_tool` /
 `set_transcript_vocabulary_tool`. Read first and pass its exact revision as the
 required `base_revision`; null is valid only when the read revision is null.
 The MCP setter replaces both lists and preserves other context. An agent's call is
-held for the host at either agent review setting (`pending_host_approval`; nothing is saved until the
+held for the host while agent review is `required` (`pending_host_approval`; nothing is saved until the
 host approves, so stop and wait, do not retry), then read the vocabulary again for
-its new revision. Reload and review after a revision conflict. With CLI `--file`, flags add to merged values
+its new revision. At `off` it applies at once. Either way it is one History step. Reload and review after a revision conflict. With CLI `--file`, flags add to merged values
 and removals apply last; absent removals are harmless. These edits affect future
 ASR prompts and leave existing words unchanged.
 

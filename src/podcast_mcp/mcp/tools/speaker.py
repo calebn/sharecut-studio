@@ -115,8 +115,9 @@ def speaker_set_count_tool(
 
     expected_speaker_count is 1 to 64.
     An agent's count is recorded with the source ``agent``, so speaker_split_tool does not
-    trust it: pass speaker_count to the split yourself. An agent's call is held for the host at either
-    agent review setting (pending_host_approval; stop and wait, do not retry).
+    trust it: pass speaker_count to the split yourself. While agent review is `required` (the
+    default) an agent's call is held for the host (pending_host_approval; stop and wait, do not
+    retry); at `off` it applies. Either way it is one History step, so Undo takes it back.
     """
     return to_json(
         submit_host_command_result(

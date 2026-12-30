@@ -724,7 +724,8 @@ Claude Desktop, Cursor, Windsurf, and Cline: [mcp-setup.md](mcp-setup.md).
 Use `podcast transcript context show --project PATH` to read context. `context set` adds entries with `--term` / `--guest-name` and removes them with
 `--remove-term` / `--remove-guest-name`. Host MCP vocabulary tools provide the
 same limits with revision-checked replacement writes; see
-[transcript-workflow.md](transcript-workflow.md).
+[transcript-workflow.md](transcript-workflow.md). Each change is one History step; the app keeps it in
+`episode.sharecut` and never writes `transcript_context.yaml`.
 
 ### Commands in a coding agent's terminal
 
@@ -764,7 +765,7 @@ rules its MCP tools follow:
   `episode init` in a folder without another episode's `history/` or `artifacts/session/`.
   A link counts as a file. `ingest import` and `ingest_import_folder_tool` also leave an existing
   manifest, at either setting.
-- These commands wait for the host, as their MCP tools do: `align done` and `waive`;
+- These commands wait for the host, as their MCP tools do, while agent review is `required`: `align done` and `waive`;
   `transcript refine-done`, `refine-waive`, `context set`, `glossary add` and `remove`;
   `speaker set-speaker-count` and `move-lane-span`; `speaker attribute`, `gate-track` and `split`
   with `--apply`; `edit debleed` and `set-debleed`; and `gui --host`, `review deliver
@@ -789,7 +790,7 @@ with a command that names no episode, such as `kit export`.
 At either setting an assistant still asks before anything Undo cannot reverse
 ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)):
 
-- These wait for the host: `context set`, `glossary add` and `remove`, `speaker set-speaker-count`, and `gui --host`,
+- These wait for the host: `gui --host`,
   `review deliver --lan-host` or `review deliver-record --lan-host` with a network address (unless a scoped host approval is active).
 - These are refused: `feed write`, `review set-active` and `review approval clear` (their MCP
   tools ask the host instead); replacing a file (and export formats with `extra_args`); `review

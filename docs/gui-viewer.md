@@ -743,8 +743,8 @@ Pipeline edits read the latest working set before each save; the endpoint has no
 | `GET /api/transcript/vocabulary?path=` | Terms, guest names, `show_title`, `prompt_limit` (null when disabled), `prompt_primer`, `revision`, whether stored transcripts used another revision, `edited_tracks` |
 | `PUT /api/transcript/vocabulary` | `{ path, terms, guest_names, base_revision }`; 409 stale revision, 400 invalid or overflowing, 503 lock busy |
 | `POST /api/transcript/glossary/suggest` | `{ path, heard, corrected }` (≤200 chars, unknown fields refused) answers `{ suggest, reason, already, entry, occurrences, scope }`, writes nothing |
-| `POST /api/transcript/glossary` | Same body: `{ added, already, entry, message }`; 422 `glossary_not_learnable`, 409 `glossary_conflict` / `glossary_full`, 503 `project_busy` |
-| `DELETE /api/transcript/glossary/{entry_id}?path=` | `{ removed, entry }` (200 `removed: false` if already gone) |
+| `POST /api/transcript/glossary` | Same body: `{ added, already, entry, message, history_head_id }` (the History step it made, null when nothing changed); 422 `glossary_not_learnable`, 409 `glossary_conflict` / `glossary_full`, 503 `project_busy` |
+| `DELETE /api/transcript/glossary/{entry_id}?path=` | `{ removed, entry, history_head_id }` (200 `removed: false` and a null step if already gone) |
 | `GET /api/transcript/glossary?path=` | Learned entries (`active` false when a hand rule overrides), `scope`, 200-row `limit` |
 | `POST /api/pipeline/cancel` | `{ job_id? }`: cancel between steps |
 | `POST /api/pipeline/render-preview` | `{ path }`: background render-preview job (409 if busy). Done at premix time; a stale transcript reconciles afterwards (`reconciliation_deferred`, `reconcile_fingerprint`) |
