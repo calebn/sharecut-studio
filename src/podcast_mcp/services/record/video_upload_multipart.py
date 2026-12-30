@@ -15,6 +15,7 @@ from pathlib import Path
 
 from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.services.media import (
+    DISK_RESERVE_BYTES,
     DownloadBusy,
     DownloadObjectRejected,
     DownloadResult,
@@ -399,6 +400,7 @@ def stage_video_segment(
     object_key: str,
     on_staged: Callable[[StagedVideoSegment], None],
     cancel: Callable[[], bool] | None = None,
+    reserve_bytes: int = DISK_RESERVE_BYTES,
 ) -> StagedVideoSegment:
     sid, pid, take_idx, seg_idx, sha_lower, declared = _verify_target_and_key(
         target, object_key, require_sha=True
@@ -448,6 +450,7 @@ def stage_video_segment(
             ack=ack,
             cancel=cancel,
             resume=True,
+            reserve_bytes=reserve_bytes,
         )
     except DownloadBusy:
         raise

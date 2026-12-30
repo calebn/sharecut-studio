@@ -360,6 +360,7 @@ def download_object_to_file(
     cancel: Callable[[], bool] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     resume: bool = False,
+    reserve_bytes: int = DISK_RESERVE_BYTES,
 ) -> DownloadResult:
     """Fetch the object to *dest*, delete it once *ack* has taken the file.
 
@@ -376,7 +377,7 @@ def download_object_to_file(
         raise DownloadObjectRejected("The staged copy is not the size the upload declared.")
     dest.parent.mkdir(parents=True, exist_ok=True)
     partial, note, lock_path = partial_files(dest)
-    need = head.size + DISK_RESERVE_BYTES
+    need = head.size + reserve_bytes
 
     def filled_up() -> DownloadPaused:
         return DownloadPaused(

@@ -31,6 +31,7 @@ from podcast_mcp.services.record.video_landing_authority import (
     take_live,
 )
 from podcast_mcp.services.record.video_landing_land import land_staged_row
+from podcast_mcp.services.record.video_live_floor import disk_reserve_bytes
 from podcast_mcp.services.record.video_peer_store import PeerVideoStore
 from podcast_mcp.services.record.video_segment_probe import (
     NotVideoError,
@@ -537,6 +538,7 @@ class VideoLandingCycle:
                 object_key=row.object_key,
                 on_staged=on_staged,
                 cancel=cancelled,
+                reserve_bytes=disk_reserve_bytes(self.workspace().project),
             )
         except _CasLost:
             self._acted = True
