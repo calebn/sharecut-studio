@@ -35,7 +35,6 @@ from podcast_mcp.util.workspace_admission import operation, project_ref
 log = logging.getLogger(__name__)
 
 _PRESIGN_MAX_SEC = 24 * 3600
-_PRESIGN_MIN_SEC = 3600
 
 
 def _object_store_client(
@@ -73,7 +72,10 @@ def object_store_key_for_version(project: EpisodeProject, version_id: str) -> st
 
 
 def presign_ttl_seconds(expires_at: str | None) -> int:
-    """Clamp share-aware TTL between 1h and 24h."""
+    """Seconds a media URL may last: up to 24h, within the share's remaining life.
+
+    0 means the share has expired and nothing is to be signed.
+    """
     if not expires_at:
         return _PRESIGN_MAX_SEC
     try:
@@ -83,9 +85,7 @@ def presign_ttl_seconds(expires_at: str | None) -> int:
     if exp.tzinfo is None:
         exp = exp.replace(tzinfo=UTC)
     remaining = int((exp - datetime.now(UTC)).total_seconds())
-    if remaining <= 0:
-        return _PRESIGN_MIN_SEC
-    return max(_PRESIGN_MIN_SEC, min(_PRESIGN_MAX_SEC, remaining))
+    return max(0, min(_PRESIGN_MAX_SEC, remaining))
 
 
 def ensure_version_mp3(ws: ProjectWorkspace, version_id: str) -> Path:
@@ -179,6 +179,8 @@ def presigned_review_audio_url(
     if client is None:
         return None
     ttl = presign_ttl_seconds(expires_at)
+    if not ttl:
+        return None
     return client.presigned_get_url(ver.object_store_key, expires_in=ttl)
 
 
