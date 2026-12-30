@@ -54,7 +54,7 @@ from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_PRESIGN_TTL_S,
     VIDEO_REFUSAL_BLIP_S,
     VIDEO_SESSION_MAX_ROWS,
-    TakeClock,
+    TakeSpan,
     VideoAttemptsExceededError,
     VideoQuotaExceededError,
     VideoSegmentConflictError,
@@ -62,7 +62,7 @@ from podcast_mcp.services.record.video_upload_caps import (
     VideoUploadNotAbortedError,
     check_video_declared,
     check_video_rate,
-    check_video_recorded,
+    check_video_take_sum,
     check_video_timing,
     parse_video_index,
 )
@@ -186,7 +186,7 @@ class VideoSegmentStore:
         start_session_sec: float,
         duration_sec: float,
         rung_id: str,
-        recorded: TakeClock | None,
+        take_span: TakeSpan | None,
         now_ns: int | None = None,
         aborted_upload_id: str | None = None,
     ) -> ReserveResult:
@@ -225,7 +225,7 @@ class VideoSegmentStore:
             )
             if existing is not None and same and not restart:
                 if existing.state is _S.OPEN:
-                    self._check_recorded(slot, declared, duration, recorded)
+                    self._check_guest_limits(slot, declared, duration, take_span)
                     self._conn.execute(
                         "UPDATE record_video_segments SET start_session_sec = ?, "
                         "duration_sec = ?, rung_id = ?, resumed_ns = ?, updated_ns = ? "
@@ -250,7 +250,7 @@ class VideoSegmentStore:
                 )
             if existing is None:
                 self._check_row_caps(slot)
-            self._check_recorded(slot, declared, duration, recorded)
+            self._check_guest_limits(slot, declared, duration, take_span)
             if (
                 existing is not None
                 and existing.state in {_S.OPEN, _S.FAILED}
@@ -295,18 +295,18 @@ class VideoSegmentStore:
         if own >= VIDEO_PARTICIPANT_MAX_ROWS or everyone >= VIDEO_SESSION_MAX_ROWS:
             raise VideoQuotaExceededError("video upload quota exceeded", limit="session")
 
-    def _check_recorded(
+    def _check_guest_limits(
         self,
         slot: VideoSegmentKey,
         declared: int,
         duration: float,
-        recorded: TakeClock | None,
+        take_span: TakeSpan | None,
     ) -> None:
-        if recorded is None:
+        if take_span is None:
             return
         check_video_rate(declared, duration)
         others = self._conn.execute(_SUM_TAKE_SEC, tuple(slot)).fetchone()["total"]
-        check_video_recorded(others + duration, recorded)
+        check_video_take_sum(others + duration, take_span)
 
     def _refusal(self, slot: VideoSegmentKey) -> sqlite3.Row | None:
         return self._conn.execute(_SELECT_REFUSAL, tuple(slot)).fetchone()

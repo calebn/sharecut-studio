@@ -88,7 +88,7 @@ from podcast_mcp.services.record.video_segment_store import (
     cached_video_segment_store,
 )
 from podcast_mcp.services.record.video_upload_caps import (
-    TakeClock,
+    TakeSpan,
     VideoQuotaExceededError,
     VideoStoreUnavailableError,
 )
@@ -286,7 +286,7 @@ class World:
             duration_sec=duration,
             rung_id=rung,
             now_ns=self.clock() - int(age_s * 10**9),
-            recorded=TakeClock(86_400.0, live=False),
+            take_span=TakeSpan(86_400.0, live=False),
         )
         store.set_upload_id(key, slot.sha, slot.upload_id)
         if upload:
@@ -1530,7 +1530,7 @@ def test_a_missing_file_fails_the_row_and_the_slot_can_be_presigned_again(world:
         start_session_sec=0.0,
         duration_sec=2.0,
         rung_id="720p",
-        recorded=TakeClock(86_400.0, live=False),
+        take_span=TakeSpan(86_400.0, live=False),
     )
     assert again.created is True
 
@@ -1759,7 +1759,7 @@ def test_a_presign_cannot_reopen_a_row_while_its_purge_is_owed(
             duration_sec=2.0,
             rung_id="720p",
             now_ns=world.clock(),
-            recorded=TakeClock(86_400.0, live=False),
+            take_span=TakeSpan(86_400.0, live=False),
         )
 
     def owed_then_reserved() -> Any:
@@ -3134,7 +3134,7 @@ def test_a_removal_that_fails_leaves_the_row_and_a_lost_change_removes_nothing(
     assert (lost.applied, removed) == (False, [])
 
 
-def test_deleted_video_no_longer_counts_toward_the_recorded_length(world: World) -> None:
+def test_deleted_video_no_longer_counts_toward_the_take_length(world: World) -> None:
     key = _undone(world)
 
     def reserve_more() -> None:
@@ -3149,7 +3149,7 @@ def test_deleted_video_no_longer_counts_toward_the_recorded_length(world: World)
             start_session_sec=0.0,
             duration_sec=900.0,
             rung_id="720p30",
-            recorded=TakeClock(0.0, live=False),
+            take_span=TakeSpan(0.0, live=False),
         )
 
     with pytest.raises(VideoQuotaExceededError):
