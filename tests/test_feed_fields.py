@@ -100,7 +100,7 @@ def test_show_field_policy_defaults_and_custom_flags() -> None:
     assert title.listed == "always" and title.edit == "pin" and not title.host_only
     assert image is not None and image.pin_resolve is field_resolvers.resolve_channel_image
     assert media_url is not None and media_url.host_only is True
-    assert feed_url is not None and feed_url.edit == "none"
+    assert feed_url is not None and feed_url.host_only is True
     assert roster is not None and isinstance(roster.edit, fields.AtSource)
     assert roster.listed == "known"
 

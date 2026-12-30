@@ -256,12 +256,28 @@ class Person:
     href: str | None = None
 
 
-def usable_ledger(ledger: Mapping[str, int]) -> dict[str, int]:
-    """The ledger entries that are positive and not already held by an earlier entry."""
+class FeedNumber(BaseModel):
+    """The season and episode number that an episode's feed file last had.
+
+    An episode that lost its number, such as one that became a trailer, has no ``episode``: the
+    ledger keeps the number for the day it is a full episode again.
+    """
+
+    season: int | None = None
+    episode: int | None = None
+
+
+def usable_ledger(
+    ledger: Mapping[str, int], written: Mapping[str, FeedNumber] | None = None
+) -> dict[str, int]:
+    """The ledger entries that are positive and, unless a feed file had them, not repeated.
+
+    A number that a feed file had stays the episode's: each season can have its own 1.
+    """
     kept: dict[str, int] = {}
     held: set[int] = set()
     for guid, number in ledger.items():
-        if number > 0 and number not in held:
+        if number > 0 and (number not in held or guid in (written or {})):
             kept[guid] = number
             held.add(number)
     return kept
@@ -298,6 +314,32 @@ class ShowProfile(Protocol):
         """The name of each episode's audio file by guid, as its feed file last named it."""
         ...
 
+    @property
+    def written_numbers(self) -> Mapping[str, FeedNumber]:
+        """The season and number of each full episode by guid, as its feed file last had them."""
+        ...
+
+    @property
+    def podcast_guid(self) -> str | None:
+        """The show's permanent id, made when its first feed file is written."""
+        ...
+
+
+@dataclass(frozen=True)
+class EpisodeFacts:
+    """What a feed file that is about to be written tells its show.
+
+    ``numbered`` is false for a trailer or a bonus episode. ``audio`` is the name of the audio
+    file, or None for one that isn't at the show's hosting address. ``podcast_guid`` becomes the
+    show's when it has none.
+    """
+
+    numbered: bool = True
+    season: int | None = None
+    pinned: int | None = None
+    audio: str | None = None
+    podcast_guid: str | None = None
+
 
 class ShowSource(Protocol):
     """Where shows come from: the show store on a machine, ``NoShows`` when there is none."""
@@ -310,10 +352,8 @@ class ShowSource(Protocol):
         """One sentence for each show file that cannot be used."""
         ...
 
-    def number_for(
-        self, show_id: ShowId, guid: str, *, pinned: int | None = None, audio: str | None = None
-    ) -> int | None:
-        """The episode number ``guid`` holds in the show, or None where the source keeps no ledger."""
+    def record_episode(self, show_id: ShowId, guid: str, facts: EpisodeFacts) -> int | None:
+        """Keep what the show needs of the episode, and answer its number, or None without one."""
         ...
 
 
@@ -329,9 +369,7 @@ class NoShows:
     def problems(self) -> Sequence[str]:
         return ()
 
-    def number_for(
-        self, show_id: ShowId, guid: str, *, pinned: int | None = None, audio: str | None = None
-    ) -> int | None:
+    def record_episode(self, show_id: ShowId, guid: str, facts: EpisodeFacts) -> int | None:
         return None
 
 

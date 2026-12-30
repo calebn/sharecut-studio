@@ -11,6 +11,7 @@ from podcast_mcp.feed.model import (
     ExportFile,
     ExportFiles,
     FeedInputs,
+    FeedNumber,
     Person,
     ShowId,
     ShowProfile,
@@ -32,6 +33,8 @@ class StubShow:
     media_url: str | None = None
     ledger: Mapping[str, int] = field(default_factory=dict)
     audio_files: Mapping[str, str] = field(default_factory=dict)
+    written_numbers: Mapping[str, FeedNumber] = field(default_factory=dict)
+    podcast_guid: str | None = None
 
 
 def pin(value: object, by: str = "person", basis: str | None = None) -> Pin:

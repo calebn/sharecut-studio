@@ -46,6 +46,7 @@ from podcast_mcp.feed.urls import (
     check_art_ref,
     check_https_url,
     check_media_template,
+    check_show_guid,
     hosted_url,
     is_local_art,
     podcast_guid,
@@ -68,6 +69,8 @@ class Missing:
     why: str
     fix: Fix | None = None
     need: Need | None = None
+    #: False where the row stays empty on purpose, so nobody is asked for it.
+    needed: bool = True
 
 
 Auto = Found | Missing
@@ -171,6 +174,7 @@ class ShowPolicy:
     host_only: bool = False
 
 
+ShowGuid = Annotated[str, AfterValidator(check_show_guid)]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 Https = Annotated[str, AfterValidator(check_https_url)]
 ArtRef = Annotated[str, AfterValidator(check_art_ref)]
@@ -648,15 +652,57 @@ def derive_roster_names(res: Resolution) -> Auto:
 
 def derive_episode_number(res: Resolution) -> Auto:
     guid = res.inputs.project.feed.guid
-    number = usable_ledger(res.show.ledger).get(guid) if res.show and guid else None
+    if not _is_numbered(res):
+        return Missing("A trailer or a bonus episode has no number.", needed=False)
+    ledger = usable_ledger(res.show.ledger, res.show.written_numbers) if res.show else {}
+    number = ledger.get(guid) if guid else None
     if number is None:
         return Missing("Numbered when the feed file is first written.", None)
     return Found(number, Derived(rule="the show's episode count"))
 
 
+def has_number(episode_type: object) -> bool:
+    """Whether an episode of this type gets a number of its own accord: a full one does."""
+    return episode_type not in ("trailer", "bonus")
+
+
+def _is_numbered(res: Resolution) -> bool:
+    pin = res.pins.get("item.episodeType")
+    return pin is None or has_number(pin.value)
+
+
+def check_number_is_its_own(res: Resolution, found: Found) -> Iterable[Finding]:
+    """A bonus can share the number of the episode it goes with; two full episodes can't."""
+    show, own = res.show, res.inputs.project.feed.guid
+    if show is None or not _is_numbered(res):
+        return
+    here = (res.value("item.season"), found.value)
+    if any(
+        guid != own and (n.season, n.episode) == here for guid, n in show.written_numbers.items()
+    ):
+        yield Finding(
+            key="item.episode",
+            severity="warn",
+            platform=None,
+            message=f"Another episode of this show has number {found.value} too. "
+            "Podcast apps can't put the two in order. Give one of them another number.",
+            fix=None,
+        )
+
+
 def derive_podcast_guid(res: Resolution) -> Auto:
-    url = res.value("channel.feedUrl")
-    if not isinstance(url, str):
+    """Kept in the show once made. Until then, what the show's own feed address makes.
+
+    The address of this episode's feed file has the episode's name in it, so it is never used.
+    """
+    if res.show and res.show.podcast_guid:
+        return Found(res.show.podcast_guid, Derived(rule="the show's first feed file"))
+    feed = res.facts.get("channel.feedUrl")
+    if isinstance(feed, Found) and isinstance(feed.source, Pinned):
+        url = feed.value
+    elif res.media_template is not None:
+        url = hosted_url(res.media_template, "feed.xml")
+    else:
         return Missing("Made from the feed address.", None)
     try:
         return Found(podcast_guid(url), Derived(rule="the feed address"))

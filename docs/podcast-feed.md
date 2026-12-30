@@ -52,8 +52,8 @@ Chapters, transcripts, soundbites and people are edited where they live: the Cha
 | `channel.owner.email` | show | `feed set` (on the show) | `itunes:owner/itunes:email` | Where Spotify and YouTube send the ownership check. Public in the feed. |
 | `channel.copyright` | show | `feed set` (on the show) | `copyright` | A copyright line without the word Copyright. |
 | `channel.mediaUrl` | show | `feed set` (on the show) | none | Where files will live, with {file} where the file name goes. |
-| `channel.feedUrl` | show | measured or made | `atom:link@href` | Where the feed file will live. Made from the hosting address. |
-| `channel.podcastGuid` | show | measured or made | `podcast:guid` | The show's Podcasting 2.0 id. Made from the feed address. |
+| `channel.feedUrl` | show | `feed set` (on the show) | `atom:link@href` | The address of the show's feed. Until it is set, where this episode's feed file will live. |
+| `channel.podcastGuid` | show | `feed set` (on the show) | `podcast:guid` | The show's permanent Podcasting 2.0 id. Set it when the show already has one. |
 | `channel.season` | show | `feed set` (on the show) | none | The season every episode of the show is in until an episode sets its own. |
 | `channel.roster` | show | Set a person with channel.person[Name].role, group, img or href. | none | The people who host the show, matched to speakers by name. |
 | `item.title` | episode | `feed set` | `title` | The episode title. Defaults to the project name. |
@@ -115,6 +115,8 @@ A show holds what every episode of a podcast shares, so a weekly episode never c
 - **media_url**: the hosting address template, such as `https://cdn.example.com/show/{file}`. It is used for the audio, the chapters file, the transcripts, the artwork and the feed address, and it starts empty.
 - **ledger**: the episode number of each episode, by guid.
 - **audio_files**: the name of the audio file that each episode's feed file last named, by guid. It is there once a feed file has been written, and only for an episode at the show's hosting address.
+- **written_numbers**: the season and number that the feed file of each full episode last had, by guid. An episode that became a trailer or a bonus has only its season here; its number in the ledger is kept for it and given to no other episode of the season.
+- **podcast_guid**: the show's permanent Podcasting 2.0 id. The first feed file makes it, from `channel.feedUrl` when that is set and otherwise from `feed.xml` at the hosting address, and it stays when the address changes. A show that moves in from another host keeps the id it has with `feed set channel.podcastGuid <guid>`.
 
 Top-level keys this build does not know, such as a field a newer build added, are kept and written back unchanged on every update, never interpreted; builds up to 0.1.6 still refuse a file that has one. A misspelled key in a hand edit is kept the same way, not reported. Keys inside a pin or a roster entry are not covered: an unknown one there is ignored on read and dropped on the next write.
 
@@ -137,7 +139,7 @@ Every change reads the file, edits it and replaces it atomically while holding a
 - `channel.season` is the season every episode is in until an episode sets `item.season` itself.
 - `channel.image` is an https address or a `.jpg` / `.png` file on this machine. A file is copied into the export set when the feed is written ([Writing the feed file](#writing-the-feed-file)); until the hosting address exists the row says "Where will this be hosted?".
 
-**Numbers.** Episode numbers are automatic. The first successful write of an episode gives it the next number in its show's ledger (the highest number plus one) and keeps it, so renaming the episode or writing again never renumbers it. Until then `item.episode` reads "Numbered when the feed file is first written." The number lives only in the show's machine-local ledger, not in `episode.sharecut`; a project moved to another machine is numbered by that machine's ledger. Pin `item.episode` to override the number for one episode; the ledger still records its own.
+**Numbers.** Episode numbers are automatic. The first successful write of a full episode gives it the number after the highest of its season (a number that was set counts too) and keeps it. The first episode of a season goes on from the show's highest number; set `item.episode` to 1 there to start again, and the rest of the season follows. A trailer or a bonus episode gets no number unless you set one. A number that a feed file had stays the episode's, also when its season changes; two full episodes of one season with the same number are a warning. Renaming the episode or writing again never renumbers it. Until then `item.episode` reads "Numbered when the feed file is first written." The number lives only in the show's machine-local ledger, not in `episode.sharecut`; a project moved to another machine is numbered by that machine's ledger. Pin `item.episode` to override the number for one episode; the ledger still records its own.
 
 ## Writing the feed file
 

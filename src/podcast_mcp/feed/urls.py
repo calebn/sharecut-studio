@@ -104,5 +104,15 @@ def podcast_guid(feed_url: str) -> str:
     return str(uuid.uuid5(PODCAST_GUID_NAMESPACE, name))
 
 
+def check_show_guid(value: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        raise invalid_feed_value(
+            "must be a guid like the one in the show's feed, such as "
+            "917393e3-1b1e-5cef-ace4-edaa54e1f810"
+        ) from None
+
+
 def stem_of(file: str) -> str:
     return PurePosixPath(file).stem

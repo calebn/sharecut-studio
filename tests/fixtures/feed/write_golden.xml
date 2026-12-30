@@ -15,7 +15,7 @@
     </itunes:owner>
     <copyright>2026 The Long River</copyright>
     <atom:link href="https://cdn.example.test/long-river/test_episode.feed.xml" rel="self" type="application/rss+xml"/>
-    <podcast:guid>1027b8f4-44da-5373-8383-ccbdc19eb5a7</podcast:guid>
+    <podcast:guid>357d400d-97b3-50c0-bf68-374f95bb77a9</podcast:guid>
     <item>
       <title>test_episode</title>
       <description><![CDATA[<p>Why the river moved.</p><p>Chapters</p><ol><li>0:00 Cold open</li><li>1:00 B</li></ol><p>With</p><ul><li>Ana Reyes, host</li></ul><p><a href="https://cdn.example.test/long-river/test_episode.vtt">Transcript</a></p>]]></description>

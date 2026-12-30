@@ -918,8 +918,6 @@ def test_an_editor_is_pointed_at_the_episode_route_for_an_episode_value(
 @pytest.mark.parametrize(
     ("key", "code"),
     [
-        ("channel.feedUrl", "feed_field_not_editable"),
-        ("channel.podcastGuid", "feed_field_not_editable"),
         ("channel.roster", "feed_field_edit_at_source"),
         ("channel.bogus", "feed_field_unknown"),
         ("channel. mediaUrl", "feed_field_unknown"),
@@ -940,12 +938,13 @@ def test_an_editor_set_or_unset_of_a_non_pin_or_unknown_key_gets_the_services_ow
     assert res.headers[CODE] != "share_capability_required"
 
 
-def test_an_editor_cannot_unset_a_host_only_row(writable: Path, published_share) -> None:
+@pytest.mark.parametrize("key", ["channel.mediaUrl", "channel.feedUrl", "channel.podcastGuid"])
+def test_an_editor_cannot_unset_a_host_only_row(writable: Path, published_share, key: str) -> None:
     client, token = _guest(published_share)
 
     res = client.post(
         f"/api/review/{token}/feed/edit",
-        json={"edit": {"op": "unset", "key": "channel.mediaUrl"}},
+        json={"edit": {"op": "unset", "key": key}},
     )
 
     assert res.status_code == 403

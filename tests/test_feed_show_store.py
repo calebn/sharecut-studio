@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from podcast_mcp.feed.model import Person
+from podcast_mcp.feed.model import EpisodeFacts, FeedNumber, Person, usable_ledger
 from podcast_mcp.feed.show_store import ShowFile, ShowStore, show_id_for
 from podcast_mcp.models.feed import Pin
 from podcast_mcp.util.coded_error import CodedValueError
@@ -188,10 +188,10 @@ def test_ledger_numbers_count_up_per_show_and_never_repeat(store: ShowStore) -> 
     store.create("The Long River")
     store.create("Field Notes")
 
-    assert store.number_for("the-long-river", "urn:uuid:a") == 1
-    assert store.number_for("the-long-river", "urn:uuid:b") == 2
-    assert store.number_for("the-long-river", "urn:uuid:a") == 1
-    assert store.number_for("field-notes", "urn:uuid:a") == 1
+    assert store.record_episode("the-long-river", "urn:uuid:a", EpisodeFacts()) == 1
+    assert store.record_episode("the-long-river", "urn:uuid:b", EpisodeFacts()) == 2
+    assert store.record_episode("the-long-river", "urn:uuid:a", EpisodeFacts()) == 1
+    assert store.record_episode("field-notes", "urn:uuid:a", EpisodeFacts()) == 1
 
 
 def test_two_writers_in_one_process_lose_no_update(tmp_path: Path) -> None:
@@ -228,11 +228,12 @@ def test_two_processes_number_their_episodes_without_a_repeat(tmp_path: Path) ->
         """
         import sys
         from pathlib import Path
+        from podcast_mcp.feed.model import EpisodeFacts
         from podcast_mcp.feed.show_store import ShowStore
 
         store = ShowStore(Path(sys.argv[1]))
         for index in range(15):
-            store.number_for("the-long-river", f"urn:uuid:{sys.argv[2]}-{index}")
+            store.record_episode("the-long-river", f"urn:uuid:{sys.argv[2]}-{index}", EpisodeFacts())
         """
     )
     procs = [
@@ -262,7 +263,7 @@ def test_a_busy_show_file_is_a_coded_refusal_not_a_raw_timeout(
     monkeypatch.setattr("podcast_mcp.feed.show_store.hold_shared_file_lock", busy)
 
     with pytest.raises(CodedValueError) as raised:
-        store.number_for("the-long-river", "urn:uuid:a")
+        store.record_episode("the-long-river", "urn:uuid:a", EpisodeFacts())
 
     assert raised.value.code == "feed_show_busy"
 
@@ -288,20 +289,20 @@ def test_a_hand_edited_ledger_ignores_numbers_that_are_not_unique_and_positive(
         lambda show: show.ledger.update({"zero": 0, "neg": -3, "a": 4, "dup": 4, "b": 5}),
     )
 
-    assert store.number_for("the-long-river", "a") == 4
-    assert store.number_for("the-long-river", "dup") == 6
-    assert store.number_for("the-long-river", "zero") == 7
-    assert store.number_for("the-long-river", "new") == 8
+    assert store.record_episode("the-long-river", "a", EpisodeFacts()) == 4
+    assert store.record_episode("the-long-river", "dup", EpisodeFacts()) == 6
+    assert store.record_episode("the-long-river", "zero", EpisodeFacts()) == 7
+    assert store.record_episode("the-long-river", "new", EpisodeFacts()) == 8
     assert store.profile("the-long-river").ledger["neg"] == -3
 
 
-def test_a_pinned_number_is_taken_when_free_and_never_given_twice(store: ShowStore) -> None:
+def test_a_pinned_number_is_taken_when_free_and_the_next_follows_it(store: ShowStore) -> None:
     store.create("The Long River")
 
-    assert store.number_for("the-long-river", "a", pinned=3) == 3
-    assert store.number_for("the-long-river", "b", pinned=3) == 4
-    assert store.number_for("the-long-river", "c") == 5
-    assert store.number_for("the-long-river", "a", pinned=9) == 3
+    assert store.record_episode("the-long-river", "a", EpisodeFacts(pinned=3)) == 3
+    assert store.record_episode("the-long-river", "b", EpisodeFacts(pinned=3)) == 4
+    assert store.record_episode("the-long-river", "c", EpisodeFacts()) == 4
+    assert store.record_episode("the-long-river", "a", EpisodeFacts(pinned=9)) == 3
 
 
 FUTURE_KEYS = {
@@ -357,7 +358,7 @@ def test_unknown_top_level_keys_are_read_and_kept(store: ShowStore) -> None:
 def test_update_round_trips_unknown_keys(store: ShowStore) -> None:
     path = _with_future_keys(store)
 
-    assert store.number_for("the-long-river", "urn:uuid:a") == 1
+    assert store.record_episode("the-long-river", "urn:uuid:a", EpisodeFacts()) == 1
 
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert {key: raw[key] for key in FUTURE_KEYS} == FUTURE_KEYS
@@ -385,10 +386,11 @@ def test_a_file_a_shipped_build_wrote_opens_and_rewrites_identically(store: Show
     store.update("the-long-river", lambda show: None)
     assert path.stat().st_mtime_ns == before
 
-    assert store.number_for("the-long-river", "urn:uuid:c") == 3
+    assert store.record_episode("the-long-river", "urn:uuid:c", EpisodeFacts()) == 3
     rewritten = yaml.safe_load(path.read_text(encoding="utf-8"))
     expected = yaml.safe_load(V016_SHOW_FILE)
     expected["ledger"]["urn:uuid:c"] = 3
+    expected["written_numbers"] = {"urn:uuid:c": {"season": None, "episode": 3}}
     assert rewritten == expected
     assert list(rewritten) == list(expected)
     assert path.read_text(encoding="utf-8") == yaml.safe_dump(
@@ -448,3 +450,151 @@ def test_an_unknown_key_inside_a_roster_entry_is_dropped_on_the_next_write_as_to
 
     entry = yaml.safe_load(path.read_text(encoding="utf-8"))["roster"][0]
     assert "future" not in entry
+
+
+def _numbers(store: ShowStore, *episodes: tuple[str, EpisodeFacts]) -> list[int | None]:
+    return [store.record_episode("the-long-river", guid, facts) for guid, facts in episodes]
+
+
+def test_trailers_and_bonus_episodes_take_no_number(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    unnumbered = EpisodeFacts(numbered=False)
+    facts = EpisodeFacts()
+    assert _numbers(store, ("t", unnumbered), ("a", facts), ("b", unnumbered), ("c", facts)) == [
+        None,
+        1,
+        None,
+        2,
+    ]
+
+
+def test_the_next_number_goes_on_from_one_that_was_set_later(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    facts = EpisodeFacts()
+    moved = EpisodeFacts(pinned=201)
+    assert _numbers(store, ("a", facts), ("a", moved), ("b", facts)) == [1, 1, 202]
+
+
+def test_a_season_that_starts_again_at_one_goes_on_by_itself(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    first, second = EpisodeFacts(season=1), EpisodeFacts(season=2)
+    restart = EpisodeFacts(season=2, pinned=1)
+    episodes = [("a", first), ("b", first), ("c", restart), ("d", second), ("e", first)]
+    assert _numbers(store, *episodes) == [1, 2, 1, 2, 3]
+    assert _numbers(store, *episodes) == [1, 2, 1, 2, 3]
+    show = store.profile("the-long-river")
+    assert show is not None
+    assert show.written_numbers["d"] == FeedNumber(season=2, episode=2)
+
+
+def test_a_season_goes_on_from_the_one_before(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    episodes = [("a", EpisodeFacts(season=1)), ("b", EpisodeFacts(season=2))]
+    assert _numbers(store, *episodes) == [1, 2]
+
+
+def test_a_show_keeps_its_first_podcast_guid(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    _numbers(
+        store,
+        ("a", EpisodeFacts(podcast_guid=GUIDS[0])),
+        ("b", EpisodeFacts(podcast_guid=GUIDS[1])),
+    )
+    show = store.profile("the-long-river")
+    assert show is not None and show.podcast_guid == GUIDS[0]
+
+
+GUIDS = ("917393e3-1b1e-5cef-ace4-edaa54e1f810", "357d400d-97b3-50c0-bf68-374f95bb77a9")
+
+
+def test_writing_again_in_any_order_changes_no_number(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    first, second = EpisodeFacts(), EpisodeFacts(season=2)
+    restart = EpisodeFacts(season=2, pinned=1)
+    episodes = [("a", first), ("b", first), ("c", restart), ("d", second), ("e", second)]
+    assert _numbers(store, *episodes) == [1, 2, 1, 2, 3]
+    assert _numbers(store, *reversed(episodes)) == [3, 2, 1, 2, 1]
+    # Without the number that was set, the episode keeps what the ledger gave it.
+    assert _numbers(store, ("c", second)) == [1]
+    # An episode that moves into the season keeps its number too; the listing tells of the two.
+    assert _numbers(store, ("b", second), ("d", second), ("f", second)) == [2, 2, 4]
+
+
+def test_a_season_can_start_again_in_a_show_of_an_older_build(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    old = [f"o{n}" for n in range(1, 11)]
+    store.update(
+        "the-long-river", lambda show: show.ledger.update({g: n + 1 for n, g in enumerate(old)})
+    )
+    second = EpisodeFacts(season=2)
+    # An old episode written again is no new beginning.
+    assert _numbers(store, ("o1", second), ("x", second)) == [1, 11]
+    third = EpisodeFacts(season=3)
+    restart = EpisodeFacts(season=3, pinned=1)
+    assert _numbers(store, ("c", restart), ("d", third), ("e", third)) == [1, 2, 3]
+    assert _numbers(store, ("y", second)) == [12]
+
+
+def test_a_hand_edit_that_damages_what_was_written_costs_nothing_else(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    path = tmp_path / "shows" / "the-long-river.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data |= {
+        "ledger": {"a": 1, "b": 2},
+        "podcast_guid": "hello <x>",
+        "written_numbers": {"a": {"episode": "one"}, "b": {"episode": -7}, "c": None},
+    }
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert _numbers(store, ("d", EpisodeFacts(podcast_guid=GUIDS[1]))) == [3]
+    show = store.profile("the-long-river")
+    assert show is not None and show.podcast_guid == GUIDS[1]
+
+
+def test_a_number_set_to_1_after_the_first_write_starts_the_season_again(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    second = EpisodeFacts(season=2)
+    assert _numbers(store, *((f"a{n}", EpisodeFacts(season=1)) for n in range(4))) == [1, 2, 3, 4]
+    assert _numbers(store, ("b", second)) == [5]
+    _numbers(store, ("b", EpisodeFacts(season=2, pinned=1)))
+    assert _numbers(store, ("c", second), ("d", second)) == [2, 3]
+    # A slip that is put right leaves no gap.
+    _numbers(store, ("d", EpisodeFacts(season=2, pinned=300)))
+    _numbers(store, ("d", EpisodeFacts(season=2, pinned=3)))
+    assert _numbers(store, ("e", second)) == [4]
+
+
+def test_an_episode_that_becomes_a_bonus_keeps_its_number_for_later(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    first, second = EpisodeFacts(season=1), EpisodeFacts(season=2)
+    assert _numbers(store, ("a", first), ("b", first), ("x", first)) == [1, 2, 3]
+    assert _numbers(store, ("c", EpisodeFacts(season=2, pinned=1)), ("d", second)) == [1, 2]
+    _numbers(store, ("d", EpisodeFacts(season=2, numbered=False)))
+    _numbers(store, ("x", EpisodeFacts(season=1, numbered=False)))
+    show = store.profile("the-long-river")
+    assert show is not None
+    assert usable_ledger(show.ledger, show.written_numbers) == show.ledger
+    assert _numbers(store, ("e", second), ("d", second)) == [3, 2]
+
+
+def test_a_trailer_that_was_written_as_an_episode_moves_no_other_number(tmp_path: Path) -> None:
+    store = ShowStore(tmp_path / "shows")
+    store.create("The Long River")
+    first, second = EpisodeFacts(season=1), EpisodeFacts(season=2)
+    _numbers(store, *((f"a{n}", first) for n in range(10)))
+    assert _numbers(store, ("t", second)) == [11]
+    _numbers(store, ("t", EpisodeFacts(season=2, numbered=False)))
+    restart = EpisodeFacts(season=2, pinned=1)
+    assert _numbers(store, ("b", restart), ("c", second), ("d", second)) == [1, 2, 3]
+    _numbers(store, ("d", EpisodeFacts(season=2, numbered=False)))
+    # The next one passes over the 3 that is kept for the bonus.
+    assert _numbers(store, ("e", second), ("d", second)) == [4, 3]

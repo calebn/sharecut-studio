@@ -197,6 +197,18 @@ const SHOW_FIELDS: Readonly<Record<FieldKey, PinField>> = {
     multiline: false,
     reset: "Clear",
   },
+  "channel.feedUrl": {
+    label: "feed address",
+    add: "Add the feed's address",
+    multiline: false,
+    reset: "Clear",
+  },
+  "channel.podcastGuid": {
+    label: "podcast guid",
+    add: "Add the show's guid",
+    multiline: false,
+    reset: "Clear",
+  },
 };
 
 /** The words for any key a person can be asked to supply. An unlisted key reads as its own name. */
@@ -401,6 +413,8 @@ const HOSTING_WHY =
 const HOST_ONLY_KEYS: ReadonlySet<FieldKey> = new Set([
   "show",
   "channel.mediaUrl",
+  "channel.feedUrl",
+  "channel.podcastGuid",
 ]);
 
 function ownsKey(key: FieldKey): boolean {

@@ -452,7 +452,7 @@ def _row_findings(spec: FieldSpec, fact: Auto, res: Resolution) -> list[Finding]
     """What a row costs: its need when missing; its checks and any drift when known."""
     if isinstance(fact, Missing):
         need = fact.need or spec.needs
-        if need is None:
+        if need is None or not fact.needed:
             return []
         return [
             Finding(
@@ -580,7 +580,8 @@ def _show_file_findings(inputs: FeedInputs) -> list[Finding]:
         for problem in inputs.show_problems
     ]
     ledger = inputs.show.ledger if inputs.show else {}
-    if (ignored := len(ledger) - len(usable_ledger(ledger))) > 0:
+    written = inputs.show.written_numbers if inputs.show else {}
+    if (ignored := len(ledger) - len(usable_ledger(ledger, written))) > 0:
         found.append(
             Finding(
                 key=None,

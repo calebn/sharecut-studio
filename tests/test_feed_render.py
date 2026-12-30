@@ -81,7 +81,7 @@ def test_the_feed_wraps_the_item_in_a_channel_that_parses_back(tmp_path: Path) -
     atom = channel.find("atom:link", NS)
     assert (atom.get("rel"), atom.get("type")) == ("self", "application/rss+xml")
     assert atom.get("href").endswith("nobody_asked_the_river.feed.xml")
-    assert channel.findtext("podcast:guid", namespaces=NS) == "1d949c52-bfd3-56ab-8f3f-b5d3cccf6e21"
+    assert channel.findtext("podcast:guid", namespaces=NS) == "357d400d-97b3-50c0-bf68-374f95bb77a9"
     item = channel.find("item")
     assert item.findtext("guid") == "urn:uuid:7c0e5a1e-4f3b-4a52-9d0e-6a1b2c3d4e5f"
     assert item.find("guid").get("isPermaLink") == "false"
