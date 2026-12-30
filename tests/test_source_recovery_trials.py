@@ -36,6 +36,8 @@ def test_saved_clean_first_held_later_reports_actual_restoration(
     mirrors_before = {
         p.name: p.read_bytes() for p in (tmp_path / "transcripts").glob("*") if p.is_file()
     }
+    rev_before = ws.loaded_file_revision
+    assert rev_before is not None
     original_errors = []
     approve = edit_mod.approve_edits
 
@@ -66,7 +68,8 @@ def test_saved_clean_first_held_later_reports_actual_restoration(
     assert {
         p.name: p.read_bytes() for p in (tmp_path / "transcripts").glob("*") if p.is_file()
     } == mirrors_before
-    assert ws.loaded_file_revision is None
+    expected_rev = rev_before if restore_error is None else None
+    assert ws.loaded_file_revision == expected_rev
     assert ws.project.render.model_dump(mode="json") == before["render"]
     if restore_error is None:
         assert "None of the selected edits were applied" in str(held.value)
