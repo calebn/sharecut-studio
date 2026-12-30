@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -11,6 +12,7 @@ from podcast_mcp.edits.bleed_restore_targets import (
     BleedRegionKind,
     BleedRestoreChangedError,
     BleedRestoreTarget,
+    OccurrenceKind,
     merged_restore_choice,
     region_fragments,
     selected_occurrence,
@@ -118,15 +120,31 @@ def _clip_restore_status(
     return "changed_content", []
 
 
-def _inspect_locked(
-    project: EpisodeProject, clip_id: str, track_id: str, defaults: EffectiveConfig
-) -> ClipBleedInspection:
-    clip, occurrence_kind = selected_occurrence(project, clip_id, track_id)
-    track = project.track_by_id(track_id)
-    assert track is not None
+@dataclass(frozen=True)
+class _InspectSnapshot:
+    clip: Clip
+    occurrence_kind: OccurrenceKind
+    opening_head: str
+    opening_clip: dict[str, Any]
+    payload_digest: str
+    dependencies: RenderDependencies | None
+    dependencies_digest: str
+    path: Path | None
+    sha: str | None
+    revision: FileRevision | None
+    media_seal: str | None
+
+
+def _capture_inspect_snapshot(
+    project: EpisodeProject,
+    clip: Clip,
+    occurrence_kind: OccurrenceKind,
+    track: Track,
+    defaults: EffectiveConfig,
+) -> _InspectSnapshot:
     opening_head = project.history.head_id()
     opening_clip = clip.model_dump(mode="json")
-    payload = _gate_state(project, track_id, defaults)
+    payload = _gate_state(project, track.id, defaults)
     payload_digest = state_digest(payload)
     dependencies: RenderDependencies | None = None
     path: Path | None = None
@@ -135,19 +153,13 @@ def _inspect_locked(
     media_seal: str | None = None
     try:
         path = resolve_clip_audio_path(project, track, clip).resolve()
-        dependencies = RenderDependencies.capture(project, track_id, (path,), defaults=defaults)
+        dependencies = RenderDependencies.capture(project, track.id, (path,), defaults=defaults)
         sha, revision = _content(path)
         media_seal = _media_seal(project, track, clip, path, revision)
     except BleedRestoreChangedError:
         raise
     except (OSError, ValueError):
         sha = None
-    debleed = _clip_debleed(project, track, clip)
-    plan_state: Literal["disabled", "ready", "unavailable_evidence"] = (
-        "ready" if debleed is not None else "disabled"
-    )
-    restore = clip.bleed_restore
-    restore_state, saved = _clip_restore_status(clip, sha)
     dependencies_digest = state_digest(
         {
             "gate": payload,
@@ -155,6 +167,27 @@ def _inspect_locked(
             "media": [(str(p), rev) for p, rev in dependencies.media] if dependencies else [],
         }
     )
+    return _InspectSnapshot(
+        clip=clip,
+        occurrence_kind=occurrence_kind,
+        opening_head=opening_head,
+        opening_clip=opening_clip,
+        payload_digest=payload_digest,
+        dependencies=dependencies,
+        dependencies_digest=dependencies_digest,
+        path=path,
+        sha=sha,
+        revision=revision,
+        media_seal=media_seal,
+    )
+
+
+def _build_bleed_regions(
+    snap: _InspectSnapshot,
+    track_id: str,
+    debleed: TrackDebleed | None,
+    saved: list[SourceSpan],
+) -> list[BleedRegion]:
     candidates: list[tuple[BleedRegionKind, SourceSpan, str, bool]] = []
     if debleed is not None and debleed.spans:
         plan_digest = state_digest(debleed.model_dump(mode="json"))
@@ -169,24 +202,30 @@ def _inspect_locked(
         )
     regions: list[BleedRegion] = []
     for kind, actual, plan_digest, eligible in candidates:
-        covered, available = region_fragments(clip, actual, saved)
+        covered, available = region_fragments(snap.clip, actual, saved)
         for source, is_saved in sorted(
             [(source, True) for source in covered] + [(source, False) for source in available],
             key=lambda item: item[0].start_s,
         ):
             target = None
-            if not is_saved and eligible and sha and media_seal and dependencies is not None:
+            if (
+                not is_saved
+                and eligible
+                and snap.sha
+                and snap.media_seal
+                and snap.dependencies is not None
+            ):
                 target = BleedRestoreTarget(
                     track_id=track_id,
-                    occurrence_kind=occurrence_kind,
-                    clip=clip,
+                    occurrence_kind=snap.occurrence_kind,
+                    clip=snap.clip,
                     kind=kind,
                     region=source,
-                    media_seal=media_seal,
-                    source_sha256=sha,
-                    dependencies_digest=dependencies_digest,
+                    media_seal=snap.media_seal,
+                    source_sha256=snap.sha,
+                    dependencies_digest=snap.dependencies_digest,
                     plan_digest=plan_digest,
-                    expected_head_id=opening_head,
+                    expected_head_id=snap.opening_head,
                 )
             regions.append(
                 BleedRegion(
@@ -194,50 +233,78 @@ def _inspect_locked(
                     actual_source=SourceSpan(start_s=actual.start_s, end_s=actual.end_s),
                     source=source,
                     timeline=RangeInterval(
-                        start=source.start_s + shift_at(clip, source.start_s),
-                        end=source.end_s + shift_at(clip, source.end_s - 1e-6),
+                        start=source.start_s + shift_at(snap.clip, source.start_s),
+                        end=source.end_s + shift_at(snap.clip, source.end_s - 1e-6),
                     ),
                     restore_state="saved" if is_saved else "available" if target else "unavailable",
                     target=target,
                 )
             )
-    artifact_state: Literal["missing", "stale", "current"] = "missing"
-    if stem_path(project, track_id).is_file():
-        artifact_state = (
-            "current" if stem_is_fresh(project, track_id, defaults=defaults) else "stale"
-        )
-    current_clip, current_kind = selected_occurrence(project, clip_id, track_id)
+    return regions
+
+
+def _verify_inspect_unmodified(
+    snap: _InspectSnapshot,
+    project: EpisodeProject,
+    clip_id: str,
+    track: Track,
+    defaults: EffectiveConfig,
+) -> None:
+    current_clip, current_kind = selected_occurrence(project, clip_id, track.id)
     if (
-        current_clip.model_dump(mode="json") != opening_clip
-        or current_kind != occurrence_kind
-        or project.history.head_id() != opening_head
-        or state_digest(_gate_state(project, track_id, defaults)) != payload_digest
+        current_clip.model_dump(mode="json") != snap.opening_clip
+        or current_kind != snap.occurrence_kind
+        or project.history.head_id() != snap.opening_head
+        or state_digest(_gate_state(project, track.id, defaults)) != snap.payload_digest
     ):
         raise BleedRestoreChangedError("The selected audio changed. Inspect the clip again.")
-    if path is not None and revision is not None:
+    if snap.path is not None and snap.revision is not None:
         try:
             current_path = resolve_clip_audio_path(project, track, current_clip).resolve()
             if (
-                current_path != path
-                or file_revision(path) != revision
-                or _media_seal(project, track, current_clip, path, revision) != media_seal
+                current_path != snap.path
+                or file_revision(snap.path) != snap.revision
+                or _media_seal(project, track, current_clip, snap.path, snap.revision)
+                != snap.media_seal
             ):
                 raise BleedRestoreChangedError("The recording changed. Inspect the clip again.")
         except OSError as exc:
             raise BleedRestoreChangedError(
                 "The recording changed. Inspect the clip again."
             ) from exc
-    if dependencies is not None:
+    if snap.dependencies is not None:
         try:
-            dependencies.validate(project, track_id, defaults=defaults)
+            snap.dependencies.validate(project, track.id, defaults=defaults)
         except ValueError as exc:
             raise BleedRestoreChangedError(
                 "The selected audio changed. Inspect the clip again."
             ) from exc
+
+
+def _inspect_locked(
+    project: EpisodeProject, clip_id: str, track_id: str, defaults: EffectiveConfig
+) -> ClipBleedInspection:
+    clip, occurrence_kind = selected_occurrence(project, clip_id, track_id)
+    track = project.track_by_id(track_id)
+    assert track is not None
+    snap = _capture_inspect_snapshot(project, clip, occurrence_kind, track, defaults)
+    debleed = _clip_debleed(project, track, snap.clip)
+    plan_state: Literal["disabled", "ready", "unavailable_evidence"] = (
+        "ready" if debleed is not None else "disabled"
+    )
+    restore = snap.clip.bleed_restore
+    restore_state, saved = _clip_restore_status(snap.clip, snap.sha)
+    regions = _build_bleed_regions(snap, track_id, debleed, saved)
+    artifact_state: Literal["missing", "stale", "current"] = "missing"
+    if stem_path(project, track_id).is_file():
+        artifact_state = (
+            "current" if stem_is_fresh(project, track_id, defaults=defaults) else "stale"
+        )
+    _verify_inspect_unmodified(snap, project, clip_id, track, defaults)
     return ClipBleedInspection(
         clip_id=clip_id,
         track_id=track_id,
-        auto_reduction=clip.auto_reduction,
+        auto_reduction=snap.clip.auto_reduction,
         plan_state=plan_state,
         artifact_state=artifact_state,
         restore_state=restore_state,
