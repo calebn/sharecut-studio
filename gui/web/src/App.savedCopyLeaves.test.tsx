@@ -9,6 +9,7 @@ import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { resetFeaturesCache } from "./extensions/features";
+import { shareProjectKey } from "./shareMode";
 import { useDawStore } from "./state/dawStore";
 import {
   noteReviewAnswer,
@@ -135,9 +136,11 @@ afterEach(() => {
 
 async function openCopy() {
   render(<App />);
-  await waitFor(() =>
-    expect(screen.getByTestId("caps")).toHaveTextContent("none"),
-  );
+  // The studio mounts a moment before it knows its project, and a draft belongs to one.
+  await waitFor(() => {
+    expect(screen.getByTestId("caps")).toHaveTextContent("none");
+    expect(useDawStore.getState().projectPath).toBe(shareProjectKey(token));
+  });
   fireEvent.change(screen.getByLabelText("Comment draft"), {
     target: { value: "typed on the copy" },
   });
