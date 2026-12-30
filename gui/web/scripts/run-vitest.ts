@@ -1,5 +1,3 @@
-/** `npm test`: all of Vitest, or on a pull request the files its diff reaches. */
-
 import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";

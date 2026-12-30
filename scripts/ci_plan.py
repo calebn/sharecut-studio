@@ -300,7 +300,6 @@ PATH_RULES: tuple[tuple[Glob, Scope], ...] = tuple(
         ("docs-site/**", Scope.OTHER),
         ("ux/**", Scope.OTHER),
         ("examples/**", Scope.OTHER),
-        # `npm test` reads the base branch here to pick its Vitest files.
         ("config/branches.json", Scope.GUI),
         ("config/distribution.dev.json", Scope.GUI),
         ("config/**", Scope.OTHER),

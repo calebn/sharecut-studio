@@ -1,9 +1,3 @@
-/**
- * Which Vitest files `npm test` runs. A pull request into the base branch runs
- * the files its diff reaches; every other run, and every doubt, runs them all.
- */
-
-/** The parts of a GitHub `pull_request` event payload this reads. */
 export interface PullRequestEvent {
   pull_request?: { base?: { ref?: string }; head?: { ref?: string } };
 }
@@ -11,20 +5,21 @@ export interface PullRequestEvent {
 export type VitestSelection =
   { full: true; why: string } | { full: false; why: string; files: string[] };
 
-/** `src/test/setup.ts` reads the stylesheet at run time, so no import leads to it. */
+const SETUP = "gui/web/src/test/setup.ts";
+const STYLESHEET_SETUP_READS =
+  "gui/web/src/styles/partials/system-player-ab.css";
+
 const RERUNS_ALL = new Set([
   ".github/workflows/test.yml",
-  "gui/web/src/test/setup.ts",
-  "gui/web/src/styles/partials/system-player-ab.css",
+  SETUP,
+  STYLESHEET_SETUP_READS,
 ]);
 
-/** Under gui/web only these folders are followed by the import graph. */
 const GRAPH_DIRS = ["gui/web/src/", "gui/web/e2e/"];
 
 const FILE_ACCESS =
   /(?:\bfrom|\bimport|\brequire\()\s*\(?\s*["'](?:node:)?(?:fs|fs\/promises|child_process)["']/;
 
-/** A module that can read a file the import graph does not show. */
 export function readsFiles(source: string): boolean {
   return FILE_ACCESS.test(source);
 }
