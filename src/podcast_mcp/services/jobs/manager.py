@@ -9,7 +9,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,7 @@ from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.project.history.author import SYSTEM_AUTHOR, history_author
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.auto_copy import AutoCopy
+from podcast_mcp.services.jobs.bootstrap_jobs import BootstrapJobStarts
 from podcast_mcp.services.jobs.catalog import JobCatalog, assert_job_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES, TERMINAL_JOB_STATUSES
 from podcast_mcp.services.jobs.file_runs import run_bounce, run_export
@@ -48,12 +49,10 @@ from podcast_mcp.services.media import (
     restoring_for_guest,
 )
 from podcast_mcp.services.pipeline import (
-    BootstrapRequest,
     ExportTarget,
     PipelineRetryUnavailable,
     PipelineRunIntent,
     PipelineService,
-    model_spec,
     reconcile_pending,
     refuse_agent_export_job,
     run_bootstrap,
@@ -62,7 +61,7 @@ from podcast_mcp.util.coded_error import CodedError, CodedFileNotFoundError, Cod
 from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.keep_awake import keep_awake
 from podcast_mcp.util.model_missing import ModelMissing, failure_text
-from podcast_mcp.util.progress import CancelledProgress, bind_progress
+from podcast_mcp.util.progress import CancelledProgress, ProgressReporter, bind_progress
 from podcast_mcp.util.workspace_admission import WorkspaceRef, lease_worker, operation
 
 logger = logging.getLogger(__name__)
@@ -77,8 +76,37 @@ def _says_cancelled(exc: Exception) -> bool:
     return not isinstance(exc, CodedError | OSError) and "cancelled" in str(exc).lower()
 
 
-class JobManager(MixRebuild, StorageJobStarts):
+@dataclass(frozen=True)
+class _PipelineSpawn:
+    from_step: str | None = None
+    only_step: str | None = None
+    skip_steps: list[str] = field(default_factory=list)
+    unattended: bool = False
+    retry: tuple[PipelineRunIntent, str] | None = None
+    workspace_ref: WorkspaceRef | None = None
+
+
+class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
     """Start and wait on jobs while the catalog owns their shared state."""
+
+    @staticmethod
+    def _invoke_bootstrap(
+        components: list[str] | None,
+        *,
+        whisper_model: str | None = None,
+        force: bool = False,
+        progress: ProgressReporter | None = None,
+        cancel_check: Callable[[], bool] | None = None,
+        on_result: Callable[[str, Mapping[str, Any]], None] | None = None,
+    ) -> Mapping[str, Any]:
+        return run_bootstrap(
+            components,
+            whisper_model=whisper_model,
+            force=force,
+            progress=progress,
+            cancel_check=cancel_check,
+            on_result=on_result,
+        )
 
     def __init__(self, *, studio_host: bool = False) -> None:
         self.hosts_held_runs = studio_host
@@ -198,10 +226,12 @@ class JobManager(MixRebuild, StorageJobStarts):
         return self._spawn(
             project_path,
             kind="pipeline",
-            from_step=from_step,
-            only_step=only_step,
-            skip_steps=skip_steps,
-            unattended=unattended,
+            pipeline=_PipelineSpawn(
+                from_step=from_step,
+                only_step=only_step,
+                skip_steps=list(skip_steps or []),
+                unattended=unattended,
+            ),
             config=None if config is None else dict(config),
             origin=origin,
         )
@@ -463,145 +493,6 @@ class JobManager(MixRebuild, StorageJobStarts):
                 with self._host_tool_lock:
                     self._removing_model = False
 
-    def start_bootstrap(
-        self,
-        *,
-        components: list[str] | None = None,
-        whisper_model: str | None = None,
-        force: bool = False,
-    ) -> tuple[Job, bool]:
-        """First-run model download in the second slot: at most one, independent of ``_spawn``.
-
-        Returns the job and whether it was already running. A request the live job already
-        covers (see ``BootstrapRequest.covered_by``) joins it. Any other request while one
-        runs, or while it is stopping, raises ``BootstrapSlotBusyError``, and so does a retry
-        of a component the live job already failed: the slot holds one job, so the retry
-        waits for it to end rather than joining a failure.
-        """
-        request = BootstrapRequest.of(
-            components, whisper_model=whisper_model, force=force, catalog_only=True
-        )
-        with self._model_removal_lock, self._catalog._lock:
-            current = self._catalog._bootstrap_job
-            if current is not None and current.status in LIVE_JOB_STATUSES:
-                running = list(current.components)
-                live = BootstrapRequest(tuple(running), current.whisper_model, current.force)
-                retries_failed = not set(request.components).isdisjoint(current.failed_components)
-                if not current.cancel_requested and not retries_failed and request.covered_by(live):
-                    return current, True
-                raise BootstrapSlotBusyError(
-                    "The running download is stopping; try again in a moment"
-                    if current.cancel_requested
-                    else f"Another download is already running ({', '.join(running)}); "
-                    "try again when it finishes",
-                    running=running,
-                    cancelling=current.cancel_requested,
-                )
-            if current is not None and current.status in TERMINAL_JOB_STATUSES:
-                self._catalog._archive_bootstrap_locked(current)
-            job = Job.bootstrap(
-                uuid.uuid4().hex[:12],
-                list(request.components),
-                whisper_model=request.whisper_model,
-                force=request.force,
-            )
-            self._catalog._bootstrap_job = job
-
-        thread = threading.Thread(
-            target=self._run_bootstrap_job,
-            args=(job,),
-            daemon=True,
-            name=f"bootstrap-job-{job.id}",
-        )
-        try:
-            thread.start()
-        except Exception:
-            with job._lock:
-                job.status = "error"
-                job.finished_at = time.monotonic()
-            with self._catalog._lock:
-                if self._catalog._bootstrap_job is job:
-                    self._catalog._bootstrap_job = current
-            raise
-        return job, False
-
-    @staticmethod
-    def _note_result(job: Job, name: str, info: Mapping[str, Any]) -> None:
-        if not info.get("ok"):
-            with job._lock:
-                job.failed_components.append(name)
-
-    def get_bootstrap_job(self, job_id: str | None = None) -> Job | None:
-        return self._catalog.get_bootstrap_job(job_id)
-
-    def cancel_bootstrap(self, job_id: str | None = None) -> Job | None:
-        with self._catalog._lock:
-            return self._cancel_slot(self._catalog._bootstrap_job, job_id)
-
-    def _run_bootstrap_job(self, job: Job) -> None:
-        job.status = "running"
-        job.started_at = time.monotonic()
-        job.publish({"type": "status", "job": job.snapshot()})
-        reporter = JobProgressReporter(job)
-        try:
-            if job.cancel_requested:
-                raise CancelledProgress("cancelled before it started")
-            result = run_bootstrap(
-                job.components or None,
-                whisper_model=job.whisper_model,
-                force=job.force,
-                progress=reporter,
-                cancel_check=lambda: job.cancel_requested,
-                on_result=lambda name, info: self._note_result(job, name, info),
-            )
-            with job._lock:
-                if job.cancel_requested:
-                    job.status = "cancelled"
-                    job.message = job.cancelled_message()
-                elif not result.get("ok", False):
-                    job.status = "error"
-                    first = next(
-                        (
-                            info
-                            for info in (result.get("results") or {}).values()
-                            if isinstance(info, Mapping) and not info.get("ok")
-                        ),
-                        {},
-                    )
-                    job.failure = first.get("failure")
-                    job.error = first.get("error") or "Bootstrap failed"
-                    job.message = job.error
-                else:
-                    job.status = "ok"
-                    job.message = "Bootstrap complete"
-                    if unloadable := [
-                        model_spec(name).label
-                        for name, info in (result.get("results") or {}).items()
-                        if isinstance(info, Mapping) and info.get("loads") is False
-                    ]:
-                        job.message = (
-                            f"Download finished, but {', '.join(unloadable)} "
-                            "cannot be loaded on this machine"
-                        )
-                job.result = dict(result)
-                job.finished_at = time.monotonic()
-        except Exception as exc:
-            if isinstance(exc, CancelledProgress):
-                logger.info("bootstrap job %s cancelled", job.id)
-            else:
-                logger.exception("bootstrap job %s failed", job.id)
-            with job._lock:
-                if job.cancel_requested:
-                    job.status = "cancelled"
-                    job.message = job.cancelled_message()
-                else:
-                    job.status = "error"
-                    job.error = job.message = "The download could not be completed."
-                job.finished_at = time.monotonic()
-        finally:
-            reporter.close()
-        job.publish({"type": "done", "job": job.snapshot()})
-
     def retry_pipeline(self, project_path: Path, job_id: str) -> Job:
         original = self.get_job(job_id)
         path = project_path.resolve()
@@ -638,16 +529,18 @@ class JobManager(MixRebuild, StorageJobStarts):
                 successor = self._spawn(
                     path,
                     kind="pipeline",
-                    from_step=state.from_step,
-                    only_step=state.only_step,
-                    skip_steps=list(state.skip_steps),
-                    unattended=state.unattended,
-                    retry=(state, original.id),
+                    pipeline=_PipelineSpawn(
+                        from_step=state.from_step,
+                        only_step=state.only_step,
+                        skip_steps=list(state.skip_steps),
+                        unattended=state.unattended,
+                        retry=(state, original.id),
+                        workspace_ref=original._workspace_ref,
+                    ),
                     origin=JobOrigin(
                         original.share_id, original.author, retried_item_id=original.item_id
                     ),
                     validate=lambda: check_retry_still_valid(path, state),
-                    workspace_ref=original._workspace_ref,
                 )
             except CodedFileNotFoundError as exc:
                 raise CodedValueError(
@@ -663,20 +556,16 @@ class JobManager(MixRebuild, StorageJobStarts):
         project_path: Path,
         *,
         kind: JobKind,
-        from_step: str | None = None,
-        only_step: str | None = None,
-        skip_steps: list[str] | None = None,
-        unattended: bool = False,
         config: dict[str, Any] | None = None,
         label: str | None = None,
         validate: Callable[[], None] | None = None,
-        retry: tuple[PipelineRunIntent, str] | None = None,
         origin: JobOrigin | None = None,
-        workspace_ref: WorkspaceRef | None = None,
+        pipeline: _PipelineSpawn | None = None,
     ) -> Job:
+        pipe = pipeline or _PipelineSpawn()
         refuse_while_restoring(self._catalog, project_path, kind)
         self._catalog.assert_slot_available(project_path, kind)
-        with operation(workspace_ref or project_path.parent) as workspace:
+        with operation(pipe.workspace_ref or project_path.parent) as workspace:
             assert_job_workspace_admitted(project_path)
             if validate is not None:
                 validate()
@@ -685,17 +574,17 @@ class JobManager(MixRebuild, StorageJobStarts):
                 current = self._catalog.slot_job_locked(kind)
                 if current is not None and current.status in TERMINAL_JOB_STATUSES:
                     self._catalog._archive_job(current)
-                retry_source, retry_of = retry if retry is not None else (None, None)
+                retry_source, retry_of = pipe.retry if pipe.retry is not None else (None, None)
                 src = origin or JobOrigin()
                 job = Job(
                     id=uuid.uuid4().hex[:12],
                     project_path=str(project_path.resolve()),
-                    from_step=from_step,
-                    only_step=only_step,
+                    from_step=pipe.from_step,
+                    only_step=pipe.only_step,
                     kind=kind,
                     label=label,
-                    skip_steps=list(skip_steps or []),
-                    unattended=unattended,
+                    skip_steps=list(pipe.skip_steps),
+                    unattended=pipe.unattended,
                     config=copy.deepcopy(config),
                     share_id=src.share_id,
                     author=src.author,
