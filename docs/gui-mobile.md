@@ -9,10 +9,10 @@ An open project renders `StageFrame` (`src/stage/frame/`) at every viewport size
 ## Shared touch and sheet rules
 
 - Reading-room actions, Invite actions and checkbox labels, and dialog and sheet close buttons meet `--touch-min`. Actions use reading-body type; reading form labels, hints and errors use `--font-size-body`; compact timeline and inspector controls keep their editor density ([component recipes](../gui/web/docs/ui-library.md#composition-recipes), [consistency audit](design-system-audit.md)).
-- The phone Invite sheet's **Peek** detent is 4–7.5rem (`--sheet-peek-min`, `--sheet-peek-max`) and its body scrolls, so every link and status stays reachable.
+- The phone Invite sheet's **Peek** detent is 4–7.5rem and its body scrolls, so every link and status stays reachable.
 - **Stop sharing** and **End room** on an earlier room act at once with an Undo toast for the server's restore window (10 s; the server caps any window at 30 s), not a confirm sheet.
-- A phone sheet starts below the rendered header (safe area included), so the header stays reachable. Exceptions: at 200% text and up on a phone held upright, a sheet whose Full height would leave no touch row of body takes the header's space too; the Record Comments sheet; the full-screen Inspector and Invite takeovers; and, with the keyboard up, the sheet fits the visual viewport instead.
-- Inspector sheets (short of the full-screen takeover) are non-modal and keep the timeline interactive (the scrim is pointer-transparent); confirmation sheets keep a dismissible scrim.
+- A phone `BottomSheet` starts below the rendered header (safe area included), so the header stays reachable. Exceptions: at 200% text and up on a phone held upright, a sheet whose Full height would leave no touch row of body takes the header's space too; the Record Comments sheet; the full-screen Inspector and Invite takeovers; and, with the keyboard up, the sheet fits the visual viewport instead.
+- Inspector sheets (short of the full-screen takeover) are non-modal, with no scrim over the timeline; confirmation sheets keep a dismissible scrim.
 - An open modal holds every app shortcut (`ui/modalGate.ts`); typing, Tab and Enter stay native, and a modal may hand named shortcuts through. Closing returns focus to the control that opened it (`ui/pressedControl.ts`).
 
 ## Phone guest Listen
@@ -39,7 +39,7 @@ The shell is read by [`useViewportClass`](../gui/web/src/hooks/useViewportClass.
 
 Chrome type and space use rem theme tokens and Studio color uses semantic `--color-*` roles. Pane density follows named `@container`s (`app` on `.stage-frame`, `sys-app-header` on the header host, `timeline` on `.timeline-area`), not viewport-width `@media`; the short-viewport `@media (max-height: 40rem)` for portaled sheets is a documented exception. Policy: [.agents/rules/gui-styling.md](../.agents/rules/gui-styling.md).
 
-**Header fit.** [`useStageLabelFit`](../gui/web/src/system/useStageLabelFit.ts) decides what a crowded header gives up; no step changes an accessible name. On a phone up to 36rem wide the host header keeps a 120 px floor for the project name. Known limit: between 19 and 20rem (such as 320 px) Undo and Redo share the name's row and can cut it to about 70 px.
+**Header fit.** On tablet and desktop, [`useStageLabelFit`](../gui/web/src/system/useStageLabelFit.ts) decides what a crowded header gives up; no step changes an accessible name. On a phone up to 36rem wide the host header keeps a 120 px floor for the project name. Known limit: between 19 and 20rem (such as 320 px) Undo and Redo share the name's row and can cut it to about 70 px.
 
 ## Browser chrome, safe areas and Home Screen (#1077)
 
@@ -67,9 +67,11 @@ See [Segments](segments.md) for the library, bundle and kit rules. Guests see no
 
 ## Software keyboard and bottom sheets (#1335)
 
-Mobile Safari shrinks only the visual viewport when the keyboard opens and scrolls it under fixed elements, so a sheet sized from the layout viewport loses its header, including **Close**. While any `BottomSheet` is open, [`useKeyboardInset`](../gui/web/src/hooks/useKeyboardInset.ts) fits the sheet to the visible area. On touch input, opening a sheet or dialog must not focus a text or numeric field, so it does not raise the keyboard.
+Mobile Safari shrinks only the visual viewport when the keyboard opens and scrolls it under fixed elements, so a sheet sized from the layout viewport loses its header, including **Close**. While any `BottomSheet` is open, [`useKeyboardInset`](../gui/web/src/hooks/useKeyboardInset.ts) fits the sheet to the visible area. On touch input, opening a sheet or dialog must not focus a text or numeric field, so it does not raise the keyboard. Known exceptions: Rename project, speaker rename and Save segment focus their name field.
 
-**What iOS does** (#1362, measured with a real keypad on an iPhone 15, iOS 17.5): with a field focused Safari shrinks `innerHeight` with the visual viewport (659 to 441 px) and pans it by `offsetTop` (218 px), while the root's `clientHeight` stays 659. On Android `innerHeight` stays constant and `offsetTop` 0; on iPad Pro 11 (iOS 17.5) `innerHeight` and `offsetTop` do not move. The simulator hides the software keypad when a hardware keyboard is connected; set `AutomaticMinimizationEnabled` to false for `com.apple.keyboard.preferences` in the device defaults and relaunch Safari (restore it afterwards). For landscape proof, rotate the simulator from a throwaway XCUITest that sets `XCUIDevice.shared.orientation` (the Simulator's rotate shortcut needs accessibility access automation lacks). The landscape envelope sheet is proven only with hand-set values in Playwright, not a real keypad. Rotating a phone across the phone and tablet shells swaps the shell and loses a typed draft; within one shell the draft and field focus survive, but iOS closes the keypad.
+iOS Safari zooms the page on a focused field under 16px, and `useKeyboardInset` reads that zoom as a pinch and stands down (#1354), hence the [field size rule](../.agents/rules/gui-styling.md#form-fields-on-touch). `--font-size-review` and `--font-size-heading` also satisfy it, and `e2e-compat/touch-field-size.spec.ts` checks computed sizes in WebKit.
+
+**What iOS does** (#1362, measured with a real keypad on an iPhone 15, iOS 17.5): with a field focused Safari shrinks `innerHeight` with the visual viewport (659 to 441 px) and pans it by `offsetTop` (218 px), while the root's `clientHeight` stays 659. On Android `innerHeight` stays constant and `offsetTop` 0; on iPad Pro 11 (iOS 17.5) `innerHeight` and `offsetTop` do not move. The simulator hides the software keypad when a hardware keyboard is connected; set `AutomaticMinimizationEnabled` to false for `com.apple.keyboard.preferences` in the device defaults and relaunch Safari (restore it afterwards). For landscape proof, rotate the simulator from a throwaway XCUITest that sets `XCUIDevice.shared.orientation` (the Simulator's rotate shortcut needs accessibility access automation lacks). The landscape envelope sheet is proven only with hand-set values in Playwright, not a real keypad. Rotating a phone across the phone and tablet shells swaps the shell and can lose a value typed into an Inspector field and not yet applied; comment drafts are kept. Within one shell the draft and field focus survive, but iOS closes the keypad.
 
 **Viewport pan.** After a rotation Safari can leave the visual viewport offset (3 to 20 s; 83 px on an iPhone 15 Plus, 50 px on an SE) with `scrollY` 0, putting the shell's top off screen. [`useViewportPan`](../gui/web/src/hooks/useViewportPan.ts) corrects for it (it can still show for one frame).
 
@@ -85,9 +87,9 @@ keep the toast ordering in [design-tokens.md § Top layer](design-tokens.md#top-
 
 Guests see only the stages their role allows.
 
-**Player bar** never wraps: it stays one row of `--player-height` (112 px at 200% text) and gives things up until nothing overlaps. Play and the clock are never given up, nor the Solo pill's glyph and Clear solo X; hidden text keeps its accessible name; targets stay `--touch-min`. `Player.layout.browser.test.tsx` and `Player.measureTouch.layout.browser.test.tsx` check the order and these guarantees, including that a 600 to 900px bar shows no less as it widens. Physical iPhone Safari 200% text remains unchecked.
+**Player bar** never wraps: it stays one row and gives things up until nothing overlaps. Play and the clock are never given up, nor the Solo pill's glyph and Clear solo X; hidden text keeps its accessible name; targets stay `--touch-min`. `Player.layout.browser.test.tsx` and `Player.measureTouch.layout.browser.test.tsx` check the order and these guarantees, including that a 600 to 900px bar shows no less as it widens. Physical iPhone Safari 200% text remains unchecked.
 
-**Short frame.** The frame folds (`useShortFrame`, measured, no breakpoint of its own) when its height cannot hold the chrome and the stage's floor (`--prepare-list-min` 22rem, `--deliver-list-min` 20rem), moving the tab bar into the header's **Stage** menu and the Edit rows into **Tools**. Folding never hides the Player. Known limit: Manage and Get can still start behind Prepare's pinned hand-off right after a failed Prepare audio. Pinned by `useShortFrame.test.ts`, `App.styles.test.ts` and `e2e/edit-landscape-lanes.spec.ts`.
+**Short frame.** The frame folds (`useShortFrame`, measured, no breakpoint of its own), moving the tab bar into the header's **Stage** menu and the Edit rows into **Tools**. Folding never hides the Player. Known limit: Manage and Get can still start behind Prepare's pinned hand-off right after a failed Prepare audio. Pinned by `useShortFrame.test.ts`, `App.styles.test.ts` and `e2e/edit-landscape-lanes.spec.ts`.
 
 ### Decision: Track actions move to Tools only when a folded Timeline cannot fit the floating row
 
@@ -112,7 +114,7 @@ A share link never opens the Inspector by itself: a stored or remote selection w
 
 **Auto precision** on a long-pressed fade or trim handle: [touch-editor-decisions.md § Auto precision jog pad](touch-editor-decisions.md#decision-auto-precision-jog-pad-on-touch).
 
-Remaining inspector gaps (mutation errors across shell remount, Firefox layout CI, overlapping Approve) are in [ROADMAP.md § Follow-up](../ROADMAP.md#after-the-beta). A swipe overlay for **Mix** is deferred.
+A swipe overlay for **Mix** is deferred.
 
 **Pending edits on phones.** A suggestion body is at least 24px wide under a mouse and 44px under touch, and body targets never overlap. Edge targets are 44px. Verbs sit on the Action bar or in the sheet; no verb card floats over the lane.
 
@@ -124,9 +126,9 @@ Remaining inspector gaps (mutation errors across shell remount, Firefox layout C
 
 The app toast has one message, an optional guarded Undo and Dismiss. It runs 6 s, or 10 s with Undo, pausing on hover, focus, disabled Undo and while it is clipped (the clipped pause lasts at most 6 s in all). It keeps one instance as it moves between hosts, so the timer and Undo are not reset.
 
-In the phone Inspector the card scrolls with the fields: detent heights are the same with or without it, and Undo, Redo, resize and Close stay visible and on top. Dismiss is at least 44px.
+Over a phone sheet the toast floats; detent heights do not change. Dismiss is at least 44px.
 
-**Floating placement.** The card keeps clear of comment fields, the latest pressed control, Play, the phone's Edit dock and **Inspect**, the tab bar or Player, the host Record room's dock, and selected clip trim handles and fade corners, where a clear position exists. Known limits: where none exists it may cover a control (at 320x300 the 62px failure card cannot fit the 53px band between Play and the composer), and at large text in a short slot there may be no ruler or lane room. Native keyboards, viewport pan and physical iPhone and iPad Safari are unchecked. `e2e/share-undo.spec.ts` checks placement.
+**Floating placement.** The card keeps clear of comment fields, the latest pressed control, Play, the phone's Edit dock and **Inspect**, the tab bar or Player, the host Record room's dock, and selected clip trim handles and fade corners, where a clear position exists. Known limits: where none exists it may cover a control (at 320x300 the 62px failure card cannot fit the 53px band between Play and the composer), and at large text in a short slot there may be no ruler or lane room. Dismiss the card or enlarge the window before using a covered control. Native keyboards, viewport pan and physical iPhone and iPad Safari are unchecked. `e2e/share-undo.spec.ts` checks placement.
 
 ### One selection surface table
 
@@ -157,6 +159,7 @@ A selection sheet's body is the inspector; on the phone its commands are on the 
 
 The **Gestures** group of **Commands and shortcuts** lists them. Only shipped gestures are listed, and visible command routes remain for them; remaining non-drag edit alternatives are tracked in [the touch-editor decision record](touch-editor-decisions.md#acceptance-status). Known limit: the swipe rows show only to the host although a phone Editor can swipe suggestions.
 
+- No touch drag reorders the phone rail; use the track's **Move up** and **Move down**.
 - Two-finger tap is Undo on a phone (ShareCut's own, not an iOS convention).
 - [Pinch never edits](touch-editor-decisions.md#pinch-never-edits-1051-round-4).
 - Timeline touch follows the [touch input grammar](touch-editor-decisions.md#decision-one-touch-input-grammar-for-timeline-editing) ([round 4b](touch-editor-decisions.md#touch-grammar-round-4b-1051)); `timeline/inputContract.ts` defines every target.
@@ -170,7 +173,7 @@ The timeline loads with time 0 right after the track headers and the playhead on
 - **Only a person's scroll seeks**, moving time by exactly what it moved the content. Fit, recentering and follow are programmatic.
 - **The session end is geometry:** the canvas is exactly the session, scrubbing stops at its end, and nothing writes back during a drag or fling.
 
-**Arrange density** follows the timeline pane (`@container timeline`), not the window: on the phone shell, or in a pane under `30rem`, `--header-width` is `3.5rem` and the header is the avatar alone (the name stays the select button's accessible name); otherwise it is `10.5rem`. No mixer strip goes in the 3.5rem gutter.
+**Arrange density** follows the timeline pane (`@container timeline`), not the window: on the phone shell, or in a pane under `30rem`, `--header-width` is `3.5rem` and the header is, below 150% text, the avatar alone (the name stays the select button's accessible name); otherwise it is `10.5rem`. No mixer strip goes in the 3.5rem gutter.
 
 ### Large text in the Edit stage
 
@@ -180,28 +183,28 @@ Timeline z-index roles keep mixer layer order across shells ([design tokens](des
 
 ## Desktop: Script and Timeline
 
-Layout presets, the splitter and the bottom dock tabs are gone. A browser may keep Mod+1 to Mod+5 for its tabs; click the Stage bar then. Show selection and linked reveal: [interaction-system.md](interaction-system.md), Selection rules 7 and 8.
+A browser may keep Mod+1 to Mod+5 (the stage shortcuts) for its tabs; click the Stage bar then. Show selection and linked reveal: [interaction-system.md](interaction-system.md), Selection rules 7 and 8.
 
 ## Interaction principles
 
 1. One job per phone screen (no timeline + full transcript + inspector).
 2. ≥44×44pt targets; fade and envelope hit areas at least 2× visual width.
 3. Sheets have Close and dismiss, and never stack.
-4. Dialogs cap at `90dvh` with one scroller. Menus use the top layer (or a portal to `body`) and `ui/anchoredPlacement.ts`: below the trigger, flipped above where there is more room, clamped `--menu-edge-margin` inside the visual viewport, capped at `min(90dvh, available height)` with internal scroll.
+4. Dialogs have one scroller. Menus use the top layer (or a portal to `body`) and `ui/anchoredPlacement.ts`: below the trigger, flipped above where there is more room, clamped `--menu-edge-margin` inside the visual viewport, capped at `min(90dvh, available height)` with internal scroll.
 5. Snap only to on-screen anchors.
-6. Listen-first: every edit surface keeps the Player bar and a seek footer.
+6. Listen-first: edit surfaces keep the Player bar, except the full-screen takeovers.
 7. Progressive complexity via `shareMode` capabilities.
 8. Waveforms paint at DPR capped at 2. The phone shell uses smaller caches (48 MB bitmaps, 32 MB data tiles, against 128 MB and 64 MB on desktop; [waveform.md § Renderer](waveform.md#renderer)). Phone guests draw pyramid tiles only, never raw PCM.
 
 ## Player bar and Edit corner
 
-The transport bar, status bar, tool rail and Edit tool strip are gone. Touch has no Alt, so it splits with the Action bar's **Split**, the S key or the create menu's **Split here** (Alt-click Split is mouse only). Their jobs moved to three places on every shell.
+Touch has no Alt, so it splits with the Action bar's **Split**, the S key or the create menu's **Split here** (Alt-click Split is mouse only).
 
 | Piece | Where |
 |-------|-------|
 | App header | Top, 48px (phone: 44px under the safe area) |
 | Stage bar | Header (desktop, tablet) or bottom tab bar (phone, 56px plus safe area) |
-| Player bar | Above the tab bar, 56px |
+| Player bar | Above the tab bar, 56px (one touch-height row in a folded frame) |
 | Snap magnet | Track-header corner cell, 44px on touch, same place on every frame |
 | Edit corner | Timeline corner: 44px targets on a coarse pointer, 32px with a fine pointer |
 
@@ -232,8 +235,6 @@ evidence:
 enforced-by:
 - gui/web/e2e-compat/compact-feedback-detents.spec.ts::saved feedback stays clear of the sheet's dock and grip at half and full
 -->
-
-Host offline command attention occupies its own shell row on phone, tablet, and desktop; queued host edits stay visible while reconnect/replay is pending, and conflict rows can be dismissed. While a compact inspector is open, the one native Details disclosure moves into its existing feedback body header, below the pinned inspector controls. Its explanation and recovery actions use the inspector body scroller; the header actions keep their own space at every detent. In compact half and full detents, the existing Pending review toolbar also starts the scrolling body, so it does not consume the pinned header budget. Regular inspector placement stays unchanged, and the same toolbar keeps its callbacks, review draft and focus across those moves. Otherwise, Details opens a bounded dropdown below the shell row. The shell slot keeps its compact footprint and inspector detents stay unchanged. A stable local portal container preserves native open state and focused recovery controls when the existing host closes, stows, or returns. Switching projects resets the disclosure. Outside the inspector, the dropdown height subtracts its measured row bottom and the bottom safe-area inset. Removing attention or unmounting removes the portal container and cancels position updates. The Role chip remains guest-only.
 
 ## Testing
 
