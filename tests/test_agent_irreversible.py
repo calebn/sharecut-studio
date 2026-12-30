@@ -48,6 +48,7 @@ from podcast_mcp.models import load_project
 from podcast_mcp.models.actor import acting_as
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.models.irreversible import IRREVERSIBLE, Effect
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review_shares import list_shares
 from podcast_mcp.services.document import AlignAcceptService
@@ -77,7 +78,6 @@ SECTION_6A: dict[str, Effect] = {
     "WriteFeed": Effect.FEED,
     "SetActiveReviewVersion": Effect.LINKS_PLAY,
     "ClearReviewApproval": Effect.REVIEWER_APPROVAL,
-    "StampReviewGate": Effect.NO_STEP,
     "SetTranscriptVocabulary": Effect.NO_STEP,
     "AddGlossaryEntry": Effect.NO_STEP,
     "RemoveGlossaryEntry": Effect.NO_STEP,
@@ -175,15 +175,7 @@ def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
 UNASKED = sorted(t for t, s in COMMANDS.items() if s.loses is None)
 
 
-@pytest.mark.parametrize(
-    "command_type",
-    [
-        pytest.param(t, marks=pytest.mark.xfail(strict=True, reason="resets a sign-off"))
-        if t == "PrecorrectTranscript"
-        else t
-        for t in UNASKED
-    ],
-)
+@pytest.mark.parametrize("command_type", UNASKED)
 def test_what_runs_unasked_is_undone_by_the_host(
     command_type: str, template: Path, tmp_path: Path
 ) -> None:
@@ -201,6 +193,7 @@ def test_what_runs_unasked_is_undone_by_the_host(
         assert command_type in PROVEN_ELSEWHERE, f"{command_type} did not run: {exc!r}"
         return
     assert command_type not in PROVEN_ELSEWHERE, "the sample runs: drop the entry"
+    assert _lost(files, path) == []
     after = load_project(path).history.head_id()
     if after == head:
         if command_type not in STEPLESS:
@@ -471,16 +464,12 @@ def test_at_off_a_terminal_export_runs_once_then_is_refused(terminal: Path) -> N
 @pytest.mark.parametrize(
     "argv",
     [
-        "align done",
-        "align waive --reason x",
-        "transcript refine-done",
-        "transcript refine-waive --reason x",
         "transcript glossary add --heard wazoo --corrected Wazzu",
         "transcript context set --term Wazzu",
         "speaker set-speaker-count --speakers 2",
     ],
 )
-def test_at_off_a_terminal_sign_off_or_word_list_waits(argv: str, terminal: Path) -> None:
+def test_at_off_a_terminal_word_list_or_speaker_count_waits(argv: str, terminal: Path) -> None:
     before = _kept_files(terminal)
 
     result = RUN.invoke(app, [*argv.split(), "--project", str(terminal)])
@@ -545,7 +534,9 @@ def test_what_may_lose_something_never_reaches_an_older_studio(
 
 def test_every_op_that_may_lose_something_stays_in_the_caller() -> None:
     losing = {op for op, row in agent_policy.WAITS.items() if row.loses is not None}
-    always = losing | set(agent_policy.EXPORTS) | agent_policy.NO_STEP_SUBMITS | {"pipeline.run"}
+    always = (
+        losing | set(agent_policy.EXPORTS) | agent_policy.NO_STEP_IN_OLDER_STUDIO | {"pipeline.run"}
+    )
     assert [op for op in sorted(always) if not agent_policy.may_lose(op, [])] == []
 
 
@@ -965,3 +956,32 @@ def test_a_persons_enroll_does_not_read_the_profiles_an_assistant_must_keep(
 
     with acting_as(HOST_PERSON):
         refuse_agent_voiceprint(ws.project, [("host", "host")])
+
+
+@pytest.mark.parametrize(
+    ("argv", "gate", "status"),
+    [
+        ("align done", "align", "done"),
+        ("align waive --reason x", "align", "waived"),
+        ("transcript refine-done", "refine", "done"),
+        ("transcript refine-waive --reason x", "refine", "waived"),
+    ],
+)
+def test_at_off_a_terminal_sign_off_is_applied_and_undone_by_the_host(
+    argv: str, gate: str, status: str, terminal: Path
+) -> None:
+    files = _kept_files(terminal)
+    before = load_project(terminal).setup
+
+    result = RUN.invoke(app, [*argv.split(), "--project", str(terminal)])
+
+    assert result.exit_code == 0, result.output
+    after = load_project(terminal)
+    head = after.history.entries[after.history.cursor]
+    assert head.operation == "stamp_review_gate"
+    assert (head.author or "").startswith("agent:")
+    assert after.setup.sign_offs[gate].status == status
+    assert (_pending(terminal), _kept_files(terminal)) == ([], files)
+    with acting_as(HOST_PERSON), write_grant(WriteGrantKind.DISPATCHER):
+        ProjectWorkspace.open(terminal).undo()
+    assert load_project(terminal).setup == before

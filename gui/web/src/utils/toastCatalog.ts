@@ -175,9 +175,6 @@ export const TOAST_COPY = {
   "envelope.pointRemoved": "Envelope point removed",
   "feedback.redoStale":
     "Can't redo: the project changed since. Nothing was redone.",
-  "feedback.reopenCheckError": (detail: string) =>
-    `The transcript check could not be reopened: ${detail}`,
-  "feedback.reopenCheckFailed": "The transcript check could not be reopened.",
   "feedback.undoExpired": "Too late to undo.",
   "feedback.undoFailed": (
     detail: string,

@@ -379,7 +379,6 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
     message: string,
     entries: readonly HistoryEntryId[],
     onUndone: (() => void) | undefined,
-    reopen: ReverseAction | undefined,
   ) => {
     setUndoing(true);
     let undone = 0;
@@ -394,28 +393,6 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       if (undone === entries.length) {
         useDawStore.getState().announceStatus(undoneText(message));
         onUndone?.();
-        if (reopen) {
-          try {
-            const outcome = await reopen.run();
-            useDawStore
-              .getState()
-              .announceStatus(
-                outcome === true
-                  ? reopen.done
-                  : outcome === false
-                    ? toastCopy("feedback.reopenCheckFailed")
-                    : outcome,
-                outcome === true ? undefined : { tone: "error" },
-              );
-          } catch (e) {
-            useDawStore
-              .getState()
-              .announceStatus(
-                toastCopy("feedback.reopenCheckError", errorMessage(e)),
-                { tone: "error" },
-              );
-          }
-        }
       } else if (undone > 0) {
         useDawStore
           .getState()
@@ -532,7 +509,6 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
             toast.message,
             toast.merged?.entries ?? [undoEntry],
             toast.onUndone,
-            toast.reopen,
           );
         }
       : toast && reversal
@@ -626,7 +602,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       restartKey={retired}
       expiresAtMs={reversingId === toast?.id ? undefined : share?.deadline}
       modalActionOrigin={modalActionOrigin || undefined}
-      undoLabel={toast?.merged ? "Undo all" : undefined}
+      undoLabel={toast?.merged && toast.kind ? "Undo all" : undefined}
       undoAriaLabel={toast?.reverse?.undoAriaLabel ?? toast?.undoAriaLabel}
       actionLabel={toast?.action?.label}
       onAction={runnableAction ? () => void act(runnableAction.run) : undefined}

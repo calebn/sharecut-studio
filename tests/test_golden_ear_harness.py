@@ -47,6 +47,7 @@ from podcast_mcp.services.document.golden_ear_workspace import (
 from podcast_mcp.services.document.play import PlayResult, PlayService
 from podcast_mcp.util.hashing import sha256_file
 from script_loader import load_script
+from sign_off_helpers import drop, keep, saved
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "aligned_dialogue"
@@ -1253,26 +1254,28 @@ def test_golden_ear_copy_preserves_valid_refine_evidence_and_blocks_stale_or_mis
     if not FFmpegEngine().check_available()[0]:
         pytest.skip("ffmpeg not available")
     source = _public_retake_control(tmp_path / "source")
-    sidecar = REFINE_GATE.path(source.project)
-    assert not sidecar.exists()
+    assert saved(source.path) is None
     with pytest.raises(TranscriptRefineRequiredError):
         build_golden_ear(source.path, tmp_path / "missing", limit=1)
     # Simulate an already-reviewed source with a valid gate fingerprint using
     # the real gate writer; the harness itself never creates a review decision.
     REFINE_GATE.mark_done(source.project, source="agent", notes="Synthetic fixture review control")
-    receipt = sidecar.read_bytes()
+    keep(source.project)
+    receipt = saved(source.path)
     out = tmp_path / "valid"
     assert build_golden_ear(source.path, out, limit=1)["pair_count"] == 1
     relocated = ProjectWorkspace.open(out / "workspace" / source.path.name)
     assert REFINE_GATE.is_clear(relocated.project)
-    assert REFINE_GATE.path(relocated.project).read_bytes() == receipt
-    assert sidecar.read_bytes() == receipt
-    # A missing source sidecar must not inherit the previous scratch clearance
+    assert saved(relocated.path) == receipt
+    assert saved(source.path) == receipt
+    # A source with no sign-off must not inherit the previous scratch clearance
     # when a deliberate force rebuild reuses its workspace.
-    sidecar.unlink()
+    drop(source.path)
+    source.reload()
     with pytest.raises(TranscriptRefineRequiredError):
         build_golden_ear(source.path, out, limit=1, force=True)
     REFINE_GATE.mark_done(source.project, source="agent", notes="Synthetic fixture review control")
+    keep(source.project)
     source.mutate(
         "before transcript change",
         "after transcript change",

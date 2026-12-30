@@ -269,9 +269,9 @@ def prepare_disposable_workspace(
                     timeline_start=0.0,
                 )
             )
+            REFINE_GATE.mark_done(project, notes="eval setup", source="agent")
 
         ws.mutate("before eval music seed", "after eval music seed", _seed_music)
-    REFINE_GATE.mark_done(load_project(project_file), notes="eval setup", source="agent")
     return project_file
 
 

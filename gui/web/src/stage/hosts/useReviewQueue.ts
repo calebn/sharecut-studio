@@ -56,9 +56,9 @@ import {
   hearReviewItem,
   openReviewItemInEdit,
   type Reply,
-  reopenTranscriptCheckAction,
   sendReviewDecision,
   settleTranscriptCheck,
+  undoSteps,
   type Wrote,
 } from "./reviewQueueActions";
 import {
@@ -354,16 +354,13 @@ export function useReviewQueue(guestShare = false) {
       if (!reply)
         return say(
           plan.message,
-          wrote.token?.status === "done"
+          wrote.signed
             ? {
-                reverse: reopenTranscriptCheckAction(
-                  path,
-                  epoch,
-                  wrote.token,
-                  current,
-                  refreshStatus,
-                  () => revert([CHECK_ID]),
-                ),
+                undo: wrote.signed,
+                onUndone: () => {
+                  if (current()) revert([CHECK_ID]);
+                  void refreshStatus();
+                },
                 returnFocus: () => stageRef.current,
               }
             : undefined,
@@ -400,17 +397,10 @@ export function useReviewQueue(guestShare = false) {
             ? LEFT_AS_IS
             : message,
         {
-          undo: reply.count === 0 && heldCuts.length ? null : reply.historyHead,
+          ...(reply.count === 0 && heldCuts.length
+            ? { undo: null }
+            : undoSteps(wrote, reply.historyHead)),
           droppedChapterTitles: reply.droppedChapterTitles,
-          reopen: wrote.token
-            ? reopenTranscriptCheckAction(
-                path,
-                epoch,
-                wrote.token,
-                current,
-                refreshStatus,
-              )
-            : undefined,
           onUndone: () => {
             confirmed.current.delete(primaryId);
             session.revert(plan.decidedIds, undefined, freed);
@@ -419,7 +409,7 @@ export function useReviewQueue(guestShare = false) {
               void refreshDocumentProject(path, "full").catch(() => {
                 if (current()) say(RELOAD_FAILED, { tone: "error" });
               });
-            if (!wrote.token && (closes || changed)) void refreshStatus();
+            if (intent.waive || closes || changed) void refreshStatus();
             stageRef.current?.focus({ preventScroll: true });
           },
           returnFocus: () => stageRef.current,

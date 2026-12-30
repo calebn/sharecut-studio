@@ -463,7 +463,7 @@ def test_transcript_refine_service_uses_dispatcher_and_keeps_lock_order(
     assert write_counts() == {}
     assert not document_db_path(ws.project).exists()
 
-    # Verify single top-level ws.transaction() (no outer transaction inverting lock order).
+    # The stamp runs in the dispatcher's mutation: its transaction and the mutate inside it.
     tx_depths: list[int] = []
     original_mark_done = svc.gate.mark_done
 
@@ -475,7 +475,7 @@ def test_transcript_refine_service_uses_dispatcher_and_keeps_lock_order(
     fp = svc.status()["fingerprint"]
     done = svc.mark_done(notes="checked", source="user", expected_fingerprint=fp)
     assert done["status"] == "done"
-    assert tx_depths == [1]
+    assert tx_depths == [2]
     assert write_counts() == {"dispatcher": 1}
 
     # Repeat mark_checked while done is a true no-op (no project save, no extra journal row).
@@ -484,33 +484,17 @@ def test_transcript_refine_service_uses_dispatcher_and_keeps_lock_order(
     assert checked["status"] == "done"
     assert write_counts() == {}
 
-    # Reopen writes once; repeating reopen while pending is a true no-op.
-    reopened = svc.reopen(
-        expected_status=str(done["status"]),
-        expected_updated_at=str(done["updated_at"]),
-    )
-    assert reopened["status"] == "pending"
-    assert write_counts() == {"dispatcher": 1}
-
-    reset_write_counts_for_tests()
-    reopened_again = svc.reopen(
-        expected_status=str(done["status"]),
-        expected_updated_at=str(done["updated_at"]),
-    )
-    assert reopened_again["status"] == "pending"
-    assert write_counts() == {}
-
     # Inspect journal rows from refine gate.
     doc_svc = DocumentSyncService.open(minimal_project)
     rows = doc_svc.store.commands_after(0)
-    assert [row["type"] for row in rows] == [SYSTEM_MUTATION, SYSTEM_MUTATION]
+    assert [row["type"] for row in rows] == [SYSTEM_MUTATION]
     assert all(row["client_id"] == "system:refine" for row in rows)
     assert all(row["audit"]["actor_kind"] == "system" for row in rows)
 
-    # Non-transactional AlignAcceptService stays sidecar-only (no project commit).
+    # The alignment check is saved in the project the same way.
     reset_write_counts_for_tests()
     AlignAcceptService(ws).mark_done(notes="aligned")
-    assert write_counts() == {}
+    assert write_counts() == {"dispatcher": 1}
 
 
 def test_review_service_publish_and_set_active_use_dispatcher_under_strict_guard(

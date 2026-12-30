@@ -16,6 +16,7 @@ from podcast_mcp.services.media.transcript_refine import (
     TranscriptChangedSinceReviewError,
     TranscriptRefineService,
 )
+from sign_off_helpers import saved
 
 MESSAGE = "The transcript changed after you reviewed it. Review it again, then mark it checked."
 
@@ -46,10 +47,6 @@ def _edit_transcript(path: Path) -> None:
     save_project(proj, path)
 
 
-def _sidecar(path: Path) -> Path:
-    return path.parent / "artifacts" / "transcript_refine_status.json"
-
-
 def test_mark_done_with_the_current_fingerprint_writes_done(project) -> None:
     fingerprint = _fingerprint(project)
     svc = TranscriptRefineService(ProjectWorkspace.open(project))
@@ -65,7 +62,7 @@ def test_mark_done_refuses_a_transcript_edited_after_review(project) -> None:
     with pytest.raises(TranscriptChangedSinceReviewError, match=MESSAGE) as caught:
         svc.mark_done(expected_fingerprint=reviewed)
     assert caught.value.code == "transcript_changed"
-    assert not _sidecar(project).exists()
+    assert saved(project) is None
 
 
 def test_mark_done_without_a_fingerprint_is_unchanged(project) -> None:
@@ -77,19 +74,19 @@ def test_mark_done_without_a_fingerprint_is_unchanged(project) -> None:
 def test_mark_checked_refuses_and_keeps_the_existing_record(project) -> None:
     svc = TranscriptRefineService(ProjectWorkspace.open(project))
     svc.mark_checked()
-    recorded = _sidecar(project).read_text(encoding="utf-8")
+    recorded = saved(project)
     with pytest.raises(TranscriptChangedSinceReviewError, match=MESSAGE):
         svc.mark_checked(expected_fingerprint="stale")
-    assert _sidecar(project).read_text(encoding="utf-8") == recorded
+    assert saved(project) == recorded
 
 
 def test_mark_checked_repeat_with_the_matching_fingerprint_is_a_no_op(project) -> None:
     svc = TranscriptRefineService(ProjectWorkspace.open(project))
     first = svc.mark_checked(expected_fingerprint=_fingerprint(project))
-    recorded = _sidecar(project).read_text(encoding="utf-8")
+    recorded = saved(project)
     again = svc.mark_checked(notes="ignored", expected_fingerprint=_fingerprint(project))
     assert again["updated_at"] == first["updated_at"]
-    assert _sidecar(project).read_text(encoding="utf-8") == recorded
+    assert saved(project) == recorded
 
 
 def test_mark_checked_refuses_a_stale_fingerprint_on_a_fresh_gate(project) -> None:
@@ -98,7 +95,7 @@ def test_mark_checked_refuses_a_stale_fingerprint_on_a_fresh_gate(project) -> No
     _edit_transcript(project)
     with pytest.raises(TranscriptChangedSinceReviewError):
         svc.mark_checked(expected_fingerprint=reviewed)
-    assert not _sidecar(project).exists()
+    assert saved(project) is None
 
 
 def test_the_fingerprint_is_compared_with_the_saved_project_not_a_stale_workspace(
@@ -120,7 +117,7 @@ def test_cli_refuses_a_changed_transcript(project) -> None:
     assert refused.exit_code != 0
     assert MESSAGE in refused.output
     assert "transcript_changed" in refused.output
-    assert not _sidecar(project).exists()
+    assert saved(project) is None
     passed = runner.invoke(app, [*args, "--expected-fingerprint", _fingerprint(project)])
     assert passed.exit_code == 0, passed.output
     assert json.loads(passed.output)["status"] == "done"
@@ -141,7 +138,7 @@ async def test_mcp_refuses_a_changed_transcript(project, mcp_acts_as_host) -> No
         assert refused.is_error is True
         assert refused.structured_content["error_code"] == "transcript_changed"
         assert refused.structured_content["error"] == MESSAGE
-        assert not _sidecar(project).exists()
+        assert saved(project) is None
         passed = await client.call_tool(
             "transcript_refine_done_tool",
             {"project_path": str(project), "expected_fingerprint": _fingerprint(project)},
@@ -165,7 +162,7 @@ def test_http_answers_409_for_a_changed_transcript(project) -> None:
     assert refused.status_code == 409
     assert refused.headers["X-Sharecut-Error-Code"] == "transcript_changed"
     assert refused.json()["detail"] == MESSAGE
-    assert not _sidecar(project).exists()
+    assert saved(project) is None
     current = client.get("/api/transcript/refine/status", params=body).json()["fingerprint"]
     assert current != reviewed
     passed = client.post(

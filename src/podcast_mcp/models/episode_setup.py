@@ -48,3 +48,15 @@ def without_align_sign_off(data: dict[str, Any]) -> None:
     sign_offs.pop("align", None)
     if "setup" in data and not sign_offs:
         del data["setup"]
+
+
+def take_refine_sign_off(data: dict[str, Any], source: dict[str, Any]) -> None:
+    """Make the transcript check in the raw project document ``data`` that of ``source``."""
+    record = ((source.get("setup") or {}).get("sign_offs") or {}).get("refine")
+    sign_offs = dict((data.get("setup") or {}).get("sign_offs") or {})
+    sign_offs.pop("refine", None)
+    if record is not None:
+        sign_offs["refine"] = record
+    data.pop("setup", None)
+    if sign_offs:
+        data["setup"] = {"sign_offs": sign_offs}

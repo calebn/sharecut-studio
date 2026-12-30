@@ -4443,6 +4443,22 @@ export interface TranscriptPreviewTurnResponse {
   text: string;
 }
 
+/** The host's reply to marking the check done. Guests never get the History step. */
+export interface TranscriptRefineStampView {
+  status: "pending" | "done" | "waived";
+  clear: boolean;
+  stale: boolean;
+  mode: "require" | "waive_unattended" | "off";
+  fingerprint: string;
+  source?: string | null;
+  notes?: string;
+  updated_at?: string | null;
+  hint?: string | null;
+  low_confidence_words: number;
+  low_confidence_threshold: number;
+  history_head_id?: string | null;
+}
+
 /** The transcript check as the Review stage reads it. */
 export interface TranscriptRefineStatusView {
   status: "pending" | "done" | "waived";
@@ -4465,6 +4481,7 @@ export interface TranscriptRefineWaiveResponse {
   source: string;
   notes: string;
   transcript_fingerprint: string;
+  history_head_id?: string | null;
 }
 
 /** One replacement row; field order is the wire key order. */
@@ -5340,8 +5357,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/transcript/export": TranscriptExportResponse;
   readonly "POST /api/transcript/glossary": GlossaryAddResponse;
   readonly "POST /api/transcript/glossary/suggest": GlossarySuggestionResponse;
-  readonly "POST /api/transcript/refine/done": TranscriptRefineStatusView;
-  readonly "POST /api/transcript/refine/reopen": TranscriptRefineStatusView;
+  readonly "POST /api/transcript/refine/done": TranscriptRefineStampView;
   readonly "POST /api/transcript/refine/waive": TranscriptRefineWaiveResponse;
   readonly "POST /api/transcript/replacement-preview": TranscriptReplacementPreview;
   readonly "POST /api/transcript/word-timing-context": WordTimingContext;

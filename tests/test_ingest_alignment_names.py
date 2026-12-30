@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -25,6 +24,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EpisodeService, HistoryService
+from sign_off_helpers import keep
 
 pytestmark = pytest.mark.unscoped_ok
 
@@ -111,6 +111,7 @@ def test_a_track_that_takes_a_measured_name_leaves_that_place_alone(
 
     episode.mutate("b", "a", measured, operation="test", params={})
     ALIGN_GATE.mark_done(episode.project)
+    keep(episode.project)
     EpisodeService(episode).set_track_meta("third", speaker="Guest")
     EpisodeService(episode).set_track_meta("guest", speaker="Third")
     assert _locked(episode.project) == {"guest"}
@@ -143,11 +144,11 @@ def test_a_rename_leaves_an_accepted_line_up_accepted(
 ) -> None:
     ALIGN_GATE.mark_done(episode.project)
     if older:
-        path = ALIGN_GATE.path(episode.project)
-        stored = json.loads(path.read_text(encoding="utf-8"))
-        stored["align_fingerprint"] = alignment_fingerprint(episode.project, pin_names=True)
-        assert stored["align_fingerprint"] != alignment_fingerprint(episode.project)
-        path.write_text(json.dumps(stored), encoding="utf-8")
+        record = episode.project.setup.sign_offs["align"]
+        pinned = alignment_fingerprint(episode.project, pin_names=True)
+        assert pinned != alignment_fingerprint(episode.project)
+        episode.project.setup.sign_offs["align"] = record.model_copy(update={"fingerprint": pinned})
+    keep(episode.project)
     assert ALIGN_GATE.is_clear(episode.project)
     assert ALIGN_GATE.report(episode.project, load_defaults())["fingerprint_match"]
     for name in ("Third", "Anna"):

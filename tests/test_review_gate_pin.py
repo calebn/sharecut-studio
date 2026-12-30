@@ -1,8 +1,8 @@
 """Characterization of the align-accept and transcript-refine review gates.
 
-Both gates share one vocabulary: a status sidecar, a fingerprint, ``mark_*``
+Both gates share one vocabulary: a sign-off in the project, a fingerprint, ``mark_*``
 transitions, a report, and the pipeline's ``require_or_waive_unattended``. Each
-case runs against both gates and pins the sidecar bytes, report shape and gate
+case runs against both gates and pins the record, report shape and gate
 summaries literally.
 """
 
@@ -144,10 +144,6 @@ def _fingerprint(ops: Ops, p: EpisodeProject) -> str:
     return reviewed_transcript_fingerprint(p)
 
 
-def _sidecar(ops: Ops, p: EpisodeProject) -> dict[str, Any]:
-    return json.loads(ops.path(p).read_text(encoding="utf-8"))
-
-
 def _write_artifact(p: EpisodeProject, plans: list[dict[str, Any]]) -> None:
     path = align_artifact_path(p)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -229,7 +225,7 @@ def test_mark_pending_defaults(ops: Ops, tmp_path: Path) -> None:
     p = _project(tmp_path)
     payload = ops.pending(p)
     fp = _fingerprint(ops, p)
-    stored = _sidecar(ops, p)
+    stored = ops.load(p)
     assert stored == payload
     assert list(payload) == ["status", "updated_at", "source", "notes", ops.fingerprint_key]
     assert payload["status"] == "pending"
@@ -280,14 +276,14 @@ def test_mark_done_then_clear(ops: Ops, tmp_path: Path) -> None:
             "notes",
             "transcript_fingerprint",
         ]
-    assert _sidecar(ops, p) == payload
+    assert ops.load(p) == payload
     assert ops.clear(p) is True
     report = ops.report(p, defaults={})
     assert (report["status"], report["clear"], report["stale"]) == ("done", True, False)
     assert report["source"] == "agent"
     assert report["updated_at"] == payload["updated_at"]
     assert ops.done(p, source="mcp", notes="ok")["notes"] == "ok"
-    assert _sidecar(ops, p)["source"] == "mcp"
+    assert ops.load(p)["source"] == "mcp"
 
 
 @pytest.mark.refine_gate
@@ -328,7 +324,7 @@ def test_waive_records_stripped_reason(ops: Ops, tmp_path: Path) -> None:
     assert payload["source"] == "user"
     assert payload["notes"] == "reviewed by ear"
     assert ops.clear(p) is True
-    assert _sidecar(ops, p) == payload
+    assert ops.load(p) == payload
     if ops is ALIGN:
         assert payload["accepted_drift"] == []
     assert ops.waive(p, reason="x", source="cli")["source"] == "cli"
@@ -340,7 +336,7 @@ def test_waive_requires_reason(ops: Ops, tmp_path: Path, reason: str | None) -> 
     p = _project(tmp_path)
     with pytest.raises(ValueError, match=f"^{ops.name} waive requires a non-empty reason$"):
         ops.waive(p, reason=reason)
-    assert not ops.path(p).exists()
+    assert ops.load(p) is None
 
 
 @pytest.mark.refine_gate
@@ -380,7 +376,7 @@ def test_corrupt_and_non_object_sidecar_raise(ops: Ops, tmp_path: Path) -> None:
 def test_gate_off_skips_without_a_sidecar(ops: Ops, tmp_path: Path) -> None:
     p = _project(tmp_path)
     assert ops.gate(p, defaults=ops.defaults("off")) == ops.off_summary
-    assert not ops.path(p).exists()
+    assert ops.load(p) is None
 
 
 @pytest.mark.refine_gate
@@ -401,7 +397,7 @@ def test_gate_blocks_interactive_pending(ops: Ops, tmp_path: Path, mode: str) ->
     with pytest.raises(ops.error) as exc:
         ops.gate(p, defaults=ops.defaults(mode))
     assert str(exc.value) == ops.report(p, defaults={})["hint"]
-    assert not ops.path(p).exists()
+    assert ops.load(p) is None
     ops.pending(p)
     with pytest.raises(ops.error):
         ops.gate(p, defaults=ops.defaults(mode))
@@ -440,7 +436,7 @@ def test_gate_waives_unattended(
     else:
         monkeypatch.setenv("PODCAST_BATCH", "yes")
     assert ops.gate(p, defaults=defaults, **kwargs) == "waived (unattended)"
-    stored = _sidecar(ops, p)
+    stored = ops.load(p)
     assert stored["status"] == "waived"
     assert stored["source"] == "unattended"
     assert stored["notes"] == "unattended pipeline"
@@ -541,7 +537,7 @@ def test_align_unreadable_artifact_blocks_unattended_waive(tmp_path: Path) -> No
         ALIGN_GATE.require_or_waive_unattended(
             p, defaults=ALIGN.defaults("waive_unattended", _pipeline_unattended=True)
         )
-    assert not ALIGN_GATE.path(p).exists()
+    assert ALIGN_GATE.load(p) is None
 
 
 def test_align_large_move_blocks_unattended_waive(tmp_path: Path) -> None:
@@ -551,4 +547,4 @@ def test_align_large_move_blocks_unattended_waive(tmp_path: Path) -> None:
         ALIGN_GATE.require_or_waive_unattended(
             p, defaults=ALIGN.defaults("waive_unattended", _pipeline_unattended=True)
         )
-    assert not ALIGN_GATE.path(p).exists()
+    assert ALIGN_GATE.load(p) is None

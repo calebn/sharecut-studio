@@ -285,9 +285,9 @@ def transcript_refine_done_tool(
 ) -> str:
     """Mark transcript refinement done, with optional notes.
 
-    Pass the status ``fingerprint`` you reviewed as ``expected_fingerprint`` to refuse if the
-    transcript changed since. An agent's call is held for the host at either agent review setting and the gate
-    stays closed until the host approves; stop and wait, do not retry.
+    Pass the status ``fingerprint`` you reviewed as ``expected_fingerprint`` to refuse if the transcript
+    changed since. An agent's call is held for the host while agent review is required (the default): the
+    gate stays closed until the host approves, so stop and wait, do not retry. At `off` it is a History step.
     """
     return _stamp_refine(project_path, "done", notes, expected_fingerprint)
 
@@ -295,8 +295,8 @@ def transcript_refine_done_tool(
 def transcript_refine_waive_tool(project_path: str, reason: str) -> str:
     """Waive transcript refinement with a recorded reason.
 
-    An agent's call is held for the host at either agent review setting and the gate stays closed until the host
-    approves; stop and wait, do not retry.
+    An agent's call is held for the host while agent review is required (the default): the gate stays closed
+    until the host approves, so stop and wait, do not retry. At `off` it applies as one History step.
     """
     return _stamp_refine(project_path, "waived", reason, None)
 

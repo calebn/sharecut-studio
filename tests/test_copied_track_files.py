@@ -23,6 +23,7 @@ from podcast_mcp.project.store import WriteGrantKind, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService, EditService
 from podcast_mcp.util.tracks import missing_cleaned_files
+from sign_off_helpers import keep
 from test_debleed_pipeline import _make_lab_bleed_workspace
 from test_gate_fill import _defaults, _gated_track, _project
 
@@ -64,7 +65,9 @@ def test_a_copy_keeps_the_transcript_check_that_approving_a_cut_waits_for(tmp_pa
     copied = load_project(copy_relocated_workspace(source, tmp_path / "before", name="Before"))
     assert not REFINE_GATE.is_clear(copied)
 
-    REFINE_GATE.mark_done(load_project(source), source="user")
+    reviewed = load_project(source)
+    REFINE_GATE.mark_done(reviewed, source="user")
+    keep(reviewed)
     copied = load_project(copy_relocated_workspace(source, tmp_path / "after", name="After"))
     assert REFINE_GATE.is_clear(copied)
     assert not alignment_drift_report(copied, defaults=load_defaults())["issues"]

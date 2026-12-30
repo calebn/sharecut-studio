@@ -12,7 +12,6 @@ import {
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import {
   markTranscriptCheckDone,
-  reopenTranscriptCheckStatus,
   resetTranscriptCheckCache,
   waiveTranscriptCheckStatus,
 } from "../../review/transcriptCheckCache";
@@ -689,15 +688,11 @@ describe("useStageBadges transcript check and unsure words", () => {
     );
   });
 
-  it("updates immediately when transcript check is marked done, waived, or reopened", async () => {
+  it("updates immediately when transcript check is marked done, waived, or undone", async () => {
     let serverStatus = checkPayload("pending");
     stubCheckFetch((url) => {
       if (url.includes("/refine/done")) {
         serverStatus = checkPayload("done");
-        return new Response(JSON.stringify(serverStatus), { status: 200 });
-      }
-      if (url.includes("/refine/reopen")) {
-        serverStatus = checkPayload("pending");
         return new Response(JSON.stringify(serverStatus), { status: 200 });
       }
       if (url.includes("/refine/waive")) {
@@ -726,13 +721,19 @@ describe("useStageBadges transcript check and unsure words", () => {
     });
     expect(result.current.review).toBeUndefined();
 
-    await act(async () => {
-      await reopenTranscriptCheckStatus(HOST_PATH, epoch, {
-        status: "done",
-        updated_at: "done-at",
-      });
+    // Undo moves the History head, which refetches the check.
+    serverStatus = checkPayload("pending");
+    act(() => {
+      useDawStore.setState((state) => ({
+        project: state.project && {
+          ...state.project,
+          history: { ...state.project.history, head_id: "undone" as never },
+        },
+      }));
     });
-    expect(result.current.review).toEqual({ kind: "needs-you", count: 1 });
+    await waitFor(() =>
+      expect(result.current.review).toEqual({ kind: "needs-you", count: 1 }),
+    );
 
     await act(async () => {
       await waiveTranscriptCheckStatus(HOST_PATH, epoch, "Cut anyway");

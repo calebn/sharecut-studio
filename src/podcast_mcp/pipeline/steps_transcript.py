@@ -33,6 +33,7 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
     joined = join_earlier_cuts(project, defaults=defaults)
     clips = [clip.model_copy(deep=True) for clip in project.clips]
     words = [(tr, tr.words, tr.archived_words) for tr in project.transcripts]
+    setup = project.setup
     try:
         before = ALIGN_GATE.load(project)
     except ValueError:
@@ -69,6 +70,7 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
         onsets = flag_clipped_word_starts(project, defaults)
     except Exception:
         project.clips = clips
+        project.setup = setup
         for transcript, active, archived in words:
             if transcript.archived_words is not archived:
                 set_words(transcript, active)

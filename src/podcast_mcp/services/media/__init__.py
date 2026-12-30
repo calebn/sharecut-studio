@@ -294,7 +294,6 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.transcript_refine import (
         TranscriptChangedSinceReviewError,
-        TranscriptGateMovedError,
         TranscriptRefineService,
     )
     from podcast_mcp.services.media.video_caption_file import export_caption_file
@@ -535,7 +534,6 @@ __all__ = [
     "SyncStep",
     "TranscriptChangedSinceReviewError",
     "TranscriptContextBusyError",
-    "TranscriptGateMovedError",
     "TranscriptPrecorrectService",
     "TranscriptRefineService",
     "UnavailableWaveformEntry",

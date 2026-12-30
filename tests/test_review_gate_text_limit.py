@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -14,14 +13,11 @@ from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.align_accept import AlignAcceptService
 from podcast_mcp.services.media.transcript_refine import TranscriptRefineService
+from sign_off_helpers import saved
 
 OVER = "x" * (GATE_TEXT_MAX_CHARS + 1)
 EXACT = "x" * GATE_TEXT_MAX_CHARS
 SERVICES = [TranscriptRefineService, AlignAcceptService]
-
-
-def _sidecar(project: Path, name: str) -> Path:
-    return project.parent / "artifacts" / name
 
 
 def test_limit_is_two_thousand_characters() -> None:
@@ -125,6 +121,6 @@ def test_http_limit(minimal_project, route, field) -> None:
     assert refused.status_code == 400
     assert refused.headers["X-Sharecut-Error-Code"] == "gate_text_too_long"
     assert "too long: 2001 characters" in refused.json()["detail"]
-    assert not _sidecar(minimal_project, "transcript_refine_status.json").exists()
+    assert saved(minimal_project) is None
     passed = client.post(route, json={"path": str(minimal_project), field: EXACT})
     assert passed.status_code == 200

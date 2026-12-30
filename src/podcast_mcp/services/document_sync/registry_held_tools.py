@@ -62,7 +62,6 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
             "podcast align waive",
         ),
         agent=HOLD,
-        loses=Effect.NO_STEP,
         describe=describe_stamp_review_gate,
     ),
     "SetTranscriptVocabulary": CommandSpec(

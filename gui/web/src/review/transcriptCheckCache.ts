@@ -3,10 +3,12 @@ import {
   isHostProjectKey,
   loadTranscriptCheck,
   markTranscriptChecked,
-  reopenTranscriptCheck,
   waiveTranscriptRefine,
 } from "../api";
-import type { TranscriptCheckStatus } from "../types/project";
+import type {
+  MarkedTranscriptCheck,
+  TranscriptCheckStatus,
+} from "../types/project";
 
 type InFlight = {
   epoch: number;
@@ -155,22 +157,12 @@ export async function markTranscriptCheckDone(
   projectEpoch: number,
   notes?: string,
   expectedFingerprint?: string,
-): Promise<TranscriptCheckStatus> {
+): Promise<MarkedTranscriptCheck> {
   const next = await markTranscriptChecked(
     projectPath,
     notes,
     expectedFingerprint,
   );
-  commitMutation(projectPath, projectEpoch, next);
-  return next;
-}
-
-export async function reopenTranscriptCheckStatus(
-  projectPath: string,
-  projectEpoch: number,
-  expected: { status: "done" | "waived"; updated_at: string | null },
-): Promise<TranscriptCheckStatus> {
-  const next = await reopenTranscriptCheck(projectPath, expected);
   commitMutation(projectPath, projectEpoch, next);
   return next;
 }
@@ -196,7 +188,7 @@ export async function waiveTranscriptCheckStatus(
   projectPath: string,
   projectEpoch: number,
   reason: string,
-): Promise<{ updated_at: string | null }> {
+): ReturnType<typeof waiveTranscriptRefine> {
   const result = await waiveTranscriptRefine(projectPath, reason);
   if (isHostProjectKey(projectPath)) {
     const existing = entries.get(projectPath);

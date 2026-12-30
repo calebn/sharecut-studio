@@ -28,6 +28,7 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TimelineService
 from podcast_mcp.services.pipeline.service import PipelineService
+from sign_off_helpers import keep
 
 # Audra's track plays this far behind her copy on Caleb's mic.
 LAG_SEC = 0.12
@@ -195,6 +196,7 @@ def test_unattended_rerun_does_not_waive_an_unreviewed_bleed_lag_move(
 def test_rerun_keeps_a_persons_accept(lagged: ProjectWorkspace) -> None:
     _align(lagged)
     ALIGN_GATE.mark_done(lagged.project, source="cli", notes="listened")
+    keep(lagged.project)
     accepted = _gate(lagged)
     assert ALIGN_GATE.is_clear(lagged.project)
 
@@ -207,6 +209,7 @@ def test_rerun_keeps_a_persons_accept(lagged: ProjectWorkspace) -> None:
 def test_rerun_keeps_a_persons_waiver(lagged: ProjectWorkspace) -> None:
     _align(lagged)
     ALIGN_GATE.mark_waived(lagged.project, reason="sounds fine", source="user")
+    keep(lagged.project)
     waived = _gate(lagged)
 
     _align(lagged)
@@ -218,6 +221,7 @@ def test_rerun_keeps_a_persons_waiver(lagged: ProjectWorkspace) -> None:
 def _accept(ws: ProjectWorkspace) -> dict[str, Any]:
     _align(ws)
     ALIGN_GATE.mark_done(ws.project, source="cli")
+    keep(ws.project)
     return _gate(ws)
 
 

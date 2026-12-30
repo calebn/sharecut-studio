@@ -1,4 +1,7 @@
-import type { TranscriptCheckStatus } from "../types/project";
+import type {
+  MarkedTranscriptCheck,
+  TranscriptCheckStatus,
+} from "../types/project";
 import { apiFetch, HOST_KEY, isHostProjectKey } from "./http";
 
 function requireHost(projectPath: string) {
@@ -18,27 +21,6 @@ export async function loadTranscriptCheck(
   return response.json() as Promise<TranscriptCheckStatus>;
 }
 
-export async function reopenTranscriptCheck(
-  projectPath: string,
-  expected: { status: "done" | "waived"; updated_at: string | null },
-): Promise<TranscriptCheckStatus> {
-  requireHost(projectPath);
-  const response = await apiFetch(
-    HOST_KEY,
-    { host: "/api/transcript/refine/reopen" },
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        path: projectPath,
-        expected_status: expected.status,
-        expected_updated_at: expected.updated_at,
-      }),
-    },
-  );
-  return response.json() as Promise<TranscriptCheckStatus>;
-}
-
 /**
  * Mark the transcript checked for the host. Safe to repeat. "Cut anyway" is not
  * this: it keeps `waiveTranscriptRefine`, which records a waiver. With
@@ -49,7 +31,7 @@ export async function markTranscriptChecked(
   projectPath: string,
   notes?: string,
   expectedFingerprint?: string,
-): Promise<TranscriptCheckStatus> {
+): Promise<MarkedTranscriptCheck> {
   requireHost(projectPath);
   const response = await apiFetch(
     HOST_KEY,
@@ -64,7 +46,7 @@ export async function markTranscriptChecked(
       }),
     },
   );
-  return response.json() as Promise<TranscriptCheckStatus>;
+  return response.json() as Promise<MarkedTranscriptCheck>;
 }
 
 export type CorrectionReportResult =

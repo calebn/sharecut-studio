@@ -13,18 +13,18 @@ from podcast_mcp.edits.review_gate import (
     check_stamp_text,
 )
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.history import STAMP_OPERATION
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 
 
 class ReviewGateService:
-    """``transactional`` stamps inside the workspace transaction and saves the project."""
+    """A done or waive is one History step, which the person or assistant who made it wrote."""
 
-    def __init__(
-        self, workspace: ProjectWorkspace, gate: ReviewGate, *, transactional: bool = False
-    ) -> None:
+    def __init__(self, workspace: ProjectWorkspace, gate: ReviewGate) -> None:
         self.ws = workspace
         self.gate = gate
-        self.transactional = transactional
+        self.history_head_id: str | None = None
+        """The History step of the last done or waive; None when it changed nothing."""
 
     def status(self) -> Mapping[str, Any]:
         self.ws.reload()
@@ -39,7 +39,8 @@ class ReviewGateService:
     ) -> Mapping[str, Any]:
         self.check_notes(notes)
         return self._stamp(
-            lambda: self.gate.mark_done(self.ws.project, source=source, notes=notes),
+            lambda project: self.gate.mark_done(project, source=source, notes=notes),
+            status="done",
             label=f"mark {self.gate.name} done",
         )
 
@@ -52,7 +53,8 @@ class ReviewGateService:
     ) -> Mapping[str, Any]:
         check_gate_text_length(reason, subject="The reason is")
         return self._stamp(
-            lambda: self.gate.mark_waived(self.ws.project, reason=reason, source=source),
+            lambda project: self.gate.mark_waived(project, reason=reason, source=source),
+            status="waived",
             label=f"waive {self.gate.name}",
             before_write=before_write,
         )
@@ -85,27 +87,42 @@ class ReviewGateService:
 
     def _stamp(
         self,
-        write: Callable[[], Mapping[str, Any]],
+        write: Callable[[EpisodeProject], Mapping[str, Any]],
         *,
-        label: str | None = None,
+        status: ReviewStatus,
+        label: str,
         before_write: Callable[[], bool] | None = None,
     ) -> Mapping[str, Any]:
-        if not self.transactional:
-            self.ws.reload()
-            if before_write is not None and not before_write():
-                return {}
-            return write()
-        from podcast_mcp.services.document_sync import SkipSystemMutation, submit_system_mutation
+        """Run ``write`` as one History step; ``{}`` when ``before_write`` says no."""
+        from podcast_mcp.services.document_sync import (
+            SkipSystemMutation,
+            SystemHistorySpec,
+            submit_system_mutation,
+        )
 
-        def _apply(_project: EpisodeProject) -> Mapping[str, Any]:
+        changed = False
+
+        def _apply(project: EpisodeProject) -> Mapping[str, Any]:
             if before_write is not None and not before_write():
                 raise SkipSystemMutation({})
-            return write()
+            held = project.setup
+            record = write(project)
+            if project.setup is held:
+                raise SkipSystemMutation(record)
+            nonlocal changed
+            changed = True
+            return record
 
-        return submit_system_mutation(
+        self.history_head_id = None
+        record = submit_system_mutation(
             self.ws,
-            label or f"{self.gate.name} review gate",
+            label,
             _apply,
-            mode="save",
             client_id=f"system:{self.gate.name}",
+            history=SystemHistorySpec(
+                operation=STAMP_OPERATION, params={"gate": self.gate.name, "status": status}
+            ),
         )
+        if changed:
+            self.history_head_id = self.ws.project.history.head_id()
+        return record

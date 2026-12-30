@@ -26,6 +26,9 @@ an export noted down."""
 RUN_REVIEW_OPERATION = "run_review_state"
 """On an entry where all that changed is a sign-off that a run reset or waived by itself."""
 
+STAMP_OPERATION = "stamp_review_gate"
+"""On an entry where someone signed off or waived a review gate."""
+
 SETUP_OPERATION = "episode_setup"
 """On an entry where all that changed is ``setup``, by someone's choice."""
 
@@ -43,7 +46,7 @@ _UNEDITED_OPERATIONS = frozenset(
         "set_deliver_skip",
         "reorder_track",
         LISTING_OPERATION,
-        "stamp_review_gate",
+        STAMP_OPERATION,
         SETUP_OPERATION,
     }
     | OWN_STEPS

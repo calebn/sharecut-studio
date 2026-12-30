@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
-from podcast_mcp.models.episode_setup import without_align_sign_off
+from podcast_mcp.models.episode_setup import take_refine_sign_off, without_align_sign_off
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project.object_sweep import is_same_file, other_project_files
 from podcast_mcp.project.store import ProjectStore, TranscriptVocabularyState
@@ -168,6 +168,7 @@ def rewrite_workspace_dir(
     name: str | None = None,
     reset_excluded_history: bool = False,
     source: Path | None = None,
+    refine_sign_off_from: Path | None = None,
 ) -> Path:
     """Repoint the entry path; optionally reset a scratch copy whose history was excluded.
 
@@ -178,6 +179,9 @@ def rewrite_workspace_dir(
 
     A copy with its own *name* is another episode, so it drops the feed identity the source was
     given at its first export, and a hosting address, publish date or number set for the source.
+
+    *refine_sign_off_from* names a project file whose transcript check, or lack of one, the
+    file takes over.
 
     *source* is the project that was copied. Commands that wait for approval name a step of its
     History, so they are taken over as suggested now.
@@ -205,6 +209,8 @@ def rewrite_workspace_dir(
                 take_held_over(data, source)
             if not history.is_empty() or history.snapshots:
                 data["history"] = ProjectHistory().model_dump(mode="json")
+        if refine_sign_off_from is not None:
+            take_refine_sign_off(data, json.loads(read_text_shared(refine_sign_off_from)))
         write_json_atomic(path, data, compact=True, ensure_ascii=False)
         return path
 

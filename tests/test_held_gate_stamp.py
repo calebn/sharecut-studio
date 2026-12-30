@@ -107,7 +107,7 @@ async def test_each_gate_tool_holds_for_an_agent_and_writes_nothing(
 
 
 @pytest.mark.asyncio
-async def test_approving_a_held_stamp_clears_the_gate_with_no_history_step(
+async def test_approving_a_held_stamp_clears_the_gate_in_one_history_step(
     svc: DocumentSyncService,
 ) -> None:
     fingerprint = REFINE_GATE.fingerprint(svc.ws.project)
@@ -123,7 +123,8 @@ async def test_approving_a_held_stamp_clears_the_gate_with_no_history_step(
     assert data["transcript_fingerprint"] == fingerprint
     assert held_items(svc) == []
     assert any(item_id in r.decision_ids for r in svc.ws.project.editorial.edit_log)
-    assert len(svc.ws.project.history.entries) == steps
+    assert len(svc.ws.project.history.entries) > steps
+    assert svc.ws.project.history.entries[-1].operation == "stamp_review_gate"
     assert len(_stamps(svc, seq0)) == 1
     (proposal,) = [r for r in journal(svc) if r["type"] == "ProposeCommand"]
     assert proposal["audit"]["actor_author"] == "agent:claude-code"
@@ -318,15 +319,17 @@ def test_the_held_label_leads_with_the_effect(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("tool", "gate", "args"), TOOLS)
-async def test_each_gate_tool_waits_at_off(
+async def test_each_gate_tool_applies_at_off(
     svc: DocumentSyncService, tool: str, gate: str, args: dict[str, Any]
 ) -> None:
     _set_review(svc, "off")
-    before = _gate_data(svc, gate)
     reply = await _agent(svc, tool, **args)
-    assert reply["status"] == "pending_host_approval"
-    assert _pending(svc) == reply["proposal_ids"]
-    assert _gate_data(svc, gate) == before
+    assert reply["status"] in ("done", "waived")
+    assert _pending(svc) == []
+    data = _gate_data(svc, gate)
+    assert data is not None and data["status"] == reply["status"]
+    svc.ws.reload()
+    assert svc.ws.project.history.entries[-1].author.startswith("agent:")
 
 
 @pytest.mark.asyncio

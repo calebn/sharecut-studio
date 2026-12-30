@@ -2,42 +2,310 @@
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
+import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from actors import HOST_AGENT, HOST_PERSON
 from fixtures.command_samples import build_fixture_project
+from hold_support import agent_command, host_reply
+from podcast_mcp.edits.align_accept_status import ALIGN_GATE, current_plan_digest
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
-from podcast_mcp.models import load_project
-from podcast_mcp.models.episode_setup import EpisodeSetup, SignOff
+from podcast_mcp.models import EpisodeProject, load_project
+from podcast_mcp.models.actor import acting_as, author_of
+from podcast_mcp.project.history.diff import diff_snapshots
+from podcast_mcp.project.history.summary import summarize_diff
+from podcast_mcp.project.io import copy_relocated_workspace
+from podcast_mcp.project.store import WriteGrantKind, snapshot_from_project, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import AlignAcceptService
+from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.media import TranscriptRefineService
+
+GATES = {"refine": REFINE_GATE, "align": ALIGN_GATE}
+SERVICES = {"refine": TranscriptRefineService, "align": AlignAcceptService}
+RUN_STATE = "run_review_state"
+
+# The pipeline's steps and long jobs save outside the dispatcher.
+pytestmark = pytest.mark.unscoped_ok
 
 
 @pytest.fixture(scope="module")
 def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return build_fixture_project(tmp_path_factory.mktemp("sign-offs") / "template")
+    path = build_fixture_project(tmp_path_factory.mktemp("sign-offs") / "template")
+    with acting_as(HOST_PERSON):
+        ws = ProjectWorkspace.open(path)
+        ws.mutate("before review off", "after review off", _review_off)
+    return path
 
 
-def test_an_older_episodes_sign_off_is_read_until_the_project_holds_one(
-    template: Path, tmp_path: Path
-) -> None:
-    path = shutil.copytree(template.parent, tmp_path / "ep") / template.name
+def _review_off(project: EpisodeProject) -> None:
+    project.meta.agent_review = "off"
+
+
+@pytest.fixture
+def episode(template: Path, tmp_path: Path) -> Path:
+    return shutil.copytree(template.parent, tmp_path / "ep") / template.name
+
+
+def _status(path: Path, gate: str) -> str:
     project = load_project(path)
-    old = {"status": "done", "source": "user", "transcript_fingerprint": "f"}
-    REFINE_GATE.path(project).write_text(json.dumps(old), encoding="utf-8")
-    raw = json.loads(path.read_bytes())
-    raw["version"] = "2.39"
-    path.write_text(json.dumps(raw), encoding="utf-8")
+    return GATES[gate].report(project, ProjectWorkspace.open(path).effective_config())["status"]
 
-    project = load_project(path)
-    assert REFINE_GATE.load(project) == old
 
-    project.setup = EpisodeSetup(
-        sign_offs={
-            "refine": SignOff(status="pending", updated_at="t", source="user", fingerprint="f")
-        }
+def _head(path: Path) -> Any:
+    history = load_project(path).history
+    return history.entries[history.cursor]
+
+
+def _gate_files(path: Path) -> dict[str, bytes]:
+    return {f.name: f.read_bytes() for f in (path.parent / "artifacts").glob("*_status.json")}
+
+
+def _undo(path: Path) -> None:
+    with acting_as(HOST_PERSON):
+        ProjectWorkspace.open(path).undo()
+
+
+def _redo(path: Path) -> None:
+    with acting_as(HOST_PERSON):
+        ProjectWorkspace.open(path).redo()
+
+
+def _host_marks_done(path: Path, gate: str) -> None:
+    with acting_as(HOST_PERSON):
+        SERVICES[gate](ProjectWorkspace.open(path)).mark_done(notes="host", source="user")
+
+
+def _cut(path: Path) -> None:
+    def cut(project: EpisodeProject) -> None:
+        project.clips[0].source_end = 9.0
+
+    with acting_as(HOST_PERSON):
+        ProjectWorkspace.open(path).mutate("before cut", "after cut", cut)
+
+
+def _run(path: Path, write: Any, name: str = "step") -> None:
+    """One step of a pipeline run: it records ``after <name>``."""
+    with acting_as(HOST_PERSON):
+        ProjectWorkspace.open(path).mutate(f"before {name}", f"after {name}", write)
+
+
+@pytest.mark.parametrize("gate", ["refine", "align"])
+def test_an_assistants_sign_off_is_a_step_the_host_can_undo(gate: str, episode: Path) -> None:
+    svc = DocumentSyncService.open(episode)
+    project = svc.ws.project
+    before_edit_head = project.history.edit_head_id()
+
+    svc.submit(
+        agent_command(
+            svc,
+            "StampReviewGate",
+            gate=gate,
+            expected_fingerprint=GATES[gate].fingerprint(project),
+            **({"expected_plan_digest": current_plan_digest(project)} if gate == "align" else {}),
+        ),
+        actor=HOST_AGENT,
     )
-    record = REFINE_GATE.load(project)
-    assert record is not None and record["status"] == "pending"
-    assert record["transcript_fingerprint"] == "f"
+
+    head = _head(episode)
+    assert (head.operation, head.author) == ("stamp_review_gate", author_of(HOST_AGENT))
+    assert _status(episode, gate) == "done"
+    assert load_project(episode).history.edit_head_id() == before_edit_head
+    assert _gate_files(episode) == {}
+
+    host_reply(svc, "UndoHistory", expected_head_id=head.id)
+    assert _status(episode, gate) == "pending"
+
+    _redo(episode)
+    assert _status(episode, gate) == "done"
+
+
+@pytest.mark.parametrize("gate", ["refine", "align"])
+def test_a_persons_waiver_is_a_step_too(gate: str, episode: Path) -> None:
+    _host_marks_done(episode, gate)
+    with acting_as(HOST_PERSON):
+        SERVICES[gate](ProjectWorkspace.open(episode)).waive(reason="ship it", source="user")
+    assert (_status(episode, gate), _head(episode).author) == ("waived", "host")
+
+    _undo(episode)
+
+    assert _status(episode, gate) == "done"
+
+
+@pytest.mark.parametrize("gate", ["refine", "align"])
+def test_a_repeat_that_only_changes_the_time_writes_nothing(gate: str, episode: Path) -> None:
+    _host_marks_done(episode, gate)
+    saved, head = episode.read_bytes(), _head(episode).id
+
+    for _ in range(3):
+        _run(episode, lambda p: GATES[gate].mark_done(p, source="user", notes="host"))
+
+    assert _head(episode).id == head
+    assert episode.read_bytes() == saved
+
+
+def test_an_older_episodes_sign_off_is_read_and_comes_back_on_undo(episode: Path) -> None:
+    project = load_project(episode)
+    project.ensure_dirs()
+    old = {
+        "status": "done",
+        "updated_at": "2026-01-01T00:00:00+00:00",
+        "source": "user",
+        "notes": "checked in 2.39",
+        "transcript_fingerprint": REFINE_GATE.fingerprint(project),
+    }
+    REFINE_GATE.path(project).write_text(json.dumps(old), encoding="utf-8")
+    raw = json.loads(episode.read_bytes())
+    raw["version"] = "2.39"
+    episode.write_text(json.dumps(raw), encoding="utf-8")
+    files = _gate_files(episode)
+    assert _status(episode, "refine") == "done"
+
+    with acting_as(HOST_PERSON):
+        TranscriptRefineService(ProjectWorkspace.open(episode)).waive(reason="later", source="user")
+    assert _status(episode, "refine") == "waived"
+    _undo(episode)
+
+    assert REFINE_GATE.load(load_project(episode)) == old
+    assert _gate_files(episode) == files
+
+
+@pytest.mark.parametrize("gate", ["refine", "align"])
+def test_a_runs_own_reset_is_passed_over_by_undo_and_keeps_redo(gate: str, episode: Path) -> None:
+    _cut(episode)
+    _run(episode, lambda p: GATES[gate].mark_pending(p, notes="one"))
+    _run(episode, lambda p: GATES[gate].mark_pending(p, notes="two"))
+    assert _head(episode).operation == RUN_STATE
+
+    _undo(episode)
+
+    assert load_project(episode).clips[0].source_end == 10.0
+    total = len(load_project(episode).history.entries)
+    _run(episode, lambda p: GATES[gate].mark_pending(p, notes="three"))
+    assert len(load_project(episode).history.entries) == total
+    _redo(episode)
+    after = load_project(episode)
+    assert after.clips[0].source_end == 9.0
+    assert GATES[gate].load(after)["notes"] == "two"
+    assert not after.history.can_redo()
+
+
+def test_a_run_that_resets_a_persons_check_is_a_step_of_its_own(episode: Path) -> None:
+    _host_marks_done(episode, "refine")
+
+    _run(episode, REFINE_GATE.mark_pending, "precorrect_transcript")
+
+    assert _head(episode).operation == "episode_setup"
+    assert not _head(episode).edits_the_episode
+    _undo(episode)
+    assert _status(episode, "refine") == "done"
+
+
+@pytest.mark.parametrize("gate", ["refine", "align"])
+def test_a_persons_sign_off_during_a_run_wins_the_merge(gate: str, episode: Path) -> None:
+    with acting_as(HOST_PERSON):
+        job = ProjectWorkspace.open(episode)
+        job.checkpoint()
+        GATES[gate].mark_pending(job.project, notes="the run")
+        _host_marks_done(episode, gate)
+
+        job.save_merged(history_label="after run")
+
+    assert _status(episode, gate) == "done"
+
+
+def test_a_copy_keeps_the_transcript_check_and_drops_the_alignment_one(
+    episode: Path, tmp_path: Path
+) -> None:
+    _host_marks_done(episode, "refine")
+    _host_marks_done(episode, "align")
+
+    copy = copy_relocated_workspace(episode, tmp_path / "copy")
+
+    assert set(load_project(copy).setup.sign_offs) == {"refine"}
+    assert set(load_project(episode).setup.sign_offs) == {"refine", "align"}
+
+
+def test_the_download_drops_the_alignment_sign_off(episode: Path) -> None:
+    from podcast_mcp.project.archive import project_archive
+
+    _host_marks_done(episode, "refine")
+    _host_marks_done(episode, "align")
+
+    data, _ = project_archive(episode)
+
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        saved = json.loads(archive.read(episode.name))
+    assert set(saved["setup"]["sign_offs"]) == {"refine"}
+
+
+def test_a_sign_off_fails_no_video_export_and_no_proxy(episode: Path) -> None:
+    from podcast_mcp.engines.source_proxy_audio import _audible_state
+    from podcast_mcp.services.pipeline.export_variant import capture_variant_checkpoint
+
+    project = load_project(episode)
+    checkpoint = capture_variant_checkpoint(project)
+    heard = _audible_state(project.model_dump_json())
+
+    REFINE_GATE.mark_done(project, source="user")
+
+    assert capture_variant_checkpoint(project).other_state == checkpoint.other_state
+    assert _audible_state(project.model_dump_json()) == heard
+
+
+def test_the_history_preview_names_the_check_that_changed(episode: Path) -> None:
+    project = load_project(episode)
+    REFINE_GATE.mark_done(project, source="user")
+    done = snapshot_from_project(project)
+    REFINE_GATE.mark_pending(project)
+    ALIGN_GATE.mark_waived(project, reason="secret reason", source="user")
+
+    lines = summarize_diff(diff_snapshots(done, snapshot_from_project(project)))
+
+    assert lines == ["Alignment check: waiting to waived", "Transcript check: done to waiting"]
+
+
+def test_a_project_with_no_sign_off_writes_no_setup(episode: Path) -> None:
+    assert "setup" not in json.loads(episode.read_bytes())
+
+
+def test_studio_undoes_the_sign_off_then_the_edit_it_came_with(minimal_project) -> None:
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+
+    client = TestClient(create_app())
+    path = str(minimal_project)
+    waive = {"path": path, "reason": "Cut anyway"}
+
+    waived = client.post("/api/transcript/refine/waive", json=waive).json()
+    renamed = _rename(minimal_project)
+    checked = client.post("/api/transcript/refine/done", json={"path": path}).json()
+    again = client.post("/api/transcript/refine/done", json={"path": path}).json()
+
+    assert checked["history_head_id"] and again["history_head_id"] is None
+    for head in (checked["history_head_id"], renamed, waived["history_head_id"]):
+        with write_grant(WriteGrantKind.DISPATCHER):
+            ws = ProjectWorkspace.open(minimal_project)
+            assert ws.project.history.head_id() == head
+            ws.undo()
+    assert load_project(minimal_project).setup.sign_offs == {}
+
+
+def _rename(path) -> str:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(path)
+        ws.mutate(
+            "before rename",
+            "after rename",
+            lambda project: setattr(project.meta, "name", "Renamed"),
+            operation="test",
+            params={},
+        )
+    return ws.project.history.head_id()

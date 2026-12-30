@@ -15,7 +15,7 @@ function withExpectedText(expectedText?: string | null): {
 export async function waiveTranscriptRefine(
   projectPath: string,
   reason: string,
-): Promise<{ updated_at: string | null }> {
+): Promise<{ updated_at: string | null; history_head_id?: string | null }> {
   const response = await apiFetch(
     HOST_KEY,
     { host: "/api/transcript/refine/waive" },
@@ -25,7 +25,10 @@ export async function waiveTranscriptRefine(
       body: JSON.stringify({ path: projectPath, reason }),
     },
   );
-  return (await response.json()) as { updated_at: string | null };
+  return (await response.json()) as {
+    updated_at: string | null;
+    history_head_id?: string | null;
+  };
 }
 
 /**

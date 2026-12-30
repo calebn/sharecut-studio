@@ -19,6 +19,10 @@ export type {
 
 /** The transcript check the host reads; the server always sends every field. */
 export type TranscriptCheckStatus = Required<TranscriptRefineStatusView>;
+/** The check after "Mark as checked"; `history_head_id` is its History step, null on a repeat. */
+export type MarkedTranscriptCheck = TranscriptCheckStatus & {
+  history_head_id?: string | null;
+};
 
 export interface OffSpeakerMuteRegion {
   start_s: number;
