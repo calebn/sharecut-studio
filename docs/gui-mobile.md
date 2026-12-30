@@ -39,7 +39,7 @@ The shell is read by [`useViewportClass`](../gui/web/src/hooks/useViewportClass.
 
 Chrome type and space use rem theme tokens and Studio color uses semantic `--color-*` roles. Pane density follows named `@container`s (`app` on `.stage-frame`, `sys-app-header` on the header host, `timeline` on `.timeline-area`), not viewport-width `@media`; the short-viewport `@media (max-height: 40rem)` for portaled sheets is a documented exception. Policy: [.agents/rules/gui-styling.md](../.agents/rules/gui-styling.md).
 
-**Header fit.** On tablet and desktop, [`useStageLabelFit`](../gui/web/src/system/useStageLabelFit.ts) decides what a crowded header gives up; no step changes an accessible name. On a phone up to 36rem wide the host header keeps a 120 px floor for the project name. Known limit: between 19 and 20rem (such as 320 px) Undo and Redo share the name's row and can cut it to about 70 px.
+**Header fit.** On tablet and desktop, [`useStageLabelFit`](../gui/web/src/system/useStageLabelFit.ts) decides what a crowded header gives up; no step changes an accessible name. On a phone up to 36rem wide the host header keeps a 120 px floor for the project name, except in a folded frame, which shows only the symbol. Known limit: between 19 and 20rem (such as 320 px) Undo and Redo share the name's row and can cut it to about 70 px.
 
 ## Browser chrome, safe areas and Home Screen (#1077)
 
@@ -67,7 +67,7 @@ See [Segments](segments.md) for the library, bundle and kit rules. Guests see no
 
 ## Software keyboard and bottom sheets (#1335)
 
-Mobile Safari shrinks only the visual viewport when the keyboard opens and scrolls it under fixed elements, so a sheet sized from the layout viewport loses its header, including **Close**. While any `BottomSheet` is open, [`useKeyboardInset`](../gui/web/src/hooks/useKeyboardInset.ts) fits the sheet to the visible area. On touch input, opening a sheet or dialog must not focus a text or numeric field, so it does not raise the keyboard. Known exceptions: Rename project, speaker rename and Save segment focus their name field.
+Mobile Safari shrinks only the visual viewport when the keyboard opens and scrolls it under fixed elements, so a sheet sized from the layout viewport loses its header, including **Close**. While any `BottomSheet` is open, [`useKeyboardInset`](../gui/web/src/hooks/useKeyboardInset.ts) fits the sheet to the visible area. On touch input, opening a sheet or dialog must not focus a text or numeric field, so it does not raise the keyboard. Known exceptions: Rename project, speaker rename and Save segment focus their name field, and so does the kit editor off the phone shell.
 
 iOS Safari zooms the page on a focused field under 16px, and `useKeyboardInset` reads that zoom as a pinch and stands down (#1354), hence the [field size rule](../.agents/rules/gui-styling.md#form-fields-on-touch). `--font-size-review` and `--font-size-heading` also satisfy it, and `e2e-compat/touch-field-size.spec.ts` checks computed sizes in WebKit.
 
@@ -173,11 +173,11 @@ The timeline loads with time 0 right after the track headers and the playhead on
 - **Only a person's scroll seeks**, moving time by exactly what it moved the content. Fit, recentering and follow are programmatic.
 - **The session end is geometry:** the canvas is exactly the session, scrubbing stops at its end, and nothing writes back during a drag or fling.
 
-**Arrange density** follows the timeline pane (`@container timeline`), not the window: on the phone shell, or in a pane under `30rem`, `--header-width` is `3.5rem` and the header is, below 150% text, the avatar alone (the name stays the select button's accessible name); otherwise it is `10.5rem`. No mixer strip goes in the 3.5rem gutter.
+**Arrange density** follows the timeline pane (`@container timeline`), not the window. The header is the avatar alone (the name stays the select button's accessible name) and `--header-width` is `3.5rem` on the phone shell at every text size, and on tablet and desktop in a pane under `30rem` below 150% text. Otherwise the width is `10.5rem`, except as under Large text below. No mixer strip goes in the 3.5rem gutter.
 
 ### Large text in the Edit stage
 
-From a 24px root (150% text) Edit marks itself large text (`useLargeTextLayout`; a rem container query cannot tell that from a narrow pane). In a pane under 30rem the track header is then capped at 200px and keeps at least 8 characters of name in a 72px lane. Nothing changes below 24px. (`e2e/timeline-large-text.spec.ts`.)
+From a 24px root (150% text) the tablet and desktop Edit stage marks itself large text (`useLargeTextLayout`; a rem container query cannot tell that from a narrow pane). In a pane under 30rem the track header is then capped at 200px and keeps at least 8 characters of name in a 72px lane. Nothing changes below 24px. (`e2e/timeline-large-text.spec.ts`.)
 
 Timeline z-index roles keep mixer layer order across shells ([design tokens](design-tokens.md#elevation)).
 
@@ -213,10 +213,10 @@ Touch has no Alt, so it splits with the Action bar's **Split**, the S key or the
 
 **Host Record room** (#4660):
 
-- On a host phone 30rem (480px) tall or less the Comments sheet starts closed, so **End room** stays reachable. It starts under the room header at every detent, so End room stays one tap away even at full. Where half and full draw at the same height (200% text and above), the drawer offers the strip and full height.
+- On a host phone 30rem (480px) tall or less the Comments sheet starts closed, so **End room** stays reachable. Where it starts under the room header (below) and a microphone is allowed, End room stays one tap away even at full. Where half and full draw at the same height (200% text and above), the drawer offers the strip and full height.
 - The room floor is 15.25rem and replaces Edit's lane floor on every viewport.
 - Known limits: in a one-strip slot (360x480 at 100% text) the Comments/Takes tab row only partly shows and the composer needs a scroll. The resize controls can be stale after a strip grows or a header rewraps, until the next resize.
-- The Comments sheet rests on the Room dock only where the slot is at least 4rem of live text size (a shorter slot spilled the sheet header over the dock). Below it (150% and 200% text on 360x480, 320x568, 375x667 and 390x844, and at 200% on 568x320 and 700x320) the sheet keeps its usual slot, and a sheet the host opened can cover End room until closed. The room's half detent keeps at least 6rem. These sizes come from a size matrix run as a throwaway spec; committed e2e pins 360x480 at 100, 150 and 200%, 320x568 at 100% and 568x320 at 150%. Keyboard-up phone landscape is not measured.
+- The Comments sheet rests on the Room dock. It starts under the room header only where the slot under that header is at least 4rem of live text size (a shorter slot spilled the sheet header over the dock). Below it (150% and 200% text on 360x480, 320x568, 375x667 and 390x844, and at 200% on 568x320 and 700x320) the sheet keeps its usual top, and a sheet the host opened can cover End room until closed. The room's half detent keeps at least 6rem. These sizes come from a size matrix run as a throwaway spec; committed e2e pins 360x480 at 100, 150 and 200%, 320x568 at 100% and 568x320 at 150%. Keyboard-up phone landscape is not measured.
 
 ## Desktop / tablet back-apply
 
@@ -235,6 +235,8 @@ evidence:
 enforced-by:
 - gui/web/e2e-compat/compact-feedback-detents.spec.ts::saved feedback stays clear of the sheet's dock and grip at half and full
 -->
+
+Host offline command attention occupies its own shell row on phone, tablet, and desktop; queued host edits stay visible while reconnect/replay is pending, and conflict rows can be dismissed. While a compact inspector is open, the one native Details disclosure moves into its existing feedback body header, below the pinned inspector controls. Its explanation and recovery actions use the inspector body scroller; the header actions keep their own space at every detent. In compact half and full detents, the existing Pending review toolbar also starts the scrolling body, so it does not consume the pinned header budget. Regular inspector placement stays unchanged, and the same toolbar keeps its callbacks, review draft and focus across those moves. Otherwise, Details opens a bounded dropdown below the shell row. The shell slot keeps its compact footprint and inspector detents stay unchanged. A stable local portal container preserves native open state and focused recovery controls when the existing host closes, stows, or returns. Switching projects resets the disclosure. Outside the inspector, the dropdown height subtracts its measured row bottom and the bottom safe-area inset. Removing attention or unmounting removes the portal container and cancels position updates. The Role chip remains guest-only.
 
 ## Testing
 
