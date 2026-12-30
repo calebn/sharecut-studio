@@ -441,7 +441,7 @@ _HIDDEN_TEXT = "Hidden: contains a file path"
 
 
 def drop_absolute_path_strings(obj: Any) -> Any:
-    """Fail-closed scan: withhold, whole, string values that look like absolute filesystem paths."""
+    """Fail-closed scan: withhold whole string values that look like absolute filesystem paths."""
     if isinstance(obj, dict):
         out: dict[str, Any] = {}
         for k, v in obj.items():
