@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toKeeperPcm } from "../record/keeper/pcm";
-import { attachRemoteSource } from "../record/monitor/useRecordMonitor";
+import { attachRemoteSource } from "../record/monitor/attachRemoteSource";
 import { dbToLinear } from "../utils/audio";
 import {
   MIX_MINUS_RAMP_S,
