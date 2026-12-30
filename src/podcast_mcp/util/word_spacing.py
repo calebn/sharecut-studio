@@ -31,6 +31,8 @@ _SOUTHEAST_ASIAN_LETTERS_PER_WORD = 4.5
 
 def is_unspaced(text: str) -> bool:
     """Whether *text* holds letters of a language that has no spaces between words."""
+    if text.isascii():
+        return False
     return _UNSPACED_RE.search(text) is not None
 
 

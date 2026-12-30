@@ -15,7 +15,8 @@ from collections.abc import Callable, Mapping
 from threading import RLock
 from typing import Any, NamedTuple
 
-from podcast_mcp.models import Clip, ClipJoinMode, TimelineSection
+from podcast_mcp.models import Clip, ClipJoinMode, RoomToneFill, TimelineSection
+from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.models.stored_transcripts import pack_transcript
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
@@ -73,26 +74,50 @@ def _without_words(transcript: Mapping[str, Any]) -> Mapping[str, Any]:
     return {key: value for key, value in transcript.items() if key != "words"}
 
 
-def _clip_words_key(clip: Clip, *, track_has_crossfade: bool = False) -> tuple[Any, ...]:
+def _fill_key(fill: RoomToneFill | None) -> list[Any] | None:
+    if fill is None:
+        return None
+    return [fill.start_s, fill.end_s, fill.source_id]
+
+
+def _timing_key(timing: ClipTiming | None) -> list[Any] | None:
+    if timing is None:
+        return None
+    return [
+        timing.kind,
+        timing.method,
+        timing.evidence,
+        timing.drift_ppm,
+        [
+            [
+                step.at,
+                step.delta_sec,
+                None if step.quiet is None else [step.quiet.start_s, step.quiet.end_s],
+            ]
+            for step in timing.steps
+        ],
+    ]
+
+
+def _clip_words_key(clip: Clip, *, track_has_crossfade: bool = False) -> list[Any]:
     mutes = (
-        tuple(
-            (
+        [
+            [
                 r.start_s,
                 r.end_s,
                 r.fade_out_ms,
                 r.fade_in_ms,
                 r.gain_db,
-                None if r.fill is None else r.fill.model_dump(mode="json"),
-            )
+                _fill_key(r.fill),
+            ]
             for r in clip.mute_regions
-        )
+        ]
         if clip.mute_regions
         else None
     )
-    timing = None if clip.timing is None else clip.timing.model_dump(mode="json")
     crossfade_in = clip.fade_in_ms if clip.join_in_mode == ClipJoinMode.CROSSFADE else None
     crossfade_out = clip.fade_out_ms if track_has_crossfade else 0
-    return (
+    return [
         clip.id,
         clip.track_id,
         clip.source_id,
@@ -103,8 +128,8 @@ def _clip_words_key(clip: Clip, *, track_has_crossfade: bool = False) -> tuple[A
         crossfade_in,
         crossfade_out,
         mutes,
-        timing,
-    )
+        _timing_key(clip.timing),
+    ]
 
 
 def _timeline_words_digest(timeline: TimelineSection) -> str:
@@ -139,15 +164,36 @@ def words_inputs(ws: ProjectWorkspace) -> str:
     ]
     unsure_below = TranscriptService(ws).unsure_threshold()
     return json.dumps(
-        [versions, _timeline_words_digest(project.timeline), sources, staged, unsure_below]
+        [versions, _timeline_words_digest(project.timeline), sources, staged, unsure_below],
+        separators=(",", ":"),
     )
+
+
+def _same_without_words(held: Mapping[str, Any], shown: object) -> bool:
+    if not isinstance(shown, Mapping):
+        return False
+    expected_len = len(held) - (1 if "words" in held else 0)
+    if len(shown) != expected_len:
+        return False
+    utterances_checked = False
+    for key, val in shown.items():
+        if key == "words" or key not in held:
+            return False
+        if key == "utterances":
+            utterances_checked = True
+            continue
+        if held[key] != val:
+            return False
+    if utterances_checked:
+        return bool(held["utterances"] == shown["utterances"])
+    return True
 
 
 def _reused_or_built(
     held: Mapping[str, Any] | None, shown: object, build: Callable[[], object]
 ) -> object:
     """*held* where its rows are the ones *shown* without words, else a fresh build."""
-    if held is not None and _without_words(held) == shown:
+    if held is not None and _same_without_words(held, shown):
         return held
     return build()
 

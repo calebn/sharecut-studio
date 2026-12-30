@@ -16,6 +16,7 @@ from podcast_mcp.services.document_sync.projection_types import (
     ViewProjection,
     parse_view_projection,
 )
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
 
 FileCertificate = tuple[int, int, int, int, int]
@@ -341,6 +342,71 @@ def defaults_digest(defaults: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(dict(defaults), sort_keys=True).encode()).hexdigest()
 
 
+_DEFAULTS_DIGEST_CACHE: BoundedCache[tuple[Any, ...], tuple[bytes | None, bytes | None, str]] = (
+    BoundedCache(8)
+)
+_ORIGINALS: tuple[Any, Any] | None = None
+
+
+def _read_optional_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes() if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _original_defaults_loaders() -> tuple[Any, Any]:
+    global _ORIGINALS
+    if _ORIGINALS is None:
+        import podcast_mcp.services.pipeline as pipeline_mod
+        from podcast_mcp.config import defaults as defaults_mod
+
+        _ORIGINALS = (defaults_mod.load_defaults, pipeline_mod.run_defaults_for)
+    return _ORIGINALS
+
+
+def effective_defaults_digest(
+    project_path: Path,
+    *,
+    defaults_fn: Callable[[Path], Mapping[str, Any]] | None = None,
+) -> str:
+    """SHA-256 digest of ``run_defaults_for(project_path)``, cached by defaults and prefs bytes."""
+    import podcast_mcp.services.pipeline as pipeline_mod
+    from podcast_mcp import settings
+    from podcast_mcp.config import defaults as defaults_mod
+
+    orig_load, orig_run = _original_defaults_loaders()
+    if (
+        (defaults_fn is None or defaults_fn is orig_run)
+        and pipeline_mod.run_defaults_for is orig_run
+        and defaults_mod.load_defaults is orig_load
+    ):
+        staged = pipeline_mod.config_store().peek(project_path)
+        if staged is not None and staged.edited:
+            return defaults_digest(staged.config)
+        override = settings.raw("PODCAST_MCP_PIPELINE_DEFAULTS")
+        path = Path(override).expanduser() if override else defaults_mod._DEFAULTS_PATH
+        if not override or path.is_file():
+            raw = path.read_bytes() if path.is_file() else None
+            prefs_path = defaults_mod._cache_root() / "prefs.yaml"
+            prefs_raw = _read_optional_bytes(prefs_path)
+            key = (
+                override,
+                str(path),
+                str(prefs_path),
+                settings.raw("PODCAST_WHISPER_MODEL"),
+                settings.raw("PODCAST_MCP_CACHE"),
+            )
+            hit = _DEFAULTS_DIGEST_CACHE.get(key)
+            if hit is not None and hit[0] == raw and hit[1] == prefs_raw:
+                return hit[2]
+            digest = defaults_digest(defaults_mod.load_defaults())
+            _DEFAULTS_DIGEST_CACHE.put(key, (raw, prefs_raw, digest))
+            return digest
+    resolved_fn = pipeline_mod.run_defaults_for if defaults_fn is None else defaults_fn
+    return defaults_digest(resolved_fn(project_path))
+
+
 def live_listen_stamp(workspace: Path) -> str:
     """Digest of tracked Deliver Listen registry/pending state without loading the project."""
     from podcast_mcp.services.collaboration import ShareService
@@ -361,7 +427,7 @@ def dependencies_match(
     ws_dir = project_path.parent
     for name, expected in dependencies:
         if name == "defaults":
-            if defaults_digest(defaults_fn(project_path)) != expected:
+            if effective_defaults_digest(project_path, defaults_fn=defaults_fn) != expected:
                 return False
         elif name == "mix_rebuild":
             until = mix_rebuild_fn(project_path)
