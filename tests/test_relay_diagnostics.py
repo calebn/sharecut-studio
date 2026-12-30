@@ -186,6 +186,34 @@ def test_relay_caps_consent_and_retry(tmp_path: Path, monkeypatch: pytest.Monkey
         assert db.execute("SELECT COUNT(*) FROM reports WHERE state='published'").fetchone()[0] == 1
 
 
+def test_relay_intake_refuses_past_a_thousand_waiting_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_REPORT_STORE", str(tmp_path))
+    monkeypatch.setenv("PODCAST_REPORT_PUBLIC_BASE_URL", "https://relay.example.test")
+    monkeypatch.setenv("PODCAST_REPORT_GITHUB_TOKEN", "secret")
+    app = FastAPI()
+    app.include_router(reports.router)
+    client = TestClient(app)
+    payload = {
+        "description": "The app fails to open my episode",
+        "bundle": base64.b64encode(bundle()).decode(),
+        "consent": True,
+    }
+    states = ("queued", "publishing", "publish_uncertain")
+    with reports._db(tmp_path) as db:
+        db.executemany(
+            "INSERT INTO reports (id, created, day, ip, description, state) "
+            "VALUES (?, 0, '2000-01-01', 'other', 'old', ?)",
+            [(f"waiting-{index}", states[index % 3]) for index in range(999)],
+        )
+        db.commit()
+
+    assert client.post("/api/reports", json=payload).status_code == 200
+    refused = client.post("/api/reports", json=payload)
+    assert (refused.status_code, refused.json()["detail"]) == (503, "report queue full")
+
+
 def test_relay_accepts_base64_body_above_proxy_cap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

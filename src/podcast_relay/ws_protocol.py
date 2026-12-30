@@ -5,6 +5,8 @@ from typing import Any, cast
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
 TRANSPORT_EXTENSION = "sharecut.transport"
+# A pong queues behind what is already buffered for the host, so this stays above the stall rule
+# (TUNNEL_STALL_TIMEOUT_S) and a slow link that is still draining is not cut by the ping.
 TUNNEL_PING_TIMEOUT_S = 60.0
 
 

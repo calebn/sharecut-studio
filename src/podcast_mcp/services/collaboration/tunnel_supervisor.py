@@ -39,6 +39,8 @@ from podcast_mcp.util.file_locks import exclusive_file_lock
 log = logging.getLogger(__name__)
 
 POLL_SEC = 2.0
+# Revoke then undo, or replacing a record invite (saved as a revoke and then a mint), keeps one
+# session. The empty advertisement stops a revoked link routing at once.
 LINGER_SEC = 120.0
 STOP_TIMEOUT_SEC = 5.0
 
@@ -271,6 +273,7 @@ class TunnelSupervisor:
         self._plan = desired
 
     def _start(self, desired: Serve) -> bool:
+        # One Studio tunnel per relay on this computer.
         lock_path = studio_lock_path(desired.relay)
         lock = exclusive_file_lock(lock_path)
         try:

@@ -46,12 +46,18 @@ class FakeHost:
     """A host websocket that answers every ``http`` frame with a fixed response."""
 
     def __init__(
-        self, *, body: bytes = PAGE, content_type: str = "text/html", type_key: str = "Content-Type"
+        self,
+        *,
+        body: bytes = PAGE,
+        content_type: str = "text/html",
+        type_key: str = "Content-Type",
+        status: int = 200,
     ) -> None:
         self.session: TunnelSession | None = None
         self.body = body
         self.content_type = content_type
         self.type_key = type_key
+        self.status = status
         self.sent: list[dict[str, Any]] = []
         self.closed: list[tuple[int, str]] = []
 
@@ -61,7 +67,7 @@ class FakeHost:
             await _ingest_http_response(
                 self.session.pending[data["id"]],
                 {
-                    "status": 200,
+                    "status": self.status,
                     "headers": {self.type_key: self.content_type},
                     "body_b64": base64.b64encode(self.body).decode(),
                     "eof": True,
@@ -798,6 +804,43 @@ async def test_html_is_recognised_whatever_the_case_or_shape_of_the_host_s_conte
 
     assert "This link is shared through ShareCut" in res.text
     assert PAGE.decode() not in res.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [404, 500])
+async def test_a_host_s_html_error_page_is_replaced_by_the_notice_too(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int
+) -> None:
+    app = signing_relay(monkeypatch, tmp_path)
+    await legacy_session(app, FakeHost(status=status))
+    async with client(app) as http:
+        res = await http.get("/api/review/tok/", headers=NAVIGATE)
+
+    assert "This link is shared through ShareCut" in res.text
+    assert PAGE.decode() not in res.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "status"),
+    [("/api/review/tok/", 429), ("/api/rec/tok/state", 429), ("/mcp/tok", 429), ("/r/tok/", 200)],
+)
+async def test_only_a_link_page_s_notice_is_shown_to_a_rate_limited_guest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str, status: int
+) -> None:
+    from podcast_mcp.util.rate_limit import RateLimitDecision
+
+    monkeypatch.setattr(
+        "podcast_relay.routes.proxy.check_proxy_rpm",
+        lambda **_: RateLimitDecision(allowed=False, bucket="relay_token", retry_after_sec=1),
+    )
+    app = signing_relay(monkeypatch, tmp_path)
+    await legacy_session(app)
+    async with client(app) as http:
+        res = await http.get(path, headers=NAVIGATE)
+
+    assert res.status_code == status
+    assert ("shared through ShareCut" in res.text) is (status == 200)
 
 
 @pytest.mark.asyncio

@@ -212,6 +212,7 @@ def _publish(
     if existing:
         return existing
     ref_section = f"\n\nSupport reference: {support_reference}" if support_reference else ""
+    # GitHub's API takes no issue attachment, so the issue links to the bundle on this relay.
     body = json.dumps(
         {
             "title": f"[Beta report] ShareCut Studio {version}"[:_TITLE_LIMIT],
@@ -526,6 +527,7 @@ def _store_report(root: Path, public: str, data: bytes, ip: str) -> dict[str, st
                 >= 3
             ):
                 raise HTTPException(429, "daily IP report limit reached")
+            # Bound the backlog a GitHub outage can build up; each report holds a bundle on disk.
             if (
                 db.execute(
                     "SELECT COUNT(*) FROM reports WHERE "

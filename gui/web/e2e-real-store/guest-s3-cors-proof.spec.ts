@@ -133,6 +133,8 @@ test("real S3 CORS probe replaces the signed URL with the same authenticated sha
       expect(browserAllowed).toMatchObject({ ok: true, status: 200 });
 
       setCors("http://denied.invalid");
+      // The host caches a passing CORS probe per bucket host and origin, so the same store is
+      // reached under another host name to make it probe again.
       setStoreEndpoint("http://localhost:18333");
       const deniedResponse = guest!.waitForResponse(
         (response) => new URL(response.url()).pathname === trackRequest,

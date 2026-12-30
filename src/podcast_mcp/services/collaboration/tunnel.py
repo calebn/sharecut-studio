@@ -426,6 +426,7 @@ class TunnelClient:
                 write,
                 close,
                 timeout=TUNNEL_STALL_TIMEOUT_S,
+                # One connection carries every guest's traffic, so time spent waiting a turn is no stall.
                 deadline_includes_queue=False,
                 progress=getattr(transport, "get_write_buffer_size", None),
                 abort=getattr(transport, "abort", None),

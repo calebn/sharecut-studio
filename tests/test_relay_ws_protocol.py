@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 from packaging.requirements import Requirement
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
+from podcast_mcp.util.ws_delivery import TUNNEL_STALL_TIMEOUT_S
 from podcast_relay import ws_protocol
 from podcast_relay.ws_protocol import (
     TRANSPORT_EXTENSION,
@@ -73,3 +74,7 @@ def test_every_declared_uvicorn_has_the_keepalive_the_relay_needs() -> None:
     ] + [Requirement(line) for line in project["dependencies"] if line.startswith("uvicorn")]
     assert declared
     assert [str(r) for r in declared if r.specifier.contains("0.43.0")] == []
+
+
+def test_the_stall_rule_gets_to_act_before_the_tunnel_ping_gives_up() -> None:
+    assert TUNNEL_PING_TIMEOUT_S > TUNNEL_STALL_TIMEOUT_S

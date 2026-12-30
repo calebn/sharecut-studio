@@ -1,3 +1,10 @@
+"""Bounded relay-to-host queue.
+
+One tunnel carries every link on a host, so each link gets a portion of the bytes and frames and a
+small reserve that lets a new link open when the rest is used. The reserve and close frames are
+taken even then, so the totals are not hard ceilings.
+"""
+
 from __future__ import annotations
 
 import asyncio

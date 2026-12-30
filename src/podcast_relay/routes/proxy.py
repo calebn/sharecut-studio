@@ -219,6 +219,8 @@ async def proxy_to_host(
         ):
             if is_gated_before_forward(path_suffix):
                 return notice_response(request)
+            # Decided from the host's answer, so these paths spend the rate and concurrency
+            # budgets first and a limited guest gets the 429.
             notice_if_html = True
 
     client_ip = request.client.host if request.client else None
@@ -299,6 +301,7 @@ async def proxy_to_host(
             return JSONResponse({"detail": "host timed out"}, status_code=504)
 
         media = _header(pending.headers, "content-type")
+        # Whatever the status: a host's HTML error page is a page it chose too.
         if notice_if_html and is_html(media):
             # The tunnel drops later chunks for an id with no pending entry.
             session.pending.pop(req_id, None)
