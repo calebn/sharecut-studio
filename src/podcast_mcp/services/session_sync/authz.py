@@ -17,6 +17,7 @@ from typing import Literal, get_args
 
 from podcast_mcp import settings
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.coded_error import CodedValueError
 
 # The one client-role set. document_sync.commands re-exports it; session_sync.commands
 # TransportRole is this set minus "guest".
@@ -47,12 +48,11 @@ class AuthzDecision:
     scope: str | None = None  # e.g. share token id / project key
 
 
+_STRICT_VALUES = ("1", "true", "strict")
+
+
 def _strict() -> bool:
-    return settings.value("PODCAST_SESSION_AUTHZ").lower() in (
-        "1",
-        "true",
-        "strict",
-    )
+    return settings.value("PODCAST_SESSION_AUTHZ").lower() in _STRICT_VALUES
 
 
 def is_loopback_host(peer_host: str | None) -> bool:
@@ -149,15 +149,26 @@ def authorize_share_token(
 
 
 def is_bind_loopback(host: str) -> bool:
-    return is_loopback_host(host.strip().lower())
+    # A blank bind host listens on every interface, unlike a blank peer host.
+    cleaned = host.strip()
+    return bool(cleaned) and is_loopback_host(cleaned)
 
 
 def ensure_non_loopback_session_auth(host: str) -> str | None:
-    """Enable strict authz when binding off-loopback; return session token for URL."""
+    """Require strict authz when binding off-loopback; return session token for URL.
+
+    Raises ``CodedValueError`` when ``PODCAST_SESSION_AUTHZ`` is set to a non-strict value.
+    """
     if is_bind_loopback(host):
         return None
-    if not settings.text("PODCAST_SESSION_AUTHZ"):
-        settings.export("PODCAST_SESSION_AUTHZ", "strict")
+    configured = settings.text("PODCAST_SESSION_AUTHZ")
+    if configured and configured.lower() not in _STRICT_VALUES:
+        raise CodedValueError(
+            "A network address needs strict session checks. Unset PODCAST_SESSION_AUTHZ "
+            "or set it to strict, or bind to 127.0.0.1.",
+            code="network_bind_needs_strict_authz",
+        )
+    settings.export("PODCAST_SESSION_AUTHZ", "strict")
     token = settings.text("PODCAST_SESSION_TOKEN")
     if not token:
         token = secrets.token_urlsafe(32)

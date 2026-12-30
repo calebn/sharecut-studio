@@ -36,7 +36,10 @@ def main(argv: list[str] | None = None) -> None:
     from podcast_mcp.services.app import ensure_local_tls_cert
     from podcast_mcp.services.session_sync import ensure_non_loopback_session_auth
 
-    ensure_non_loopback_session_auth(args.host)
+    try:
+        ensure_non_loopback_session_auth(args.host)
+    except ValueError as exc:
+        raise SystemExit(f"Error: {exc}") from exc
     certfile: Path | None = args.ssl_certfile
     keyfile: Path | None = args.ssl_keyfile
     if args.tls and (certfile is None or keyfile is None):

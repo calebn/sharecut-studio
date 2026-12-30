@@ -1169,12 +1169,11 @@ with private paths and path-free diagnostic secrets.
   host-only. The tunnel never maps `/api/export/*` (proxy allowlist), and a direct remote
   request under strict authz must present `PODCAST_SESSION_TOKEN`. A share token in
   `?token=` / `X-Podcast-Token` is never accepted as that credential (403, no job started).
-  Strict authz is auto-enabled on a non-loopback bind only when `PODCAST_SESSION_AUTHZ`
-  is unset. An explicit non-strict value (e.g. `PODCAST_SESSION_AUTHZ=off`) with
-  `--host 0.0.0.0` removes this gate, and any LAN peer can start export jobs.
+  A non-loopback bind always runs with strict authz (see **Host GUI** below).
   Relay-tunneled requests are refused regardless (host role).
-- **Host GUI**: defaults to loopback. Non-loopback bind auto-enables `PODCAST_SESSION_AUTHZ=strict`
-  and injects `session_token` into the viewer URL. Prefer the public relay over LAN bind.
+- **Host GUI**: defaults to loopback. A non-loopback bind (a blank `--host` included) enables
+  `PODCAST_SESSION_AUTHZ=strict` and injects `session_token` into the viewer URL. If the variable
+  is set to a non-strict value, Studio does not start and names it. Prefer the public relay over LAN bind.
 - **Remote MCP**: off for every link until you mint one with `--with-mcp`; revoking the
   link ends it on the next request. It needs the `collaboration` extension (not
   `PODCAST_EXTENSIONS=`). Tools are **capability-filtered** (guest

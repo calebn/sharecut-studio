@@ -1338,8 +1338,9 @@ The check is "`index.html` exists in the resolved static root"
 
 Agents can call MCP `open_gui_tool` (skill `podcast-open-gui`) instead of blocking on a foreground server.
 Background CLI launch and MCP `open_gui_tool` use `services.app.ensure_viewer`.
-The binding auth helper in `services.session_sync` enables strict auth by default
-when `PODCAST_SESSION_AUTHZ` is unset or blank, and preserves an explicit setting.
+The binding auth helper in `services.session_sync` enables strict auth on every
+non-loopback bind. If `PODCAST_SESSION_AUTHZ` is set to a non-strict value there, the
+launch is refused with a message that names it; a loopback bind keeps the value.
 Non-loopback launch URLs include the session token.
 
 Development with hot reload:
@@ -1431,8 +1432,8 @@ LAN-only alternative (prefer the relay when possible):
 
 ```bash
 export PODCAST_REVIEW_CORS_ORIGINS=https://your-origin.example
-# Binding off-loopback auto-enables PODCAST_SESSION_AUTHZ=strict and generates
-# PODCAST_SESSION_TOKEN if unset; open the printed URL (includes session_token).
+# Binding off-loopback enables PODCAST_SESSION_AUTHZ=strict (a non-strict value stops
+# the launch) and generates PODCAST_SESSION_TOKEN if unset; open the printed URL.
 podcast gui --host 0.0.0.0 --port 8765 --project episode.sharecut
 podcast review publish-version --project episode.sharecut --label "Guest v1"
 podcast review share --project episode.sharecut \
