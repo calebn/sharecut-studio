@@ -140,8 +140,8 @@ def check_video_rate(declared_bytes: int, duration_sec: float) -> None:
 def check_video_recorded(total_sec: float, clock: TakeClock) -> None:
     """One person's segments of a take, *total_sec* long, against what the take recorded.
 
-    A segment more than the clock is allowed. While the take runs the clock still grows,
-    so what is over now may go in later.
+    They may pass the clock by the length of one longest segment. While the take runs the
+    clock still grows, so what is over now may go in later.
     """
     if total_sec > clock.recorded_sec + VIDEO_DURATION_MAX_SEC:
         raise VideoQuotaExceededError(

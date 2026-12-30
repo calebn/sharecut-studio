@@ -192,8 +192,9 @@ class VideoSegmentStore:
     ) -> ReserveResult:
         """Make or resume a slot's upload.
 
-        *recorded* is the take's clock, which bounds a guest's bytes and lengths. None is
-        for the host's own file: it is on this computer already, its only copy.
+        *recorded* is the take's clock for a guest's upload, which is held to a byte rate and
+        the recorded time. None is for the host's own file, held to neither: it is the only
+        copy, on this computer already.
         """
         slot = checked_key(key)
         digest = checked_sha(sha256)

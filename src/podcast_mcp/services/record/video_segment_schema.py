@@ -72,7 +72,7 @@ def migrate(conn: sqlite3.Connection) -> None:
 
 
 def _drop_unknown_refusals(conn: sqlite3.Connection) -> None:
-    """A refusal whose reason is gone cannot be told; the guest's page notes it anew if refused."""
+    """A refusal whose reason is gone cannot be told; presign notes the slot anew if it refuses."""
     reasons = tuple(reason.value for reason in VideoRefusal)
     unknown = f"FROM record_video_refusals WHERE reason NOT IN ({', '.join('?' * len(reasons))})"
     # Looked for first: a delete takes the write lock even when it finds nothing.
