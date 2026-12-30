@@ -135,6 +135,7 @@ export function LiveRoomVideo({
         <SystemIcon name="chevron-down" />
       </Button>
       {sheet ? (
+        // A sheet, because a panel under the room took the Room dock's height.
         <Sheet
           form="bottom"
           detent="fit"

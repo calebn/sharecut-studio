@@ -313,6 +313,7 @@ export function Menu({
         onClick: () => onOpenChange(!open),
         ref: attachTrigger,
       })}
+      {/* The portal escapes clipping and containing blocks between trigger and panel. */}
       {mode === "fallback" && panel
         ? portalTarget
           ? createPortal(panel, portalTarget)
