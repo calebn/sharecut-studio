@@ -383,6 +383,7 @@ def _select_effect_cache(
     heard_caches: dict[str, TrackAudioCache],
     recording_cache: Callable[[Path], TrackAudioCache],
     defaults: dict[str, Any],
+    prefetched: dict[tuple[Path, float, float], TrackAudioCache] | None = None,
 ) -> TrackAudioCache:
     if effect.is_handed_over(project):
         source_cache = recording_cache(effect.recording)
@@ -397,6 +398,7 @@ def _select_effect_cache(
         window_bounds=window_bounds,
         source_caches=source_caches,
         full=recording_cache,
+        prefetched=prefetched,
     )
 
 
@@ -526,13 +528,21 @@ def run_complete_effect_acoustics(
     if unavailable_ids:
         verdict_cache.mark_unstable()
     flags: dict[str, list[str]] = {edit_id: [unavailable[edit_id]] for edit_id in unavailable_ids}
+    excluded_ids = manual_ids | paused
     window_bounds = windowed_source_cache.effect_window_bounds(
         effects,
-        excluded_ids=manual_ids | paused,
+        excluded_ids=excluded_ids,
         join_gate=bool(join_state.subjects),
     )
+    prefetched = windowed_source_cache.prefetch_effect_windows(
+        project,
+        effects,
+        excluded_ids=excluded_ids,
+        window_bounds=window_bounds,
+        source_caches=source_caches,
+    )
     for effect in effects:
-        ids = effect.contributors - manual_ids - paused
+        ids = effect.contributors - excluded_ids
         if not ids:
             continue
         effect_join = (
@@ -549,6 +559,7 @@ def run_complete_effect_acoustics(
                 heard_caches=heard_caches,
                 recording_cache=recording_cache,
                 defaults=defaults,
+                prefetched=prefetched,
             )
             held, cache = windowed_source_cache.assess_effect_with_fallback(
                 project,

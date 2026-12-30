@@ -582,3 +582,135 @@ def test_windowed_raw_rms_edge_guards(tmp_path: Path, monkeypatch: pytest.Monkey
         )
         is None
     )
+
+
+def test_multi_clip_one_cut_approve_hits_first_window_and_matches_whole_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "0")
+    defaults = load_defaults()
+
+    proj = _project(tmp_path / "win", cuts=(12.0, 28.0), seconds=70)
+    record_track_level_profiles(proj)
+    # Apply first cut so host and guest now have 2+ clips each.
+    assert approve_edits(proj, ["c0"], defaults=defaults) == 1
+    assert len([c for c in proj.clips if c.track_id == "host"]) >= 2
+
+    whole_proj = proj.model_copy(deep=True)
+    _clear_process_audio()
+
+    # Second 1-cut approve on a multi-clip unchained project must hit _first_window with zero whole decodes.
+    def forbid(*_args, **_kwargs):
+        raise AssertionError("unexpected whole-track decode on multi-clip 1-cut approve")
+
+    first_hits: list[bool] = []
+    real_first = cut_proof.CarriedTimelineRms._first_window
+
+    def spy_first(*args):
+        found = real_first(*args)
+        first_hits.append(found is not None)
+        return found
+
+    monkeypatch.setattr(cut_proof.CarriedTimelineRms, "_first_window", spy_first)
+    monkeypatch.setattr(cut_proof, "shared_timeline_rms_caches", forbid)
+    monkeypatch.setattr(TrackRmsCache, "from_recording", classmethod(lambda cls, *a, **k: forbid()))
+    monkeypatch.setattr(ungated_audio, "raw_tracks_on_timeline", forbid)
+
+    assert approve_edits(proj, ["c1"], defaults=defaults) == 1
+    assert first_hits == [True]
+
+    # Compare against whole build on identical starting state.
+    monkeypatch.undo()
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "0")
+    monkeypatch.setattr(cut_proof.CarriedTimelineRms, "_first_window", lambda *_a: None)
+    _clear_process_audio()
+    assert approve_edits(whole_proj, ["c1"], defaults=defaults) == 1
+    assert [
+        (c.track_id, c.source_start, c.source_end, c.timeline_start, c.fade_in_ms, c.fade_out_ms)
+        for c in proj.clips
+    ] == [
+        (c.track_id, c.source_start, c.source_end, c.timeline_start, c.fade_in_ms, c.fade_out_ms)
+        for c in whole_proj.clips
+    ]
+
+
+def test_multi_clip_raw_window_falls_back_on_low_coverage_overlap_or_drift(tmp_path: Path) -> None:
+    proj = _project(tmp_path, cuts=(), seconds=40)
+    record_track_level_profiles(proj)
+    record_dir = proj.artifacts_dir() / "level_profiles"
+
+    # 1. Coverage below 85% falls back to None.
+    proj.clips = [
+        Clip(id="short", track_id="host", source_start=0.0, source_end=20.0, timeline_start=0.0)
+    ]
+    assert cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir) is None
+
+    # 2. Overlapping timeline clips fall back to None.
+    proj.clips = [
+        Clip(id="a", track_id="host", source_start=0.0, source_end=22.0, timeline_start=0.0),
+        Clip(id="b", track_id="host", source_start=18.0, source_end=40.0, timeline_start=18.0),
+    ]
+    assert cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir) is None
+
+    # 3. Drifting time_scale != 1.0 falls back to None.
+    proj.clips = [
+        Clip(
+            id="drift",
+            track_id="host",
+            source_start=0.0,
+            source_end=40.0,
+            timeline_start=0.0,
+            timing=ClipTiming(drift_ppm=800, steps=[]),
+        )
+    ]
+    assert cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir) is None
+
+    # 4. Contiguous multi-clip covering >= 85% succeeds.
+    proj.clips = [
+        Clip(id="a", track_id="host", source_start=0.0, source_end=18.0, timeline_start=0.0),
+        Clip(id="b", track_id="host", source_start=20.0, source_end=40.0, timeline_start=18.0),
+    ]
+    win = cut_proof._raw_recording_window(proj, "host", 2.0, 8.0, record_dir)
+    assert isinstance(win, WindowedTrackRmsCache)
+
+
+def test_build_track_rms_caches_reuses_recorded_profile_for_untouched_raw_tracks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    defaults = load_defaults()
+    proj = _project(tmp_path, cuts=(), seconds=20)
+    # Split guest into 4 contiguous tiling clips covering the full recording seamlessly.
+    proj.clips = [
+        Clip(
+            id="host_full", track_id="host", source_start=0.0, source_end=20.0, timeline_start=0.0
+        ),
+        Clip(id="g0", track_id="guest", source_start=0.0, source_end=5.0, timeline_start=0.0),
+        Clip(id="g1", track_id="guest", source_start=5.0, source_end=10.0, timeline_start=5.0),
+        Clip(id="g2", track_id="guest", source_start=10.0, source_end=15.0, timeline_start=10.0),
+        Clip(id="g3", track_id="guest", source_start=15.0, source_end=20.0, timeline_start=15.0),
+    ]
+    record_track_level_profiles(proj)
+    _clear_process_audio()
+
+    built = build_track_rms_caches(
+        proj, unprocessed=True, share_recording_reads=True, defaults=defaults
+    )
+    assert built.caches["host"].recording_profile is not None
+    assert built.caches["guest"].recording_profile is not None
+
+    monkeypatch.setattr(
+        "podcast_mcp.engines.pcm_cache.track_profile",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("should not recompute profile")),
+    )
+    assert built.caches["host"].profile is built.caches["host"].recording_profile
+    assert built.caches["guest"].profile is built.caches["guest"].recording_profile
+
+    # A faded or ignored-word track does not attach recording_profile blindly.
+    proj.clips[0].fade_in_ms = 20
+    proj.transcripts[1].words[0].ignored = True
+    _clear_process_audio()
+    built_modified = build_track_rms_caches(
+        proj, unprocessed=True, share_recording_reads=True, defaults=defaults
+    )
+    assert built_modified.caches["host"].recording_profile is None
+    assert built_modified.caches["guest"].recording_profile is None

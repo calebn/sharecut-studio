@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import wave
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,6 +47,7 @@ from podcast_mcp.util.parallel import (
 )
 from podcast_mcp.util.process import SubprocessError
 from podcast_mcp.util.tracks import track_audio_path
+from podcast_mcp.util.wav import open_wav
 
 # Covers protect_cut_breaths (_LEVEL_CONTEXT_SEC=5.0) + assess_voiced_edges reach (~0.58 s)
 # + frame-grid slack. Any wider read raises WindowMiss and falls back to full decode.
@@ -175,6 +177,128 @@ def cached_recording(
     return cache
 
 
+def _wav_window_eligible(recording: Path, start_sec: float, end_sec: float) -> bool:
+    if recording.suffix.lower() != ".wav":
+        return False
+    win_lo = max(0.0, float(start_sec) - HELD_WINDOW_MARGIN_SEC)
+    win_hi = max(win_lo, float(end_sec) + HELD_WINDOW_MARGIN_SEC)
+    try:
+        with open_wav(recording) as wf:
+            in_rate = int(wf.getframerate() or 0)
+            channels = int(wf.getnchannels() or 0)
+            width = int(wf.getsampwidth() or 0)
+            nframes = int(wf.getnframes() or 0)
+            comptype = str(wf.getcomptype() or "NONE")
+    except (OSError, EOFError, wave.Error):
+        return False
+    if (
+        in_rate <= 0
+        or nframes <= 0
+        or channels not in (1, 2)
+        or width not in (2, 3, 4)
+        or comptype != "NONE"
+    ):
+        return False
+    duration_sec = nframes / in_rate
+    if MIN_WINDOWED_RECORDING_SEC > 0.0 and duration_sec <= MIN_WINDOWED_RECORDING_SEC:
+        return False
+    return not (
+        MAX_WINDOWED_RECORDING_FRACTION < 1.0
+        and (win_hi - win_lo) >= duration_sec * MAX_WINDOWED_RECORDING_FRACTION
+    )
+
+
+def prefetch_effect_windows(
+    project: EpisodeProject,
+    effects: Sequence[CutAudioEffect],
+    *,
+    excluded_ids: frozenset[str],
+    window_bounds: dict[Path, tuple[float, float] | None],
+    source_caches: dict[Path, TrackAudioCache],
+) -> dict[tuple[Path, float, float], TrackAudioCache]:
+    """Prefetch missing 16 kHz profiles and bounded effect windows in parallel."""
+    if not window_bounds:
+        return {}
+    fill_by_rec: dict[Path, Path | None] = {}
+    window_tasks: list[tuple[Path, float, float]] = []
+    seen_tasks: set[tuple[Path, float, float]] = set()
+    first_span_by_rec: dict[Path, tuple[float, float]] = {}
+    for effect in effects:
+        if not (effect.contributors - excluded_ids):
+            continue
+        rec = effect.recording
+        if (
+            rec not in window_bounds
+            or rec in source_caches
+            or effect.is_handed_over(project)
+            or effect.mutes()
+        ):
+            continue
+        if rec not in fill_by_rec:
+            fill_by_rec[rec] = gate_fill_path_for_recording(project, rec)
+        if fill_by_rec[rec] is not None:
+            continue
+        if (
+            scoped_by_file_if_held("track_audio_cache", rec, None) is not None
+            or held_mono_full(rec, sample_rate=WAVEFORM_SAMPLE_RATE) is not None
+        ):
+            continue
+        span = window_bounds[rec] or (effect.start, effect.end)
+        task = (rec, float(span[0]), float(span[1]))
+        if task in seen_tasks:
+            continue
+        seen_tasks.add(task)
+        if not _wav_window_eligible(rec, task[1], task[2]):
+            continue
+        window_tasks.append(task)
+        first_span_by_rec.setdefault(rec, (task[1], task[2]))
+
+    if not window_tasks:
+        return {}
+
+    record_dir = project.artifacts_dir() / "level_profiles"
+    missing_profiles: list[Path] = []
+    for rec in first_span_by_rec:
+        try:
+            if held_file_profile(rec, WAVEFORM_SAMPLE_RATE) is not None:
+                continue
+        except OSError:
+            continue
+        missing_profiles.append(rec)
+    if len(missing_profiles) > 1:
+
+        def warm_profile(path: Path) -> None:
+            try:
+                file_level_profile(path, sample_rate=WAVEFORM_SAMPLE_RATE, record_dir=record_dir)
+            except (OSError, ValueError, SubprocessError):
+                return
+
+        run_parallel(
+            missing_profiles,
+            warm_profile,
+            max_workers=peer_profile_workers(len(missing_profiles)),
+        )
+
+    if len(window_tasks) <= 1:
+        return {}
+
+    def warm_window(task: tuple[Path, float, float]) -> TrackAudioCache | None:
+        rec, lo, hi = task
+        try:
+            return windowed_recording_audio_cache(project, rec, lo, hi)
+        except (OSError, ValueError, SubprocessError):
+            return None
+
+    built = run_parallel(
+        window_tasks,
+        warm_window,
+        max_workers=spare_core_workers(4, item_count=len(window_tasks)),
+    )
+    return {
+        task: cache for task, cache in zip(window_tasks, built, strict=True) if cache is not None
+    }
+
+
 def effect_source_cache(
     project: EpisodeProject,
     effect: CutAudioEffect,
@@ -182,10 +306,14 @@ def effect_source_cache(
     window_bounds: dict[Path, tuple[float, float] | None],
     source_caches: dict[Path, TrackAudioCache],
     full: Callable[[Path], TrackAudioCache],
+    prefetched: dict[tuple[Path, float, float], TrackAudioCache] | None = None,
 ) -> TrackAudioCache:
     """Return a bounded window cache when eligible, else the full recording cache."""
     if effect.recording in window_bounds and effect.recording not in source_caches:
         span = window_bounds[effect.recording] or (effect.start, effect.end)
+        key = (effect.recording, float(span[0]), float(span[1]))
+        if prefetched is not None and (hit := prefetched.get(key)) is not None:
+            return hit
         windowed = windowed_recording_audio_cache(project, effect.recording, *span)
         if windowed is not None:
             return windowed

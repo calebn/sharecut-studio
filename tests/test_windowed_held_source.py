@@ -263,3 +263,70 @@ def test_peer_profile_prefetch_runs_for_ripple_trim_and_not_general_voice_refs(
     cut_trim.trim_holds(project, plan, application_intent=CutIntent.PROGRAMMATIC, defaults=defaults)
     assert guest_wav.exists()
     assert pool_sizes == [2]
+
+
+def test_complete_effect_acoustics_prefetches_profiles_and_windows_in_parallel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.engines.level_profile import _FILE_PROFILES
+    from podcast_mcp.util.batch_scope import batch_scope
+
+    project, host_wav = _make_project(tmp_path, seconds=70.0, sample_rate=48_000)
+    guest_wav = _write_wav(
+        tmp_path / "raw" / "guest.wav",
+        _synthetic_dialogue(70.0, sample_rate=48_000, seed=31),
+        sample_rate=48_000,
+    )
+    project.tracks.append(
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/guest.wav", duration_sec=70.0),
+        )
+    )
+    project.clips.append(
+        Clip(id="c2", track_id="guest", source_start=0.0, source_end=70.0, timeline_start=0.0)
+    )
+    candidate = project.model_copy(deep=True)
+    # Trim both tracks at 5.5s so complete_effect_acoustics has eligible effects on 2 recordings.
+    for clip in candidate.clips:
+        clip.source_start = 5.5
+    defaults = load_defaults()
+    effects = cut_effects.completed_audio_effects(
+        project, candidate, frozenset({"trim-both"}), defaults=defaults
+    )
+    assert len({e.recording for e in effects}) == 2
+
+    _FILE_PROFILES.clear()
+    parallel_calls: list[tuple[int, int | None]] = []
+    real_run_parallel = windowed_source_cache.run_parallel
+
+    def spy_parallel(items, fn, *, max_workers=None):
+        parallel_calls.append((len(items), max_workers))
+        return real_run_parallel(items, fn, max_workers=max_workers)
+
+    monkeypatch.setattr(windowed_source_cache, "run_parallel", spy_parallel)
+
+    with batch_scope():
+        prefetched_holds = cut_safety.complete_effect_acoustics(project, effects, defaults=defaults)
+
+    # Stage A (2 missing 16 kHz profiles) + Stage B (2 distinct bounded windows).
+    assert len(parallel_calls) == 2
+    assert parallel_calls[0][0] == 2
+    assert parallel_calls[1][0] == 2
+    assert host_wav.exists() and guest_wav.exists()
+
+    # Parity with un-prefetched execution.
+    monkeypatch.setattr(windowed_source_cache, "prefetch_effect_windows", lambda *_a, **_k: {})
+    with batch_scope():
+        serial_holds = cut_safety.complete_effect_acoustics(project, effects, defaults=defaults)
+    assert prefetched_holds == serial_holds
+
+    # Error resilience: a missing recording during prefetch never crashes and still marks audio_unavailable.
+    monkeypatch.undo()
+    guest_wav.unlink()
+    _FILE_PROFILES.clear()
+    with batch_scope():
+        missing_holds = cut_safety.complete_effect_acoustics(project, effects, defaults=defaults)
+    assert any(h.detail and "audio_unavailable" in h.detail for h in missing_holds)

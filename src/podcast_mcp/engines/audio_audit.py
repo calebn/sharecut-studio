@@ -40,8 +40,13 @@ from podcast_mcp.engines.audio_audit_cleanup import (
     recommend_boundary_fades,
 )
 from podcast_mcp.engines.health_diagnostics import mains_hum_stream
-from podcast_mcp.engines.level_profile import file_level_profile, recorded_file_profile
+from podcast_mcp.engines.level_profile import (
+    LevelProfile,
+    file_level_profile,
+    recorded_file_profile,
+)
 from podcast_mcp.engines.main_play import source_span_timeline_bounds
+from podcast_mcp.engines.mute_regions import IgnoredWordRegions
 from podcast_mcp.engines.pcm_cache import (
     RMS_SAMPLE_RATE,
     TrackRmsCache,
@@ -53,7 +58,7 @@ from podcast_mcp.engines.sparse_voice_offsets import (
     elevate_sparse_voice_offsets as _elevate_sparse_voice_offsets,
 )
 from podcast_mcp.engines.timemap import lane_to_source
-from podcast_mcp.engines.ungated_audio import mono_chunks, raw_tracks_on_timeline
+from podcast_mcp.engines.ungated_audio import held_mono_full, mono_chunks, raw_tracks_on_timeline
 from podcast_mcp.engines.windowed_raw_rms import windowed_raw_track_cache, windowed_wav_cache
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.batch_scope import frozen
@@ -65,7 +70,7 @@ from podcast_mcp.util.dsp import (
     rms_db,
 )
 from podcast_mcp.util.hardware import cpu_budget
-from podcast_mcp.util.parallel import run_parallel
+from podcast_mcp.util.parallel import run_parallel, spare_core_workers
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
 from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path, track_audio_path
@@ -257,6 +262,65 @@ def _track_raw_paths(
     return spans, paths
 
 
+def _prefetch_raw_profiles(paths: Sequence[Path], record_dir: Path) -> None:
+    if not paths:
+        return
+    workers = spare_core_workers(4, item_count=len(paths))
+    run_parallel(
+        list(paths),
+        lambda path: recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir, hold=True),
+        max_workers=workers,
+    )
+
+
+def _untouched_raw_recording_profile(
+    tid: str,
+    spans: Sequence[TimelineClipSpan],
+    paths: list[Path],
+    sample_count: int,
+    *,
+    source_lengths: dict[Path, int],
+    ignored_words: IgnoredWordRegions,
+    record_dir: Path,
+) -> LevelProfile | None:
+    if not paths:
+        return None
+    path = paths[0]
+    if any(p != path for p in paths[1:]):
+        return None
+    expected_len = source_lengths.get(path)
+    if expected_len is None:
+        held = held_mono_full(path, sample_rate=RMS_SAMPLE_RATE)
+        expected_len = held.shape[0] if held is not None else None
+    if expected_len is None or sample_count != expected_len:
+        return None
+    if not spans:
+        source_id = None
+    else:
+        ordered = sorted(spans, key=lambda span: float(span.timeline_start))
+        source_id = ordered[0].clip.source_id
+        prev_end = 0.0
+        for span in ordered:
+            clip = span.clip
+            if (
+                clip.source_id != source_id
+                or clip.time_scale != 1.0
+                or clip.fade_in_ms != 0
+                or clip.fade_out_ms != 0
+                or clip.mute_regions
+                or float(span.timeline_start) != float(span.source_start)
+                or float(span.timeline_end) != float(span.source_end)
+                or abs(float(span.source_start) - prev_end) > 1e-6
+            ):
+                return None
+            prev_end = float(span.source_end)
+        if round(prev_end * RMS_SAMPLE_RATE) != sample_count:
+            return None
+    if ignored_words.raw_for_source(tid, source_id):
+        return None
+    return recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir)
+
+
 def build_track_rms_caches(
     project: EpisodeProject,
     *,
@@ -349,12 +413,26 @@ def build_track_rms_caches(
         raw_tracks[tid] = spans, paths
 
     if share_recording_reads:
+        raw_paths = list(dict.fromkeys(p for _, paths in raw_tracks.values() for p in paths))
         if unprocessed:
-            for path in {p for _, paths in raw_tracks.values() for p in paths}:
-                recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir, hold=True)
-        sources.update(recording_samples(p for _, paths in raw_tracks.values() for p in paths))
+            _prefetch_raw_profiles(raw_paths, record_dir)
+        sources.update(recording_samples(raw_paths))
+    source_lengths = {path: arr.shape[0] for path, arr in sources.items()}
+    ignored_words = IgnoredWordRegions(project) if unprocessed and raw_tracks else None
     for tid, samples in raw_tracks_on_timeline(raw_tracks, sources=sources):
-        caches[tid] = TrackRmsCache(samples=samples)
+        profile = (
+            _untouched_raw_recording_profile(
+                tid,
+                *raw_tracks[tid],
+                samples.shape[0],
+                source_lengths=source_lengths,
+                ignored_words=ignored_words,
+                record_dir=record_dir,
+            )
+            if ignored_words is not None
+            else None
+        )
+        caches[tid] = TrackRmsCache(samples=samples, recording_profile=profile)
     if degraded or any(tid not in caches for tid in wanted):
         identity = None
     return TrackRmsCacheSet(caches=caches, audio_identity=identity)
