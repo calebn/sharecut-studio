@@ -7,7 +7,7 @@ export const FADER_MAX_DB = 12;
 /** `trim-edge-limits.json` `constants.min_clip_span_sec` */
 export const MIN_EDGE_SPAN_SEC = 0.05;
 /** `trim-edge-limits.json` `constants.time_eps_sec` */
-export const TIME_EPS_SEC = 1e-09;
+export const TIME_EPS_SEC = 1e-9;
 /** `join-length-limits.json` `constants.join_gap_tolerance_sec` */
 export const JOIN_GAP_TOLERANCE_SEC = 0.05;
 /** `join-length-limits.json` `constants.split_micro_fade_ms` */
@@ -21,7 +21,7 @@ export const MAX_KEEPER_SEGMENTS = 1000;
 /** `ripple-scope.json` `constants.edge_eps_sec` */
 export const RIPPLE_EDGE_EPS_SEC = 0.001;
 /** `roll-join-limits.json` `constants.min_step_gap_sec` */
-export const MIN_STEP_GAP_SEC = 1e-06;
+export const MIN_STEP_GAP_SEC = 1e-6;
 /** `video-plan.json` `constants.plan_format` */
 export const PLAN_FORMAT = "sharecut.video-plan";
 /** `video-plan.json` `constants.plan_semantics_rev` */
