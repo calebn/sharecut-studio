@@ -46,7 +46,8 @@ def mtime_ns_if_file(path: Path) -> int:
     return file_stamp(path).mtime_ns if path.is_file() else 0
 
 
-@lru_cache(maxsize=256)
+# A segment library is listed whole, so it has to fit.
+@lru_cache(maxsize=4096)
 def _sha256_at(resolved: str, stamp: FileStamp) -> str:
     return sha256_file(Path(resolved))
 

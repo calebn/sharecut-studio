@@ -22,6 +22,7 @@ from podcast_mcp.segments import store as store_module
 from podcast_mcp.segments.model import SEGMENT_JSON
 from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.util import fingerprint, hashing
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
 from segment_helpers import make_segment_dir
@@ -94,6 +95,19 @@ def test_list_reports_a_damaged_segment(client: TestClient, tmp_path: Path) -> N
     rows = client.get("/api/segments").json()
     assert rows[0]["id"] == segment_id and rows[0]["damaged"] is True
     assert rows[0]["code"] == "segment_hash_mismatch"
+
+
+def test_a_list_reads_the_audio_once(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    segment_id = _add(tmp_path)
+    read: list[Path] = []
+    monkeypatch.setattr(
+        fingerprint, "sha256_file", lambda path: read.append(path) or hashing.sha256_file(path)
+    )
+    for _ in range(3):
+        assert client.get("/api/segments").json()[0]["id"] == segment_id
+    assert len(read) <= 1
 
 
 def test_show_and_unknown(client: TestClient, tmp_path: Path) -> None:
