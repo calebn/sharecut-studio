@@ -2,15 +2,35 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import NamedTuple
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import approve_window_log, cut_effects, cut_safety, verdict_cache
 from podcast_mcp.edits import pending_ops as _pending_ops
 from podcast_mcp.edits.approval_batch import LeftWaiting, apply_splits, as_moved, report_waiting
 from podcast_mcp.edits.chapter_rules import dropped_chapter_titles
+from podcast_mcp.edits.cut_batch import (
+    RESUME_MARKS as _RESUME_MARKS,
+)
+from podcast_mcp.edits.cut_batch import (
+    CutNeighbours as _CutNeighbours,
+)
+from podcast_mcp.edits.cut_batch import (
+    RemoveRun as _RemoveRun,
+)
+from podcast_mcp.edits.cut_batch import (
+    ResumeMark as _ResumeMark,
+)
+from podcast_mcp.edits.cut_batch import (
+    build_cut_neighbours,
+)
+from podcast_mcp.edits.cut_batch import (
+    log_ids as _log_ids,
+)
+from podcast_mcp.edits.cut_batch import (
+    record_tail_ids as _record_tail_ids,
+)
 from podcast_mcp.edits.cut_inspect import source_cut_placement
 from podcast_mcp.edits.cut_mutes import _apply_mute_edit
 from podcast_mcp.edits.cut_placement import CutScopeHold
@@ -25,10 +45,7 @@ from podcast_mcp.edits.cut_speech import CutSpeechConfirmation, SourceExtent
 from podcast_mcp.edits.decisions import (
     AskedEdits,
     HeldEdit,
-    _near,
-    _near_on_timeline,
     _source_extents,
-    edit_timeline_range,
     unplayed_pending_ids,
 )
 from podcast_mcp.edits.edit_log import archive_decision
@@ -40,25 +57,9 @@ from podcast_mcp.edits.source_removals import (
     cut_label,
     long_fades,
 )
-from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import CutIntent, EditDecision, EditDecisionType, EpisodeProject
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedValueError
-
-
-class _ResumeMark(NamedTuple):
-    """Where an Approve all pass stood before it applied a cut: its place in the pass, the
-    project then, the applied ids then and how many removes were applied before it."""
-
-    position: int
-    project: EpisodeProject
-    applied_ids: frozenset[str]
-    removes: int
-
-
-# Recent applied cuts an Approve all pass keeps a project copy for, to resume at one when a
-# hold changes what its check read; a copy holds every clip shell and the word lists.
-_RESUME_MARKS = 24
 
 
 def _playable_selection(
@@ -89,26 +90,6 @@ class _ApprovalRules:
     defaults: EffectiveConfig
     application_intent: CutIntent
     override_peer_holds: set[str] | None
-
-
-def _log_ids(project: EpisodeProject) -> tuple[set[str], set[str]]:
-    row_ids: set[str] = set()
-    decision_ids: set[str] = set()
-    for row in project.editorial.edit_log:
-        row_ids.add(row.id)
-        decision_ids.update(row.decision_ids)
-    return row_ids, decision_ids
-
-
-def _record_tail_ids(
-    previous: EpisodeProject,
-    candidate: EpisodeProject,
-    row_ids: set[str],
-    decision_ids: set[str],
-) -> None:
-    for row in candidate.editorial.edit_log[len(previous.editorial.edit_log) :]:
-        row_ids.add(row.id)
-        decision_ids.update(row.decision_ids)
 
 
 def _apply_mutes(
@@ -157,66 +138,6 @@ def _apply_mutes(
         _record_tail_ids(previous, project, known_row_ids, known_decision_ids)
         applied_ids.add(edit.id)
     return project, applied_ids
-
-
-@dataclass(frozen=True)
-class _CutNeighbours:
-    extents: Mapping[str, SourceExtent]
-    # Where each cut sits on the timeline before anything ripples: another track's clip can
-    # shift its source time, so two cuts that overlap there need not be near in source time.
-    on_timeline: Mapping[str, tuple[float, float] | None]
-
-    def beside(self, a: str, x: str) -> bool:
-        return x in self.extents and (
-            _near(self.extents[a], self.extents[x])
-            or _near_on_timeline(self.on_timeline[a], self.on_timeline[x])
-        )
-
-    def beside_any(self, a: str, others: Iterable[str]) -> bool:
-        return any(self.beside(a, x) for x in others)
-
-
-@dataclass
-class _RemoveRun:
-    project: EpisodeProject
-    applied_ids: set[str]
-    applied_removes: list[str] = field(default_factory=list)
-    # The batch cuts each applied check of this pass read as removed (``None``: all of them).
-    read_by: dict[str, frozenset[str] | None] = field(default_factory=dict)
-    # The project before each recently applied cut, so a pass resumes there (#1958).
-    marks: dict[str, _ResumeMark] = field(default_factory=dict)
-    # Incremental lookup so per-edit checks do not rebuild O(E) / O(L) indices every edit.
-    decision_indices: dict[str, int] = field(default_factory=dict)
-    known_log_ids: set[str] = field(default_factory=set)
-    known_decision_ids: set[str] = field(default_factory=set)
-
-    def current_decision(self, previous: EpisodeProject, edit: EditDecision) -> EditDecision:
-        idx = self.decision_indices.get(edit.id)
-        decisions = previous.edit_decisions
-        if idx is not None and idx < len(decisions) and decisions[idx].id == edit.id:
-            return decisions[idx]
-        return as_moved(previous, [edit])[edit.id]
-
-    def rewind(
-        self, resume: _ResumeMark | None, mute_base: EpisodeProject, mute_ids: set[str]
-    ) -> int:
-        if resume is None:
-            first, self.project, self.applied_ids = 0, _cut_copy(mute_base), mute_ids.copy()
-            self.applied_removes = []
-            self.marks.clear()
-        else:
-            first, self.project = resume.position, resume.project
-            self.applied_ids = set(resume.applied_ids)
-            self.applied_removes = self.applied_removes[: resume.removes]
-            self.marks = {a: m for a, m in self.marks.items() if m.position < first}
-        for gone in set(self.read_by) - set(self.applied_removes):
-            del self.read_by[gone]
-        self.known_log_ids, self.known_decision_ids = _log_ids(self.project)
-        return first
-
-    def depends_on(self, a: str, others: Iterable[str], neighbours: _CutNeighbours) -> bool:
-        cuts = self.read_by[a]
-        return any(neighbours.beside(a, x) or cuts is None or x in cuts for x in others)
 
 
 @dataclass
@@ -288,11 +209,7 @@ def _apply_batch_remove(
         run.project = previous
         return True
     _record_tail_ids(previous, run.project, run.known_log_ids, run.known_decision_ids)
-    run.marks[edit.id] = _ResumeMark(
-        position, previous, frozenset(run.applied_ids), len(run.applied_removes)
-    )
-    if len(run.marks) > _RESUME_MARKS:
-        del run.marks[next(iter(run.marks))]
+    run.record_mark(edit.id, position, previous, max_marks=_RESUME_MARKS)
     run.applied_ids.add(edit.id)
     run.applied_removes.append(edit.id)
     run.read_by[edit.id] = read
@@ -317,11 +234,7 @@ def _apply_removes(
             defaults=rules.defaults,
             application_intent=rules.application_intent,
         )
-    _timeline = SessionTimeline(project, frozen=True)
-    neighbours = _CutNeighbours(
-        _source_extents(removes),
-        {e.id: edit_timeline_range(project, e, _timeline) for e in removes},
-    )
+    neighbours = build_cut_neighbours(project, removes)
     mute_base = _cut_copy(project)
     mute_ids = applied_ids.copy()
     excluded: set[str] = set()
@@ -335,7 +248,7 @@ def _apply_removes(
     resume: _ResumeMark | None = None
     base: BatchBase | None = None
     while True:
-        first = run.rewind(resume, mute_base, mute_ids)
+        first = run.rewind(resume, mute_base, mute_ids, copy_project=_cut_copy)
         batch = _source_extents([edit for edit in removes if edit.id not in excluded])
         newly_held: set[str] = set()
         checks = _PassChecks(
@@ -390,10 +303,7 @@ def _apply_removes(
         # The pass resumes before the first applied cut that is undone or whose check read an
         # undone one: every cut applied before it checked what it would check again. A cut
         # further back than the kept marks, or the pass's first, replays it from the start.
-        redo = next(
-            a for a in run.applied_removes if a in undone or run.depends_on(a, undone, neighbours)
-        )
-        resume = run.marks.get(redo) if redo != run.applied_removes[0] else None
+        _, resume = run.redo_mark(undone, neighbours)
 
 
 def _publish_approval(
