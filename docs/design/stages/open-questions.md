@@ -35,8 +35,8 @@ Sources: E = spec-edit, R = spec-record, D = spec-review-deliver.
 
 **Q6. Who sees comments during a recording.** (R Q5)
 - Options: (a) markers are visible to everyone, and written notes default to host and producers, with an "Everyone" toggle in the Composer. (b) everything is visible to everyone.
-- Decision (default, until Caleb overrides): (a).
-- Consequence: (a) keeps "Jon's level is low" private and adds one chip to the Composer. (b) is simpler and more shared.
+- Decision (Caleb, 2026-12-30): (b).
+- Consequence: no comment is private, and the Composer needs no visibility chip.
 
 **Q7. Headphones as a hard gate to join a recording.** (R Q6)
 - Options: (a) a hard gate on desktop and a strong warning on phones. (b) a hard gate everywhere. (c) a warning everywhere.
