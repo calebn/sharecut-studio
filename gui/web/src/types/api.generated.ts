@@ -2153,6 +2153,7 @@ export interface NetworkViewerLaunchResponse {
   tls?: boolean | null;
   tls_certfile?: string | null;
   tls_fingerprint_sha256?: string | null;
+  network_url?: string | null;
   status?: string | null;
   proposal_ids?: Array<string> | null;
   summary?: string | null;

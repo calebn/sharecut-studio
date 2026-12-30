@@ -607,6 +607,7 @@ def _launch_result_from_payload(payload: Mapping[str, Any]) -> GuiLaunchResult:
             if payload.get("tls_fingerprint_sha256") is None
             else str(payload["tls_fingerprint_sha256"])
         ),
+        network_url=(None if payload.get("network_url") is None else str(payload["network_url"])),
     )
 
 

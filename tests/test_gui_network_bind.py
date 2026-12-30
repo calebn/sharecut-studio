@@ -467,7 +467,7 @@ def test_assistant_launch_returns_the_network_address_without_the_token(minimal_
     )
     with (
         patch("podcast_mcp.services.app.ensure_viewer", return_value=launched),
-        acting_as(HostAgent(AgentSlug("claude-code"))),
+        acting_as(HostAgent(AgentSlug("claude-code"), "mcp:test")),
     ):
         result = launch_viewer_for_sharing(minimal_project, host="0.0.0.0", surface="mcp")
 

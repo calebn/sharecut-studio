@@ -391,6 +391,7 @@ class NetworkViewerLaunchResponse(BaseModel):
     tls: bool | None = None
     tls_certfile: str | None = None
     tls_fingerprint_sha256: str | None = None
+    network_url: str | None = None
     status: str | None = None
     proposal_ids: list[str] | None = None
     summary: str | None = None
