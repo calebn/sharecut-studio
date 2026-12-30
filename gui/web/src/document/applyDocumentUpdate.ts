@@ -234,7 +234,7 @@ function withHeldHydration(
 
 const HELD_REVS = 16;
 
-/** The newest facts and the ones they replaced: a replacement view can go back to a `rev` without resending it. */
+/** The newest facts and the ones they replaced, which a later `words` op can name as its `base_rev`. */
 function keepFacts(held: HeldFacts, now: HeldFacts): HeldFacts {
   const older = [...held].filter(([rev]) => !now.has(rev));
   return new Map([...older, ...now].slice(-Math.max(HELD_REVS, now.size)));
