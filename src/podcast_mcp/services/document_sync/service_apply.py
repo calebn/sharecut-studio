@@ -515,4 +515,5 @@ def execute_submit_under_lock(
         head_after=head_after,
         guest_snapshot=guest_snapshot,
         history_owners=history_owners,
+        project=ws.project,
     )

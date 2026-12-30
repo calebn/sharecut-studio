@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 import pytest
+from fastapi.testclient import TestClient
 
+from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.project import store as project_store
-from podcast_mcp.services.collaboration import share_preview, share_views
+from podcast_mcp.services.app.workspace import ProjectWorkspace
+from podcast_mcp.services.collaboration import (
+    private_comment_ids,
+    share_preview,
+    share_views,
+)
+from podcast_mcp.services.collaboration.frozen_view import ShareFrozenState
+from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_access import open_share_workspace
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_comments import (
     share_add_comment,
     share_add_reply,
@@ -14,8 +24,12 @@ from podcast_mcp.services.collaboration.share_comments import (
 )
 from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_document_event
 from podcast_mcp.services.document.session_suggestion import SessionSuggestionService
-from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync import (
+    DocumentSyncService,
+    submit_host_command_result,
+)
 from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.session_sync.hub import get_hub
 from test_record_landing_pause_trim import _Room
 from test_record_live_comments import _cmd, _comment_payload, _consent_room, _isolate, _seed
 
@@ -33,7 +47,7 @@ def _recorded_room(minimal_project, sample_wav):
         ("private", PRIVATE, "hosts", 1_000),
         ("open", OPEN, "everyone", 2_000),
     ):
-        payload = _comment_payload(cid, body=body, pressed=pressed)
+        payload = _comment_payload(cid, body=body, ago=3_000 - pressed)
         payload["visibility"] = visibility
         svc.submit(_cmd("Comment", payload=payload), now_wall_ms=3_000)
     svc.submit(_cmd("Stop"), now_wall_ms=4_000)
@@ -114,7 +128,7 @@ def test_comment_held_for_an_insert_keeps_its_visibility_when_placed(
 ):
     room = _Room(minimal_project, sample_wav, target={"kind": "insert", "at_sec": 0.0})
     room.cmd("Start", 0)
-    payload = _comment_payload("private", body=PRIVATE, pressed=1_000)
+    payload = _comment_payload("private", body=PRIVATE, ago=500)
     payload["visibility"] = "hosts"
     room.svc.submit(_cmd("Comment", payload=payload), now_wall_ms=1_500)
     room.cmd("Stop", 2_000)
@@ -156,7 +170,7 @@ def test_pushed_updates_and_pinned_links_keep_comment_visibility(
     share_add_comment(token, body="from the link", author="Sam", timeline_start=1.0)
 
     [event] = published
-    seen = str(sanitize_guest_document_event(event))
+    seen = str(sanitize_guest_document_event(event, private_comments=private_comment_ids(ws.path)))
     assert "from the link" in seen
     assert PRIVATE not in seen
     for view in (share_views.share_project_view, share_views.share_daw_project_view):
@@ -175,7 +189,7 @@ def _room_with_unpinned_notes(minimal_project, sample_wav, *, toggles=()):
         ("marker", "Marker", None, 1_500),
         ("open", OPEN, "everyone", 2_000),
     ):
-        payload = _comment_payload(cid, body=body, pressed=pressed)
+        payload = _comment_payload(cid, body=body, ago=3_000 - pressed)
         payload["visibility"] = visibility
         svc.submit(_cmd("Comment", payload=payload), now_wall_ms=3_000)
     svc.submit(_cmd("Stop"), now_wall_ms=4_000)
@@ -234,7 +248,7 @@ def test_note_held_for_an_insert_lands_as_the_room_showed_it(
 ):
     room = _Room(minimal_project, sample_wav, target={"kind": "insert", "at_sec": 0.0})
     room.cmd("Start", 0)
-    payload = _comment_payload("private", body=PRIVATE, pressed=1_000)
+    payload = _comment_payload("private", body=PRIVATE, ago=500)
     room.svc.submit(_cmd("Comment", payload=payload), now_wall_ms=1_500)
     room.cmd("Stop", 2_000)
     room.ack(0, 0, 2.0)
@@ -251,3 +265,155 @@ def test_note_held_for_an_insert_lands_as_the_room_showed_it(
         save_project(saved, room.ws.path)
         ShareService(room.ws).create_record_room()
     assert PRIVATE not in _guest_reads(_link(room.ws))
+
+
+def _next_document(socket) -> str:
+    while True:
+        frame = socket.receive_json()
+        if frame.get("plane") == "document" and frame.get("type") in ("Snapshot", "Applied"):
+            return str(frame)
+
+
+def _external_write(ws) -> None:
+    DocumentSyncService.open(ws.path).publish_document_changed()
+
+
+def _foreign_head(ws) -> None:
+    get_hub()._applied_seqs.clear()
+    assert DocumentSyncService.open(ws.path).publish_cross_process_head() is not None
+
+
+def _host_undo_redo(ws) -> None:
+    for move in ("UndoHistory", "RedoHistory"):
+        head = DocumentSyncService.open(ws.path).document_snapshot()["project"]["history"]
+        submit_host_command_result(str(ws.path), move, {"expected_head_id": head["head_id"]})
+
+
+@pytest.mark.parametrize(
+    ("publish", "frames"),
+    [(_external_write, 1), (_foreign_head, 1), (_host_undo_redo, 2)],
+)
+def test_connected_link_is_pushed_no_hosts_comment(
+    minimal_project, sample_wav, tmp_workspace, publish, frames
+):
+    ws = _recorded_room(minimal_project, sample_wav)
+    RecordLandingService(ws).land(align=lambda _p: None)
+    token = _link(ws)
+    submit_host_command_result(
+        str(ws.path), "AddComment", {"body": "later", "author": "host", "timeline_start": 1.0}
+    )
+    if publish is _foreign_head:
+        _external_write(ws)
+    with TestClient(create_app()) as client:
+        with client.websocket_connect(f"/api/review/{token}/daw/ws") as socket:
+            hello = _next_document(socket)
+            assert PRIVATE not in hello
+            assert OPEN in hello
+            publish(ws)
+            pushed = [_next_document(socket) for _ in range(frames)]
+    assert PRIVATE not in str(pushed)
+    assert OPEN in str(pushed)
+
+
+def test_connected_link_is_pushed_no_hosts_comment_when_a_take_lands(
+    minimal_project, sample_wav, tmp_workspace
+):
+    ws = _recorded_room(minimal_project, sample_wav)
+    token = _link(ws)
+    with TestClient(create_app()) as client:
+        with client.websocket_connect(f"/api/review/{token}/daw/ws") as socket:
+            _next_document(socket)
+            RecordLandingService(ws).land(align=lambda _p: None)
+            pushed = _next_document(socket)
+    assert PRIVATE not in pushed
+    assert OPEN in pushed
+
+
+def test_link_undo_and_redo_replies_carry_no_hosts_comment(
+    minimal_project, sample_wav, tmp_workspace
+):
+    ws = _recorded_room(minimal_project, sample_wav)
+    RecordLandingService(ws).land(align=lambda _p: None)
+    version = ReviewService(ws).publish(label="replies")
+    token = ShareService(ws).create(
+        review_version_id=version["id"], capabilities=capabilities_for_role("editor")
+    )["token"]
+    client = TestClient(create_app())
+    base = f"/api/review/{token}/daw/document"
+
+    def send(seq: int, kind: str, payload: dict) -> str:
+        reply = client.post(
+            f"{base}/command",
+            json={
+                "type": kind,
+                "payload": payload,
+                "client_id": "link",
+                "client_seq": seq,
+                "role": "guest",
+            },
+        )
+        assert reply.status_code == 200, reply.text
+        return reply.text
+
+    seen = [send(1, "AddChapter", {"title": "mine", "time": 1.0})]
+    for seq, move in ((2, "UndoHistory"), (3, "RedoHistory")):
+        state = client.get(f"{base}/state?phase=full").json()
+        seen.append(send(seq, move, {"expected_head_id": state["project"]["history"]["head_id"]}))
+    assert PRIVATE not in str(seen)
+    assert OPEN in str(seen[1:])
+
+
+def test_paused_link_keeps_hosts_comments_out_when_placing_them_fails(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws = _recorded_room(minimal_project, sample_wav)
+    RecordLandingService(ws).land(align=lambda _p: None)
+    created = ShareService(ws).create_for_host(role="editor")
+    token = created["token"]
+
+    def fail(_self, _live):
+        raise ValueError("no timeline")
+
+    monkeypatch.setattr(ShareFrozenState, "_shown_snapshot", fail)
+    with TestClient(create_app()) as client:
+        with client.websocket_connect(f"/api/review/{token}/daw/ws") as socket:
+            _next_document(socket)
+            ShareService(ws).set_paused(token, paused=True)
+            _next_document(socket)
+            _external_write(ws)
+            pushed = _next_document(socket)
+    assert OPEN in pushed
+    assert PRIVATE not in pushed
+
+
+@pytest.mark.parametrize("known", [None, frozenset()])
+def test_guest_event_filter_drops_hosts_comments_for_any_publisher(known):
+    rows = [{"id": "a", "body": PRIVATE, "visibility": "hosts"}, {"id": "b", "body": OPEN}]
+    event = {
+        "type": "Applied",
+        "snapshot": {"comments": rows, "project": {"project_path": "", "comments": rows}},
+    }
+    assert PRIVATE not in str(sanitize_guest_document_event(event, private_comments=known))
+
+
+def test_new_room_keeps_the_record_of_a_note_still_held_for_an_insert(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    room = _Room(minimal_project, sample_wav, target={"kind": "insert", "at_sec": 0.0})
+    room.cmd("Start", 0)
+    payload = _comment_payload("private", body=PRIVATE, ago=500)
+    payload["visibility"] = "hosts"
+    room.svc.submit(_cmd("Comment", payload=payload), now_wall_ms=1_500)
+    room.cmd("Stop", 2_000)
+    room.ack(0, 0, 2.0)
+    room.land()
+    saved = load_project(room.ws.path)
+    saved.editorial.session_suggestions[0].takes[0].comments[0].visibility = None
+    save_project(saved, room.ws.path)
+    ws = ProjectWorkspace.open(room.ws.path)
+
+    ShareService(ws).create_record_room()
+    monkeypatch.setattr(project_store, "_guard_mode", "warn")
+    SessionSuggestionService(ws).accept(saved.editorial.session_suggestions[0].id)
+
+    assert PRIVATE not in _guest_reads(_link(ws))

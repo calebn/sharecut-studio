@@ -13,6 +13,7 @@ from typing import Any
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.edits.session_suggestions import staged_comment_ids
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import normalize_workspace_path
 from podcast_mcp.services.collaboration import (
@@ -451,7 +452,11 @@ def reset_room_stores(
         comments = live_comment_store_for(project)
         if unshared := _unshared_notes_session(previous):
             comments.pin_unpinned_to_hosts(unshared)
-        comments.clear_all({c.id for c in project.comments})
+        comments.clear_all(
+            {c.id for c in project.comments}.union(
+                *map(staged_comment_ids, project.editorial.session_suggestions)
+            )
+        )
         clear_connections_for_hub(hub)
 
 

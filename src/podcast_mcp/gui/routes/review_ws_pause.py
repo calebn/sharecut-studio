@@ -74,6 +74,7 @@ async def _push_pause_transition(deps: GuestDocPumpDeps, *, frozen_now: bool) ->
             },
             capabilities=deps.capabilities,
             viewer=deps.viewer,
+            private_comments=await deps.run_in_threadpool(deps.frozen_state.private_comment_ids),
         )
     )
     await deps.send_json(
@@ -120,7 +121,12 @@ async def run_guest_doc_pump(
                 shown = await deps.run_in_threadpool(deps.frozen_state.shown_event, event)
             await deps.send_json(
                 sanitize_guest_document_event(
-                    shown, capabilities=deps.capabilities, viewer=deps.viewer
+                    shown,
+                    capabilities=deps.capabilities,
+                    viewer=deps.viewer,
+                    private_comments=await deps.run_in_threadpool(
+                        deps.frozen_state.private_comment_ids
+                    ),
                 )
             )
     except (asyncio.CancelledError, ws_quiescing_exc):

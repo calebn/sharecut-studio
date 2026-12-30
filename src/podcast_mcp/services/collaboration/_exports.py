@@ -74,6 +74,8 @@ MODULE_BY_NAME = {
     "guest_edit_impact_view": "guest_insight_ops",
     "unlink_edits": "guest_scope",
     "refuse_unseen_comment": "guest_scope",
+    "host_only_comment_ids": "guest_scope",
+    "private_comment_ids": "guest_scope",
     "guest_social_clip_view": "guest_insight_ops",
     "GuestRefusal": "guest_project_ops",
     "frozen_guest_event": "frozen_view",

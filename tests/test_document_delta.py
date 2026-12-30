@@ -227,7 +227,7 @@ def test_guest_delta_is_diffed_after_sanitization_and_host_variant_is_private(mi
     with patch("podcast_mcp.services.document_sync.service.get_hub") as hub:
         result = svc.submit(comment(), audience="guest", actor=HOST_PERSON)
         event = hub.return_value.publish.call_args.args[1]
-    guest = sanitize_guest_document_event(event)
+    guest = sanitize_guest_document_event(event, private_comments=frozenset())
     assert guest["snapshot"]["delta"]["audience"] == "guest"
     assert guest["snapshot"] == result["snapshot"]
     operations = guest["snapshot"]["delta"]["operations"]
@@ -248,7 +248,7 @@ def test_guest_delta_is_diffed_after_sanitization_and_host_variant_is_private(mi
     assert sanitize_guest_document_event(host_document_event(event))["snapshot"]["resync"] is True
     from podcast_mcp.services.collaboration.frozen_view import frozen_guest_event
 
-    frozen = sanitize_guest_document_event(frozen_guest_event(event))
+    frozen = sanitize_guest_document_event(frozen_guest_event(event), private_comments=frozenset())
     assert "_frozen_snapshot" not in frozen
     assert "delta" not in frozen["snapshot"] and "patch" not in frozen["snapshot"]
     assert frozen["snapshot"]["state_token"] == guest["snapshot"]["state_token"]
@@ -566,9 +566,11 @@ def test_host_submit_builds_guest_snapshot_when_guest_listener_connected(minimal
         event = published[-1]
         assert "_guest_snapshot" in event
         assert "_frozen_snapshot" in event
-        guest_event = sanitize_guest_document_event(event)
+        guest_event = sanitize_guest_document_event(event, private_comments=frozenset())
         assert guest_event["snapshot"]["delta"]["audience"] == "guest"
-        frozen = sanitize_guest_document_event(frozen_guest_event(event))
+        frozen = sanitize_guest_document_event(
+            frozen_guest_event(event), private_comments=frozenset()
+        )
         assert [c["body"] for c in frozen["snapshot"]["comments"]] == ["comment 1"]
         hub.unsubscribe(key, guest_q)
     finally:

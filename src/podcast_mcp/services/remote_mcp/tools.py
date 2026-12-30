@@ -372,7 +372,10 @@ def guest_submit_document_command(**kwargs: Any) -> Mapping[str, Any]:
     """
     _require_tool("guest_submit_document_command")
     ctx = get_remote_mcp_context()
-    from podcast_mcp.services.collaboration import sanitize_guest_document_event
+    from podcast_mcp.services.collaboration import (
+        private_comment_ids,
+        sanitize_guest_document_event,
+    )
 
     data = dict(kwargs)
     data.setdefault("client_id", "remote-mcp")
@@ -394,7 +397,10 @@ def guest_submit_document_command(**kwargs: Any) -> Mapping[str, Any]:
     )
     if isinstance(result, dict):
         return sanitize_guest_document_event(
-            result, capabilities=sorted(ctx.capabilities), viewer=ctx.author
+            result,
+            capabilities=sorted(ctx.capabilities),
+            viewer=ctx.author,
+            private_comments=private_comment_ids(ws.path),
         )
     return result
 

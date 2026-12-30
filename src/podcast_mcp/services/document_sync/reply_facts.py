@@ -246,10 +246,18 @@ def build_retry_reply(
         ),
     }
     if audience == "guest":
-        from podcast_mcp.services.collaboration import sanitize_guest_document_event, unlink_edits
+        from podcast_mcp.services.collaboration import (
+            host_only_comment_ids,
+            sanitize_guest_document_event,
+            unlink_edits,
+        )
 
         retry_reply["snapshot"] = unlink_edits(project, retry_snap)
-        sanitized = sanitize_guest_document_event(retry_reply, capabilities=_caps(actor))
+        sanitized = sanitize_guest_document_event(
+            retry_reply,
+            capabilities=_caps(actor),
+            private_comments=host_only_comment_ids(project),
+        )
         return cast(
             sr.GuestDocumentSubmitReply,
             {**sanitized, "_history_owners": history_owners_fn()},
@@ -268,6 +276,7 @@ def build_applied_reply(
     head_after: str | None,
     guest_snapshot: Mapping[str, Any] | None,
     history_owners: StepOwners,
+    project: EpisodeProject,
 ) -> sr.DocumentSubmitAppliedReply | sr.GuestDocumentSubmitReply:
     """Build the host or guest reply for a newly applied and journaled command."""
     confirmation = result_payload.get("needs_confirmation")
@@ -280,11 +289,16 @@ def build_applied_reply(
     if result_payload.get("guest_step") is True:
         asks["guest_step"] = True
     if audience == "guest":
-        from podcast_mcp.services.collaboration import sanitize_guest_document_event
+        from podcast_mcp.services.collaboration import (
+            host_only_comment_ids,
+            sanitize_guest_document_event,
+        )
 
         guest_snap = {"_guest_snapshot": guest_snapshot} if guest_snapshot is not None else {}
         sanitized = sanitize_guest_document_event(
-            {**event, **guest_snap}, capabilities=_caps(actor)
+            {**event, **guest_snap},
+            capabilities=_caps(actor),
+            private_comments=host_only_comment_ids(project),
         )
         return cast(
             sr.GuestDocumentSubmitReply,

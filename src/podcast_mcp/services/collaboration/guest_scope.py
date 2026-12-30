@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from podcast_mcp.edits.comment_versions import comments_in_version
@@ -8,7 +10,10 @@ from podcast_mcp.edits.comments import get_comment, list_comments
 from podcast_mcp.edits.edit_reasons import GUEST_HOST_EDIT_REASON
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import agent_slug_of
-from podcast_mcp.util.coded_error import CodedKeyError
+from podcast_mcp.project.io import open_project
+from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
+
+log = logging.getLogger(__name__)
 
 HELD_COMMAND_ROW = "command"
 HOST_ONLY_EVENT_TYPE = "ExternalMutate"
@@ -68,6 +73,52 @@ def without_host_only(project: EpisodeProject, comments: Any) -> Any:
         return comments
     private = host_only_comment_ids(project)
     return [c for c in comments if not (isinstance(c, Mapping) and c.get("id") in private)]
+
+
+def private_comment_ids(project_path: str | Path) -> frozenset[str] | None:
+    try:
+        return host_only_comment_ids(open_project(project_path)[1])
+    except (CodedValueError, OSError, KeyError, ValueError, RuntimeError):
+        log.warning("Private comments unknown; guests get no comments", exc_info=True)
+        return None
+
+
+def _is_private(row: object, private: frozenset[str]) -> bool:
+    return isinstance(row, Mapping) and (
+        row.get("visibility") == "hosts" or row.get("id") in private
+    )
+
+
+def _holds_private(node: object, private: frozenset[str]) -> bool:
+    if isinstance(node, Mapping):
+        return _is_private(node, private) or any(
+            _holds_private(value, private) for value in node.values()
+        )
+    return isinstance(node, list) and any(_holds_private(item, private) for item in node)
+
+
+def drop_private_comments(
+    snapshot: Mapping[str, Any], private: frozenset[str] | None
+) -> Mapping[str, Any]:
+    delta = snapshot.get("delta")
+    if isinstance(delta, Mapping):
+        ops = [op for op in delta.get("operations", ()) if op.get("section") == "comments"]
+        if ops and (private is None or _holds_private(ops, private)):
+            return {"server_seq": snapshot.get("server_seq", 0), "resync": True}
+    if private is None:
+        out = {key: value for key, value in snapshot.items() if key != "comments"}
+        for key in ("project", "patch"):
+            if isinstance(out.get(key), Mapping):
+                out[key] = {k: v for k, v in out[key].items() if k != "comments"}
+        return out
+    return _rewrite_snapshot_comments(
+        snapshot,
+        lambda rows: (
+            [row for row in rows if not _is_private(row, private)]
+            if isinstance(rows, list)
+            else rows
+        ),
+    )
 
 
 def refuse_unseen_comment(project: EpisodeProject, comment_id: object) -> None:
