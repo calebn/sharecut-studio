@@ -220,7 +220,7 @@ def partial_files(dest: Path) -> tuple[Path, Path, Path]:
 
 
 def _resumable_bytes(partial: Path, note: Path, etag: str, size: int) -> int:
-    """How much of *partial* is whole ranges of the object *note* names; 0 starts over."""
+    """How much of *partial* to keep for the object *note* names; 0 starts over."""
     if not etag or partial.is_symlink() or note.is_symlink():
         return 0
     try:
@@ -395,8 +395,8 @@ def download_object_to_file(
 ) -> DownloadResult:
     """Fetch the object to *dest*, delete it once *ack* has taken the file.
 
-    With *resume*, a download that stops keeps its partial and the next call goes on from the
-    last whole range of the same object. A partial is dropped when the object changed, or the
+    With *resume*, a download that stops keeps its partial for the next call of the same
+    object. A partial is dropped when the object changed, or the
     disk is full or fails, also when a read raises ``DownloadPaused`` to make room.
     """
     head = client.head_object(object_key)

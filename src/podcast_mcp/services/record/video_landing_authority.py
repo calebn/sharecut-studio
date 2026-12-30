@@ -82,19 +82,27 @@ class Verdict:
         return until is None or now_ns >= until * 1_000_000
 
 
-def take_live(project: EpisodeProject) -> bool:
+def running_take(project: EpisodeProject) -> tuple[str, int] | None:
+    """The session and index of the take that runs; ``("", -1)`` when that can't be read."""
     try:
         raw = _store_for(project).get_snapshot()
         if not raw:
-            return False
+            return None
         sid = str(raw.get("session_id") or "")
         if not sid:
-            return False
-        state = RecordSessionService(project, session_id=sid).snapshot().get("state")
-        return state in LIVE_STATES
+            return None
+        room = RecordSessionService(project, session_id=sid).snapshot()
+        if room.get("state") not in LIVE_STATES:
+            return None
+        takes = room.get("takes") or []
+        return sid, int(takes[-1]["take_index"]) if takes else -1
     except Exception as exc:
         log.warning("take liveness unreadable (%s)", type(exc).__name__)
-        return True
+        return "", -1
+
+
+def take_live(project: EpisodeProject) -> bool:
+    return running_take(project) is not None
 
 
 def _roster(project: EpisodeProject, session_id: str) -> RecordSnapshot | None:

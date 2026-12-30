@@ -119,8 +119,8 @@ class WorkerMemory:
     probed: dict[RowId, str] = field(default_factory=dict)
     #: The turn each person's segment was last fetched in.
     served: dict[str, int] = field(default_factory=dict)
-    #: Rows put off while a take ran, to be tried again as soon as it is over.
-    held: set[RowId] = field(default_factory=set)
+    #: Rows put off while a take ran, with that take: tried again as soon as it is over.
+    held: dict[RowId, tuple[str, int]] = field(default_factory=dict)
 
 
 class _CasLost(Exception):
@@ -223,11 +223,12 @@ class VideoLandingCycle:
             return True
         if self._purge():
             return True
-        if self._watch.read():
-            # A take runs: nothing goes on the timeline, and the host's camera is its own.
-            return self._stage() or self._settle() or self._acted
+        live = self._watch.read()
         if self._mem.held:
             self._release_holds()
+        if live:
+            # A take runs: nothing goes on the timeline, and the host's camera is its own.
+            return self._stage() or self._settle() or self._acted
         self._log_waiting()
         worked = self._land() or self._stage() or collect_host_video(self) or self._settle()
         return worked or self._acted
@@ -373,10 +374,13 @@ class VideoLandingCycle:
             )
 
     def _release_holds(self) -> None:
-        """A wait that began during a take ends with it: the disk and the line are free now."""
+        """A wait that began during a take ends with it, also when the next one runs by now."""
+        over = {ident for ident, take in self._mem.held.items() if take != self._watch.take}
+        if not over:
+            return
         for row in self.store().non_terminal_rows():
             ident = row_id(row)
-            if ident not in self._mem.held:
+            if ident not in over:
                 continue
             self._mem.attempts.pop(ident, None)
             self._mem.rechecks.pop(ident, None)
@@ -389,7 +393,8 @@ class VideoLandingCycle:
                     retry_after_ns=0,
                     now_ns=self.now(),
                 )
-        self._mem.held.clear()
+        for ident in over:
+            del self._mem.held[ident]
 
     def _log_waiting(self) -> None:
         count = sum(
@@ -425,8 +430,8 @@ class VideoLandingCycle:
         cap = SHORT_CAP_NS if reason in _SHORT_REASONS else LONG_CAP_NS
         delay = min(cap, BASE_DELAY_NS * (2**count))
         self._mem.attempts[ident] = min(count + 1, 30)
-        if self._watch.live:
-            self._mem.held.add(ident)
+        if self._watch.take is not None:
+            self._mem.held[ident] = self._watch.take
         if row.state is _S.OPEN:
             self._mem.rechecks[ident] = now + delay
             return
@@ -506,7 +511,7 @@ class VideoLandingCycle:
         )
 
     def _keep_verdict(self, row: VideoSegmentRow) -> Verdict:
-        """Whether this file may be saved now; during a take only yes or not yet."""
+        """Whether this file may be saved now."""
         project = self.workspace().project
         if self._watch.read(project):
             return may_hold(project, row, now_wall_ms=self.now() // 1_000_000)

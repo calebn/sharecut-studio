@@ -93,17 +93,15 @@ export function linkHealth(
   after: LinkTotals,
 ): LinkHealth {
   const emitted = after.jitterEmitted - before.jitterEmitted;
-  const buffered =
-    emitted > 0
-      ? ((after.jitterDelaySec - before.jitterDelaySec) / emitted) * 1000
-      : 0;
+  const waited = after.jitterDelaySec - before.jitterDelaySec;
   const lost = after.lost - before.lost;
   return {
     id,
+    // Both parts or none: the least delay is what a link is judged against.
     delay_ms:
-      after.rttMs === null && emitted <= 0
+      after.rttMs === null || emitted <= 0 || waited <= 0
         ? null
-        : (after.rttMs ?? 0) + Math.max(0, buffered),
+        : after.rttMs + (waited / emitted) * 1000,
     lost: share(lost, lost + (after.received - before.received)),
     concealed: share(
       after.concealed - before.concealed,

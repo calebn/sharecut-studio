@@ -11,7 +11,7 @@ import {
 export const CALL_HEALTH_MS = 2000;
 
 /**
- * While a take with camera video runs, tells the host's computer every 2 s how the
+ * While a take runs in a room with video on, tells the host's computer every 2 s how the
  * connections this page receives on are doing. A report that doesn't get through is not
  * sent again: without reports the download goes slowly.
  */
