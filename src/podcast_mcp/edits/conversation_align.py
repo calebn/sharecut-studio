@@ -734,7 +734,8 @@ def plan_conversation_alignment(
             _bleed_latency_stage, project, units, ref.offsets, ref.ref_track.id, ref.ref_clips
         )
         check = partial(raise_if_cancelled, cfg.cancel_check)
-        latency, steps = None, _no_steps
+        steps: Callable[..., dict[str, LagSteps]]
+        latency, steps = None, lambda **_: {}
         if {t.id for t in ref.tracks} - {ref.ref_track.id}:
             latency, steps = solve(
                 cfg.latency_settings, realign=cfg.realign, clocked=clocked, check=check
@@ -751,10 +752,6 @@ def plan_conversation_alignment(
         result.plans = list(ref.offsets.values())  # which tracks have clips, for a reference trial
         later.append(finish)
     return result
-
-
-def _no_steps(clocked: Set[str] = frozenset()) -> dict[str, LagSteps]:
-    return {}
 
 
 def _finish_plans(
