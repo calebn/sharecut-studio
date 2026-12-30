@@ -5,12 +5,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+from context_helpers import read_files
 from podcast_mcp.project.transcript_context import (
     DEFAULT_PROMPT_PRIMER,
     TranscriptContext,
     context_from_dict,
     context_to_dict,
-    load_transcript_context,
 )
 
 
@@ -121,7 +121,7 @@ def test_load_transcript_context_merges_episode(tmp_path: Path) -> None:
         yaml.safe_dump({"guest_names": ["Bob"]}),
         encoding="utf-8",
     )
-    ctx = load_transcript_context(tmp_path)
+    ctx = read_files(tmp_path)
     assert ctx.show_title == "Show A"
     assert "Term A" in ctx.terms
     assert "Bob" in ctx.guest_names
@@ -132,7 +132,7 @@ def test_load_transcript_context_merges_nested_speaker_id(tmp_path: Path) -> Non
         yaml.safe_dump({"analysis": {"speaker_id": {"auto_suppress": True}}}),
         encoding="utf-8",
     )
-    ctx = load_transcript_context(tmp_path)
+    ctx = read_files(tmp_path)
     assert ctx.speaker_id.auto_suppress is True
     # Sibling keys from the shipped transcript_glossary.yaml survive the nested merge.
     assert ctx.speaker_id.mode == "auto"
@@ -143,7 +143,7 @@ def test_load_transcript_context_keeps_underscore_transcribe_keys(tmp_path: Path
         yaml.safe_dump({"transcribe": {"_vendor_hint": "x"}}),
         encoding="utf-8",
     )
-    ctx = load_transcript_context(tmp_path)
+    ctx = read_files(tmp_path)
     assert ctx.transcribe.get("_vendor_hint") == "x"
 
 
@@ -163,7 +163,7 @@ def test_context_roundtrip_save(tmp_path: Path) -> None:
     ctx = TranscriptContext(show_title="Test", terms=["One"])
     path = ctx.save(tmp_path)
     assert path.is_file()
-    loaded = load_transcript_context(tmp_path)
+    loaded = read_files(tmp_path)
     assert loaded.show_title == "Test"
     assert loaded.terms == ["One"]
 
@@ -286,7 +286,7 @@ def test_speaker_id_config_roundtrip(tmp_path: Path) -> None:
         max_speaker_gap_sec=0.4,
     )
     ctx.save(tmp_path)
-    loaded = load_transcript_context(tmp_path)
+    loaded = read_files(tmp_path)
     assert loaded.speaker_id.mode == "auto"
     assert loaded.speaker_id.expected_speaker_count == 3
     assert loaded.speaker_id.speaker_count_source == "user"
@@ -519,7 +519,7 @@ def test_load_transcript_context_honors_pipeline_defaults_with_glossary_preceden
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # 1. In-memory defaults override shipped defaults.
-    ctx_defaults = load_transcript_context(
+    ctx_defaults = read_files(
         tmp_path,
         defaults={
             "analysis": {
@@ -543,7 +543,7 @@ def test_load_transcript_context_honors_pipeline_defaults_with_glossary_preceden
     monkeypatch.setenv("PODCAST_MCP_PIPELINE_DEFAULTS", str(custom_pipeline))
     ws = tmp_path / "ep"
     ws.mkdir()
-    ctx_env = load_transcript_context(ws)
+    ctx_env = read_files(ws)
     assert ctx_env.speaker_id.mode == "never"
     assert ctx_env.speaker_id.bleed_word_threshold == 7
 
@@ -552,7 +552,7 @@ def test_load_transcript_context_honors_pipeline_defaults_with_glossary_preceden
         yaml.safe_dump({"analysis": {"speaker_id": {"mode": "always"}}}),
         encoding="utf-8",
     )
-    ctx_show = load_transcript_context(ws)
+    ctx_show = read_files(ws)
     assert ctx_show.speaker_id.mode == "always"
     assert ctx_show.speaker_id.bleed_word_threshold == 7
 
@@ -561,7 +561,7 @@ def test_load_transcript_context_honors_pipeline_defaults_with_glossary_preceden
         yaml.safe_dump({"analysis": {"speaker_id": {"bleed_word_threshold": 3}}}),
         encoding="utf-8",
     )
-    ctx_ep = load_transcript_context(ws)
+    ctx_ep = read_files(ws)
     assert ctx_ep.speaker_id.mode == "always"
     assert ctx_ep.speaker_id.bleed_word_threshold == 3
 
@@ -570,7 +570,7 @@ def test_load_transcript_context_honors_pipeline_defaults_with_glossary_preceden
         yaml.safe_dump({"speaker_id": {"mode": "auto"}}),
         encoding="utf-8",
     )
-    ctx_legacy = load_transcript_context(ws)
+    ctx_legacy = read_files(ws)
     assert ctx_legacy.speaker_id.mode == "auto"
 
 
@@ -587,12 +587,12 @@ def _episode_file(ws: Path) -> dict:
 
 
 def _pairs(ws: Path) -> list[tuple[str, str]]:
-    return [(r.match, r.replace) for r in load_transcript_context(ws).replacements]
+    return [(r.match, r.replace) for r in read_files(ws).replacements]
 
 
 def test_show_rule_added_after_a_save_is_effective(tmp_path: Path) -> None:
     _write_show(tmp_path, replacements=[_rule("wazoo", "Wazzu")])
-    load_transcript_context(tmp_path).save(tmp_path)
+    read_files(tmp_path).save(tmp_path)
     _write_show(
         tmp_path,
         replacements=[_rule("wazoo", "Wazzu"), _rule("pie torch", "PyTorch", "phrase")],
@@ -602,9 +602,9 @@ def test_show_rule_added_after_a_save_is_effective(tmp_path: Path) -> None:
 
 def test_show_rule_removed_after_a_save_is_gone(tmp_path: Path) -> None:
     _write_show(tmp_path, replacements=[_rule("wazoo", "Wazzu")], show_title="Old")
-    load_transcript_context(tmp_path).save(tmp_path)
+    read_files(tmp_path).save(tmp_path)
     _write_show(tmp_path, replacements=[], show_title="New")
-    ctx = load_transcript_context(tmp_path)
+    ctx = read_files(tmp_path)
     assert ctx.replacements == []
     assert ctx.show_title == "New"
 
@@ -616,7 +616,7 @@ def test_save_writes_only_the_episode_layer(tmp_path: Path) -> None:
         terms=["Alpha"],
         replacements=[_rule("wazoo", "Wazzu")],
     )
-    ctx = load_transcript_context(tmp_path)
+    ctx = read_files(tmp_path)
     ctx.terms = ["Alpha", "Beta"]
     ctx.replacements = [
         *ctx.replacements,
@@ -633,7 +633,7 @@ def test_save_writes_only_the_episode_layer(tmp_path: Path) -> None:
 
 def test_save_of_an_untouched_context_keeps_only_the_revision(tmp_path: Path) -> None:
     _write_show(tmp_path, show_title="Show", replacements=[_rule("wazoo", "Wazzu")])
-    load_transcript_context(tmp_path).save(tmp_path)
+    read_files(tmp_path).save(tmp_path)
     assert _episode_file(tmp_path) == {"vocabulary_revision": None}
 
 
@@ -667,18 +667,18 @@ def test_old_snapshot_file_heals_without_migration(tmp_path: Path) -> None:
         replacements=[_rule("wazoo", "Wazzu"), _rule("pie torch", "PyTorch", "phrase")],
     )
     assert sorted(_pairs(tmp_path)) == [("pie torch", "PyTorch"), ("wazoo", "Wazzu")]
-    load_transcript_context(tmp_path).save(tmp_path)
+    read_files(tmp_path).save(tmp_path)
     assert "replacements" not in _episode_file(tmp_path)
 
 
 def test_save_with_defaults_does_not_freeze_pipeline_speaker_id(tmp_path: Path) -> None:
     defaults = {"analysis": {"speaker_id": {"mode": "always", "bleed_word_threshold": 12}}}
-    ctx = load_transcript_context(tmp_path, defaults=defaults)
+    ctx = read_files(tmp_path, defaults=defaults)
     ctx.terms = ["Alpha"]
     ctx.save(tmp_path, defaults=defaults)
     assert "analysis" not in _episode_file(tmp_path)
     changed = {"analysis": {"speaker_id": {"mode": "never", "bleed_word_threshold": 3}}}
-    assert load_transcript_context(tmp_path, defaults=changed).speaker_id.bleed_word_threshold == 3
+    assert read_files(tmp_path, defaults=changed).speaker_id.bleed_word_threshold == 3
 
 
 @pytest.mark.parametrize(

@@ -135,7 +135,7 @@ def speaker_roles_for_window(
     profiles = load_all_profiles(project)
     if not profiles:
         return None
-    ctx = load_transcript_context(project.workspace_path())
+    ctx = load_transcript_context(project)
     try:
         backend = resolve_speaker_backend()
     except SpeakerBackendUnavailable:

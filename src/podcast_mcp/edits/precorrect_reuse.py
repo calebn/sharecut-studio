@@ -224,7 +224,7 @@ def precorrect_input_key(
     defaults: EffectiveConfig,
 ) -> tuple[str, tuple[list[Any], list[Any]]] | None:
     """Return ``(digest, stamps)`` covering every input to ``run_precorrect_transcript``, or None."""
-    ctx = load_transcript_context(project.workspace_path(), defaults=defaults)
+    ctx = load_transcript_context(project, defaults=defaults)
     decoder = decoder_id()
     if decoder is None:
         return None

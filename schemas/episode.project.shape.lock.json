@@ -1,5 +1,5 @@
 {
-  "project_version": "2.43",
+  "project_version": "2.44",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -1359,10 +1359,30 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.43",
+              "default": "2.44",
               "type": "string"
             }
           },
+          "type": "object"
+        },
+        "ContextLeaf": {
+          "properties": {
+            "over": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "value": {}
+          },
+          "required": [
+            "value",
+            "over"
+          ],
           "type": "object"
         },
         "CutIntent": {
@@ -2247,7 +2267,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.43",
+              "default": "2.44",
               "type": "string"
             }
           },
@@ -2258,6 +2278,12 @@
         },
         "EpisodeSetup": {
           "properties": {
+            "context": {
+              "additionalProperties": {
+                "$ref": "#/$defs/ContextLeaf"
+              },
+              "type": "object"
+            },
             "sign_offs": {
               "additionalProperties": {
                 "$ref": "#/$defs/SignOff"
@@ -5316,7 +5342,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.43",
+              "default": "2.44",
               "type": "string"
             }
           },
@@ -7966,10 +7992,30 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.43",
+              "default": "2.44",
               "type": "string"
             }
           },
+          "type": "object"
+        },
+        "ContextLeaf": {
+          "properties": {
+            "over": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "value": {}
+          },
+          "required": [
+            "value",
+            "over"
+          ],
           "type": "object"
         },
         "CutIntent": {
@@ -8854,7 +8900,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.43",
+              "default": "2.44",
               "type": "string"
             }
           },
@@ -8865,6 +8911,12 @@
         },
         "EpisodeSetup": {
           "properties": {
+            "context": {
+              "additionalProperties": {
+                "$ref": "#/$defs/ContextLeaf"
+              },
+              "type": "object"
+            },
             "sign_offs": {
               "additionalProperties": {
                 "$ref": "#/$defs/SignOff"
@@ -12019,7 +12071,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.43",
+              "default": "2.44",
               "type": "string"
             }
           },
@@ -13340,6 +13392,7 @@
     "CommentSourceAnchor": "ignore",
     "CommentTimeMention": "forbid",
     "ConcreteEditableSnapshot": "ignore",
+    "ContextLeaf": "ignore",
     "CutSpeech": "ignore",
     "CutSpeechTrack": "ignore",
     "CutSpeechWord": "ignore",

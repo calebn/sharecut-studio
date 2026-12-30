@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.timeline import TimelineSection, Track
     from podcast_mcp.models.transcript import TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.43"
+SUPPORTED_PROJECT_VERSION = "2.44"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -175,8 +175,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.27": ("2.28", _additive_only),
     "2.28": ("2.29", _additive_only),
     "2.29": ("2.30", transcripts_to_objects),
-    # The change is in file bytes, not shape: history snapshot files are compressed. A 2.30
-    # build's object sweep would read one as naming no words, so it must refuse the project.
+    # Snapshot files are compressed from here: a 2.30 build must refuse, or it sweeps words.
     "2.30": ("2.31", _additive_only),
     "2.31": ("2.32", _add_seam_levels),
     "2.32": ("2.33", _add_seam_sessions),
@@ -190,6 +189,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.40": ("2.41", _additive_only),
     "2.41": ("2.42", _additive_only),
     "2.42": ("2.43", drop_comment_visibility),
+    "2.43": ("2.44", _additive_only),
 }
 
 

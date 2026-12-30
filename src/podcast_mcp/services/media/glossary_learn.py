@@ -139,9 +139,7 @@ class GlossaryLearnService:
             raise TranscriptContextBusyError(TRANSCRIPT_CONTEXT_BUSY_MESSAGE) from exc
 
     def _load(self) -> TranscriptContext:
-        return load_transcript_context(
-            self.ws.project.workspace_path(), defaults=self.ws.effective_config()
-        )
+        return load_transcript_context(self.ws.project, defaults=self.ws.effective_config())
 
     def suggest(self, heard: str, corrected: str) -> GlossarySuggestion:
         ctx = self._load()

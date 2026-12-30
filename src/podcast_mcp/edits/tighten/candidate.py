@@ -51,7 +51,7 @@ def _speaker_cut_context(project: EpisodeProject) -> _SpeakerCutContext | None:
         profiles = speaker_id.load_all_profiles(project)
         if not profiles:
             return _SpeakerCutContext(None, {})
-        config = transcript_context.load_transcript_context(project.workspace_path()).speaker_id
+        config = transcript_context.load_transcript_context(project).speaker_id
         return _SpeakerCutContext(config, profiles)
     except Exception as exc:
         log.debug("speaker bleed cut guard skipped: %s", exc, exc_info=True)

@@ -100,7 +100,7 @@ class SpeakerPlanService:
         attribution's own first enrollment does), the plan is computed once more.
         """
         project = restore_freed(self.ws, cancel_check=current_cancel_check())
-        ctx = load_transcript_context(project.workspace_path(), defaults=self.ws.effective_config())
+        ctx = load_transcript_context(project, defaults=self.ws.effective_config())
         reporter = resolve_progress(progress)
         for _ in range(2):
             inputs = current_inputs(project, kind, track_id)

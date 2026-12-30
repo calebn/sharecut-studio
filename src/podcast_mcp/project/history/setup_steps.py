@@ -8,6 +8,7 @@ from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import EpisodeProject, HistoryEntry
 from podcast_mcp.models.history import (
+    CONTEXT_OPERATION,
     RUN_REVIEW_OPERATION,
     SETUP_OPERATION,
     ProjectStateSnapshot,
@@ -27,7 +28,8 @@ def setup_operation(
     """``operation`` for the step from ``head`` to ``state``, decided by what changed.
 
     When only ``setup`` differs: ``RUN_REVIEW_OPERATION`` if a run reset or waived its own
-    sign-offs, else a step that edits no audio. Otherwise ``operation`` as given.
+    sign-offs and no transcript setting changed, else a step that edits no audio. Otherwise
+    ``operation`` as given.
     """
     try:
         saved = read_history_snapshot(project, head)
@@ -37,7 +39,10 @@ def setup_operation(
         project, head, state.model_copy(update={"setup": saved.setup})
     ):
         return operation
-    if _runs_own(project, saved.setup, state.setup):
+    settings_only = saved.setup.get("sign_offs") == state.setup.get("sign_offs")
+    if saved.setup.get("context") == state.setup.get("context") and _runs_own(
+        project, saved.setup, state.setup
+    ):
         return RUN_REVIEW_OPERATION
     if (
         operation is not None
@@ -46,7 +51,7 @@ def setup_operation(
         ).edits_the_episode
     ):
         return operation
-    return SETUP_OPERATION
+    return CONTEXT_OPERATION if settings_only else SETUP_OPERATION
 
 
 def _runs_own(project: EpisodeProject, before: dict[str, Any], after: dict[str, Any]) -> bool:

@@ -452,7 +452,7 @@ def run_precorrect_transcript(
     context: TranscriptContext | None = None,
     defaults: EffectiveConfig,
 ) -> PrecorrectResult:
-    ctx = context or load_transcript_context(project.workspace_path(), defaults=defaults)
+    ctx = context or load_transcript_context(project, defaults=defaults)
     result = PrecorrectResult()
 
     with (

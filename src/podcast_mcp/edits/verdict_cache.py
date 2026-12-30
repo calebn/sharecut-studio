@@ -79,6 +79,7 @@ from podcast_mcp.models import ClipJoinMode, EditDecisionType, FadeCurve
 from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.hashing import short_digest
 
 if TYPE_CHECKING:
     from podcast_mcp.edits.cut_placement import CutScopeHold
@@ -752,4 +753,6 @@ def _disk_stamps(project: EpisodeProject) -> list[list[str]]:
     workspace = project.workspace_path()
     files = sorted((project.artifacts_dir() / "speaker_profiles").glob("*.json"))
     files += [workspace / "show_glossary.yaml", workspace / "transcript_context.yaml"]
-    return [[str(f), repr(file_stamp(f).revision) if f.is_file() else ""] for f in files]
+    stamps = [[str(f), repr(file_stamp(f).revision) if f.is_file() else ""] for f in files]
+    settings = {key: leaf.model_dump(mode="json") for key, leaf in project.setup.context.items()}
+    return [*stamps, ["setup.context", short_digest(json.dumps(settings, sort_keys=True))]]

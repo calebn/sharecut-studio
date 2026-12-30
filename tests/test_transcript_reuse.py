@@ -817,7 +817,7 @@ def _looped_cache_setup(tmp_path, job):
     p = _project(_tr(), workspace=str(tmp_path))
     p.workspace_path().mkdir(parents=True, exist_ok=True)
     sha = sha256_file(job.audio)
-    primed = load_transcript_context(p.workspace_path()).transcription_vocabulary().initial_prompt
+    primed = load_transcript_context(p).transcription_vocabulary().initial_prompt
     engine = TranscriptionEngine(defaults=load_defaults())
     words = [
         TranscriptWord(text=f"word{i}", start=294.0 + i * 0.3, end=294.2 + i * 0.3)
