@@ -37,7 +37,6 @@ PRESIGN_URL = "https://bucket.test/object"
 REMOVAL_WAIT_MS = capability.NS_PER_DAY // NS_PER_MS
 HOUR_MS = capability.NS_PER_HOUR // NS_PER_MS
 LINK_MS = capability.CAPABILITY_TTL_NS // NS_PER_MS
-# The golden link has three days left, so a renewal can be seen to extend it.
 GOLDEN_NOT_AFTER_MS = CLOCK_MS + 72 * HOUR_MS
 
 Row = dict[str, Any]

@@ -144,7 +144,6 @@ class HttpHostBroker:
         body: Mapping[str, object],
         decode: Callable[[object], _Reply],
     ) -> _Reply:
-        """One capability route: the only ones that answer ``conflict`` or ``not_entitled``."""
         status, raw = self._send(
             operation, "POST", f"capabilities/{path}", body=json.dumps(body).encode("utf-8")
         )

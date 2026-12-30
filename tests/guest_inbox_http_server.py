@@ -117,8 +117,7 @@ def _registration(capability_id: str, body: object) -> tuple[InboxCapability, Sh
     keys = PublicKeys(_hex(raw["inboxPk"], XWING_PK_LEN), _hex(raw["recoveryPk"], XWING_PK_LEN))
     cap = InboxCapability(
         CapabilityId(bytes.fromhex(capability_id)),
-        # The broker takes the workspace from the credential.
-        WorkspaceRef("unused"),
+        WorkspaceRef("from_the_credential"),
         _takes(raw["takeRefs"]),
         _int(raw["maxSegmentsPerTake"]),
         _int(raw["maxBytes"]),
@@ -313,7 +312,7 @@ class HostServer(ThreadingHTTPServer):
             if len(body) > _MAX_CAPABILITY_BYTES:
                 return _error(413, "too_large")
             retire, capability_id, op = owned.groups()
-            return self._capability("retire-key" if retire else op, capability_id, json.loads(body))
+            return self._capability(retire or op, capability_id, json.loads(body))
         route = _ATTEMPT.fullmatch(url.path)
         if route is None:
             return _error(404, "not_found")

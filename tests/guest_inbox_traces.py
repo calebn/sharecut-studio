@@ -46,7 +46,6 @@ def _state_json(state: inbox.InboxState) -> dict[str, object]:
     if isinstance(state, inbox.Closed):
         return {"kind": "closed", "cause": state.cause, "detail": state.detail}
     if isinstance(state, inbox.NeedsReview):
-        # The host sees the reason; a guest never does.
         return {"kind": "needs_review", "reason": state.reason}
     kinds: dict[type, str] = {
         inbox.Staged: "staged",
