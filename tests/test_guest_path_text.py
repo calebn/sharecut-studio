@@ -28,6 +28,7 @@ def test_guest_document_state_loads_with_path_led_text(
     with write_grant(WriteGrantKind.DISPATCHER):
         ws = seed_transcript_project(minimal_project, sample_wav, with_take=False)
         ws.project.tracks[0].label = PATH_TEXT
+        ws.project.transcripts[0].words[0].text = PATH_TEXT
         ws.project.chapters = [ChapterMarker(time=0.0, title=PATH_TEXT)]
         ws.project.comments = [
             TimelineComment(
@@ -62,6 +63,8 @@ def test_guest_document_state_loads_with_path_led_text(
     assert comment["resolved_by"] is None
     assert body["project"]["tracks"][0]["label"] == HIDDEN
     assert body["project"]["chapters"][0]["title"] == HIDDEN
+    # A shell read sends no words, so the Script splits the row text.
+    assert body["project"]["transcript"]["utterances"][0]["text"] == HIDDEN
 
 
 def test_path_guard_keeps_required_text_a_string_and_nulls_the_rest() -> None:
@@ -71,14 +74,17 @@ def test_path_guard_keeps_required_text_a_string_and_nulls_the_rest() -> None:
     action_item = {"text": PATH_TEXT, "done": False}
     spoken = {"text": PATH_TEXT}
 
+    row = {"text": PATH_TEXT, "speaker": "Ann"}
+
     once = drop_absolute_path_strings(
-        {"rows": [dict.fromkeys(required, PATH_TEXT) | other, action_item, spoken]}
+        {"rows": [dict.fromkeys(required, PATH_TEXT) | other, action_item, row, spoken]}
     )
 
     assert once == {
         "rows": [
             dict.fromkeys(required, HIDDEN) | dict.fromkeys(other),
             {"text": HIDDEN, "done": False},
+            {"text": HIDDEN, "speaker": "Ann"},
             {"text": None},
         ]
     }
