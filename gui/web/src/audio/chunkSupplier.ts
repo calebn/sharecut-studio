@@ -1,3 +1,4 @@
+import { ApiError } from "../utils/apiError";
 import type { SegmentSource, SegmentTable } from "./proxyLayout";
 import type { ImmutableChunkRef } from "./proxyMath";
 import type {
@@ -82,7 +83,7 @@ const DEFAULTS = {
   maxConcurrent: 3,
   lruChunks: 4,
   lruBytes: 64 * 1024 * 1024,
-  backoffSec: [1, 2, 4] as readonly number[],
+  backoffSec: [1, 2, 4, 8, 16, 30] as readonly number[],
   giveUpLeadSec: 5,
   padToleranceSec: 0.1,
 };
@@ -455,8 +456,12 @@ export class ChunkSupplier {
       return;
     }
     const { backoffSec } = this.opts;
-    const backoff =
-      backoffSec[Math.min(job.attempt - 1, backoffSec.length - 1)] ?? 1;
+    const retryAfter =
+      error instanceof ApiError ? (error.retryAfterSec ?? 0) : 0;
+    const backoff = Math.max(
+      backoffSec[Math.min(job.attempt - 1, backoffSec.length - 1)] ?? 1,
+      retryAfter,
+    );
     const waitSec = Math.min(backoff, lead - this.opts.giveUpLeadSec);
     job.phase = "retry";
     const fire = () => this.wake(job);

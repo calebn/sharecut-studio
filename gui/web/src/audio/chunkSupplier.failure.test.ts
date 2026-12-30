@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CH, harness, segOf, tableOf } from "../test/chunkSupplierHarness";
+import { ApiError } from "../utils/apiError";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -114,5 +115,19 @@ describe("ChunkSupplier retry wait clamp", () => {
     expect(h.failures).toHaveLength(1);
     expect(h.failures[0]).toMatchObject({ kind: "fetch", attempts: 3 });
     expect(h.state.clock).toBe(2500);
+  });
+});
+
+describe("ChunkSupplier Retry-After", () => {
+  it("waits as long as the server asks while audio is still loaded ahead", async () => {
+    const h = harness({
+      options: { backoffSec: [1] },
+      table: tableOf(segOf(1, 10)),
+    });
+    h.state.p.frame = 5 * CH;
+    h.need(1, 1);
+    await h.flush();
+    await h.fail(10, new ApiError("busy", "rate_limited", 429, null, null, 20));
+    expect(h.timers).toEqual([20_000]);
   });
 });

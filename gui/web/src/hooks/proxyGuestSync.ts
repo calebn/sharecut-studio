@@ -1,3 +1,4 @@
+import { useEffect, useEffectEvent } from "react";
 import { pruneLinkAudio } from "../audio/chunkCache";
 import {
   manifestChunkRefs,
@@ -9,7 +10,11 @@ import { isLocalOriginProject } from "../document/applyDocumentUpdate";
 import { hasDocumentDrafts } from "../document/pendingDrafts";
 import { mergeOfflineSnapshot } from "../services/offlineQueue/offlineStore";
 import { documentActivityBusy } from "../state/documentSendOrder";
-import { noteGuestManifestUpdating } from "../state/liveReviewSync";
+import { useHostBackCount } from "../state/hostReach";
+import {
+  noteGuestManifestUpdating,
+  useLiveReviewSync,
+} from "../state/liveReviewSync";
 import { reportStorageFailure, reportStorageOk } from "../state/storageHealth";
 import type { FeedbackToast } from "../state/types";
 import type { ProjectView } from "../types/project";
@@ -147,4 +152,26 @@ export function sameAudio<
     held.manifest.revision === next.manifest.revision
     ? held
     : next;
+}
+
+/** Calls `onBack` when the host answers again, the live connection returns or the device comes online. */
+export function useShareBack(token: string | null, onBack: () => void): void {
+  const hostBackCount = useHostBackCount(token);
+  const wsConnected = useLiveReviewSync(token).wsConnected;
+  const back = useEffectEvent(onBack);
+
+  useEffect(() => {
+    if (hostBackCount > 0) back();
+  }, [hostBackCount]);
+
+  useEffect(() => {
+    if (wsConnected === true) back();
+  }, [wsConnected]);
+
+  useEffect(() => {
+    if (!token) return;
+    const onOnline = () => back();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [token]);
 }

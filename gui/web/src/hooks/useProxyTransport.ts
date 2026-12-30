@@ -12,6 +12,7 @@ import {
   NETWORK_ERROR_CODE,
 } from "../api";
 import { cachedFetchArrayBuffer } from "../audio/chunkCache";
+import { ChunkHold, chunkWaitReason } from "../audio/chunkWait";
 import { installTransportE2eHook } from "../audio/e2eTransportHook";
 import { bindPlaybackClock } from "../audio/playbackClock";
 import { bindPlaybackMeterSource } from "../audio/playbackMeterSource";
@@ -34,8 +35,6 @@ import { recoverDocument } from "../document/applyDocumentUpdate";
 import { loadOfflineSnapshot } from "../services/offlineQueue/offlineStore";
 import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { useHostBackCount } from "../state/hostReach";
-import { useLiveReviewSync } from "../state/liveReviewSync";
 import { setProxyPitchStretchAvailable } from "../state/playbackSpeed";
 import { pauseFromSystem } from "../state/systemPlayhead";
 import { transportAvailability } from "../state/transportAvailability";
@@ -70,6 +69,7 @@ import {
   sameAudio,
   saveOfflineCopy,
   updatingMark,
+  useShareBack,
 } from "./proxyGuestSync";
 
 function noop(): void {}
@@ -103,6 +103,7 @@ export function useProxyTransport(): boolean {
     playUntilSec,
     viewerMute,
     soloTracks,
+    audioError,
   } = useDaw((s) => ({
     project: s.project,
     projectPath: s.projectPath,
@@ -118,6 +119,7 @@ export function useProxyTransport(): boolean {
     playUntilSec: s.playUntilSec,
     viewerMute: s.viewerMute,
     soloTracks: s.soloTracks,
+    audioError: s.audioError,
   }));
 
   const isGuest = projectPath ? isShareProjectKey(projectPath) : false;
@@ -150,6 +152,7 @@ export function useProxyTransport(): boolean {
   const manifestByModeRef = useRef(new Map<string, ProxyManifest>());
   const acceptedKeyRef = useRef<string | null>(null);
   const ownedErrorRef = useRef<string | null>(null);
+  const holdRef = useRef<ChunkHold | null>(null);
   const freedRef = useRef(false);
   // The id of the Play press that asks to fetch freed originals back, until sent.
   const restoreNextRef = useRef<string | null>(null);
@@ -172,8 +175,6 @@ export function useProxyTransport(): boolean {
   const frozenReview = isFrozenReviewKey(projectPath);
   const shareToken =
     isGuest && !frozenReview ? shareTokenFromKey(projectPath) : null;
-  const hostBackCount = useHostBackCount(shareToken);
-  const liveWsConnected = useLiveReviewSync(shareToken).wsConnected;
   const ownsTimeline =
     !!projectPath && !frozenReview && sourcePreview === null && hasSourceAudio;
   const active =
@@ -184,6 +185,7 @@ export function useProxyTransport(): boolean {
   const timelineActive = active && sourcePreview === null;
 
   const block = useEffectEvent((error: unknown): void => {
+    holdRef.current?.end();
     const state = useDawStore.getState();
     const engine = engineRef.current;
     if (
@@ -235,6 +237,12 @@ export function useProxyTransport(): boolean {
         return;
       }
       const code = error instanceof ApiError ? error.code : null;
+      const reason =
+        ref && shareToken && state.isPlaying ? chunkWaitReason(error) : null;
+      if (ref && reason) {
+        holdRef.current?.start(ref, reason);
+        return;
+      }
       block(
         ref && code === NETWORK_ERROR_CODE
           ? new Error("Failed to load audio", { cause: error })
@@ -340,20 +348,15 @@ export function useProxyTransport(): boolean {
     setRefresh((value) => value + 1);
   });
 
-  useEffect(() => {
-    if (hostBackCount > 0) resyncAfterReconnect();
-  }, [hostBackCount]);
+  useShareBack(shareToken, () => {
+    holdRef.current?.ask();
+    resyncAfterReconnect();
+  });
 
+  // The Player's Retry clears the message: ask at once.
   useEffect(() => {
-    if (liveWsConnected === true) resyncAfterReconnect();
-  }, [liveWsConnected]);
-
-  useEffect(() => {
-    if (!shareToken) return;
-    const onOnline = () => resyncAfterReconnect();
-    window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, [shareToken]);
+    if (audioError === null && holdRef.current?.shown) holdRef.current.resume();
+  }, [audioError]);
 
   useLayoutEffect(() => {
     if (
@@ -423,6 +426,11 @@ export function useProxyTransport(): boolean {
       );
       engineRef.current.setPlaybackRate(useDawStore.getState().playbackRate);
       removeE2eHook = installTransportE2eHook(engineRef.current);
+      holdRef.current = new ChunkHold(
+        projectPath,
+        engineRef.current,
+        (error, ref) => handleFailure(error, ref),
+      );
     } catch (error) {
       queueMicrotask(() => {
         const state = useDawStore.getState();
@@ -437,6 +445,8 @@ export function useProxyTransport(): boolean {
     return () => {
       disposed = true;
       requestGeneration.current += 1;
+      holdRef.current?.end();
+      holdRef.current = null;
       removeE2eHook();
       engineRef.current?.dispose();
       engineRef.current = null;
@@ -681,6 +691,7 @@ export function useProxyTransport(): boolean {
     if (!engine || !active) {
       return;
     }
+    if (!isPlaying || !timelineActive) holdRef.current?.end();
     if (!timelineActive) {
       engine.pause();
       return;
@@ -731,6 +742,8 @@ export function useProxyTransport(): boolean {
     if (!isPlaying || appliedSeekRevision.current !== playheadSeekRevision) {
       engine.seek(useDawStore.getState().playheadSec);
       appliedSeekRevision.current = playheadSeekRevision;
+      // The new place may be loaded already.
+      holdRef.current?.resume();
     }
   }, [
     pausedPlayheadSec,
