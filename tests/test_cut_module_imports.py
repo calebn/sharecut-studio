@@ -21,6 +21,8 @@ _NO_INLINE_IMPORTS = (
     "cut_placement",
     "cut_policy",
     "cut_safety",
+    "cut_safety_acoustics",
+    "cut_safety_placement",
     "cut_prefix",
     "cut_ranges",
     "cut_source_remove",

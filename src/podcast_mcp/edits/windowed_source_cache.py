@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -58,6 +59,19 @@ MAX_MERGED_EFFECT_SPAN_SEC = 60.0
 PROFILE_PREFETCH_FLOOR_WORKERS = 4
 
 _H = TypeVar("_H")
+
+
+@dataclass(frozen=True)
+class HeldSourceOptions:
+    """Assessment options for :func:`podcast_mcp.edits.cut_safety.assess_held_source`."""
+
+    source_id: str | None = None
+    join: CutJoin = CutJoin.SPLICE
+    pause: bool = False
+    fade_out_ms: float = 0
+    fade_in_ms: float = 0
+    retained_envelope: bool = False
+    end_in_valley: bool = False
 
 
 def windowed_recording_audio_cache(
@@ -254,13 +268,15 @@ def assess_effect_with_fallback(
             effect.track_id,
             effect.start,
             effect.end,
-            source_id=effect.source_id,
-            join=effect_join,
-            pause=effect.retained,
             defaults=defaults,
-            retained_envelope=effect.retained,
             audio_cache=active_cache,
-            end_in_valley=valley,
+            options=HeldSourceOptions(
+                source_id=effect.source_id,
+                join=effect_join,
+                pause=effect.retained,
+                retained_envelope=effect.retained,
+                end_in_valley=valley,
+            ),
         )
         if share is not None:
             share[key] = (held, (project, defaults, active_cache))

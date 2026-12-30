@@ -741,15 +741,20 @@ def test_gated_pause_trim_lifecycle_apply_and_approve(tmp_path: Path, duration_s
     full_cache = build_track_audio_caches(proj, ["host"])["host"]
     first_pause = clean_pauses[0]
     assert cut_safety.assess_held_source(
-        proj, "host", first_pause.start, first_pause.end, pause=True, defaults=defaults
+        proj,
+        "host",
+        first_pause.start,
+        first_pause.end,
+        defaults=defaults,
+        options=cut_safety.HeldSourceOptions(pause=True),
     ) == cut_safety.assess_held_source(
         proj,
         "host",
         first_pause.start,
         first_pause.end,
-        pause=True,
         defaults=defaults,
         audio_cache=full_cache,
+        options=cut_safety.HeldSourceOptions(pause=True),
     )
 
     # Path 1: apply_tighten_decisions (tighten_from_transcript) applies every clean decision.

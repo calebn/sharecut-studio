@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypeAlias
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
 
 import numpy as np
 
@@ -33,28 +31,43 @@ from podcast_mcp.edits.breath_detect import (
     _UncertainEdge,
     breath_level_floor,
 )
-from podcast_mcp.edits.cut_effects import (
-    CutAudioEffect,
-    PadEffect,
-    heard_at_join,
-    pause_edge_clips,
-)
+from podcast_mcp.edits.cut_effects import CutAudioEffect, PadEffect
 from podcast_mcp.edits.cut_placement import (
-    SOURCE_GEOMETRY_TOLERANCE_SEC,
     CutRejected,
     CutScopeHold,
     held_pause_observation_span,
     original_pause_support,
     pause_words,
 )
-from podcast_mcp.edits.cut_policy import (
-    CUT_EDGE_CHECKS,
-    SAFETY_LABELS,
-    BreathEdgeAction,
-    CutJoin,
-    CutMode,
-    action_for_safety_observation,
-    edit_time_behavior,
+from podcast_mcp.edits.cut_policy import CUT_EDGE_CHECKS, BreathEdgeAction, CutJoin
+from podcast_mcp.edits.cut_safety_acoustics import (
+    _HELD_EDGE_SEC,
+    EDGE_NUDGE_MAX_SEC,
+    INTERIOR_SPEECH_MIN_SEC,
+    VOICE_EDGE_PAD_SEC,
+    AcousticsHooks,
+    HeldAcoustics,
+    MeasuredSources,
+    UnavailableAudioFinding,
+    VoicedEdgeAssessment,
+    _contributor_ends_in_valley,
+    _heard_cache,
+    _source_clock_cache,
+    assess_voiced_edges,
+    run_complete_effect_acoustics,
+)
+from podcast_mcp.edits.cut_safety_placement import (
+    CutScopeResolution,
+    CutScopeUnavailable,
+    HeldPause,
+    PeerObservations,
+    ResolvedCutScope,
+    SourceCutObservations,
+    SpeakerScopeSnapshot,
+    apply_safety_actions,
+    hold_is_overridable,
+    run_complete_effect_placement,
+    safety_observation_label,
 )
 from podcast_mcp.edits.cut_speech import CutSpeechConfirmation, SourceExtent
 from podcast_mcp.edits.filler_pacing import pause_trim_is_imperceptible
@@ -66,53 +79,63 @@ from podcast_mcp.edits.join_splice_dsp import (
     resolve_proposed_cut_source_bounds,
 )
 from podcast_mcp.edits.pause_floor import retained_pause_floor_sec
-from podcast_mcp.edits.range_target import resolve_range
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
 from podcast_mcp.edits.session_air import GeometricPause, SessionAir
 from podcast_mcp.edits.speech_energy_guard import SpeechEnergyGuardResult
-from podcast_mcp.edits.tighten_reasons import (
-    is_acoustic_filler_reason,
-    is_part_of_pause_reason,
-    is_pause_reason,
-)
-from podcast_mcp.edits.timeline_ops import LaneSample, LaneUnavailable, bind_pause_effects
-from podcast_mcp.edits.voiced_runs import (
-    FRAME_SEC,
-    audible_runs,
-    run_straddling,
-    voiced_runs,
-    voiced_sec_inside,
-)
-from podcast_mcp.edits.word_onset import edge_decays_into_valley, next_kept_word
-from podcast_mcp.engines import speaker_id, track_evidence
-from podcast_mcp.engines.level_profile import (
-    LEVEL_FRAME_SEC,
-    LevelProfile,
-    frame_levels_db,
-    level_profile,
-)
+from podcast_mcp.edits.tighten_reasons import is_part_of_pause_reason, is_pause_reason
+from podcast_mcp.edits.timeline_ops import LaneUnavailable, bind_pause_effects
+from podcast_mcp.edits.voiced_runs import FRAME_SEC
+from podcast_mcp.edits.windowed_source_cache import HeldSourceOptions
+from podcast_mcp.engines import speaker_id
+from podcast_mcp.engines.level_profile import frame_levels_db, level_profile
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
-from podcast_mcp.engines.room_tone_pick import OwnQuietSample
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.engines.split_lanes import split_siblings
-from podcast_mcp.models import (
-    Clip,
-    CutSpeech,
-    EditDecision,
-    EpisodeProject,
-)
+from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.project import transcript_context
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
-from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.process import SubprocessError
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids, recording_audio_path
 
-if TYPE_CHECKING:
-    from podcast_mcp.edits.timeline_ops import PauseEdgeFade
-
 log = logging.getLogger(__name__)
+
+__all__ = [
+    "EDGE_NUDGE_MAX_SEC",
+    "INTERIOR_SPEECH_MIN_SEC",
+    "VOICE_EDGE_PAD_SEC",
+    "CutRejected",
+    "CutScopeResolution",
+    "CutScopeUnavailable",
+    "HeldAcoustics",
+    "HeldPause",
+    "HeldSourceOptions",
+    "MeasuredSources",
+    "PeerObservations",
+    "ResolvedCutScope",
+    "SourceCutObservations",
+    "SpeakerScopeSnapshot",
+    "UnavailableAudioFinding",
+    "VoicedEdgeAssessment",
+    "_contributor_ends_in_valley",
+    "_heard_cache",
+    "_peer_policy",
+    "_source_clock_cache",
+    "apply_safety_actions",
+    "assess_cross_track_speech",
+    "assess_held_pause",
+    "assess_held_source",
+    "assess_proposed_cut",
+    "assess_voiced_edges",
+    "complete_effect_acoustics",
+    "complete_effect_placement",
+    "hold_is_overridable",
+    "observe_source_cut",
+    "protect_cut_breaths",
+    "protect_cut_edges",
+    "resolve_cut_scope",
+    "safety_observation_label",
+]
 
 
 def protect_cut_breaths(
@@ -292,40 +315,6 @@ def assess_cross_track_speech(
     )
 
 
-@dataclass(frozen=True)
-class ResolvedCutScope:
-    cause: Literal["session_clear", "intentional_track", "peer_speech", "speaker_bleed"]
-    guard: SpeechEnergyGuardResult | None = None
-
-    @property
-    def scope(self) -> Literal["session", "track"]:
-        scopes: dict[str, Literal["session", "track"]] = {
-            "session_clear": "session",
-            "intentional_track": "track",
-            "peer_speech": "track",
-            "speaker_bleed": "track",
-        }
-        return scopes[self.cause]
-
-
-@dataclass(frozen=True)
-class CutScopeUnavailable:
-    """Peer assessment failed without selecting an executable cut scope."""
-
-
-CutScopeResolution: TypeAlias = ResolvedCutScope | CutScopeUnavailable
-
-
-@dataclass(frozen=True)
-class SpeakerScopeSnapshot:
-    """Speaker profiles and their config, loaded once for a run of cut-scope checks."""
-
-    profiles: Mapping[str, Any]
-    config: Any
-    # Roles scored in one analysis pass, shared with the bleed guard so a window is embedded once.
-    role_memo: speaker_id.RoleMemo | None = field(default=None, compare=False)
-
-
 def resolve_cut_scope(
     project: EpisodeProject,
     cut_track_id: str,
@@ -383,12 +372,6 @@ def resolve_cut_scope(
         return ResolvedCutScope("session_clear", guard)
     # skip and review: never session-ripple over live peer speech.
     return ResolvedCutScope("peer_speech", guard)
-
-
-@dataclass(frozen=True)
-class PeerObservations:
-    mapped: CutScopeResolution | None
-    removed: CutSpeech | None
 
 
 def _peer_policy(
@@ -460,126 +443,6 @@ def assess_proposed_cut(
     )
 
 
-EDGE_NUDGE_MAX_SEC = 0.5
-VOICE_EDGE_PAD_SEC = 0.051
-INTERIOR_SPEECH_MIN_SEC = 0.1
-# Each approved cut moves the room line a little, and with it the edges of the sounds: by up
-# to 8 ms in 30 s scenes. A sound starts and ends in room: it is read from levels averaged
-# over 50 ms, with 5 ms of guard at each side.
-_HELD_EDGE_SEC = LEVEL_FRAME_SEC
-
-
-@dataclass(frozen=True)
-class VoicedEdgeAssessment:
-    start: float
-    end: float
-    # ``interior_speech``: the span holds voice the ripple would delete (a pause's
-    # own track, or any track a session cut removes the window from).
-    # ``interior_audio``: a pause span is not dead air on every track it ripples.
-    # ``voiced_edge``: an edge sits in kept voice and no in-bounds nudge frees it.
-    flag: str | None = None
-
-
-def assess_voiced_edges(
-    cut_start: float,
-    cut_end: float,
-    *,
-    selected_start: float,
-    selected_end: float,
-    pause: bool,
-    audio_cache: TrackAudioCache,
-    word_index: CutWordIndex,
-    peer_caches: Sequence[TrackAudioCache] = (),
-    accept_nudge: Callable[[tuple[float, float], float, float], tuple[float, float] | None]
-    | None = None,
-    end_in_valley: bool = False,
-) -> VoicedEdgeAssessment:
-    """Classify held edges; candidate preparation alone may supply an in-bounds nudge.
-
-    ``end_in_valley`` ends this track's voiced runs at a valley a listener hears as a
-    boundary (:data:`HEARD_APART_DEPTH_DB`), for a cut whose end was placed in one
-    (:func:`~podcast_mcp.edits.word_onset.edge_decays_into_valley`) or the fade-in region
-    that follows it. It applies to both edges because it cannot be limited to the end:
-    the fade-in's start is that same valley. A cut's own start lies after the previous
-    word's voice (:func:`~podcast_mcp.edits.word_onset.voice_end`), so a valley split
-    cannot free a start edge that sat inside kept voice, unless it sits in a valley
-    ``HEARD_APART_DEPTH_DB`` deep, which is a break a listener hears.
-    """
-    reach = EDGE_NUDGE_MAX_SEC + VOICE_EDGE_PAD_SEC + FRAME_SEC
-    window_lo, window_hi = cut_start - reach, cut_end + reach
-    own_runs = voiced_runs(
-        audio_cache.waveform,
-        window_lo,
-        window_hi,
-        floor_db=audio_cache.profile.voice_floor_db,
-        split_at_valleys=end_in_valley,
-    )
-    peer_runs = [
-        voiced_runs(c.waveform, window_lo, window_hi, floor_db=c.profile.voice_floor_db)
-        for c in peer_caches
-    ]
-    span_lo = min(selected_start, cut_start)
-    span_hi = max(selected_end, cut_end)
-
-    def kept_word_in(lo: float, hi: float) -> bool:
-        # A run cut off by the window may go on into a word the window never saw.
-        if lo <= window_lo + FRAME_SEC:
-            lo = -math.inf
-        if hi >= window_hi - FRAME_SEC:
-            hi = math.inf
-        return word_index.kept_word_overlaps(lo, hi, exclude_start=span_lo, exclude_end=span_hi)
-
-    needs_review = False
-    for runs, own in ((own_runs, True), *((runs, False) for runs in peer_runs)):
-        run = run_straddling(runs, cut_start)
-        if run is not None:
-            nudged = None
-            if accept_nudge is not None and (not own or kept_word_in(run[0], cut_start)):
-                nudged = accept_nudge((cut_start, cut_end), run[1] + VOICE_EDGE_PAD_SEC, cut_end)
-            if nudged is None:
-                needs_review = True
-            else:
-                cut_start = nudged[0]
-        run = run_straddling(runs, cut_end)
-        if run is not None:
-            nudged = None
-            if accept_nudge is not None and (not own or kept_word_in(cut_end, run[1])):
-                nudged = accept_nudge((cut_start, cut_end), cut_start, run[0] - VOICE_EDGE_PAD_SEC)
-            if nudged is None:
-                needs_review = True
-            else:
-                cut_end = nudged[1]
-    deleted = [*peer_runs, *([own_runs] if pause else [])]
-    if any(
-        voiced_sec_inside(runs, cut_start, cut_end) >= INTERIOR_SPEECH_MIN_SEC for runs in deleted
-    ):
-        return VoicedEdgeAssessment(cut_start, cut_end, "interior_speech")
-    if pause and any(
-        voiced_sec_inside(
-            audible_runs(c.waveform, cut_start, cut_end, floor_db=c.profile.voice_floor_db),
-            cut_start,
-            cut_end,
-        )
-        >= INTERIOR_SPEECH_MIN_SEC
-        for c in (audio_cache, *peer_caches)
-    ):
-        return VoicedEdgeAssessment(cut_start, cut_end, "interior_audio")
-    return VoicedEdgeAssessment(cut_start, cut_end, "voiced_edge" if needs_review else None)
-
-
-@dataclass(frozen=True)
-class HeldAcoustics:
-    flags: tuple[str, ...] = ()
-
-    @property
-    def needs_review(self) -> bool:
-        return bool(self.flags)
-
-
-MeasuredSources: TypeAlias = dict[tuple[Any, ...], tuple[HeldAcoustics, tuple[object, ...]]]
-UnavailableAudioFinding: TypeAlias = Literal["audio_unavailable", "late_mpeg_audio"]
-
-
 def complete_effect_acoustics(
     project: EpisodeProject,
     effects: Sequence[CutAudioEffect],
@@ -599,290 +462,23 @@ def complete_effect_acoustics(
     The dict is not locked: one thread reads and writes it. Outside a batch scope each
     recording lookup is a new object, so nothing is shared and the result is unchanged.
     """
-    pause_holds = [
-        CutScopeHold(
-            edit_id,
-            tuple(lane.track_id for lane in pause.unavailable_lanes),
-            "pause_air",
-            pause.unavailable_lanes,
-            pause.skip,
-        )
-        for edit_id, pause in (pauses or {}).items()
-        if edit_id not in manual_ids and isinstance(pause, CutRejected)
-    ]
-    paused = {hold.edit_id for hold in pause_holds}
-    joins: dict[str, str] = {}
-    heard_caches: dict[str, TrackAudioCache] = {}
-    source_caches: dict[Path, TrackAudioCache] = {}
-
-    def recording_cache(recording: Path) -> TrackAudioCache:
-        return windowed_source_cache.cached_recording(
-            project, recording, source_caches, recording_audio_cache
-        )
-
-    join_subjects: dict[str, tuple[str, float, Path, float, float] | None] = {}
-    join_scored: set[str] = set()
-    if defaults.get("tighten", {}).get("join_continuity_gate", False):
-        for edit_id, pause in (pauses or {}).items():
-            if pause is None or edit_id in manual_ids or edit_id in paused:
-                continue
-            edit = next((item for item in project.edit_decisions if item.id == edit_id), None)
-            try:
-                if edit is None:
-                    join_subjects[edit_id] = None
-                    continue
-                tid = pending_ops.require_track_id(edit)
-                recording = recording_audio_path(project, tid, edit.source_id).resolve(strict=True)
-                siblings = split_siblings(project, tid)
-                placements: list[tuple[str, float]] = []
-                unresolved_placement = False
-                for effect in (e for e in effects if e.track_id not in siblings):
-                    if (
-                        edit_id not in effect.contributors
-                        or effect.envelope is not None
-                        or effect.join is not CutJoin.SPLICE
-                        or effect.start >= effect.end
-                        or effect.start >= edit.end
-                        or effect.end <= edit.start
-                    ):
-                        continue
-                    try:
-                        if not same_recording(effect.recording, recording):
-                            continue
-                    except (OSError, ValueError, SubprocessError):
-                        unresolved_placement = True
-                        continue
-                    if effect.before is None:
-                        unresolved_placement = True
-                        continue
-                    offset = effect.before.offset_at(edit.start)
-                    if not any(
-                        track_id == effect.track_id
-                        and abs(existing_offset - offset) <= SOURCE_GEOMETRY_TOLERANCE_SEC
-                        for track_id, existing_offset in placements
-                    ):
-                        placements.append((effect.track_id, offset))
-                join_subjects[edit_id] = (
-                    None
-                    if unresolved_placement or len(placements) != 1
-                    else (*placements[0], recording, edit.start, edit.end)
-                )
-            except (KeyError, OSError, ValueError, SubprocessError):
-                join_subjects[edit_id] = None
-    unavailable = unavailable or {}
-    unavailable_ids = frozenset(unavailable) - manual_ids - paused
-    if unavailable_ids:
-        verdict_cache.mark_unstable()
-    flags: dict[str, list[str]] = {edit_id: [unavailable[edit_id]] for edit_id in unavailable_ids}
-    window_bounds = windowed_source_cache.effect_window_bounds(
+    return run_complete_effect_acoustics(
+        project,
         effects,
-        excluded_ids=manual_ids | paused,
-        join_gate=bool(defaults.get("tighten", {}).get("join_continuity_gate", False))
-        and bool(pauses),
-    )
-    for effect in effects:
-        ids = effect.contributors - manual_ids - paused
-        if not ids:
-            continue
-        effect_join = (
-            CutJoin.PADDED
-            if any((pauses or {}).get(edit_id) is not None for edit_id in ids)
-            else join or effect.join
-        )
-        try:
-            share = None if effect.mutes() else measured
-            if effect.is_handed_over(project):
-                source_cache = recording_cache(effect.recording)
-                at = (effect.track_id, effect.start, effect.end)
-                cache = windowed_source_cache.carried_cache(project, *at, source_cache)
-            elif effect.mutes():
-                source_cache = recording_cache(effect.recording)
-                cache = _heard_cache(project, effect, heard_caches, source_cache, defaults)
-            else:
-                cache = windowed_source_cache.effect_source_cache(
-                    project,
-                    effect,
-                    window_bounds=window_bounds,
-                    source_caches=source_caches,
-                    full=recording_cache,
-                )
-            held, cache = windowed_source_cache.assess_effect_with_fallback(
-                project,
-                effect,
-                ids,
-                cache=cache,
-                effect_join=effect_join,
-                defaults=defaults,
-                share=share,
-                fallback_cache=recording_cache,
-                ends_in_valley=_contributor_ends_in_valley,
-                assess=assess_held_source,
-            )
-        except (OSError, ValueError, SubprocessError):
-            verdict_cache.mark_unstable()
-            for edit_id in ids:
-                flags.setdefault(edit_id, []).append("audio_unavailable")
-            continue
-        for edit_id in ids:
-            flags.setdefault(edit_id, []).extend(held.flags)
-        if (
-            effect.envelope is None
-            and any((pauses or {}).get(edit_id) is not None for edit_id in ids)
-            and effect.start < effect.end
-            and effect.join is CutJoin.SPLICE
-            and defaults.get("tighten", {}).get("join_continuity_gate", False)
-        ):
-            quality_ids = []
-            for edit_id in ids:
-                if edit_id not in join_subjects:
-                    continue
-                subject = join_subjects[edit_id]
-                if subject is None:
-                    verdict_cache.mark_unstable()
-                    joins[edit_id] = "audio_unavailable"
-                    continue
-                if effect.before is None or effect.track_id != subject[0]:
-                    continue
-                if effect.start >= subject[4] or effect.end <= subject[3]:
-                    continue
-                offset = effect.before.offset_at(subject[3])
-                if abs(offset - subject[1]) > SOURCE_GEOMETRY_TOLERANCE_SEC:
-                    continue
-                try:
-                    matches_recording = same_recording(effect.recording, subject[2])
-                except (KeyError, OSError, ValueError, SubprocessError):
-                    verdict_cache.mark_unstable()
-                    joins[edit_id] = "audio_unavailable"
-                    continue
-                if matches_recording:
-                    quality_ids.append(edit_id)
-            if not quality_ids:
-                continue
-            join_scored.update(quality_ids)
-            try:
-                heard = heard_at_join(project, effect, cache, recording_cache)
-                report = assess_proposed_cut(
-                    project,
-                    effect.track_id,
-                    effect.start,
-                    effect.end,
-                    timebase="source",
-                    defaults=defaults,
-                    config=JoinContinuityConfig.from_defaults(defaults),
-                    audio_caches={effect.track_id: heard},
-                )
-                if report.verdict != "pass":
-                    joins.update(
-                        (
-                            edit_id,
-                            "review_required" if report.verdict == "review" else "join_continuity",
-                        )
-                        for edit_id in quality_ids
-                    )
-            except (OSError, ValueError, SubprocessError):
-                verdict_cache.mark_unstable()
-                joins.update((edit_id, "audio_unavailable") for edit_id in quality_ids)
-    if join_subjects.keys() - join_scored - joins.keys():
-        verdict_cache.mark_unstable()
-    joins.update(
-        (edit_id, "audio_unavailable")
-        for edit_id in join_subjects.keys() - join_scored - joins.keys()
-    )
-    for edit_id, pause in (pauses or {}).items():
-        if edit_id in manual_ids or not isinstance(pause, HeldPause):
-            continue
-        removed = merge_intervals(
-            (effect.timeline_start, effect.timeline_start + effect.end - effect.start)
-            for effect in effects
-            if edit_id in effect.contributors
-            and effect.envelope is None
-            and effect.start < effect.end
-        )
-        loss = sum(end - start for start, end in removed)
-        if pause_trim_is_imperceptible(loss, pause.heard_pause):
-            pause_holds.append(CutScopeHold(edit_id, (), "pause_imperceptible"))
-    holds = [
-        CutScopeHold(edit_id, (), "acoustic_edge", detail=",".join(dict.fromkeys(reasons)))
-        for edit_id, reasons in flags.items()
-        if reasons
-    ]
-    return [
-        *pause_holds,
-        *holds,
-        *(
-            CutScopeHold(
-                edit_id,
-                (),
-                "pause_join" if (pauses or {}).get(edit_id) is not None else "acoustic_edge",
-                detail=detail,
-            )
-            for edit_id, detail in joins.items()
-            if edit_id not in {hold.edit_id for hold in holds}
+        defaults=defaults,
+        hooks=AcousticsHooks(
+            recording_cache=recording_audio_cache,
+            assess_held_source=assess_held_source,
+            assess_proposed_cut=assess_proposed_cut,
+            ends_in_valley=_contributor_ends_in_valley,
+            pause_imperceptible=pause_trim_is_imperceptible,
         ),
-    ]
-
-
-def _heard_cache(
-    project: EpisodeProject,
-    effect: CutAudioEffect,
-    heard: dict[str, TrackAudioCache],
-    source: TrackAudioCache,
-    defaults: dict[str, Any],
-) -> TrackAudioCache:
-    """The track of ``effect`` as heard, its mutes included, on the effect's source clock."""
-    tid, before = effect.track_id, effect.before
-    if (cache := heard.get(tid)) is None:
-        audio = track_evidence.heard(project, tid, defaults, plain=effect.before_plain_graph)
-        cache = heard[tid] = TrackAudioCache(audio.jump, audio.waveform)
-    return _source_clock_cache(
-        cache,
-        0.0 if before is None else before.offset_at(effect.start),
-        recording_profile=(source.jump.profile, source.waveform.profile),
+        manual_ids=manual_ids,
+        pauses=pauses,
+        join=join,
+        unavailable=unavailable,
+        measured=measured,
     )
-
-
-def _source_clock_cache(
-    cache: TrackAudioCache,
-    source_to_timeline_offset: float,
-    *,
-    recording_profile: tuple[LevelProfile, LevelProfile] | None = None,
-) -> TrackAudioCache:
-
-    return TrackAudioCache(
-        jump=replace(
-            cache.jump,
-            timeline_offset_sec=-source_to_timeline_offset,
-            recording_profile=recording_profile[0]
-            if recording_profile
-            else cache.jump.recording_profile,
-        ),
-        waveform=replace(
-            cache.waveform,
-            timeline_offset_sec=-source_to_timeline_offset,
-            recording_profile=recording_profile[1]
-            if recording_profile
-            else cache.waveform.recording_profile,
-        ),
-    )
-
-
-def _contributor_ends_in_valley(
-    project: EpisodeProject, ids: frozenset[str], effect: CutAudioEffect, cache: TrackAudioCache
-) -> bool:
-    """Whether a contributing acoustic cut ends in the valley its sound decays into before
-    the next kept word: the proposal's own rule (#1358), so approval holds what it held.
-
-    The cut's own span decides, not the effect's: a mute's fade-in region starts in that
-    valley and cannot see the hum before it.
-    """
-    transcript = project.transcript_for_source(effect.track_id, effect.source_id)
-    for edit in project.edit_decisions:
-        if edit.id not in ids or not is_acoustic_filler_reason(edit.reason):
-            continue
-        after = next_kept_word(transcript, edit.end)
-        if after is not None and edge_decays_into_valley(cache, edit.start, edit.end, after.start):
-            return True
-    return False
 
 
 def assess_held_source(
@@ -891,22 +487,17 @@ def assess_held_source(
     start: float,
     end: float,
     *,
-    source_id: str | None = None,
-    join: CutJoin = CutJoin.SPLICE,
-    pause: bool = False,
-    fade_out_ms: float = 0,
-    fade_in_ms: float = 0,
     defaults: dict[str, Any],
     audio_cache: TrackAudioCache | None = None,
-    retained_envelope: bool = False,
-    end_in_valley: bool = False,
+    options: HeldSourceOptions | None = None,
 ) -> HeldAcoustics:
-
-    lo, hi = max(0.0, start - fade_out_ms / 1000), end + fade_in_ms / 1000
+    opts = options or HeldSourceOptions()
+    lo = max(0.0, start - opts.fade_out_ms / 1000)
+    hi = end + opts.fade_in_ms / 1000
 
     def run(cache: TrackAudioCache) -> HeldAcoustics:
         flags: list[str] = []
-        transcript = project.transcript_for_source(track_id, source_id)
+        transcript = project.transcript_for_source(track_id, opts.source_id)
         words = CutWordIndex.from_transcript(transcript, track_id)
         samples = cache.window(max(0.0, lo - FRAME_SEC), hi + FRAME_SEC)
         if samples.size == 0 or not np.all(np.isfinite(samples)):
@@ -917,10 +508,10 @@ def assess_held_source(
             hi,
             selected_start=start,
             selected_end=end,
-            pause=pause,
+            pause=opts.pause,
             audio_cache=cache,
             word_index=words,
-            end_in_valley=end_in_valley,
+            end_in_valley=opts.end_in_valley,
         )
         if voice.flag is not None:
             flags.append(voice.flag)
@@ -935,11 +526,11 @@ def assess_held_source(
             )
         ):
             flags.append("word_edge")
-        checks = CUT_EDGE_CHECKS[join]
+        checks = CUT_EDGE_CHECKS[opts.join]
         breath_floor = breath_level_floor(cache.profile.room_rms, cache.profile.speech_rms)
         support = (
             cache.window(lo, hi)
-            if retained_envelope
+            if opts.retained_envelope
             else np.concatenate(
                 [cache.window(max(0.0, edge - FRAME_SEC), edge + FRAME_SEC) for edge in (lo, hi)]
             )
@@ -974,22 +565,15 @@ def assess_held_source(
     try:
         return windowed_source_cache.run_with_windowed_source(
             project,
-            recording_audio_path(project, track_id, source_id),
+            recording_audio_path(project, track_id, opts.source_id),
             lo,
             hi,
             run=run,
-            full=lambda: source_audio_cache(project, track_id, source_id),
+            full=lambda: source_audio_cache(project, track_id, opts.source_id),
         )
     except (OSError, ValueError, SubprocessError):
         verdict_cache.mark_unstable()
         return HeldAcoustics(("audio_unavailable",))
-
-
-@dataclass(frozen=True)
-class HeldPause:
-    effects: tuple[PauseEdgeFade, ...]
-    heard_pause: float
-    peer_observation_span: tuple[float, float]
 
 
 def assess_held_pause(
@@ -1062,15 +646,6 @@ def assess_held_pause(
     )
 
 
-@dataclass(frozen=True)
-class SourceCutObservations:
-    span: tuple[TimelineSec, TimelineSec]
-    placement: CutScopeHold | None
-    pause: HeldPause | CutRejected | None
-    peers: PeerObservations
-    removal: RippleRemoval | None
-
-
 def observe_source_cut(
     project: EpisodeProject,
     edit: EditDecision,
@@ -1128,176 +703,12 @@ def complete_effect_placement(
     pads: Sequence[PadEffect] = (),
     exact_range: ExactRangeTarget | None = None,
 ) -> CutScopeHold | None:
-    if exact_range is not None:
-        resolve_range(before, exact_range)
-    if observation is not None:
-        if observation.placement is not None:
-            return observation.placement
-        if isinstance(observation.pause, HeldPause) and any(
-            len(pause_edge_clips(candidate, edge)) != 1 for edge in observation.pause.effects
-        ):
-            return CutScopeHold(edit_id, (), "source_geometry", detail="pause_effect_geometry")
-        if (
-            isinstance(observation.pause, CutRejected)
-            and observation.pause.skip == "source_geometry"
-        ):
-            return CutScopeHold(edit_id, (), "source_geometry")
-    timeline = SessionTimeline(before)
-    for original_track in before.tracks:
-        current_track = candidate.track_by_id(original_track.id)
-        if (
-            not original_track.timeline_empty
-            and original_track.media
-            and not any(c.track_id == original_track.id for c in before.clips)
-            and (
-                any(c.track_id == original_track.id for c in candidate.clips)
-                or bool(current_track and current_track.timeline_empty)
-            )
-        ):
-            if timeline.origin_placement_lanes(
-                original_track.id, TimelineSec(-math.inf), TimelineSec(math.inf)
-            ) - {original_track.id}:
-                return CutScopeHold(edit_id, (original_track.id,), "source_geometry")
-            duration = original_track.media.duration_sec
-            if duration is None or not math.isfinite(duration) or duration <= 0:
-                return CutScopeHold(edit_id, (), "media_extent_unavailable")
-    old_tracks = {track.id: track for track in before.tracks}
-    if (
-        {track.id for track in candidate.tracks} != old_tracks.keys()
-        or any(track.media != old_tracks[track.id].media for track in candidate.tracks)
-        or any(candidate.source_by_id(source.id) != source for source in before.sources)
-    ):
-        return CutScopeHold(edit_id, (), "source_geometry", detail="recording_identity")
-    seen: set[str] = set()
-    before_by_id: dict[str, Clip] = {}
-    for old in before.clips:
-        before_by_id.setdefault(old.id, old)
-    for clip in candidate.clips:
-        track = candidate.track_by_id(clip.track_id)
-        source = (
-            candidate.source_by_id(clip.source_id)
-            if clip.source_id is not None
-            else track.media
-            if track
-            else None
-        )
-        if track is None or (clip.source_id is not None and source is None) or clip.id in seen:
-            return CutScopeHold(edit_id, (), "source_geometry", detail="clip_identity")
-        seen.add(clip.id)
-        original = before_by_id.get(clip.id)
-        if original is not None and (
-            clip.track_id != original.track_id or clip.source_id != original.source_id
-        ):
-            return CutScopeHold(edit_id, (), "source_geometry", detail="clip_recording_identity")
-        if (
-            not all(
-                math.isfinite(x)
-                for x in (
-                    clip.source_start,
-                    clip.source_end,
-                    clip.timeline_start,
-                    clip.fade_in_ms,
-                    clip.fade_out_ms,
-                )
-            )
-            or clip.source_start < 0
-            or clip.source_end <= clip.source_start
-            or clip.timeline_start < 0
-            or min(clip.fade_in_ms, clip.fade_out_ms) < 0
-        ):
-            return CutScopeHold(edit_id, (), "source_geometry")
-        if (
-            source
-            and source.duration_sec is not None
-            and clip.source_end > source.duration_sec + 1e-6
-        ):
-            return CutScopeHold(edit_id, (), "source_geometry", detail="recording_extent")
-        for region in clip.mute_regions:
-            if region.fill is None:
-                continue
-            fill_source = (
-                candidate.source_by_id(region.fill.source_id)
-                if region.fill.source_id is not None
-                else track.media
-            )
-            if fill_source is None or (
-                fill_source.duration_sec is not None
-                and region.fill.end_s > fill_source.duration_sec + 1e-6
-            ):
-                return CutScopeHold(edit_id, (), "source_geometry", detail="fill_binding")
-    for effect in pads:
-        plan = effect.plan
-        if (
-            observation is None
-            or plan.at_time < float(observation.span[0]) - 1e-6
-            or plan.at_time > float(observation.span[1]) + 1e-6
-        ):
-            return CutScopeHold(effect.edit_id, (), "source_geometry", detail="pad_hull")
-        clips = [clip for clip in candidate.clips if clip.id in effect.clip_ids]
-        if len(clips) != len(effect.clip_ids):
-            return CutScopeHold(effect.edit_id, (), "source_geometry", detail="pad_placement")
-        for lane in plan.lanes:
-            if not isinstance(lane, LaneSample):
-                continue
-            selected = lane.selection
-            start, end, source_id = (
-                (selected.sample.start, selected.sample.end, None)
-                if isinstance(selected, OwnQuietSample)
-                else (selected.start, selected.end, selected.source_id)
-            )
-            tiles = sorted(
-                (clip for clip in clips if clip.track_id == lane.track_id),
-                key=lambda clip: clip.timeline_start,
-            )
-            cursor = plan.at_time
-            for tile in tiles:
-                if (
-                    tile.source_id != source_id
-                    or tile.source_start < start - 1e-6
-                    or tile.source_end > end + 1e-6
-                    or abs(tile.timeline_start - cursor) > 1e-6
-                ):
-                    return CutScopeHold(
-                        effect.edit_id, (), "source_geometry", detail="pad_source_binding"
-                    )
-                cursor = tile.timeline_end
-            if abs(cursor - plan.at_time - plan.seconds) > 1e-6:
-                return CutScopeHold(effect.edit_id, (), "source_geometry", detail="pad_coverage")
-    return None
-
-
-def safety_observation_label(hold: CutScopeHold) -> str:
-    if hold.detail in SAFETY_LABELS:
-        return hold.detail
-    if hold.detail and hold.detail.startswith("breath"):
-        return "breath_edge"
-    if hold.reason == "acoustic_edge" and hold.detail and "breath" in hold.detail:
-        return "breath_edge"
-    return hold.reason
-
-
-def hold_is_overridable(hold: CutScopeHold) -> bool:
-    """Whether the owner's audio-check override can clear this hold (an audio-quality or
-    cut-position check, not a project-integrity one)."""
-    return action_for_safety_observation(safety_observation_label(hold), "ripple").acoustic_override
-
-
-def apply_safety_actions(
-    project: EpisodeProject,
-    holds: Sequence[CutScopeHold],
-    *,
-    manual_ids: frozenset[str] = frozenset(),
-    mode: CutMode | None = None,
-) -> list[CutScopeHold]:
-    decisions = {edit.id: edit for edit in project.edit_decisions}
-    retained: list[CutScopeHold] = []
-    for hold in holds:
-        edit = decisions.get(hold.edit_id)
-        actual_mode = mode or (edit_time_behavior(edit) if edit is not None else "ripple")
-        policy = action_for_safety_observation(safety_observation_label(hold), actual_mode)
-        if policy.action != "review":
-            continue
-        if hold.edit_id in manual_ids and policy.acoustic_override:
-            continue
-        retained.append(hold)
-    return retained
+    return run_complete_effect_placement(
+        before,
+        candidate,
+        edit_id,
+        observation=observation,
+        pads=pads,
+        exact_range=exact_range,
+        timeline_cls=SessionTimeline,
+    )
