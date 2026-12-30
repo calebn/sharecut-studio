@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import debleed_pipeline
-from podcast_mcp.engines.audio import Audio, delay_frames, edge_fades
+from podcast_mcp.engines.audio import Audio, delay_frames
 from podcast_mcp.engines.clip_sources import gate_fill_paths
 from podcast_mcp.engines.clips_ops import MuteIndex, clips_for_track
 from podcast_mcp.engines.effect_filters import graph_rate
@@ -18,7 +18,6 @@ from podcast_mcp.engines.track_grid import TrackGrid, track_grid
 from podcast_mcp.engines.track_placement import (
     _spans_and_borrow,
     placed_track_audio,
-    played_fades,
     shell_micro_fade_ms,
 )
 from podcast_mcp.models import Clip, EpisodeProject, Track
@@ -28,12 +27,11 @@ from podcast_mcp.util.workspace_paths import raise_if_freed, resolve_under_works
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.play_audit import RenderDependencies
-    from podcast_mcp.engines.timed_pieces import TimingHole
 
 
 # 32: recordings with different channels on one track play at their own levels (#1449).
 RENDER_SEMANTICS_REV = 32
-WINDOW_RENDER_SEMANTICS_REV = 4
+WINDOW_RENDER_SEMANTICS_REV = 5
 
 
 def timeline_duration_sec(project: EpisodeProject) -> float:
@@ -331,107 +329,6 @@ def render_source_with_chain(
 _BLEND_WINDOW_MARGIN_SEC = 0.05
 
 
-def _hole_ramp_supports(
-    holes: dict[int, TimingHole],
-    pieces: list[Clip],
-    fades: list[tuple[float, float]],
-    margin: float,
-) -> list[tuple[float, float, float, float]]:
-    # A hole's source ramps belong to its actual adjacent shells, even when
-    # other clips sort between those shells. Retain enough source for the cap in
-    # ``edge_fades`` without rendering the whole shell.
-    if not holes:
-        return []
-    indices = {id(piece): index for index, piece in enumerate(pieces)}
-    hole_ramps: list[tuple[float, float, float, float]] = []
-    for hole in holes.values():
-        left, right = hole.left, hole.right
-        _, fade_out = edge_fades(left.timeline_end - left.timeline_start, *fades[indices[id(left)]])
-        fade_in, _ = edge_fades(
-            right.timeline_end - right.timeline_start, *fades[indices[id(right)]]
-        )
-        if fade_out > 0:
-            anchor = left.timeline_end
-            hole_ramps.append(
-                (
-                    anchor - fade_out,
-                    anchor,
-                    max(left.timeline_start, anchor - 2 * fade_out - margin),
-                    anchor,
-                )
-            )
-        if fade_in > 0:
-            anchor = right.timeline_start
-            hole_ramps.append(
-                (
-                    anchor,
-                    anchor + fade_in,
-                    anchor,
-                    min(right.timeline_end, anchor + 2 * fade_in + margin),
-                )
-            )
-    return hole_ramps
-
-
-def _widen_window_for_ramps(
-    window: tuple[float, float],
-    hole_ramps: list[tuple[float, float, float, float]],
-    zones: list[tuple[float, float]],
-    pieces: list[Clip],
-    fades: list[tuple[float, float]],
-    margin: float,
-) -> tuple[float, float]:
-    start, end = window
-    # Only an edge the blend rule has moved follows the fades: an edge the caller chose
-    # keeps a window's own local fades, as every window render does (Rev 14).
-    start_moved = end_moved = False
-    moved = True
-    while moved:
-        moved = False
-        for low, high, support_lo, support_hi in hole_ramps:
-            if start >= high or end <= low:
-                continue
-            kept = min(end, support_hi) - max(start, support_lo)
-            needed = min(support_hi - support_lo, 2 * (high - low))
-            if start > low or end < high or kept < needed:
-                if support_lo < start:
-                    start, moved, start_moved = support_lo, True, True
-                if support_hi > end:
-                    end, moved, end_moved = support_hi, True, True
-        for low, high in zones:
-            # Within a margin either side: an edge half a frame from the blend rounds onto
-            # a grid frame inside it and changes the borrow by one.
-            if low - margin < start < high + margin and (wider := max(0.0, low - margin)) < start:
-                start, moved, start_moved = wider, True, True
-            if low - margin < end < high + margin and (wider := high + margin) > end:
-                end, moved, end_moved = wider, True, True
-        for index, piece in enumerate(pieces):
-            fade_in, fade_out = fades[index]
-            # A clip the window cuts plays no fade at the cut, and a fade at its kept edge is
-            # capped by what it keeps (``edge_fades``), so a moved edge that cuts into a fade, or
-            # keeps less than twice the other edge's fade, takes the whole clip. An edge with
-            # no fade needs neither move.
-            if (
-                start_moved
-                and piece.timeline_start < start < piece.timeline_end
-                and (
-                    (fade_in > 0 and start < piece.timeline_start + fade_in + margin)
-                    or (fade_out > 0 and piece.timeline_end - start < 2 * fade_out + margin)
-                )
-            ):
-                start, moved = piece.timeline_start, True
-            if (
-                end_moved
-                and piece.timeline_start < end < piece.timeline_end
-                and (
-                    (fade_out > 0 and end > piece.timeline_end - fade_out - margin)
-                    or (fade_in > 0 and end - piece.timeline_start < 2 * fade_in + margin)
-                )
-            ):
-                end, moved = piece.timeline_end, True
-    return start, end
-
-
 def _window_clear_of_blends(
     project: EpisodeProject,
     track: Track,
@@ -439,23 +336,20 @@ def _window_clear_of_blends(
     window: tuple[float, float],
     defaults: EffectiveConfig,
 ) -> tuple[float, float]:
-    """``window`` widened so the render keeps crossing blends and timing-hole ramps (#4900).
+    """``window`` widened so the render keeps crossing blends (#4900).
 
     The stem plays a blend as one crossfade of the left clip's borrowed tail and the right
     clip's borrowed head. A window that cuts that crossfade cannot rebuild it from the part
     it keeps, so it renders from a little before the blend (or to a little after it) and
     keeps only its own samples. The margin keeps a rounded grid frame from shortening the
-    borrow, and a widened edge that lands in another blend widens again. A widened edge
-    that cuts into a clip's fade, or keeps too little of the clip for its other fade, moves
-    to that clip's edge; an edge the caller chose keeps the window's local fades. Every
-    move is outward, so the loop ends.
+    borrow, and a widened edge that lands in another blend widens again. Every move is
+    outward, so the loop ends.
     """
-    micro_fade_ms = shell_micro_fade_ms(clips, defaults)
-    pieces, holes, _ordinals = expand_timed_pieces(
+    pieces, _holes, _ordinals = expand_timed_pieces(
         sorted(clips, key=lambda clip: clip.timeline_start),
-        micro_fade_ms=micro_fade_ms,
+        micro_fade_ms=shell_micro_fade_ms(clips, defaults),
     )
-    _spans, _cells, blends, borrow, _clip_paths = _spans_and_borrow(
+    _spans, _cells, _blends, borrow, _clip_paths = _spans_and_borrow(
         project, track, pieces, None, None, 0, MuteIndex(project), {}
     )
     zones = [
@@ -467,9 +361,18 @@ def _window_clear_of_blends(
         if borrow[index] > 0
     ]
     margin = _BLEND_WINDOW_MARGIN_SEC
-    fades = played_fades(pieces, blends, micro_fade_ms)
-    hole_ramps = _hole_ramp_supports(holes, pieces, fades, margin)
-    return _widen_window_for_ramps(window, hole_ramps, zones, pieces, fades, margin)
+    start, end = window
+    moved = True
+    while moved:
+        moved = False
+        for low, high in zones:
+            # Within a margin either side: an edge half a frame from the blend rounds onto
+            # a grid frame inside it and changes the borrow by one.
+            if low - margin < start < high + margin and (wider := max(0.0, low - margin)) < start:
+                start, moved = wider, True
+            if low - margin < end < high + margin and (wider := high + margin) > end:
+                end, moved = wider, True
+    return start, end
 
 
 def _keep_window_samples(

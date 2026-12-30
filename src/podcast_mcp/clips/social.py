@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from podcast_mcp.clips.answers import Answer, answers
 from podcast_mcp.clips.heard import CAPTION_MAX, clips_as_heard
-from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.config.defaults import EffectiveConfig, join_micro_fade_ms
 from podcast_mcp.edits.tighten_reasons import is_filler_reason
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import heard_duration_sec
@@ -549,8 +549,10 @@ def export_social_clips(
             raise_if_cancel_requested(current_cancel_check(), "Clip export cancelled")
             clip, wav_out, json_out = output.clip, output.wav, output.sidecar
             start, end = clip_window(clip, defaults)
-            staged = staging / wav_out.name
-            engine.extract_segment(mastered, staged, start, end)
+            cut, staged = staging / "cut.wav", staging / wav_out.name
+            engine.extract_segment(mastered, cut, start, end)
+            # A clip starts and ends mid-signal, as a Part does.
+            engine.fade_edges(cut, staged, join_micro_fade_ms(defaults) / 1000)
             publish_completed_file(staged, wav_out)
             heard = heard_from_mix(project, defaults, mastered, window=(start, end))
             record_held_audio(project, [wav_out], heard, audio.digest(clip))

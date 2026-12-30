@@ -113,8 +113,9 @@ the lane clock and its intentional source-edit or join contraction.
 expressions, with derived durations and the shared mute envelope.
 `FFmpegEngine.render_timeline` groups selected media inputs through MediaSeek and
 compiles that expression, with track effects applied once after assembly.
-Windows keep authored source intersections, local selected-piece crossfade caps
-and fades only at selected actual clip edges. They are not full-stem slices.
+Windows keep authored source intersections and play the stem's blends, mutes and
+clip fades: a fade that a window cuts runs on the whole clip's clock. Track effects
+start afresh at the window, so a window is not a sample-exact slice of a stem that has them.
 Ordinary bodies concatenate when their effective placement meets the actual
 predecessor component end. Component ends are updated incrementally. A requested
 window retains its negotiated extent through final padding and trimming after track effects.

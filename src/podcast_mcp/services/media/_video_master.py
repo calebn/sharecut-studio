@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from podcast_mcp.config.defaults import join_micro_fade_ms
 from podcast_mcp.engines.play_audit import mastered_path, mix_gains
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_paths import _master_audio_file
@@ -32,6 +33,13 @@ def check_master(ws: ProjectWorkspace, explicit: Path | str | None, *, required:
         _master_audio_file(ws.path.parent, explicit, strict=True)
     elif required and not has_audible_track(ws):
         raise CodedValueError("The episode has no audible track to mix.", code="missing_media")
+
+
+def clip_edge_fade_sec(ws: ProjectWorkspace) -> float:
+    """How long a clip's sound fades at both ends, as in its audio file."""
+    from podcast_mcp.services.pipeline import run_defaults_for
+
+    return max(0, join_micro_fade_ms(run_defaults_for(ws.path))) / 1000
 
 
 def _refreshed(

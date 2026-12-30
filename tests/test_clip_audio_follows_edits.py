@@ -20,6 +20,7 @@ from typer.testing import CliRunner
 from hold_support import held_items, hold, host
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE
 from podcast_mcp.cli.main import app
+from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.export.held_exports import clips_request
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole, save_project
@@ -97,6 +98,21 @@ def _clip(ws: ProjectWorkspace, start: float, end: float) -> str:
     made = clips.add_manual(track_id="host", start=start, end=end, title="hook")
     clips.approve([made.id])
     return made.id
+
+
+def test_a_clip_starts_and_ends_silent_and_keeps_its_length(episode: ProjectWorkspace) -> None:
+    # Both edges land on a peak of the 300 Hz tone.
+    clip_id = _clip(episode, 1.0 + 1 / 1200, 2.0 + 1 / 1200)
+    (written,) = ClipService(episode).export([clip_id])
+    with wave.open(written["wav"], "rb") as read:
+        rate, channels = read.getframerate(), read.getnchannels()
+        sound = np.frombuffer(read.readframes(read.getnframes()), "<i2").reshape(-1, channels)
+    padding = 2 * load_defaults()["social_clips"]["padding_ms"] / 1000
+    assert len(sound) == pytest.approx((1.0 + padding) * rate, abs=1)
+    level = np.abs(sound).max()
+    step = round(rate * 0.001)
+    assert np.abs(sound[:step]).max() < 0.15 * level
+    assert np.abs(sound[-step:]).max() < 0.15 * level
 
 
 @pytest.mark.parametrize("before", ["the episode was exported", "only a mix was made", "neither"])

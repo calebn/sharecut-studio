@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -83,6 +84,9 @@ def test_social_clips_mcp(tmp_path):
         with patch("podcast_mcp.clips.social.FFmpegEngine") as eng:
             eng.return_value.extract_segment = MagicMock(
                 side_effect=lambda s, o, a, b: o.write_bytes(b"w") or o
+            )
+            eng.return_value.fade_edges.side_effect = lambda cut, out, _sec: shutil.copyfile(
+                cut, out
             )
             exported = mcp_server.export_social_clips_tool(path)
     assert json.loads(exported)

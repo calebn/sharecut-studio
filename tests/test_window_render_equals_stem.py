@@ -14,6 +14,7 @@ from podcast_mcp.engines.timeline_render import render_track_from_timeline, rend
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
+    FadeCurve,
     MediaAsset,
     ProcessingChain,
     ProcessingEffect,
@@ -451,8 +452,6 @@ def test_window_edge_inside_a_blend_plays_the_stems_blend(
     left, right = project.timeline.clips
     if window[0] < left.timeline_start:
         pytest.skip("the window starts before the left clip in this layout")
-    if left.timeline_start < window[0] < left.timeline_start + left.fade_in_ms / 1000 - 0.15:
-        pytest.skip("a start the caller chose inside a fade keeps the window's local fade")
     assert crossfade_borrow_sec(project, left, right) > 0.04
     stem_path = tmp_path / "stem.wav"
     render_track_from_timeline(project, project.tracks[0], stem_path, {}, engine=eng)
@@ -521,8 +520,8 @@ def test_mixed_rate_widened_window_keeps_float_sample_count(
         ("touching", (10.37, 10.63), (10.35, 10.65)),
         ("odd_borrow", (10.405, 11.5), (10.355, 11.5)),
         ("overlapping", (10.45, 11.5), (10.3, 11.5)),
-        # Widening into the left clip's fade-in moves on to that clip's start.
-        ("faded_lead", (10.45, 11.5), (10.2, 11.5)),
+        # The left clip's fade-in needs no more room: it plays on the clip's own clock.
+        ("faded_lead", (10.45, 11.5), (10.375, 11.5)),
         # The left clip's blended edge has no fade of its own, so 50 ms short of the blend
         # needs nothing.
         ("touching", (9.0, 10.3), (9.0, 10.3)),
@@ -554,23 +553,84 @@ def _plain_clips_project(root: Path, clips: list[Clip]) -> EpisodeProject:
     return project
 
 
-def test_a_window_edge_the_caller_chose_keeps_its_local_fades(tmp_path: Path) -> None:
-    """Away from a blend, an edge in a fade stays put: a window keeps its own local fades."""
-    from podcast_mcp.engines.timeline_render import _window_clear_of_blends
+FADES = {
+    "linear": {"fade_in_ms": 900, "fade_out_ms": 700},
+    "curved": {
+        "fade_in_ms": 900,
+        "fade_out_ms": 700,
+        "fade_in_curve": FadeCurve.S,
+        "fade_out_curve": FadeCurve.EQUAL_POWER,
+    },
+    "sharing_the_clip": {"fade_in_ms": 3000, "fade_out_ms": 3000},
+    "drifting": {
+        "fade_in_ms": 900,
+        "fade_out_ms": 700,
+        "timing": {"steps": [], "drift_ppm": 400.0},
+    },
+}
 
-    clip = Clip(
-        id="c",
-        track_id="host",
-        source_start=1.0,
-        source_end=3.0,
-        timeline_start=10.0,
-        fade_in_ms=200,
-        fade_out_ms=200,
+
+@pytest.mark.parametrize("mixed_rates", [False, True], ids=["grid", "mixed_rates"])
+@pytest.mark.parametrize("fades", list(FADES))
+@pytest.mark.parametrize(
+    "window",
+    [(10.3, 11.8), (10.2, 10.6), (9.0, 10.4), (10.3, 13.7), (13.5, 14.0), (12.0, 13.6)],
+)
+def test_window_edge_inside_a_clip_fade_plays_the_stems_fade(
+    tmp_path: Path, mixed_rates: bool, fades: str, window: tuple[float, float]
+) -> None:
+    eng = FFmpegEngine()
+    if not eng.check_available()[0]:
+        pytest.skip("ffmpeg not available")
+    project = _layout_project(tmp_path, rate=RATE, first_start=0.0, gap_before={}, highpass=False)
+    clips = [
+        Clip(
+            id="c",
+            track_id="host",
+            source_start=1.0,
+            source_end=5.0,
+            timeline_start=10.0,
+            **FADES[fades],
+        )
+    ]
+    if fades == "drifting":  # a window starts the clip's resampler afresh, which noise would show
+        hum = np.sin(2 * np.pi * 60 * np.arange(40 * RATE) / RATE) * 8000
+        with wave.open(str(tmp_path / "raw" / "host.wav"), "wb") as smooth:
+            smooth.setnchannels(1)
+            smooth.setsampwidth(2)
+            smooth.setframerate(RATE)
+            smooth.writeframes(hum.astype("<i2").tobytes())
+    if mixed_rates:
+        with wave.open(str(tmp_path / "raw" / "second.wav"), "wb") as other:
+            other.setnchannels(1)
+            other.setsampwidth(2)
+            other.setframerate(44_100)
+            other.writeframes(bytes(2 * 44_100))
+        project.sources = [SourceRecording(id="second", path="raw/second.wav")]
+        clips.append(
+            Clip(
+                id="later",
+                track_id="host",
+                source_id="second",
+                source_start=0.0,
+                source_end=1.0,
+                timeline_start=30.0,
+            )
+        )
+    project.timeline.clips = clips
+    project.timeline.duration_sec = clips[-1].timeline_end
+    stem_path = tmp_path / "stem.wav"
+    render_track_from_timeline(project, project.tracks[0], stem_path, {}, engine=eng)
+    segment = render_track_segment(
+        project, "host", *window, tmp_path / "segment.wav", {}, engine=eng
     )
-    project = _plain_clips_project(tmp_path, [clip])
-    track = project.tracks[0]
-    for window in [(9.0, 10.3), (10.1, 13.0), (10.6, 11.4), (11.9, 13.0)]:
-        assert _window_clear_of_blends(project, track, [clip], window, {}) == window
+    got, first = _read_pcm(segment), round(window[0] * RATE)
+    expected = _read_pcm(stem_path)[first : first + len(got)]
+    if fades == "drifting":
+        residual = float(np.sum((got - expected) ** 2))
+        assert 10 * math.log10((residual + 1e-12) / float(np.sum(expected**2))) < -40
+    else:
+        assert float(np.max(np.abs(got - expected))) <= 1.0
 
 
 def test_a_blend_near_the_timeline_start_widens_to_zero_and_stops(tmp_path: Path) -> None:

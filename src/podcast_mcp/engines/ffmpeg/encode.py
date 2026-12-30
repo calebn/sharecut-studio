@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import tempfile
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
@@ -10,9 +11,12 @@ import numpy as np
 from podcast_mcp.engines.audio import MuteEnvelope, SourceAudio
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.engines.media_seek import MediaSeek
+from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
 from podcast_mcp.engines.render_clock import spawn_or_too_long
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import PIPE
+
+_FILTER_OPTION = re.compile(r"-(af|filter|filter_complex|lavfi)(:|$)")
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.ffmpeg.host import FFmpegSelf
@@ -102,6 +106,11 @@ class EncodeMixin:
         if sample_rate is not None:
             cmd.extend(["-ar", str(sample_rate)])
         if channels is not None:
+            # In the float samples AAC takes, FFmpeg's own mix of two sides is 3 dB louder.
+            own_filter = any(_FILTER_OPTION.match(arg) for arg in extra_args or ())
+            mean = [] if channels != 1 or own_filter else ffmpeg_mono_mean_layout(wav_path)
+            if mean[:1] == ["-af"]:
+                cmd.extend(mean)
             cmd.extend(["-ac", str(channels)])
         for key, value in (metadata or {}).items():
             cmd.extend(["-metadata", f"{key}={value}"])

@@ -584,7 +584,7 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
     assert any("cam_b.mp4" in tok for tok in calls_top[0])
     assert any(
         tok == "atrim=start=1.000000:duration=10.000000,asetpts=PTS-STARTPTS"
-        ",apad=whole_dur=10.000000"
+        ",afade=t=in:d=0.010000,afade=t=out:st=9.990000:d=0.010000,apad=whole_dur=10.000000"
         for tok in calls_top[1]
     )
     assert "Before" not in captured_ass[0] and "After" not in captured_ass[0]

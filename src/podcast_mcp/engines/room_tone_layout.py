@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from podcast_mcp.engines import room_tone, room_tone_pick, room_tone_pool, room_tone_recorded_bed
-from podcast_mcp.engines.audio import At, Audio, MixAudio, StoredFillFades
+from podcast_mcp.engines.audio import At, Audio, MixAudio, StoredFades
 from podcast_mcp.engines.clip_sources import _fill_source_path
 from podcast_mcp.engines.media_probe import audio_start_sec
 from podcast_mcp.engines.media_seek import MediaSeek
@@ -99,7 +99,9 @@ def _room_tone_cut_to_window(
                 whole_end = whole.source_start + whole.length + whole.reach_out
                 elapsed = seek.first_sample(tile.source_start - tile.reach_in, grid.rate)
                 elapsed -= seek.first_sample(whole_start, grid.rate)
-                stored_fades = StoredFillFades(whole_end - whole_start, elapsed, edge_in, edge_out)
+                stored_fades = StoredFades(
+                    whole_end - whole_start, elapsed / grid.rate, edge_in, edge_out
+                )
             tiles.append(
                 tile_at(
                     path,
@@ -242,9 +244,9 @@ def _hole_room_tone(
             whole_end = whole.source_start + whole.length + whole.reach_out
             elapsed = seek.first_sample(tile.source_start, grid.rate)
             elapsed -= seek.first_sample(whole_start, grid.rate)
-            stored_fades = StoredFillFades(
+            stored_fades = StoredFades(
                 whole_end - whole_start,
-                elapsed,
+                elapsed / grid.rate,
                 2 * whole.reach_in if whole.reach_in else fade,
                 2 * whole.reach_out if whole.reach_out else fade,
             )

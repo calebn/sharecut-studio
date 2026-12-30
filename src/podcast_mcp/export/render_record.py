@@ -33,7 +33,7 @@ from podcast_mcp.util.process import IN_PROCESS_FFMPEG
 
 RECORD_NAME = "export_render.json"
 RECORD_VERSION = 1
-EXPORT_AUDIO_REUSE_REV = 1
+EXPORT_AUDIO_REUSE_REV = 2
 
 _SHA256_CACHE: BoundedCache[tuple[str, int, int, int], str] = BoundedCache(maxsize=64)
 

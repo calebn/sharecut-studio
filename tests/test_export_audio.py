@@ -3,9 +3,11 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import wave
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -598,6 +600,59 @@ def test_the_m4a_preset_encodes_aac_lc_that_decodes_to_the_same_length(
     assert tags["major_brand"].strip() == "M4A"
     assert (tags["title"], tags["album"]) == ("Ep", "Show")
     assert _decoded_pcm_bytes(eng.ffmpeg, paths[0]) == _decoded_pcm_bytes(eng.ffmpeg, source)
+
+
+def _loud_stereo(path: Path) -> np.ndarray:
+    """One second of the same near-full-scale tone on both sides."""
+    tone = 0.9 * np.sin(2 * np.pi * 440 * np.arange(48_000) / 48_000)
+    with wave.open(str(path), "wb") as out:
+        out.setparams((2, 2, 48_000, 0, "NONE", ""))
+        out.writeframes(np.repeat((tone * 32767).astype("<i2"), 2).tobytes())
+    return tone
+
+
+def test_a_mono_export_is_as_loud_as_the_stereo_it_came_from(tmp_path: Path):
+    eng = FFmpegEngine()
+    if not eng.check_available()[0]:
+        pytest.skip("ffmpeg not available")
+    tone = _loud_stereo(tmp_path / "stereo.wav")
+    # AAC and Opus take float samples, which FFmpeg does not scale down when it mixes the sides.
+    mono = eng.export_audio(
+        tmp_path / "stereo.wav",
+        tmp_path / "mono.f32",
+        codec="pcm_f32le",
+        format="f32le",
+        channels=1,
+    )
+    assert float(np.max(np.abs(np.fromfile(mono, "<f4") - tone))) < 1e-3
+
+
+@pytest.mark.parametrize(
+    ("channels", "extra_args", "mean"),
+    [
+        (1, None, True),
+        (1, ["-aac_coder", "fast"], True),
+        (2, None, False),
+        (1, ["-af", "volume=0.5"], False),
+        (1, ["-filter_complex", "[0:a]anull[a]", "-map", "[a]"], False),
+    ],
+)
+def test_a_mono_m4a_takes_the_mean_unless_the_recipe_filters(
+    tmp_path: Path, channels: int, extra_args: list[str] | None, mean: bool
+):
+    _loud_stereo(tmp_path / "stereo.wav")
+    with patch("podcast_mcp.engines.ffmpeg.runtime.run") as run:
+        FFmpegEngine().export_audio(
+            tmp_path / "stereo.wav",
+            tmp_path / "ep.m4a",
+            codec=M4A_AAC.codec,
+            format=M4A_AAC.format,
+            channels=channels,
+            extra_args=extra_args,
+        )
+    (command,) = run.call_args.args
+    assert ("pan=mono|c0=0.5*c0+0.5*c1" in command) is mean
+    assert command[command.index("-ac") + 1] == str(channels)
 
 
 @pytest.mark.parametrize("channels", [1, 2])
