@@ -226,17 +226,7 @@ def _background(project: Path, bind: str, *, up: list[bool], answers_network: bo
 def test_background_viewer_returns_the_network_address(
     minimal_project, network_interface, bind, named, up
 ):
-    proc = MagicMock(pid=4242)
-    proc.poll.return_value = None
-    with (
-        patch(
-            "podcast_mcp.services.app.gui_launch._port_in_use",
-            side_effect=lambda host, port: up == [True] and host == named,
-        ),
-        patch("podcast_mcp.services.app.gui_launch.popen", return_value=proc),
-        patch("podcast_mcp.services.app.gui_launch.is_viewer_up", side_effect=up),
-    ):
-        result = ensure_viewer(minimal_project, host=bind, open_browser=False)
+    result = _background(minimal_project, bind, up=up)
 
     assert result.ok, result.error
     network = urlsplit(json.loads(result.to_json())["network_url"])

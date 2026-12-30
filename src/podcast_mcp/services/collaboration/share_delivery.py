@@ -532,7 +532,6 @@ def _resolve_delivery_origin(
 ) -> tuple[str, str | None, str | None, LanLaunchSummary | None]:
     if lan_host is not None and lan_host.strip():
         bind_host = lan_host.strip()
-        # A wildcard is an address to listen on; the link names one other devices can open.
         named = network_address(bind_host) if is_wildcard_bind(bind_host) else bind_host
         if named is None:
             unreachable: LanLaunchSummary = {
