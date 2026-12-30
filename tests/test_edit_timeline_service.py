@@ -96,7 +96,7 @@ def test_edit_service_timeline_and_transcript(tmp_path, sample_wav) -> None:
     assert TimelineService(svc.ws).list_chapters() == []
     if ws.project.transcripts and ws.project.transcripts[0].words:
         TranscriptService(svc.ws).correct_word("host", 0, "hello")
-    AnalysisService(svc.ws).add_effect(speaker="Host", preset="gate")
+    AnalysisService(svc.ws).add_effect(speaker="Host", effect="agate")
     fx = AnalysisService(svc.ws).list_effects(speaker="Host")
     assert fx.model_dump()["effects"]
     AnalysisService(svc.ws).remove_effect(speaker="Host", effect="agate")
