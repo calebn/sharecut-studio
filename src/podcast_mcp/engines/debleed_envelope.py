@@ -36,7 +36,6 @@ from podcast_mcp.util.dsp import (
 from podcast_mcp.util.parallel import map_in_order, ram_bounded_workers
 
 DEBLEED_MAX_LAG_SEC = 0.50
-COMB_FILTER_MAX_LAG_MS = 30.0
 DEFAULT_HOP_SEC = 0.005
 DEFAULT_WIN_SEC = 0.020
 COUPLE_RATE = 8000

@@ -19,7 +19,6 @@ from typing import Literal
 import numpy as np
 
 from podcast_mcp.engines.debleed_envelope import (
-    COMB_FILTER_MAX_LAG_MS,
     DEFAULT_HOP_SEC,
     DEFAULT_WIN_SEC,
     Block,
@@ -108,7 +107,6 @@ class HybridDebleedConfig:
     spectral: SpectralDebleedConfig = field(default_factory=lambda: _DEFAULT_SPECTRAL)
     residual_expander: LagExpanderConfig = field(default_factory=lambda: _DEFAULT_RESIDUAL_EXPANDER)
     remote_expander: LagExpanderConfig = field(default_factory=lambda: _DEFAULT_REMOTE_EXPANDER)
-    high_lag_threshold_ms: float = COMB_FILTER_MAX_LAG_MS
     block_sec: float = 24.0
 
 
@@ -126,11 +124,9 @@ def _select_stage2_regime(
     couplings: Mapping[tuple[str, str], PairBleedCoupling],
     spectral_reports: tuple[SpectralPairReport, ...],
     *,
-    high_lag_threshold_ms: float,
     pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
 ) -> HybridRegime:
     """Choose Stage 2 continuous gain control from Stage 1 outcome and acoustic coupling."""
-    _ = high_lag_threshold_ms
     if any(r.applied for r in spectral_reports):
         return "spectral_plus_residual_expander"
     coherent_lags = [
@@ -188,7 +184,6 @@ def run_hybrid_block(ctx: HybridBlockContext, tracks: Block) -> HybridDebleedRes
     regime = _select_stage2_regime(
         stage1.couplings,
         stage1.pair_reports,
-        high_lag_threshold_ms=cfg.high_lag_threshold_ms,
         pair_directions=pair_directions,
     )
     if regime == "spectral_plus_residual_expander":
