@@ -8,13 +8,19 @@ import hmac
 import logging
 import os
 import shutil
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
 from podcast_mcp.models import record_artifacts_dir
-from podcast_mcp.services.media import DownloadBusy, DownloadResult, download_object_to_file
+from podcast_mcp.services.media import (
+    DownloadBusy,
+    DownloadObjectRejected,
+    DownloadResult,
+    download_object_to_file,
+    partial_files,
+)
 from podcast_mcp.services.record.upload import (
     RecordUploadError,
     parse_participant_id,
@@ -215,11 +221,8 @@ def make_parents(directory: Path) -> None:
 
 
 def _cleanup_staging_files(staged_dest: Path) -> None:
-    for candidate in (
-        staged_dest,
-        staged_dest.with_name(staged_dest.name + ".partial"),
-        staged_dest.with_name(staged_dest.name + ".partial.lock"),
-    ):
+    """Remove the staging copy and any partial download of it."""
+    for candidate in (staged_dest, *partial_files(staged_dest)):
         with contextlib.suppress(OSError):
             candidate.unlink(missing_ok=True)
 
@@ -412,11 +415,17 @@ def stage_video_segment(
             max_bytes=VIDEO_SEGMENT_MAX_BYTES,
             ack=ack,
             cancel=cancel,
+            resume=True,
         )
     except DownloadBusy:
         raise
-    except BaseException:
+    except DownloadObjectRejected:
         _cleanup_staging_files(staging_dest)
+        raise
+    except BaseException:
+        # The download keeps or drops its own partial.
+        with contextlib.suppress(OSError):
+            staging_dest.unlink(missing_ok=True)
         raise
     _cleanup_staging_files(staging_dest)
     return staged_out[0]
@@ -456,7 +465,9 @@ def purge_video_segment_files(
             final_path.unlink(missing_ok=True)
 
 
-def sweep_video_staging(root: Path) -> int:
+def sweep_video_staging(root: Path, *, resumable: Collection[Path] = ()) -> int:
+    """Remove what a stopped run left, but not the partial downloads to *resumable* copies."""
+    keep = {path.name for dest in resumable for path in partial_files(dest)[:2]}
     directory = record_artifacts_dir(root) / STAGING_DIR_NAME
     removed = 0
     try:
@@ -465,6 +476,8 @@ def sweep_video_staging(root: Path) -> int:
         return 0
     for entry in entries:
         try:
+            if entry.name in keep and entry.is_file() and not entry.is_symlink():
+                continue
             if entry.is_dir() and not entry.is_symlink():
                 shutil.rmtree(entry)
             else:

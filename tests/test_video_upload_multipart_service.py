@@ -1242,7 +1242,7 @@ def test_the_staging_file_has_a_name_made_from_the_slot(tmp_path: Path) -> None:
     assert path.parent == record_artifacts_dir(tmp_path) / "video_direct_staging"
 
 
-def test_a_cancelled_download_leaves_no_files_and_keeps_the_object(tmp_path: Path) -> None:
+def test_a_cancelled_download_keeps_only_its_partial_and_the_object(tmp_path: Path) -> None:
     with FakeS3Server("s3") as server:
         client = server.client()
         slot = _uploaded_slot(client, b"cancel-me" * 300)
@@ -1255,7 +1255,10 @@ def test_a_cancelled_download_leaves_no_files_and_keeps_the_object(tmp_path: Pat
                 on_staged=lambda _s: None,
                 cancel=lambda: True,
             )
-        assert _staging_leftovers(tmp_path) == []
+        partial, note = _staging_leftovers(tmp_path)
+        assert (partial.endswith(".stage.partial"), note) == (True, f"{partial}.meta")
+        staging = record_artifacts_dir(tmp_path) / "video_direct_staging"
+        assert (staging / partial).stat().st_size == 0
         assert not _final_for(tmp_path, slot).exists()
         assert client.head_object(slot.object_key) is not None
 

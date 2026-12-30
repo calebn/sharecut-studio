@@ -204,6 +204,8 @@ class FakeS3Server:
         self.deny_bucket_config = False
         self.ignore_lifecycle_puts = False
         self.ignore_if_match = False
+        self.ignore_range = False
+        self.omit_etag = False
         self.reject_checksum_algorithm = False
         self.get_concurrency = 0
         self.max_get_concurrency = 0
@@ -758,9 +760,11 @@ def _make_handler(srv: FakeS3Server) -> type[BaseHTTPRequestHandler]:
             if match and not srv.ignore_if_match and match.strip('"') != obj.etag:
                 raise _Abort(412, "PreconditionFailed")
             headers = {"ETag": etag, "Accept-Ranges": "bytes", **obj.metadata}
+            if srv.omit_etag:
+                del headers["ETag"]
             start, end, status = 0, obj.size - 1, 200
             spec = self.headers.get("Range")
-            if spec and obj.size:
+            if spec and obj.size and not srv.ignore_range:
                 start, end = self._range(spec, obj.size)
                 status = 206
                 headers["Content-Range"] = f"bytes {start}-{end}/{obj.size}"

@@ -167,6 +167,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "DownloadResult": "streamed_download",
     "download_object_to_file": "streamed_download",
     "free_disk_bytes": "streamed_download",
+    "partial_files": "streamed_download",
     "PINNED_OPENH264_DIGESTS": "openh264",
     "OpenH264HttpResponse": "openh264",
     "OpenH264PinnedDigest": "openh264",

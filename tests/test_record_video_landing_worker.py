@@ -99,6 +99,7 @@ from podcast_mcp.util.file_locks import exclusive_file_lock
 from podcast_mcp.util.object_store import (
     MultipartIncompleteError,
     MultipartPartSizeError,
+    RangeReadError,
     part_checksum_b64,
     upload_part_headers,
 )
@@ -1040,13 +1041,14 @@ def test_a_take_that_starts_during_a_download_cancels_it_and_resumes_after_stop(
         segment_index=0,
         sha256=row.sha256,
     )
-    assert not staging.exists() and not staging.with_name(staging.name + ".partial").exists()
+    assert not staging.exists() and staging.with_name(staging.name + ".partial").is_file()
     live["after"] = 10**9
     attempts.clear()
     world.clock.advance(3600)
     world.drain(worker)
     assert attempts
     assert world.get(key).state is _S.LANDED
+    assert list(staging.parent.iterdir()) == []
 
 
 def test_a_decline_as_the_take_starts_is_refused_and_purged(world: World) -> None:
@@ -1972,7 +1974,7 @@ def test_the_thread_starts_with_the_flag_and_stops_on_exit(
     assert worker.thread_started() is False
 
 
-def test_cancel_during_a_download_leaves_no_partial_and_the_row_unchanged(
+def test_cancel_during_a_download_keeps_an_empty_partial_and_the_row_unchanged(
     world: World,
 ) -> None:
     landed_world(world)
@@ -1990,7 +1992,8 @@ def test_cancel_during_a_download_leaves_no_partial_and_the_row_unchanged(
         segment_index=0,
         sha256=before.sha256,
     )
-    assert not staging.with_name(staging.name + ".partial").exists()
+    assert not staging.exists()
+    assert staging.with_name(staging.name + ".partial").stat().st_size == 0
 
 
 def test_undoing_a_landing_does_not_land_it_again(world: World) -> None:
@@ -3444,3 +3447,181 @@ def test_previews_that_cannot_be_removed_do_not_undo_the_delete(
     monkeypatch.setattr(VideoProxyService, "drop_previews", refuse)
     assert _delete(world) == [True]
     assert world.get(key).relpath is None
+
+
+RANGE = 4096
+
+
+def _staging(world: World, key: VideoSegmentKey) -> Path:
+    return video_staging_path(
+        Path(world.project().workspace_dir),
+        session_id=key.session_id,
+        participant_id=key.participant_id,
+        take_index=key.take_index,
+        segment_index=key.segment_index,
+        sha256=world.get(key).sha256,
+    )
+
+
+def _part_of(world: World, key: VideoSegmentKey) -> Path:
+    staging = _staging(world, key)
+    return staging.with_name(staging.name + ".partial")
+
+
+@pytest.fixture
+def small_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
+    from podcast_mcp.services.media import streamed_download
+
+    monkeypatch.setattr(streamed_download, "RANGE_BYTES", RANGE)
+    monkeypatch.setattr(streamed_download, "RANGE_BACKOFF_S", 0.0)
+
+
+class Line:
+    """The bucket over a connection that can drop after the first range."""
+
+    def __init__(self, client: Any) -> None:
+        self.client = client
+        self.down = True
+        self.starts: list[int] = []
+
+    def get_range(self, object_key: str, start: int, end: int, **kwargs: Any) -> Any:
+        if self.down and start >= RANGE:
+            raise RangeReadError("dropped")
+        self.starts.append(start)
+        return self.client.get_range(object_key, start, end, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.client, name)
+
+
+def _dropped(world: World) -> tuple[VideoSegmentKey, Line, VideoLandingWorker]:
+    """A segment whose download stopped after its first range."""
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    assert world.get(key).declared_bytes > 2 * RANGE
+    line = Line(world.client)
+    world.client = line
+    worker = world.worker()
+    world.drain(worker)
+    assert _part_of(world, key).stat().st_size == RANGE
+    line.down = False
+    line.starts.clear()
+    return key, line, worker
+
+
+def test_a_dropped_download_goes_on_after_a_restart_and_is_no_video_meanwhile(
+    world: World, small_ranges: None
+) -> None:
+    key, line, _ = _dropped(world)
+    row = world.get(key)
+    assert (row.state, row.reason, row.relpath) == (_S.UPLOADED, "store_unreachable", None)
+    assert not [s for s in world.project().sources if "video" in s.path]
+    assert world.cameras() == []
+    assert _listed(world)["unused"] == []
+    world.clock.advance(3600)
+    restarted = world.worker()
+    world.drain(restarted)
+    assert world.get(key).state is _S.LANDED
+    assert min(line.starts) == RANGE
+    assert list(_staging(world, key).parent.iterdir()) == []
+
+
+def test_a_damaged_partial_never_costs_the_bucket_object(world: World, small_ranges: None) -> None:
+    key, line, worker = _dropped(world)
+    partial = _part_of(world, key)
+    partial.write_bytes(bytes(RANGE))
+    world.clock.advance(3600)
+    world.drain(worker)
+    assert world.get(key).state is _S.LANDED
+    assert 0 in line.starts
+
+
+def test_a_restart_keeps_only_the_partials_a_waiting_upload_owns(
+    world: World, small_ranges: None
+) -> None:
+    key, line, _ = _dropped(world)
+    line.down = True
+    partial = _part_of(world, key)
+    held = partial.read_bytes()
+    folder = partial.parent
+    for name in ("old.stage.partial", "old.stage.partial.meta", f"{partial.name}.lock", "a.stage"):
+        (folder / name).write_bytes(b"orphan")
+    outside = folder.parent / "outside"
+    outside.write_bytes(b"keep")
+    if os.name == "posix":
+        (folder / "link.stage.partial").symlink_to(outside)
+    world.clock.advance(-3600)
+    world.worker().process_once(cancel=lambda: True)
+    assert sorted(p.name for p in folder.iterdir()) == [partial.name, f"{partial.name}.meta"]
+    assert partial.read_bytes() == held
+    assert outside.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize("gone", ["discarded", "refused"])
+def test_a_segment_that_is_no_longer_wanted_loses_its_partial(
+    world: World, small_ranges: None, gone: str
+) -> None:
+    key, _, worker = _dropped(world)
+    folder = _part_of(world, key).parent
+    if gone == "discarded":
+        RecordLandingService(ProjectWorkspace.open(world.path)).delete_take(0)
+    else:
+        sha = world.get(key).sha256
+        world.store().transition(key, sha, _S.UPLOADED, _S.REFUSED, reason=_R.CONSENT_WITHDRAWN)
+    world.drain(worker)
+    assert world.get(key).purge_owed is False
+    assert list(folder.iterdir()) == []
+
+
+@pytest.mark.parametrize("gone", ["expired", "deleted"])
+def test_expiry_and_delete_remove_a_partial_left_beside_the_segment(
+    world: World, gone: str
+) -> None:
+    if gone == "expired":
+        landed_world(world)
+        key = world.row(0, 0, world.mp4(2.0), state=_S.OPEN, upload=False)
+    else:
+        key = _undone(world)
+    worker = world.worker()
+    # Past its first pass, so that what goes now is the purge's doing, not the startup sweep's.
+    world.drain(worker)
+    partial = _part_of(world, key)
+    partial.parent.mkdir(parents=True, exist_ok=True)
+    for path in (partial, partial.with_name(f"{partial.name}.meta")):
+        path.write_bytes(b"left")
+    if gone == "deleted":
+        assert _delete(world) == [True]
+    else:
+        world.clock.advance(4 * 86400)
+    world.drain(worker)
+    assert world.get(key).purge_owed is False
+    assert list(partial.parent.iterdir()) == []
+
+
+def test_an_object_of_another_size_fails_the_row_and_drops_the_partial(
+    world: World, small_ranges: None
+) -> None:
+    key, _, worker = _dropped(world)
+    row = world.get(key)
+    assert world.server is not None
+    world.server.add_generated_object(row.object_key, row.declared_bytes + 1, "other")
+    world.clock.advance(3600)
+    world.drain(worker)
+    assert (world.get(key).state, world.get(key).reason) == (_S.FAILED, "object_rejected")
+    assert list(_staging(world, key).parent.iterdir()) == []
+
+
+def test_a_second_worker_leaves_the_partial_of_the_first_alone(
+    world: World, small_ranges: None
+) -> None:
+    key, line, _ = _dropped(world)
+    partial = _part_of(world, key)
+    held = partial.read_bytes()
+    world.clock.advance(3600)
+    lock = exclusive_file_lock(
+        record_artifacts_dir(Path(world.project().workspace_dir)) / "video-landing.lock"
+    )
+    with lock:
+        assert world.worker().process_once() is False
+    assert partial.read_bytes() == held
+    assert line.starts == []
