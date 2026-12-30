@@ -25,7 +25,7 @@ from podcast_mcp.services.record import (
 )
 from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.state import MAX_KEEPER_SEGMENTS
-from podcast_mcp.services.record.upload import RecordUploadService, sha256_hex
+from podcast_mcp.services.record.upload import RecordUploadService, UploadPartOptions, sha256_hex
 from podcast_mcp.util.wav import pcm_wav_header
 from test_record_returning_people import _ack, _clips_by_track, _join_guest, _room, _tracks
 from test_record_staging import _cmd, _seed, _suggestion
@@ -605,7 +605,7 @@ def _ack_segment(ws, room, pid: str, segment: int) -> None:
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(pcm_wav_header(len(pcm)) + pcm),
         final=True,
-        expected_parts=1,
+        options=UploadPartOptions(expected_parts=1),
     )
 
 

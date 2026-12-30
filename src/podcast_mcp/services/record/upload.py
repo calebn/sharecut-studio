@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import hashlib
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Unpack
-
-from typing_extensions import TypedDict
+from typing import IO, Any
 
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
 from podcast_mcp.services.record.segment_index import parse_segment_index
@@ -83,9 +82,56 @@ RECORD_UPLOAD_PENDING_QUOTA = 2 * RECORD_UPLOAD_MAX_ASSEMBLED
 RECORD_UPLOAD_COPY_CHUNK = 1024 * 1024
 
 
-class UploadPartExtras(TypedDict, total=False):
-    input_device: str
-    removed_cut: RemovedCut
+@dataclass(frozen=True)
+class UploadPartOptions:
+    """Optional upload-part metadata beyond the part identity, bytes, and final flag."""
+
+    expected_parts: int | None = None
+    join_offset_ms: int | None = None
+    kind: str | None = None
+    clipping: str | None = None
+    clipping_truncated: bool = False
+    input_device: str | None = None
+    removed_cut: RemovedCut | None = None
+
+
+@dataclass(frozen=True)
+class _IngestPartRequest:
+    sid: str
+    pid: str
+    take_index: int
+    segment_index: int
+    seq: int
+    data: bytes
+    digest: str
+    file_sha256: str | None
+    final: bool
+    upload_kind: str
+    options: UploadPartOptions
+
+
+@dataclass(frozen=True)
+class _ValidatedPart:
+    sid: str
+    pid: str
+    take: int
+    segment: int
+    seq: int
+    payload: bytes
+    digest: str
+    file_sha256: str | None
+    final: bool
+    upload_kind: str
+    declared_parts: int | None
+    offset: int | None
+    clip_regions: list[list[int]] | None
+    clipping_truncated: bool
+    input_device: str | None
+    removed_cut: RemovedCut | None
+
+    @property
+    def key(self) -> tuple[str, int, str, int]:
+        return self.sid, self.take, self.pid, self.segment
 
 
 class RecordUploadService(UploadLandState):
@@ -155,236 +201,262 @@ class RecordUploadService(UploadLandState):
         digest: str,
         file_sha256: str | None = None,
         final: bool = False,
-        expected_parts: int | None = None,
-        join_offset_ms: int | None = None,
-        kind: str | None = None,
-        clipping: str | None = None,
-        clipping_truncated: bool = False,
-        **extras: Unpack[UploadPartExtras],
+        options: UploadPartOptions | None = None,
     ) -> UploadPartAck:
+        opts = options or UploadPartOptions()
         sid = parse_session_id(session_id)
         pid = parse_participant_id(participant_id)
-        upload_kind = parse_upload_kind(kind)
+        upload_kind = parse_upload_kind(opts.kind)
         parse_upload_index(take_index, name="take_index")
         parse_segment_index(segment_index)
         seq = parse_upload_index(part_seq, name="part_seq")
+        req = _IngestPartRequest(
+            sid=sid,
+            pid=pid,
+            take_index=take_index,
+            segment_index=segment_index,
+            seq=seq,
+            data=data,
+            digest=digest,
+            file_sha256=file_sha256,
+            final=final,
+            upload_kind=upload_kind,
+            options=opts,
+        )
         with operation(project_ref(self._project)), self.ingest_lock(sid, upload_kind, pid):
-            return self._ingest_part_locked(
-                sid=sid,
-                pid=pid,
-                take_index=take_index,
-                segment_index=segment_index,
-                seq=seq,
-                data=data,
-                digest=digest,
-                file_sha256=file_sha256,
-                final=final,
-                join_offset_ms=join_offset_ms,
-                upload_kind=upload_kind,
-                expected_parts=expected_parts,
-                clipping=clipping,
-                clipping_truncated=clipping_truncated,
-                **extras,
-            )
+            return self._ingest_part_locked(req)
 
-    def _ingest_part_locked(
-        self,
-        *,
-        sid: str,
-        pid: str,
-        take_index: int,
-        segment_index: int,
-        seq: int,
-        data: bytes,
-        digest: str,
-        file_sha256: str | None,
-        final: bool,
-        expected_parts: int | None,
-        join_offset_ms: int | None,
-        upload_kind: str,
-        clipping: str | None = None,
-        clipping_truncated: bool = False,
-        **extras: Unpack[UploadPartExtras],
-    ) -> UploadPartAck:
-        if upload_kind == UPLOAD_KIND_ROOM_TONE:
+    def _validate_part_request(self, req: _IngestPartRequest) -> _ValidatedPart:
+        opts = req.options
+        if req.upload_kind == UPLOAD_KIND_ROOM_TONE:
             take = ROOM_TONE_TAKE_INDEX
             segment = ROOM_TONE_SEGMENT_INDEX
-            if join_offset_ms is not None:
+            if opts.join_offset_ms is not None:
                 raise RecordUploadError("join_offset_ms not allowed for room tone")
-            if clipping is not None or clipping_truncated:
+            if opts.clipping is not None or opts.clipping_truncated:
                 raise RecordUploadError("clipping not allowed for room tone")
         else:
-            take = parse_upload_index(take_index, name="take_index")
-            segment = parse_segment_index(segment_index)
+            take = parse_upload_index(req.take_index, name="take_index")
+            segment = parse_segment_index(req.segment_index)
         declared_parts = (
-            parse_upload_index(expected_parts, name="expected_parts")
-            if expected_parts is not None
+            parse_upload_index(opts.expected_parts, name="expected_parts")
+            if opts.expected_parts is not None
             else None
         )
-        if upload_kind == UPLOAD_KIND_ROOM_TONE:
+        if req.upload_kind == UPLOAD_KIND_ROOM_TONE:
             declared_parts = None
         else:
-            if final and declared_parts is None:
+            if req.final and declared_parts is None:
                 # Older recording tabs omit the count. Their final sequence still
                 # gives an exact count, while the stored manifest (if present)
                 # remains authoritative through set_expected_parts below.
-                declared_parts = seq + 1
-            if declared_parts is not None and seq >= declared_parts:
+                declared_parts = req.seq + 1
+            if declared_parts is not None and req.seq >= declared_parts:
                 raise RecordUploadError("part_seq exceeds expected_parts")
-        if clipping is not None and not final:
+        if opts.clipping is not None and not req.final:
             raise RecordUploadError("clipping only on the final part")
-        if clipping_truncated and clipping is None:
+        if opts.clipping_truncated and opts.clipping is None:
             raise RecordUploadError("clipping_truncated needs clipping")
-        clip_regions = parse_clipping_regions(clipping) if clipping is not None else None
-        payload = bytes(data or b"")
-        offset: int | None = None
-        if join_offset_ms is not None:
-            offset = parse_join_offset_ms(join_offset_ms)
-        if seq >= RECORD_UPLOAD_MAX_PARTS:
+        clip_regions = parse_clipping_regions(opts.clipping) if opts.clipping is not None else None
+        payload = bytes(req.data or b"")
+        offset = (
+            parse_join_offset_ms(opts.join_offset_ms) if opts.join_offset_ms is not None else None
+        )
+        if req.seq >= RECORD_UPLOAD_MAX_PARTS:
             raise RecordUploadError("too many parts")
-        if upload_kind == UPLOAD_KIND_ROOM_TONE and len(payload) > ROOM_TONE_MAX_PCM_BYTES:
+        if req.upload_kind == UPLOAD_KIND_ROOM_TONE and len(payload) > ROOM_TONE_MAX_PCM_BYTES:
             raise RecordUploadError("room tone too large")
         if len(payload) > record_upload_max_part_bytes():
             raise RecordUploadError("part too large")
-        if final and not file_sha256:
+        if req.final and not req.file_sha256:
             raise RecordUploadError("file_sha256 required")
-        if not payload and not final:
+        if not payload and not req.final:
             raise RecordUploadError("empty part")
-        if payload and digest != sha256_hex(payload):
+        if payload and req.digest != sha256_hex(payload):
             raise RecordUploadError("sha256 mismatch")
-        if (cut := extras.get("removed_cut")) is not None:
-            key = (sid, take, pid, segment)
-            self._admit_removed(key, seq, len(payload), offset, cut, declared_parts)
-        if payload:
-            # Before anything is written: a refused part must not pin the part count.
-            self.refuse_changed_part((sid, take, pid, segment), seq, digest, upload_kind)
-        if declared_parts is not None:
-            self._store.set_expected_parts(
-                session_id=sid,
-                take_index=take,
-                participant_id=pid,
-                segment_index=segment,
-                expected_parts=declared_parts,
-            )
-        if payload:
-            expected = digest
-            path = self._part_path(sid, take, pid, segment, seq, kind=upload_kind)
-            known = self._store.part_sha256(
-                session_id=sid,
-                take_index=take,
-                participant_id=pid,
-                segment_index=segment,
-                part_seq=seq,
-            )
-            if upload_kind == UPLOAD_KIND_ROOM_TONE:
-                existing_file = self._store.file_row(
-                    session_id=sid, take_index=take, participant_id=pid, segment_index=segment
-                )
-                different_part = known is not None and known != expected
-                different_file = (
-                    existing_file is not None
-                    and file_sha256
-                    and existing_file["file_sha256"] != file_sha256
-                )
-                if different_part or different_file:
-                    self._clear_room_tone(sid, pid)
-                    known = None
-                held = sum(
-                    int(row["byte_length"])
-                    for row in self._store.parts(
-                        session_id=sid, take_index=take, participant_id=pid, segment_index=segment
-                    )
-                    if int(row["part_seq"]) != seq
-                )
-                if held + len(payload) > ROOM_TONE_MAX_PCM_BYTES:
-                    raise RecordUploadError("room tone too large")
-            if known is None or not path.is_file():
-                sweep_stale_record_uploads(self._root)
-                pending = pending_record_upload_bytes(self._root)
-                if pending + len(payload) > RECORD_UPLOAD_PENDING_QUOTA:
-                    raise RecordUploadError("pending upload quota exceeded")
+        return _ValidatedPart(
+            sid=req.sid,
+            pid=req.pid,
+            take=take,
+            segment=segment,
+            seq=req.seq,
+            payload=payload,
+            digest=req.digest,
+            file_sha256=req.file_sha256,
+            final=req.final,
+            upload_kind=req.upload_kind,
+            declared_parts=declared_parts,
+            offset=offset,
+            clip_regions=clip_regions,
+            clipping_truncated=opts.clipping_truncated,
+            input_device=opts.input_device,
+            removed_cut=opts.removed_cut,
+        )
 
-                def register_part(_temp: Path) -> None:
-                    self._store.put_part(
-                        session_id=sid,
-                        take_index=take,
-                        participant_id=pid,
-                        segment_index=segment,
-                        part_seq=seq,
-                        digest=expected,
-                        byte_length=len(payload),
-                    )
-
-                atomic_write(
-                    path,
-                    lambda handle: handle.write(payload),
-                    creation_mode=0o666,
-                    prepare_temp=register_part,
+    def _store_part_payload(self, part: _ValidatedPart) -> None:
+        expected = part.digest
+        path = self._part_path(
+            part.sid, part.take, part.pid, part.segment, part.seq, kind=part.upload_kind
+        )
+        known = self._store.part_sha256(
+            session_id=part.sid,
+            take_index=part.take,
+            participant_id=part.pid,
+            segment_index=part.segment,
+            part_seq=part.seq,
+        )
+        if part.upload_kind == UPLOAD_KIND_ROOM_TONE:
+            existing_file = self._store.file_row(
+                session_id=part.sid,
+                take_index=part.take,
+                participant_id=part.pid,
+                segment_index=part.segment,
+            )
+            different_part = known is not None and known != expected
+            different_file = (
+                existing_file is not None
+                and part.file_sha256
+                and existing_file["file_sha256"] != part.file_sha256
+            )
+            if different_part or different_file:
+                self._clear_room_tone(part.sid, part.pid)
+                known = None
+            held = sum(
+                int(row["byte_length"])
+                for row in self._store.parts(
+                    session_id=part.sid,
+                    take_index=part.take,
+                    participant_id=part.pid,
+                    segment_index=part.segment,
                 )
+                if int(row["part_seq"]) != part.seq
+            )
+            if held + len(part.payload) > ROOM_TONE_MAX_PCM_BYTES:
+                raise RecordUploadError("room tone too large")
+        if known is not None and path.is_file():
+            return
+        sweep_stale_record_uploads(self._root)
+        pending = pending_record_upload_bytes(self._root)
+        if pending + len(part.payload) > RECORD_UPLOAD_PENDING_QUOTA:
+            raise RecordUploadError("pending upload quota exceeded")
+
+        def register_part(_temp: Path) -> None:
+            self._store.put_part(
+                session_id=part.sid,
+                take_index=part.take,
+                participant_id=part.pid,
+                segment_index=part.segment,
+                part_seq=part.seq,
+                digest=expected,
+                byte_length=len(part.payload),
+            )
+
+        atomic_write(
+            path,
+            lambda handle: handle.write(part.payload),
+            creation_mode=0o666,
+            prepare_temp=register_part,
+        )
+
+    def _finalize_part_ingest(self, part: _ValidatedPart) -> UploadPartAck:
         if (
-            final
-            and declared_parts is not None
+            part.final
+            and part.declared_parts is not None
             and len(
                 self._store.parts(
-                    session_id=sid, take_index=take, participant_id=pid, segment_index=segment
+                    session_id=part.sid,
+                    take_index=part.take,
+                    participant_id=part.pid,
+                    segment_index=part.segment,
                 )
             )
-            != declared_parts
+            != part.declared_parts
         ):
             raise RecordUploadError("expected_parts incomplete")
-        if offset is not None:
+        if part.offset is not None:
             self._store.set_join_offset(
-                session_id=sid,
-                take_index=take,
-                participant_id=pid,
-                segment_index=segment,
-                join_offset_ms=offset,
+                session_id=part.sid,
+                take_index=part.take,
+                participant_id=part.pid,
+                segment_index=part.segment,
+                join_offset_ms=part.offset,
             )
-        if clip_regions is not None:
+        if part.clip_regions is not None:
             self._store.set_clipping_regions(
-                session_id=sid,
-                take_index=take,
-                participant_id=pid,
-                segment_index=segment,
-                regions=clip_regions,
+                session_id=part.sid,
+                take_index=part.take,
+                participant_id=part.pid,
+                segment_index=part.segment,
+                regions=part.clip_regions,
             )
             self._store.set_clipping_truncated(
-                session_id=sid,
-                take_index=take,
-                participant_id=pid,
-                segment_index=segment,
-                truncated=clipping_truncated,
+                session_id=part.sid,
+                take_index=part.take,
+                participant_id=part.pid,
+                segment_index=part.segment,
+                truncated=part.clipping_truncated,
             )
         newly_acked = rearmed = False
-        if final:
+        if part.final:
             newly_acked = self._assemble(
-                session_id=sid,
-                take_index=take,
-                participant_id=pid,
-                segment_index=segment,
-                file_sha256=str(file_sha256),
-                kind=upload_kind,
-                input_device=extras.get("input_device")
-                if upload_kind == UPLOAD_KIND_ROOM_TONE
+                session_id=part.sid,
+                take_index=part.take,
+                participant_id=part.pid,
+                segment_index=part.segment,
+                file_sha256=str(part.file_sha256),
+                kind=part.upload_kind,
+                input_device=part.input_device
+                if part.upload_kind == UPLOAD_KIND_ROOM_TONE
                 else None,
             )
-            rearmed = not newly_acked and self._resend_room_tone(sid, pid, upload_kind, file_sha256)
+            rearmed = not newly_acked and self._resend_room_tone(
+                part.sid, part.pid, part.upload_kind, part.file_sha256
+            )
         existing = self._store.file_row(
-            session_id=sid, take_index=take, participant_id=pid, segment_index=segment
+            session_id=part.sid,
+            take_index=part.take,
+            participant_id=part.pid,
+            segment_index=part.segment,
         )
         return {
             "acked": True,
-            "take_index": take,
-            "participant_id": pid,
-            "segment_index": segment,
-            "part_seq": seq,
+            "take_index": part.take,
+            "participant_id": part.pid,
+            "segment_index": part.segment,
+            "part_seq": part.seq,
             "file_ack": bool(newly_acked or (existing and not existing["held"])),
             "landed": bool(existing and existing.get("landed")),
             "land_failed": bool(existing and existing.get("land_failed")),
             "newly_acked": newly_acked,
             "rearmed": rearmed,
-            "kind": upload_kind,
+            "kind": part.upload_kind,
         }
+
+    def _ingest_part_locked(self, req: _IngestPartRequest) -> UploadPartAck:
+        part = self._validate_part_request(req)
+        if part.removed_cut is not None:
+            self._admit_removed(
+                part.key,
+                part.seq,
+                len(part.payload),
+                part.offset,
+                part.removed_cut,
+                part.declared_parts,
+            )
+        if part.payload:
+            # Before anything is written: a refused part must not pin the part count.
+            self.refuse_changed_part(part.key, part.seq, part.digest, part.upload_kind)
+        if part.declared_parts is not None:
+            self._store.set_expected_parts(
+                session_id=part.sid,
+                take_index=part.take,
+                participant_id=part.pid,
+                segment_index=part.segment,
+                expected_parts=part.declared_parts,
+            )
+        if part.payload:
+            self._store_part_payload(part)
+        return self._finalize_part_ingest(part)
 
     def _admit_removed(
         self,

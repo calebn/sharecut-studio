@@ -52,7 +52,7 @@ from podcast_mcp.services.record.service import (
     reset_record_runtime_for_tests,
 )
 from podcast_mcp.services.record.state import InsertTarget, ReplaceTarget, TakeState
-from podcast_mcp.services.record.upload import RecordUploadService, sha256_hex
+from podcast_mcp.services.record.upload import RecordUploadService, UploadPartOptions, sha256_hex
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.wav import pcm_wav_header
 from podcast_mcp.util.workspace_admission import StaleWorkspaceError
@@ -124,8 +124,7 @@ def _ack(ws, room, guest: str, take: int, *, seconds: float = 0.5, join_offset_m
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(wav),
         final=True,
-        expected_parts=1,
-        join_offset_ms=join_offset_ms,
+        options=UploadPartOptions(expected_parts=1, join_offset_ms=join_offset_ms),
     )
 
 
@@ -491,7 +490,7 @@ def _room_tone_bed(ws, room, guest: str) -> None:
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(wav),
         final=True,
-        kind="room_tone",
+        options=UploadPartOptions(kind="room_tone"),
     )
 
 

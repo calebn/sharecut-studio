@@ -42,7 +42,7 @@ from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.landing_math import record_source_prefix
 from podcast_mcp.services.record.landing_start import own_extent_s
 from podcast_mcp.services.record.service import RecordSessionService, apply_record_ws_message
-from podcast_mcp.services.record.upload import RecordUploadService, sha256_hex
+from podcast_mcp.services.record.upload import RecordUploadService, UploadPartOptions, sha256_hex
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.wav import pcm_wav_header
 from test_record_replace_accept import _stage_replace
@@ -73,7 +73,7 @@ def _take(ws, room, svc, guest: str, take: int, seconds: float, hz: float) -> No
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(pcm_wav_header(len(pcm)) + pcm),
         final=True,
-        expected_parts=1,
+        options=UploadPartOptions(expected_parts=1),
     )
 
 
@@ -589,7 +589,7 @@ def test_a_comment_at_the_end_of_the_session_stays_with_its_take(
         digest=sha256_hex(pcm),
         file_sha256=sha256_hex(pcm_wav_header(len(pcm)) + pcm),
         final=True,
-        expected_parts=1,
+        options=UploadPartOptions(expected_parts=1),
     )
     _land(ws)
     ws.reload()

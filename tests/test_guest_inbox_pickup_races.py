@@ -54,13 +54,14 @@ NEWER_BED = """
 import sys
 from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.record.upload import RecordUploadService, sha256_hex
+from podcast_mcp.services.record.upload import RecordUploadService, UploadPartOptions, sha256_hex
 from podcast_mcp.util.wav import pcm_wav_header
 data = bytes(i % 7 for i in range(96_000))
 RecordUploadService(load_project(sys.argv[1])).ingest_part(
     session_id=sys.argv[2], take_index=0, participant_id=sys.argv[3], segment_index=0,
-    part_seq=0, data=data, digest=sha256_hex(data), kind="room_tone", final=True,
+    part_seq=0, data=data, digest=sha256_hex(data), final=True,
     file_sha256=sha256_hex(pcm_wav_header(len(data)) + data),
+    options=UploadPartOptions(kind="room_tone"),
 )
 """
 
