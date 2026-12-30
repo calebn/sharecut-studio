@@ -3,6 +3,8 @@ import { runInNewContext } from "node:vm";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createFakeSyncOpfs } from "../../test/fakeSyncOpfs";
+import { stubSyncWorkers } from "../../test/fakeSyncWorker";
 import type { VideoWriterSink } from "./videoKeeperRuntime";
 import {
   computeFallbackDigest,
@@ -35,6 +37,23 @@ describe("computeFallbackDigest", () => {
 
     expect(Math.max(...reads)).toBeLessThanOrEqual(16 * MIB);
     expect(digest).toBe(bytesToHex(sha256(new Uint8Array(40 * MIB))));
+  });
+
+  it("hashes in a worker, off the page", async () => {
+    vi.resetModules();
+    const workers = stubSyncWorkers(createFakeSyncOpfs({ workerOnly: true }));
+    const fresh = await import("./videoKeeperWriterHelpers");
+
+    const digest = await fresh.computeFallbackDigest(
+      zeroWriter([]),
+      0,
+      20 * MIB,
+    );
+
+    expect(digest).toBe(bytesToHex(sha256(new Uint8Array(20 * MIB))));
+    expect(workers.map(({ worker }) => worker.types)).toEqual([
+      ["hash", "hash"],
+    ]);
   });
 
   it("returns the true sha without WebCrypto", async () => {

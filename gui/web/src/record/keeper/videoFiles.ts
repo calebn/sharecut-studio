@@ -34,24 +34,30 @@ export type VideoSegmentFileHandle = {
   readonly close: () => Promise<void>;
 };
 
+/** A file, or one that is only read a part at a time: each part can be read again. */
+export type Hashable = {
+  readonly size: number;
+  slice(start: number, end: number): Blob | Promise<Blob>;
+};
+
 export type VideoFiles = Pick<SyncWriterClient, "writeFile"> & {
   /** Rejects with `SyncWriterUnavailableError` where no worker can write. */
   open(path: string): Promise<VideoSegmentFileHandle>;
   /** The file's SHA-256. `check` runs before each part and throws to stop. */
-  digest(file: Blob, check?: () => void): Promise<string>;
+  digest(file: Hashable, check?: () => void): Promise<string>;
 };
 
 type HashPart = (part: Blob, last: boolean) => Promise<string | undefined>;
 
 async function hashParts(
-  file: Blob,
+  file: Hashable,
   check: () => void,
   hashPart: HashPart,
 ): Promise<string> {
   for (let at = 0; ; at += VIDEO_UPLOAD_PART_BYTES) {
     check();
     const last = at + VIDEO_UPLOAD_PART_BYTES >= file.size;
-    const part = file.slice(at, at + VIDEO_UPLOAD_PART_BYTES);
+    const part = await file.slice(at, at + VIDEO_UPLOAD_PART_BYTES);
     const digest = await hashPart(part, last);
     if (digest === undefined) continue;
     check();
@@ -137,7 +143,7 @@ export function createVideoFiles(
   });
 
   const digestInWorker = async (
-    file: Blob,
+    file: Hashable,
     check: () => void,
   ): Promise<string | null> => {
     const conn = connectSyncWriter(spawn, VIDEO_WORKER_START_MS);

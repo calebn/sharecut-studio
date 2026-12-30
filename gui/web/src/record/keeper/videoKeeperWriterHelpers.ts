@@ -1,5 +1,3 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import {
   type SegmentStepOutcome,
   type SegmentUpload,
@@ -11,6 +9,7 @@ import {
 } from "../upload/videoSegmentUpload";
 import { opfsDirHandle } from "./opfsPath";
 import { keeperDirPrefix } from "./store";
+import { sharedVideoFiles } from "./videoFiles";
 import type {
   DurableSegmentProgress,
   OpenedSegment,
@@ -36,7 +35,6 @@ import {
 } from "./videoSegmentRecord";
 import {
   type UploadTaskHandle,
-  VIDEO_UPLOAD_PART_BYTES,
   VideoUploadCancelledError,
   type VideoUploadPacer,
 } from "./videoUploadPacer";
@@ -200,17 +198,17 @@ export async function computeFallbackDigest(
   segmentIndex: number,
   durableLenBytes: number,
 ): Promise<string> {
-  const hash = sha256.create();
-  for (let start = 0; start < durableLenBytes; ) {
-    const end = Math.min(durableLenBytes, start + VIDEO_UPLOAD_PART_BYTES);
-    const bytes = await writer.read(segmentIndex, start, end);
-    if (bytes.byteLength !== end - start) {
-      throw new Error("Writer returned a short read while hashing video");
-    }
-    hash.update(bytes);
-    start = end;
-  }
-  return bytesToHex(hash.digest());
+  return sharedVideoFiles().digest({
+    size: durableLenBytes,
+    slice: async (start, end) => {
+      const upTo = Math.min(durableLenBytes, end);
+      const bytes = await writer.read(segmentIndex, start, upTo);
+      if (bytes.byteLength !== upTo - start) {
+        throw new Error("Writer returned a short read while hashing video");
+      }
+      return new Blob([bytes as Uint8Array<ArrayBuffer>]);
+    },
+  });
 }
 
 export function retireOwnedVideoWriter(entry: OwnedOpfsWriter | null): void {
