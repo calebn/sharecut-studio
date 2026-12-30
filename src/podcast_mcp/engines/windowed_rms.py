@@ -14,6 +14,7 @@ The cache reports the level profile it was given (a batch's base profile, see
 from __future__ import annotations
 
 import math
+import threading
 import wave
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -26,13 +27,22 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.engines.mono_downmix import channel_mean_pan_filter
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
-from podcast_mcp.engines.ungated_audio import resampler_grid, resampler_locality
+from podcast_mcp.engines.ungated_audio import (
+    ffmpeg_build_id,
+    resampler_grid,
+    resampler_locality,
+)
+from podcast_mcp.util.batch_scope import scoped_by_file
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.process import SubprocessError
 from podcast_mcp.util.wav import open_wav
 from podcast_mcp.util.wav_pcm import decode_integer_pcm_mono
 
 _NO_SAMPLES = np.empty(0, dtype=np.float32)
+_RESAMPLED_TOTAL_CACHE: BoundedCache[
+    tuple[int, int, int, tuple[int, int], tuple[object, ...]], int
+] = BoundedCache(512)
 
 
 @dataclass(frozen=True)
@@ -182,21 +192,35 @@ def resampled_window(
     last_input = -(-last // outputs) * inputs
     stop = min(size, max(last_input + guard, begin + shortest))
     tail = max(0, (size - shortest) // inputs * inputs)
-    runs = [(begin, stop)] if stop == size else [(begin, stop), (tail, size)]
-    # The reads stay on this thread; only the two ffmpeg conversions run together.
-    converted = run_parallel(
-        [piece.read(first_sample, last_sample) for first_sample, last_sample in runs],
-        convert,
-        max_workers=len(runs),
-    )
-    got = converted[0]
     begin_out = begin // inputs * outputs
-    total = begin_out + got.size if stop == size else tail // inputs * outputs + converted[1].size
+    unpatched = (
+        getattr(FFmpegEngine.resample_streams, "__module__", "") == "podcast_mcp.engines.ffmpeg"
+    )
+    cache_key = (from_rate, rate, size, found, ffmpeg_build_id())
+    cached_total = _RESAMPLED_TOTAL_CACHE.get(cache_key) if (unpatched and stop != size) else None
+    if stop == size:
+        got = convert(piece.read(begin, stop))
+        total = begin_out + got.size
+    elif cached_total is not None:
+        got = convert(piece.read(begin, stop))
+        total = cached_total
+    else:
+        runs = [(begin, stop), (tail, size)]
+        # The reads stay on this thread; only the two ffmpeg conversions run together.
+        converted = run_parallel(
+            [piece.read(first_sample, last_sample) for first_sample, last_sample in runs],
+            convert,
+            max_workers=2,
+        )
+        got = converted[0]
+        total = tail // inputs * outputs + converted[1].size
     kept_first = min(max(first, 0), total)
     kept_last = min(last, total)
     lo = kept_first - begin_out
     if lo + max(0, kept_last - kept_first) > got.size:
         return None
+    if unpatched and cached_total is None:
+        _RESAMPLED_TOTAL_CACHE.put(cache_key, total)
     return got[lo : lo + max(0, kept_last - kept_first)], kept_first, total
 
 
@@ -213,6 +237,57 @@ def _stereo_mean(raw: bytes, *, width: int, rate: int) -> np.ndarray:
     return FFmpegEngine.mix_stereo_pcm(
         raw, width=width, rate=rate, mix_filter=channel_mean_pan_filter(2)
     )
+
+
+class _BatchWindowBucket:
+    """Thread-safe list of decoded windows for one file revision inside a batch scope."""
+
+    __slots__ = ("entries", "lock")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.entries: list[WindowedTrackRmsCache] = []
+
+    def find(self, first: int, last: int) -> WindowedTrackRmsCache | None:
+        with self.lock:
+            for cached in self.entries:
+                want_first = min(first, cached.total_size)
+                want_last = max(want_first, min(last, cached.total_size))
+                if (
+                    cached.first_index <= want_first
+                    and want_last <= cached.first_index + cached.held.size
+                ):
+                    return cached
+        return None
+
+    def record(self, entry: WindowedTrackRmsCache) -> None:
+        with self.lock:
+            self.entries.append(entry)
+
+
+def _wav_piece_reader(
+    wf: wave.Wave_read, *, in_rate: int, channels: int, width: int
+) -> Callable[[int, int], np.ndarray]:
+    def read_piece(a: int, b: int) -> np.ndarray:
+        if b <= a:
+            return np.empty(0, dtype=np.float32)
+        try:
+            wf.setpos(a)
+            raw = wf.readframes(b - a)
+        except RuntimeError as exc:  # The data chunk claims to outlast its RIFF chunk.
+            raise _TruncatedWavError from exc
+        if len(raw) != (b - a) * channels * width:
+            raise _TruncatedWavError
+        decoded = (
+            _stereo_mean(raw, width=width, rate=in_rate)
+            if channels == 2
+            else decode_integer_pcm_mono(raw, width=width, channels=channels).astype(np.float32)
+        )
+        if decoded.size != b - a:
+            raise _TruncatedWavError
+        return decoded
+
+    return read_piece
 
 
 def windowed_recording_rms_cache(
@@ -237,6 +312,9 @@ def windowed_recording_rms_cache(
         return None
     lo = max(0.0, float(start_sec))
     hi = max(lo, float(end_sec))
+    cached: WindowedTrackRmsCache | None = None
+    bucket: _BatchWindowBucket | None = None
+    found: tuple[np.ndarray, int, int] | None = None
     try:
         with open_wav(path) as wf:
             in_rate = int(wf.getframerate() or 0)
@@ -257,40 +335,47 @@ def windowed_recording_rms_cache(
                 return None
             if max_window_fraction < 1.0 and (hi - lo) >= duration_sec * max_window_fraction:
                 return None
-
-            def read_piece(a: int, b: int) -> np.ndarray:
-                if b <= a:
-                    return np.empty(0, dtype=np.float32)
-                try:
-                    wf.setpos(a)
-                    raw = wf.readframes(b - a)
-                except RuntimeError as exc:  # The data chunk claims to outlast its RIFF chunk.
-                    raise _TruncatedWavError from exc
-                if len(raw) != (b - a) * channels * width:
-                    raise _TruncatedWavError
-                decoded = (
-                    _stereo_mean(raw, width=width, rate=in_rate)
-                    if channels == 2
-                    else decode_integer_pcm_mono(raw, width=width, channels=channels).astype(
-                        np.float32
-                    )
-                )
-                if decoded.size != b - a:
-                    raise _TruncatedWavError
-                return decoded
-
+            if in_rate != sample_rate and resampler_locality(in_rate, sample_rate) is None:
+                return None
+            try:
+                wf.setpos(nframes - 1)
+                if len(wf.readframes(1)) != channels * width:
+                    return None
+            except RuntimeError:
+                return None
             first = max(0, math.floor(lo * sample_rate) - slack_samples)
             last = math.ceil(hi * sample_rate) + slack_samples
-            found = resampled_window(Piece(nframes, read_piece), in_rate, sample_rate, first, last)
+            bucket = scoped_by_file(
+                "windowed_rms_windows",
+                path.resolve(),
+                (sample_rate, in_rate, nframes),
+                _BatchWindowBucket,
+            )
+            cached = bucket.find(first, last)
+            if cached is None:
+                read_piece = _wav_piece_reader(wf, in_rate=in_rate, channels=channels, width=width)
+                found = resampled_window(
+                    Piece(nframes, read_piece), in_rate, sample_rate, first, last
+                )
     except (OSError, EOFError, wave.Error, SubprocessError, _TruncatedWavError):
         return None
+    if cached is not None:
+        return WindowedTrackRmsCache(
+            cached.held,
+            first_index=cached.first_index,
+            total_size=cached.total_size,
+            sample_rate=sample_rate,
+            profile=profile(),
+        )
     if found is None or found[2] == 0:
         return None
     window, kept_first, total = found
-    return WindowedTrackRmsCache(
+    result = WindowedTrackRmsCache(
         window,
         first_index=kept_first,
         total_size=total,
         sample_rate=sample_rate,
         profile=profile(),
     )
+    bucket.record(result)
+    return result

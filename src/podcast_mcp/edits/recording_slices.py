@@ -9,7 +9,9 @@ are bit for bit the same (``windowed_rms``).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +34,19 @@ _MARGIN_SEC = 0.1
 _BaselineKey = tuple[str, FileRevision, object]
 # A baseline is one number per recording and config. The tuple tells "no baseline" from a miss.
 _BASELINES: BoundedCache[_BaselineKey, tuple[float | None]] = BoundedCache(256)
+_SEED_JOIN_WINDOW: ContextVar[tuple[float, float] | None] = ContextVar(
+    "seed_join_window", default=None
+)
+
+
+@contextmanager
+def seed_join_window(span: tuple[float, float] | None) -> Iterator[None]:
+    """Hint the join span so ``join_samples`` reads that window first instead of ``(0.0, 0.0)``."""
+    token = _SEED_JOIN_WINDOW.set(span)
+    try:
+        yield
+    finally:
+        _SEED_JOIN_WINDOW.reset(token)
 
 
 class RecordingSlices:
@@ -44,12 +59,14 @@ class RecordingSlices:
         window: WindowedTrackRmsCache,
         full: Callable[[], np.ndarray],
         revision: FileRevision,
+        *,
+        extra_windows: tuple[WindowedTrackRmsCache, ...] = (),
     ) -> None:
         self.size = window.total_size
         self.revision = revision
         self.path = path
         self._rate = sample_rate
-        self._windows = [window]
+        self._windows = [*extra_windows, window]
         self._full = full
         self._whole: np.ndarray | None = None
 
@@ -117,14 +134,17 @@ def join_samples(
         return decode()
     if held_mono_full(path, sample_rate=sample_rate) is not None or decode_held(path, sample_rate):
         return decode()
-    first = _window(path, 0.0, 0.0, sample_rate)
+    seed = _SEED_JOIN_WINDOW.get()
+    seed_lo, seed_hi = seed if seed is not None else (0.0, 0.0)
+    first = _window(path, seed_lo, seed_hi, sample_rate)
     if first is None:
         return decode()
     end = first.total_size / sample_rate
     last = _window(path, end - _MARGIN_SEC, end, sample_rate)
     if last is None or last.total_size != first.total_size:
         return decode()
-    return RecordingSlices(path, sample_rate, last, decode, revision)
+    extra = (first,) if seed is not None else ()
+    return RecordingSlices(path, sample_rate, last, decode, revision, extra_windows=extra)
 
 
 def once_per_recording(

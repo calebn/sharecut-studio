@@ -107,7 +107,12 @@ from podcast_mcp.edits.join_splice_dsp import (
     score_hires_pair,
     score_open_wav_pair,
 )
-from podcast_mcp.edits.recording_slices import Samples, join_samples, once_per_recording
+from podcast_mcp.edits.recording_slices import (
+    Samples,
+    join_samples,
+    once_per_recording,
+    seed_join_window,
+)
 from podcast_mcp.engines.align import read_open_wav_mono_window
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.media_probe import audio_start_sec
@@ -534,13 +539,32 @@ def _assess_existing_join(
     ctx = context or ExistingJoinContext()
     cfg = config or JoinContinuityConfig.from_defaults(defaults)
     samples = ctx.samples
+    info = ctx.resolved
     if samples is None:
         # First: an unmeasured profile decodes the recording, which join_samples then reuses.
         cfg = cfg.at_levels(track_level_profile(project, track_id))
-        samples = join_samples(project, track_id, cfg.sample_rate, _resolve_source_samples)
-    info = ctx.resolved or resolve_join_at(
-        project, track_id, join_sec, timebase=timebase, timeline=ctx.timeline
-    )
+        seed: tuple[float, float] | None = None
+        if info is None:
+            try:
+                info = resolve_join_at(
+                    project, track_id, join_sec, timebase=timebase, timeline=ctx.timeline
+                )
+            except (ValueError, KeyError):
+                info = None
+        if info is not None and info.points:
+            lo_pt, hi_pt = min(info.points), max(info.points)
+            margin = cfg.side_sec + 0.15
+            seed = (
+                (lo_pt - margin, hi_pt + margin)
+                if hi_pt - lo_pt <= 15.0
+                else (info.points[0] - margin, info.points[0] + margin)
+            )
+        with seed_join_window(seed):
+            samples = join_samples(project, track_id, cfg.sample_rate, _resolve_source_samples)
+    if info is None:
+        info = resolve_join_at(
+            project, track_id, join_sec, timebase=timebase, timeline=ctx.timeline
+        )
     points, blend = info.points, info.blend
     left_samples, right_samples, paths = resolve_join_buffers(
         project, track_id, info, samples, cfg.sample_rate

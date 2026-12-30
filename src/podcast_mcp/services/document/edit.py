@@ -645,45 +645,46 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
                     params={"timeline_start": start, "timeline_end": end, "track_ids": selected},
                 )
                 return crr.cut_range_result(out)
-        with self.ws.transaction() as project:
-            removal = plan_ripple_delete(
-                project,
-                start,
-                end,
-                edited_track_ids=tids,
-                use_inaudible_opt=use_inaudible_opt,
-                defaults=self.ws.effective_config(),
-            )
-            out = self._apply_cut(
-                "ripple delete",
-                removal,
-                operation="ripple_delete",
-                application_intent=application_intent,
-                params={
-                    "timeline_start": start,
-                    "timeline_end": end,
-                    "track_ids": tids,
-                    "use_inaudible_opt": use_inaudible_opt,
-                },
-            )
-        if out.get("needs_confirmation") is not None:
-            return crr.cut_range_result(out)
-        # Advisory only - does not block the edit
-        try:
-            dialogue_ids = dialogue_track_ids(self.ws.project)
-            tid = dialogue_ids[0] if dialogue_ids else None
-            if tid:
-                out = dict(out)
-                out["join_quality"] = assess_existing_join(
-                    self.ws.project,
-                    tid,
-                    float(start),
-                    timebase="timeline",
+        with batch_scope():
+            with self.ws.transaction() as project:
+                removal = plan_ripple_delete(
+                    project,
+                    start,
+                    end,
+                    edited_track_ids=tids,
+                    use_inaudible_opt=use_inaudible_opt,
                     defaults=self.ws.effective_config(),
-                ).to_dict()
-        except Exception as exc:
-            log.debug("join quality advisory skipped: %s", exc)
-        return crr.cut_range_result(out)
+                )
+                out = self._apply_cut(
+                    "ripple delete",
+                    removal,
+                    operation="ripple_delete",
+                    application_intent=application_intent,
+                    params={
+                        "timeline_start": start,
+                        "timeline_end": end,
+                        "track_ids": tids,
+                        "use_inaudible_opt": use_inaudible_opt,
+                    },
+                )
+            if out.get("needs_confirmation") is not None:
+                return crr.cut_range_result(out)
+            # Advisory only - does not block the edit
+            try:
+                dialogue_ids = dialogue_track_ids(self.ws.project)
+                tid = dialogue_ids[0] if dialogue_ids else None
+                if tid:
+                    out = dict(out)
+                    out["join_quality"] = assess_existing_join(
+                        self.ws.project,
+                        tid,
+                        float(start),
+                        timebase="timeline",
+                        defaults=self.ws.effective_config(),
+                    ).to_dict()
+            except Exception as exc:
+                log.debug("join quality advisory skipped: %s", exc)
+            return crr.cut_range_result(out)
 
     def ripple_delete_text(
         self, query: str, *, at: float | None = None, use_inaudible_opt: bool | None = None

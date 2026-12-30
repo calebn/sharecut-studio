@@ -38,6 +38,9 @@ ISOLATED: dict[str, str] = {
     "podcast_mcp.engines.gate_fill:_COMFORT_SPECTRA": (
         "Tests can instrument the source spectrum measurement without changing the media."
     ),
+    "podcast_mcp.engines.windowed_rms:_RESAMPLED_TOTAL_CACHE": (
+        "Keyed by (from_rate, rate, size, locality); cleared between tests for isolation."
+    ),
     "podcast_mcp.engines.ffmpeg.probe:_cached_audio_extent": (
         "Tests replace packet subprocess output and deadlines without changing file revisions."
     ),

@@ -697,7 +697,10 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # length it gives is the same, so recorded samples and keys are unchanged.
 # #6492: RetainedEvidence moved from track_evidence.py into strictly acyclic retained_evidence.py
 # (pinned alongside it in EVIDENCE_MODULES); evaluated samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "bb9c3f723d8da743"
+# #7368: windowed_rms.py caches deterministic resampled_window total sample counts (keyed with
+# ffmpeg_build_id), reuses batch-scoped windowed_recording_rms_cache buffers, and checks the last
+# WAV frame before accepting a cached total; whole-track evidence samples/keys are bit-identical.
+EVIDENCE_CODE_PIN = "002f9b380bd58318"
 EVIDENCE_RECORD_REV_PIN = 5
 
 
