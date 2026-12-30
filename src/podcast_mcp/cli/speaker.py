@@ -8,7 +8,6 @@ from typing import Any
 import typer
 
 from podcast_mcp.cli.context import get_progress
-from podcast_mcp.edits.speaker_split import CROSSTALK_MODES
 from podcast_mcp.models.actor import agent_is_held, must_ask
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
@@ -18,7 +17,7 @@ from podcast_mcp.services.document_sync import (
     submit_speaker_plan,
     submit_speaker_split,
 )
-from podcast_mcp.services.media import SpeakerPlanService, SpeakerService
+from podcast_mcp.services.media import CROSSTALK_MODES, SpeakerPlanService, SpeakerService
 
 speaker_app = typer.Typer(help="Speaker enrollment and attribution.")
 

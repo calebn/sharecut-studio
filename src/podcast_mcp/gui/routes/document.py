@@ -11,8 +11,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, TypeAdapter
 
-from podcast_mcp.edits.range_target import RangeChangedError
-from podcast_mcp.edits.transcript_refine_status import TranscriptRefineRequiredError
 from podcast_mcp.gui.response_schemas_host import (
     SelectTakeWire,
     SessionHearPublicResponse,
@@ -48,7 +46,9 @@ from podcast_mcp.services.document import (
     ProfileRate,
     ProfileWarmCancelResult,
     ProfileWarmResult,
+    RangeChangedError,
     RoomToneMeasuringError,
+    TranscriptRefineRequiredError,
     cancel_level_profile,
     warm_level_profile,
 )
@@ -96,9 +96,8 @@ def get_clip_bleed(
     path: str = Query(...),
     track_id: str = Query(...),
 ) -> dict[str, Any]:
-    from podcast_mcp.edits.bleed_restore_targets import BleedRestoreChangedError
     from podcast_mcp.services.app import ProjectWorkspace
-    from podcast_mcp.services.document import TimelineService
+    from podcast_mcp.services.document import BleedRestoreChangedError, TimelineService
 
     ws = ProjectWorkspace.open(resolve_project(path, request))
     try:

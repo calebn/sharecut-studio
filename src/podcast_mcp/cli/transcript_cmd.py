@@ -16,7 +16,7 @@ from podcast_mcp.export.transcript import CaptionLimits, format_clock, resolve_c
 from podcast_mcp.models.actor import must_ask, writer_label
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import TranscriptService
+from podcast_mcp.services.document import TranscriptService, WordTimingTarget
 from podcast_mcp.services.document_sync import (
     DocumentConflictError,
     submit_gate_stamp,
@@ -184,7 +184,6 @@ def transcript_set_word_timing_cmd(
     ),
 ) -> None:
     """Set one word's, or a word run's, source-clock start and end (Adjust word timing)."""
-    from podcast_mcp.edits.transcript_timing import WordTimingTarget
     from podcast_mcp.services.document_sync import (
         host_command_result,
         submit_host_document_command,

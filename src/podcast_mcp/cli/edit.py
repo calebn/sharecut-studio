@@ -21,18 +21,21 @@ from podcast_mcp.cli.edit_audio import register_audio_commands
 from podcast_mcp.cli.edit_markers import register_marker_commands
 from podcast_mcp.cli.edit_submit import cli_submit
 from podcast_mcp.cli.edit_timeline import register_timeline_commands
-from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
-from podcast_mcp.edits.decisions import UNSURE_WORD_REASON, AskedEdits, HeldEdit
-from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
-from podcast_mcp.edits.source_removals import STALE_REASON, cut_label
-from podcast_mcp.edits.tighten_intensity import normalize_tighten_intensity
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
+    NL_RANGE_REASON,
     POOL_WAIT_SEC,
+    STALE_REASON,
+    UNSURE_WORD_REASON,
     AnalysisService,
+    AskedEdits,
+    CutSpeechConfirmation,
     EditService,
+    HeldEdit,
     TimelineService,
     await_room_tone_pools,
+    cut_label,
+    normalize_tighten_intensity,
     with_audio_check,
 )
 from podcast_mcp.util.chapter_title import dropped_chapters_sentence
@@ -66,7 +69,7 @@ def restore_clip_bleed_cmd(
     ),
 ) -> None:
     """Save Restore for the inspected occurrence without rendering audio."""
-    from podcast_mcp.edits.bleed_restore_targets import BleedRestoreTarget
+    from podcast_mcp.services.document import BleedRestoreTarget
 
     parsed = BleedRestoreTarget.model_validate_json(target.read_text())
     reply = document_sync.submit_host_document_command(

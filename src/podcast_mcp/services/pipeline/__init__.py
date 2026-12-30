@@ -124,6 +124,7 @@ if TYPE_CHECKING:
         config_assignment_paths,
         config_assignments,
         parse_config_assignments,
+        set_by_path,
     )
     from podcast_mcp.services.pipeline.step_selection import (
         check_steps,
@@ -155,10 +156,12 @@ if TYPE_CHECKING:
         update_working_pipeline_config,
         with_finished_steps,
     )
+    from podcast_mcp.services.pipeline.tuning import PARAM_FIELDS
 
 __all__ = [
     "DEFAULT_WHISPER_MODEL",
     "MODELS",
+    "PARAM_FIELDS",
     "STEP_NAMES",
     "TARGET_INTEGRATED_LUFS",
     "VIDEO_MODELS",
@@ -266,6 +269,7 @@ __all__ = [
     "run_details",
     "run_doing",
     "run_summary",
+    "set_by_path",
     "skip_steps_from_enabled",
     "split_agent_run",
     "stale_stream_notices",
@@ -372,6 +376,8 @@ _MODULE_BY_NAME = {
     "ensure_word_aligner_override_supported_for_run": "config",
     "merge_pipeline_config": "config",
     "parse_config_assignments": "settings_text",
+    "set_by_path": "settings_text",
+    "PARAM_FIELDS": "tuning",
     "pipeline_step_states": "config",
     "prosody_params_for": "config",
     "run_defaults_for": "config",

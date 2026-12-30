@@ -15,6 +15,7 @@ _READ_ONLY = frozenset(
         "build_context",
         "check_loudness",
         "copy_segment",
+        "envelope_points",
         "flagged_words",
         "gate_overreach",
         "impact_report",

@@ -90,8 +90,7 @@ def pipeline_run(
     ),
     assignments: list[str] | None = typer.Option(None, "--set", help=_SET_HELP),
 ) -> None:
-    from podcast_mcp.pipeline.meta import set_by_path
-    from podcast_mcp.services.pipeline import transcribe_run_config
+    from podcast_mcp.services.pipeline import set_by_path, transcribe_run_config
 
     overrides = _overrides(assignments)
     if realign:
@@ -173,8 +172,8 @@ def pipeline_config_cmd(
     as_json: bool = typer.Option(False, "--json", help="Emit config + steps as JSON"),
 ) -> None:
     """Show the effective pipeline config: defaults + --set, params, and step states."""
-    from podcast_mcp.pipeline.meta import PARAM_FIELDS
     from podcast_mcp.services.pipeline import (
+        PARAM_FIELDS,
         config_assignment_paths,
         merge_pipeline_config,
         pipeline_step_states,

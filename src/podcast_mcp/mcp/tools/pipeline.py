@@ -248,13 +248,11 @@ def set_envelope(
     changed since, the call fails with a conflict instead of overwriting the edit. When
     omitted, the envelope as read at call time is the baseline.
     """
-    from podcast_mcp.edits.envelopes import volume_envelope_baseline
+    from podcast_mcp.services.document import EditService
     from podcast_mcp.services.document_sync import submit_host_command_result
 
     if expected_points is None:
-        expected_points = volume_envelope_baseline(
-            ProjectWorkspace.open(project_path).project, track_id
-        )
+        expected_points = EditService(ProjectWorkspace.open(project_path)).envelope_points(track_id)
     return to_json(
         submit_host_command_result(
             project_path,

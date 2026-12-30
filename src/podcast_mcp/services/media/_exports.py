@@ -135,6 +135,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "GlossaryLearnService": "glossary_learn",
     "GlossaryNotLearnableError": "glossary_learn",
     "WordListPlanStaleError": "glossary_learn",
+    "CROSSTALK_MODES": "speaker",
     "SpeakerService": "speaker",
     "coerce_enrollment": "speaker",
     "PLAN_COMMAND": "speaker_plans",
