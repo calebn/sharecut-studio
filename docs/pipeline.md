@@ -421,7 +421,7 @@ Pipeline auto-tighten stays **off** (`tighten.enabled: false`) until the golden-
 | `tighten.backchannels` | uh huh, uh-huh, mm hmm, mm-hmm, mm hm, mm-hm, mhm, uh-uh | Acknowledgments matched before fillers (split `Uh` + `-huh.` included) and never proposed; counted as `backchannel:{phrase}` skips. `[]` disables. |
 | `tighten.discourse_pause_sec` | `0.35` | Flanking pause that qualifies a discourse marker |
 | `tighten.discourse_confidence_max` | `0.6` | ASR confidence below this qualifies a discourse marker |
-| `tighten.filler_next_word_lead_in_ms` | `80` | Kept before the next word's onset when a pad replaces the filler |
+| `tighten.filler_next_word_lead_in_ms` | `80` | Kept before the next word's onset when a pad replaces a filler that ends at least 40 ms before it; otherwise `inaudible_cuts.min_word_margin_ms` is kept |
 | `tighten.filler_prev_word_lead_out_min_ms` | `40` | Least of the previous word's release kept |
 | `tighten.filler_prev_word_lead_out_max_ms` | `250` | Most of the previous word's release kept |
 | `tighten.filler_prev_word_look_ahead_ms` | `300` | How far the release is followed to find quiet |
@@ -429,7 +429,7 @@ Pipeline auto-tighten stays **off** (`tighten.enabled: false`) until the golden-
 | `tighten.filler_post_pad_fade_in_max_ms` | `120` | Longest fade-in after a pad or mute |
 | `tighten.filler_post_pad_look_ahead_ms` | `120` | Audio read after the cut to size that fade-in |
 | `tighten.filler_post_pad_hot_under_speech_db` | `7` | The fade-in reaches its longest when the edge is this far under the track's speech level |
-| `inaudible_cuts.max_shift_ms` | `80` | Most a boundary snap moves an edge |
+| `inaudible_cuts.max_shift_ms` | `80` | Most the word and waveform snap moves an edge; the trailing passes can extend the end further |
 | `tighten.isolated_filler_candidates` | `true` | Propose a lone hard filler (not a discourse marker) without a cluster; `light` turns this off |
 | `tighten.min_filler_cluster` | `2` | Min lexicon hits in a gap cluster before a discourse marker (or, with isolated candidates off, a hard filler) is a candidate |
 | `tighten.max_pause_sec` | `1.2` | Inter-word gap before pause trim |
