@@ -91,11 +91,7 @@ def _host_without_port(host_header: str) -> str:
 
 
 def _own_literal_ip(connection: HTTPConnection) -> str | None:
-    """The one non-loopback IP literal this connection may use to name this server, if any.
-
-    A Studio bound to one address has that address. One bound to every interface has the
-    address this connection arrived on, read from the accepted socket and never from a header.
-    """
+    """The one non-loopback IP literal this connection may use to name this server, if any."""
     app = getattr(connection, "app", None)
     state = getattr(app, "state", None)
     studio_host = getattr(state, "studio_host", None)
@@ -112,7 +108,7 @@ def _own_literal_ip(connection: HTTPConnection) -> str | None:
         parsed = ipaddress.ip_address(cleaned)
     except ValueError:
         return None
-    # A dual-stack ``::`` socket reports an IPv4 caller's address in its mapped form.
+    # A dual-stack ``::`` socket reports IPv4 addresses in their mapped form.
     address = getattr(parsed, "ipv4_mapped", None) or parsed
     if address.is_unspecified:
         return None

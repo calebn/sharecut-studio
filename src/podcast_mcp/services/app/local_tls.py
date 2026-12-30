@@ -63,7 +63,6 @@ def _san_entries(hosts: tuple[str, ...]) -> list[x509.GeneralName]:
 
 def _san_hosts_for_bind(host: str) -> tuple[str, ...]:
     if is_wildcard_bind(host):
-        # Nobody opens a wildcard; a device on the network opens this computer's address.
         named = network_address(host)
         ordered = [] if named is None else [named]
     else:

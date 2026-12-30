@@ -28,7 +28,6 @@ HOST_REFUSED = "invalid Host header for host GUI"
 
 @pytest.fixture
 def network_interface(monkeypatch):
-    """Give this computer OWN_ADDRESS on its default route; TCP sockets are untouched."""
     real = socket.socket
 
     class Interface(real):
@@ -45,7 +44,6 @@ def network_interface(monkeypatch):
 
 
 def _studio(project: Path, bind: str, arrived_on: str) -> tuple[TestClient, str]:
-    """A client whose connections arrive on the ``arrived_on`` address of this server."""
     token = ensure_non_loopback_session_auth(bind)
     app = create_app(served_project=project, bind_host=bind)
     app.state.listen_port = PORT
