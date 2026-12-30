@@ -5,8 +5,10 @@ from __future__ import annotations
 import itertools
 import math
 from bisect import bisect_right
-from collections.abc import Collection, Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Collection, Hashable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, TypeVar, cast
 
 from podcast_mcp.engines.clip_origin import clip_source_path
 from podcast_mcp.engines.session_timeline_clips import (
@@ -21,13 +23,18 @@ from podcast_mcp.engines.session_timeline_clips import (
     clip_source_to_timeline_shift,
 )
 from podcast_mcp.models import Clip, EpisodeProject
+from podcast_mcp.util.batch_scope import _frozen, frozen
 from podcast_mcp.util.intervals import merge_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 if TYPE_CHECKING:
+    import threading
+
     from podcast_mcp.engines.session_timeline import TimelineSourceSpan, _Span, _TrackIndex
+
+_T = TypeVar("_T")
 
 _REL_DRIFT_MIN_PIECE_SEC = 1.0  # ignore reference-edit slivers shorter than this
 
@@ -63,11 +70,121 @@ def _has_equal_clip(grouped: dict[str, list[Clip]], clip: Clip) -> bool:
     return any(other is clip or other == clip for other in grouped.get(clip.id, ()))
 
 
+@dataclass(frozen=True, slots=True)
+class _ExactPlacementClips:
+    recording_clips: dict[str, list[Clip]]
+    clips: tuple[Clip, ...]
+    timeline_starts: tuple[float, ...]
+    timeline_end_reach: tuple[float, ...]
+    clip_valid: dict[int, bool]
+    clip_same_media: dict[int, bool]
+
+
+def _frozen_memo(
+    timeline: SessionTimelineQueriesMixin, key: tuple[Hashable, ...], make: Callable[[], _T]
+) -> _T:
+    """Memoize ``make()`` on ``timeline`` when frozen, or in active ``frozen_state()``."""
+    if timeline._frozen:
+        with timeline._lock:
+            if key in timeline._cache:
+                return cast(_T, timeline._cache[key])
+        value = make()
+        with timeline._lock:
+            return cast(_T, timeline._cache.setdefault(key, value))
+    if _frozen.get() is not None:
+        return frozen(
+            ("session_timeline_queries", id(timeline._project), *key), make, keep=timeline._project
+        )
+    return make()
+
+
+def _build_exact_placement_clips(
+    timeline: SessionTimelineQueriesMixin, track_id: str
+) -> _ExactPlacementClips:
+    recording_clips = _clips_by_id(timeline._recording_clips(track_id))
+    ordered = tuple(
+        sorted(
+            (
+                c
+                for c in timeline._project.clips
+                if c.track_id == track_id or _has_equal_clip(recording_clips, c)
+            ),
+            key=lambda c: c.timeline_start,
+        )
+    )
+    return _ExactPlacementClips(
+        recording_clips=recording_clips,
+        clips=ordered,
+        timeline_starts=tuple(c.timeline_start for c in ordered),
+        timeline_end_reach=tuple(itertools.accumulate((c.timeline_end for c in ordered), max)),
+        clip_valid={},
+        clip_same_media={},
+    )
+
+
+def _resolve_track_media(project: EpisodeProject, track_id: str) -> Path | None:
+    track = project.track_by_id(track_id)
+    if track is None:
+        return None
+    path = track.media.path if track.media and track.media.path else f"track:{track_id}"
+    return resolve_under_workspace(project, path)
+
+
+def _clip_is_valid_recording(
+    timeline: SessionTimelineQueriesMixin,
+    placements: _ExactPlacementClips,
+    clip: Clip,
+    memoize: bool,
+) -> bool:
+    if not memoize:
+        if not _has_equal_clip(placements.recording_clips, clip):
+            return False
+        return not (clip.source_id and clip_source_path(timeline._project, clip) is None)
+    clip_key = id(clip)
+    with timeline._lock:
+        cached = placements.clip_valid.get(clip_key)
+    if cached is not None:
+        return cached
+    ok = _has_equal_clip(placements.recording_clips, clip) and not (
+        clip.source_id and clip_source_path(timeline._project, clip) is None
+    )
+    with timeline._lock:
+        return placements.clip_valid.setdefault(clip_key, ok)
+
+
+def _clip_matches_track_media(
+    timeline: SessionTimelineQueriesMixin,
+    placements: _ExactPlacementClips,
+    clip: Clip,
+    media: Path,
+    memoize: bool,
+) -> bool:
+    if not memoize:
+        return same_recording(
+            resolve_under_workspace(timeline._project, clip_media_key(timeline._project, clip)),
+            media,
+        )
+    clip_key = id(clip)
+    with timeline._lock:
+        cached = placements.clip_same_media.get(clip_key)
+    if cached is not None:
+        return cached
+    ok = same_recording(
+        resolve_under_workspace(timeline._project, clip_media_key(timeline._project, clip)),
+        media,
+    )
+    with timeline._lock:
+        return placements.clip_same_media.setdefault(clip_key, ok)
+
+
 class SessionTimelineQueriesMixin:
     """High-level exact-origin verification, projection, and drift queries on SessionTimeline."""
 
     if TYPE_CHECKING:
         _project: EpisodeProject
+        _frozen: bool
+        _lock: threading.Lock
+        _cache: dict[tuple[Hashable, ...], object]
 
         def _index(self, track_id: str) -> _TrackIndex | None: ...
 
@@ -151,8 +268,14 @@ class SessionTimelineQueriesMixin:
                 or not math.isfinite(duration)
                 or start < 0
                 or end > duration
-                or any(c.track_id == track_id for c in self._project.clips)
             ):
+                return None
+            stored_lanes = _frozen_memo(
+                self,
+                ("queries._stored_clip_lanes",),
+                lambda: frozenset(c.track_id for c in self._project.clips),
+            )
+            if track_id in stored_lanes:
                 return None
             return TimelineSec(float(start)), TimelineSec(float(end))
         source_cursor, timeline_start, timeline_cursor = float(start), None, None
@@ -175,31 +298,31 @@ class SessionTimelineQueriesMixin:
             or timeline_cursor is None
         ):
             return None
-        track = self._project.track_by_id(track_id)
-        if track is None:
+        media = _frozen_memo(
+            self,
+            ("queries._track_media", track_id),
+            lambda: _resolve_track_media(self._project, track_id),
+        )
+        if media is None:
             return None
-        path = track.media.path if track.media and track.media.path else f"track:{track_id}"
-        media = resolve_under_workspace(self._project, path)
+        placements = _frozen_memo(
+            self,
+            ("queries._exact_placements", track_id),
+            lambda: _build_exact_placement_clips(self, track_id),
+        )
         placement_cursor = timeline_start
-        recording_clips = _clips_by_id(self._recording_clips(track_id))
-        for clip in sorted(
-            (
-                c
-                for c in self._project.clips
-                if c.track_id == track_id or _has_equal_clip(recording_clips, c)
-            ),
-            key=lambda c: c.timeline_start,
-        ):
+        first = bisect_right(placements.timeline_end_reach, timeline_start)
+        stop = bisect_right(placements.timeline_starts, timeline_cursor)
+        memoize_clip = self._frozen or _frozen.get() is not None
+        for clip in placements.clips[first:stop]:
             lo = max(timeline_start, clip.timeline_start)
             hi = min(timeline_cursor, clip.timeline_end)
             if hi <= lo + _EPS:
                 continue
-            if not _has_equal_clip(recording_clips, clip):
+            if not _clip_is_valid_recording(self, placements, clip, memoize_clip):
                 return None
-            if clip.source_id and clip_source_path(self._project, clip) is None:
-                return None
-            if abs(lo - placement_cursor) > _EPS or not same_recording(
-                resolve_under_workspace(self._project, clip_media_key(self._project, clip)), media
+            if abs(lo - placement_cursor) > _EPS or not _clip_matches_track_media(
+                self, placements, clip, media, memoize_clip
             ):
                 return None
             source_at_lo = clip_source_at_timeline(clip, lo)

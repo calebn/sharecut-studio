@@ -7,6 +7,9 @@ silence). These helpers enforce that policy for tighten proposals and NL removes
 
 from __future__ import annotations
 
+import math
+from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -142,6 +145,48 @@ def filler_pad_mode(defaults: EffectiveConfig) -> FillerPadMode:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _FlankingWordIndex:
+    """Valid words (``end > start``) and monotonicity flags for ``bisect`` flanking queries."""
+
+    words: tuple[TranscriptWord, ...]
+    starts: tuple[float, ...]
+    ends: tuple[float, ...]
+    starts_monotonic: bool
+    ends_monotonic: bool
+
+
+def _build_flanking_word_index(words: Sequence[TranscriptWord]) -> _FlankingWordIndex:
+    valid: list[TranscriptWord] = []
+    starts: list[float] = []
+    ends: list[float] = []
+    starts_monotonic = True
+    ends_monotonic = True
+    prev_start = -math.inf
+    prev_end = -math.inf
+    for w in words:
+        ws = w.start
+        we = w.end
+        if we <= ws:
+            continue
+        if ws < prev_start:
+            starts_monotonic = False
+        if we < prev_end:
+            ends_monotonic = False
+        prev_start = ws
+        prev_end = we
+        valid.append(w)
+        starts.append(ws)
+        ends.append(we)
+    return _FlankingWordIndex(
+        words=tuple(valid),
+        starts=tuple(starts),
+        ends=tuple(ends),
+        starts_monotonic=starts_monotonic,
+        ends_monotonic=ends_monotonic,
+    )
+
+
 def flanking_retained_words(
     project: EpisodeProject,
     track_id: str,
@@ -159,17 +204,33 @@ def flanking_retained_words(
     tr = transcript if transcript is not None else project.transcript_for_track(track_id)
     if not tr:
         return None, None
+    idx = tr.memoize_words(
+        "filler_pacing.flanking_word_index",
+        lambda: _build_flanking_word_index(tr.words),
+    )
+    words = idx.words
+    if not words:
+        return None, None
+    lo_cut = cut_start + 1e-9
+    hi_cut = cut_end - 1e-9
+    if idx.starts_monotonic and hi_cut > lo_cut:
+        j_nxt = bisect_left(idx.starts, hi_cut)
+        nxt = words[j_nxt] if j_nxt < len(words) else None
+        if idx.ends_monotonic:
+            p_end = bisect_right(idx.ends, lo_cut)
+            return (words[p_end - 1] if p_end > 0 else None), nxt
+        limit = min(j_nxt, bisect_right(idx.starts, lo_cut))
+        for p in reversed(range(limit)):
+            if words[p].end <= lo_cut:
+                return words[p], nxt
+        return None, nxt
     prev: TranscriptWord | None = None
-    nxt: TranscriptWord | None = None
-    for w in tr.words:
-        if w.end <= w.start:
-            continue
-        if w.end <= cut_start + 1e-9:
+    for w in words:
+        if w.end <= lo_cut:
             prev = w
-        elif w.start >= cut_end - 1e-9:
-            nxt = w
-            break
-    return prev, nxt
+        elif w.start >= hi_cut:
+            return prev, w
+    return prev, None
 
 
 def shrink_cut_for_min_gap(

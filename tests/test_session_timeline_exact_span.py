@@ -318,3 +318,126 @@ def test_mutants_are_caught(tmp_path, name, old, new):
     method = _mutant_method(tmp_path, name, old, new)
     wrong, _ = _mismatches(method, tmp_path)
     assert wrong > 0
+
+
+def test_exact_source_span_frozen_and_non_frozen_parity_with_mutations(tmp_path: Path) -> None:
+    from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
+    from podcast_mcp.util.batch_scope import frozen_state
+
+    project = EpisodeProject.create("parity", str(tmp_path / "ws"))
+    project.timeline.tracks = [
+        Track(id="host", label="Host", media=MediaAsset(path="raw/host.wav", duration_sec=60.0)),
+        Track(id="guest", label="Guest", media=MediaAsset(path="raw/guest.wav", duration_sec=60.0)),
+    ]
+    project.timeline.clips = [
+        Clip(id="z0", track_id="host", source_start=12.0, source_end=12.0, timeline_start=12.0),
+        Clip(
+            id="c2",
+            track_id="host",
+            source_start=10.0,
+            source_end=20.0,
+            timeline_start=10.0,
+            timing=ClipTiming(
+                steps=[
+                    TimingStep(at=14.0, delta_sec=-1.0, quiet=QuietSpan(start_s=14.0, end_s=15.0))
+                ],
+            ),
+        ),
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=6.0, timeline_start=0.0),
+        Clip(id="g1", track_id="guest", source_start=0.0, source_end=20.0, timeline_start=0.0),
+    ]
+    probes = [
+        ("host", 0.5, 5.5),
+        ("host", 5.5, 7.0),
+        ("host", 10.5, 13.5),
+        ("host", 13.5, 15.0),
+        ("host", 15.0, 19.0),
+        ("guest", 2.0, 4.0),
+    ]
+    tl_plain = SessionTimeline(project, frozen=False)
+    tl_frozen = SessionTimeline(project, frozen=True)
+    for tid, lo, hi in probes:
+        expected = _frozen_exact_source_span(tl_plain, tid, SourceSec(lo), SourceSec(hi))
+        assert tl_plain.exact_source_span(tid, SourceSec(lo), SourceSec(hi)) == expected
+        assert tl_frozen.exact_source_span(tid, SourceSec(lo), SourceSec(hi)) == expected
+        with frozen_state():
+            assert (
+                SessionTimeline(project, frozen=False).exact_source_span(
+                    tid, SourceSec(lo), SourceSec(hi)
+                )
+                == expected
+            )
+
+    # Drifting clip: frozen, non-frozen, and frozen_state() agree identically.
+    project.timeline.clips[1] = Clip(
+        id="c2",
+        track_id="host",
+        source_start=10.0,
+        source_end=20.0,
+        timeline_start=10.0,
+        timing=ClipTiming(steps=[], drift_ppm=200.0),
+    )
+    drift_tl = SessionTimeline(project, frozen=False)
+    drift_frozen = SessionTimeline(project, frozen=True)
+    assert drift_tl.exact_source_span("host", SourceSec(10.5), SourceSec(13.5)) == (
+        TimelineSec(10.5001),
+        TimelineSec(13.5007),
+    )
+    assert drift_frozen.exact_source_span("host", SourceSec(10.5), SourceSec(13.5)) == (
+        TimelineSec(10.5001),
+        TimelineSec(13.5007),
+    )
+    with frozen_state():
+        assert SessionTimeline(project, frozen=False).exact_source_span(
+            "host", SourceSec(10.5), SourceSec(13.5)
+        ) == (TimelineSec(10.5001), TimelineSec(13.5007))
+
+    # Non-frozen timeline must reflect clip mutations immediately.
+    assert tl_plain.exact_source_span("host", SourceSec(6.5), SourceSec(8.5)) is None
+    project.timeline.clips.append(
+        Clip(id="c1b", track_id="host", source_start=6.0, source_end=10.0, timeline_start=6.0)
+    )
+    assert tl_plain.exact_source_span("host", SourceSec(6.5), SourceSec(8.5)) == (
+        TimelineSec(6.5),
+        TimelineSec(8.5),
+    )
+
+
+def test_exact_source_span_frozen_caches_placements_across_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = EpisodeProject.create("cache", str(tmp_path / "ws"))
+    project.timeline.tracks = [
+        Track(id="host", label="Host", media=MediaAsset(path="raw/host.wav", duration_sec=300.0))
+    ]
+    project.timeline.clips = [
+        Clip(
+            id=f"c{i}",
+            track_id="host",
+            source_start=float(i * 3),
+            source_end=float(i * 3 + 3),
+            timeline_start=float(i * 3),
+        )
+        for i in range(60)
+    ]
+    tl = SessionTimeline(project, frozen=True)
+    assert tl.exact_source_span("host", SourceSec(3.5), SourceSec(5.5)) == (
+        TimelineSec(3.5),
+        TimelineSec(5.5),
+    )
+
+    eq_calls = 0
+    original_eq = Clip.__eq__
+
+    def spy_eq(self, other):
+        nonlocal eq_calls
+        eq_calls += 1
+        return original_eq(self, other)
+
+    monkeypatch.setattr(Clip, "__eq__", spy_eq)
+    for i in range(1, 30):
+        assert tl.exact_source_span("host", SourceSec(i * 3 + 0.5), SourceSec(i * 3 + 2.5)) == (
+            TimelineSec(i * 3 + 0.5),
+            TimelineSec(i * 3 + 2.5),
+        )
+    assert eq_calls == 0

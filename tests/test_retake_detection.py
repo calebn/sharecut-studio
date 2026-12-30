@@ -2557,3 +2557,100 @@ def test_retake_prefilter_skips_sequence_matcher_on_disjoint_units_and_keeps_exa
         "restart:retake:i really love podcasts",
         "restart:retake:good rooms make clean",
     ]
+
+
+def test_overlaps_existing_index_parity_and_boundaries() -> None:
+    import random
+
+    from podcast_mcp.edits.tighten.retakes import _ExistingSpanIndex, _overlaps_existing
+
+    raw_spans = [
+        (10.0, 12.0),
+        (2.0, 5.0),
+        (4.0, 8.0),
+        (15.0, 15.0 + 2e-6),
+        (20.0, 22.0),
+    ]
+    idx = _ExistingSpanIndex.build(raw_spans)
+    boundary_probes = [
+        (1.0, 1.0),
+        (2.0, 5.0),
+        (2.0 - 1e-6, 5.0 + 1e-6),
+        (2.0 - 2e-6, 5.0 + 2e-6),
+        (1.0, 3.0),  # exact 0.5 * 2.0 overlap with (2.0, 5.0)
+        (1.0, 2.999999),
+        (15.0 + 1e-7, 15.0 + 5e-7),  # span < 1e-6 contained in (15.0, 15.0 + 2e-6)
+        (15.0 - 5e-7, 15.0 - 1e-7),  # tiny span outside
+    ]
+    rng = random.Random(7407)
+    for _ in range(200):
+        s = rng.uniform(0.0, 25.0)
+        boundary_probes.append((s, s + rng.uniform(0.0, 6.0)))
+    for lo, hi in boundary_probes:
+        assert _overlaps_existing(lo, hi, idx) == _overlaps_existing(lo, hi, raw_spans)
+
+
+def test_passes_similarity_prefilter_lossless_parity_with_retake_similarity() -> None:
+    import random
+
+    from podcast_mcp.edits.tighten.retakes import _passes_similarity_prefilter
+    from podcast_mcp.edits.tighten.retakes_guards import _retake_similarity
+
+    vocab = ("we", "the", "a", "podcast", "audio", "clean", "edit", "clip", "mic", "and", "to")
+    rng = random.Random(7407)
+    checked_positive = 0
+    for _ in range(1500):
+        a = tuple(rng.choices(vocab, k=rng.randint(1, 10)))
+        if rng.random() < 0.35:
+            # Perturb a so many pairs pass _retake_similarity too.
+            b_list = list(a)
+            if b_list and rng.random() < 0.5:
+                b_list[rng.randrange(len(b_list))] = rng.choice(vocab)
+            if rng.random() < 0.5:
+                b_list.append(rng.choice(vocab))
+            b = tuple(b_list)
+        else:
+            b = tuple(rng.choices(vocab, k=rng.randint(1, 10)))
+        for has_cue in (False, True):
+            for clean in (False, True):
+                for multi in (False, True):
+                    sim = _retake_similarity(
+                        a,
+                        b,
+                        has_repair_cue=has_cue,
+                        take1_clean_end=clean,
+                        multi_sentence_redo=multi,
+                    )
+                    if sim is not None:
+                        checked_positive += 1
+                        assert _passes_similarity_prefilter(a, b, has_repair_cue=has_cue)
+    assert checked_positive > 200
+
+
+def test_retake_prefilter_skips_sequence_matcher_on_near_miss_length_and_counter_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.edits.tighten import retakes as retakes_module
+    from podcast_mcp.edits.tighten import retakes_guards as guards_module
+
+    # Sentences share one content word ("podcast") so they reach _score_take2_window,
+    # yet fail the multiset/length upper bound without invoking SequenceMatcher.
+    near_miss_words = _build_words(
+        [
+            (["This", "podcast", "episode", "covers", "acoustics", "today."], 0.8),
+            (["That", "podcast", "interview", "explored", "lighting", "yesterday."], 0.8),
+            (["Every", "podcast", "studio", "needs", "isolation", "panels."], 0.8),
+        ]
+    )
+    sm_calls = 0
+    real_sm = guards_module.SequenceMatcher
+
+    def counting_sm(*args, **kwargs):
+        nonlocal sm_calls
+        sm_calls += 1
+        return real_sm(*args, **kwargs)
+
+    monkeypatch.setattr(guards_module, "SequenceMatcher", counting_sm)
+    tighten_cfg = _defaults_no_pauses()["tighten"]
+    assert retakes_module._collect_retake_candidates(near_miss_words, "host", tighten_cfg) == []
+    assert sm_calls == 0

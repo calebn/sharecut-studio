@@ -1283,3 +1283,88 @@ def test_analyze_candidate_blocked_peer_waits_for_review_as_a_padded_session_rip
     assert analyzed.replace_gap_sec == pytest.approx(0.35)
     assert analyzed.review_required is True
     assert "other_speaking:guest" in analyzed.reason
+
+
+def _naive_flanking_retained_words(
+    words: list[TranscriptWord], cut_start: float, cut_end: float
+) -> tuple[TranscriptWord | None, TranscriptWord | None]:
+    prev: TranscriptWord | None = None
+    nxt: TranscriptWord | None = None
+    for w in words:
+        if w.end <= w.start:
+            continue
+        if w.end <= cut_start + 1e-9:
+            prev = w
+        elif w.start >= cut_end - 1e-9:
+            nxt = w
+            break
+    return prev, nxt
+
+
+def test_flanking_retained_words_parity_boundaries_and_mutations() -> None:
+    monotonic_words = [
+        TranscriptWord(text="zero", start=0.5, end=0.5),
+        TranscriptWord(text="a", start=0.8, end=1.0),
+        TranscriptWord(text="tie_prev", start=1.0, end=1.5 + 1e-9),
+        TranscriptWord(text="um", start=1.5, end=2.0),
+        TranscriptWord(text="tie_next", start=2.0 - 1e-9, end=2.3),
+        TranscriptWord(text="zero2", start=2.4, end=2.4),
+        TranscriptWord(text="b", start=2.5, end=3.0),
+    ]
+    overlapping_words = [
+        TranscriptWord(text="outer", start=0.5, end=2.2),
+        TranscriptWord(text="inner", start=0.8, end=1.2),
+        TranscriptWord(text="um", start=1.5, end=2.0),
+        TranscriptWord(text="after", start=2.0, end=2.5),
+    ]
+    unsorted_words = [
+        TranscriptWord(text="late", start=3.0, end=3.5),
+        TranscriptWord(text="early", start=0.5, end=1.0),
+        TranscriptWord(text="mid", start=1.5, end=2.0),
+    ]
+    for words in (monotonic_words, overlapping_words, unsorted_words):
+        project = _project(words)
+        probes = [
+            (0.0, 0.2),
+            (1.5, 2.0),
+            (1.5, 1.5),
+            (1.5, 1.5 + 1e-9),
+            (1.2, 1.2 + 5e-10),
+            (1.0, 1.0 - 0.1),
+            (2.2, 2.4),
+            (4.0, 4.5),
+        ]
+        for cut_start, cut_end in probes:
+            assert flanking_retained_words(
+                project, "host", cut_start, cut_end
+            ) == _naive_flanking_retained_words(words, cut_start, cut_end)
+
+    # Mutations to Transcript.words and word timestamps must invalidate the memoized index.
+    project = _project(
+        [
+            TranscriptWord(text="first", start=0.0, end=0.5),
+            TranscriptWord(text="um", start=1.0, end=1.3),
+            TranscriptWord(text="second", start=2.0, end=2.5),
+        ]
+    )
+    prev, nxt = flanking_retained_words(project, "host", 1.0, 1.3)
+    assert prev is not None and prev.text == "first"
+    assert nxt is not None and nxt.text == "second"
+
+    tr = project.transcript_for_track("host")
+    assert tr is not None
+    tr.words.insert(1, TranscriptWord(text="inserted", start=0.6, end=0.9))
+    prev2, nxt2 = flanking_retained_words(project, "host", 1.0, 1.3)
+    assert prev2 is not None and prev2.text == "inserted"
+    assert nxt2 is not None and nxt2.text == "second"
+
+    tr.words[3].retime(1.5, 2.5)
+    prev3, nxt3 = flanking_retained_words(project, "host", 1.0, 1.3)
+    assert prev3 is not None and prev3.text == "inserted"
+    assert nxt3 is not None and nxt3.text == "second"
+    tr.words[3].retime(3.0, 3.5)
+    tr.words.append(TranscriptWord(text="middle", start=1.4, end=1.8))
+    tr.words.sort(key=lambda w: w.start)
+    prev4, nxt4 = flanking_retained_words(project, "host", 1.0, 1.3)
+    assert prev4 is not None and prev4.text == "inserted"
+    assert nxt4 is not None and nxt4.text == "middle"
