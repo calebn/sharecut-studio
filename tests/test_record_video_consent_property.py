@@ -2,7 +2,8 @@
 
 Random rooms: joins, pauses, reconnects, declines, accepts again, removals and Stop. At random
 moments segments are asked about. Every later command is stamped no earlier than the margin
-before the check, as one committed late would be.
+before the check, as one committed late would be. The computer's clock is set back and forward
+under the room's own, which goes on.
 """
 
 from __future__ import annotations
@@ -44,6 +45,8 @@ class Room:
     def __init__(self, rng: random.Random) -> None:
         self.rng = rng
         self.now = START_MS
+        #: How far the computer's clock is behind the room's.
+        self.ahead = 0
         self.seq = 0
         self.snap: RecordSnapshot = empty_record_snapshot("sid")
         self.send("Join", HOST_PARTICIPANT_ID, "host", {"display_name": "Host"})
@@ -57,7 +60,11 @@ class Room:
         self.seq += 1
         command = RecordCommand(kind, payload or {}, who, role, who, self.seq)
         with contextlib.suppress(RecordStateError):
+            removed = {p.participant_id for p in self.snap.participants if p.removed}
             self.snap = apply_record_command(self.snap, command, now_wall_ms=self.now)
+            for person in self.snap.participants:
+                if person.removed and person.participant_id not in removed:
+                    person.removed_clock_ms = self.now - self.ahead
 
     def act(self) -> None:
         host, guest = (HOST_PARTICIPANT_ID, "host"), (GUEST, "guest")
@@ -84,6 +91,8 @@ class Room:
 
     def step(self) -> None:
         self.now += self.rng.choice([0, 1, 50, 400, 1500, 2500, 8000, 15000])
+        if self.rng.random() < 0.05:
+            self.ahead += self.rng.choice([-3_600_000, -5000, 5000, 3_600_000])
         self.act()
 
 
@@ -102,7 +111,7 @@ def _said(room: Room) -> Said:
         ]
     )
     reserved_ms = room.now - room.rng.choice([0, 500, HOLD_MARGIN_MS, 3000, 20_000])
-    return Said(round(start, 3), duration, reserved_ms * 1_000_000)
+    return Said(round(start, 3), duration, (reserved_ms - room.ahead) * 1_000_000)
 
 
 def _asked(room: Room, said: Said, now_ms: int) -> bool:
@@ -115,7 +124,8 @@ def _asked(room: Room, said: Said, now_ms: int) -> bool:
         said.start_sec,
         said.duration_sec,
         reserved_ns=said.reserved_ns,
-        now_wall_ms=now_ms,
+        now_wall_ms=now_ms - room.ahead,
+        ahead_ms=room.ahead,
     )
 
 
@@ -137,14 +147,8 @@ def _refusals(room: Room, said: Said) -> list[float]:
     return [
         place
         for place in places
-        if not segment_agreed(
-            room.snap,
-            person,
-            take,
-            place,
-            said.duration_sec,
-            reserved_ns=said.reserved_ns,
-        )
+        # A file that was saved, as ``may_land`` dates it.
+        if not segment_agreed(room.snap, person, take, place, said.duration_sec, reserved_ns=0)
     ]
 
 
