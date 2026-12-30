@@ -297,7 +297,7 @@
       "literals": [
         "approving"
       ],
-      "note": "Empty file named for a word list suggestion while its approval writes. One left by a stopped app lets the next approval finish; without it the suggestion stays pending."
+      "note": "Empty file named by the SHA-256 of a word list suggestion's id while its approval writes. One left by a stopped app lets the next approval finish; without it the suggestion stays pending."
     },
     {
       "id": "publish-journals",

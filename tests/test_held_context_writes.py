@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -23,6 +24,7 @@ from podcast_mcp.project import transcript_context as tc_module
 from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.actor_policy import verdict
+from podcast_mcp.services.document_sync.handlers import context_writes
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.services.media import (
     GlossaryLearnService,
@@ -636,6 +638,67 @@ async def test_an_entry_the_host_removed_meanwhile_keeps_the_remove_pending(
     assert _pending(svc) == held["proposal_ids"]
     assert _bytes(svc) == before
     assert {r["audit"]["outcome"] for r in _rows(svc, "RemoveGlossaryEntry", seq0)} == {"unchanged"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mark_left", [True, False])
+async def test_only_a_stopped_approval_that_left_its_mark_is_approved_again(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch, mark_left: bool
+) -> None:
+    item_id = await _hold_add(svc)
+
+    class Stopped(BaseException):
+        pass
+
+    def stop(_project: object) -> None:
+        raise Stopped
+
+    with monkeypatch.context() as patch:
+        # A stopped app runs no rollback and no clean-up.
+        patch.setattr(context_writes, "settle_without_step", stop)
+        patch.setattr(context_writes, "write_bytes_atomic", lambda *_a: None)
+        patch.setattr(Path, "unlink", lambda *_a, **_k: None)
+        with pytest.raises(Stopped):
+            _approve(svc, [item_id])
+    svc.ws.reload()
+    assert [e["replace"] for e in _entries(svc)] == ["Wazzu"]
+    assert _pending(svc) == [item_id]
+    (mark,) = (svc.ws.project.artifacts_dir() / "approving").iterdir()
+    if not mark_left:
+        mark.unlink()
+
+    result = _approve(svc, [item_id])
+
+    if mark_left:
+        assert (result["approved_ids"], result["held"], _pending(svc)) == ([item_id], [], [])
+        assert not mark.exists()
+    else:
+        assert [h["code"] for h in result["held"]] == ["replay_not_applied"]
+        assert _pending(svc) == [item_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shape", ["absolute", "relative"])
+async def test_a_tampered_item_id_never_names_a_file_outside_the_marks(
+    svc: DocumentSyncService, tmp_path: Path, shape: str
+) -> None:
+    await _hold_add(svc)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me", encoding="utf-8")
+    marks = svc.ws.project.artifacts_dir() / "approving"
+    hostile = str(victim) if shape == "absolute" else os.path.relpath(victim, marks)
+    marks.mkdir(parents=True, exist_ok=True)
+    project = load_project(Path(svc.ws.path))
+    (item,) = [e for e in project.edit_decisions if e.command_proposal]
+    item.id = hostile
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(project)
+    svc.ws.reload()
+
+    result = _approve(svc, [hostile])
+
+    assert result["approved_ids"] == [hostile], result
+    assert victim.read_text(encoding="utf-8") == "keep me"
 
 
 @pytest.mark.asyncio

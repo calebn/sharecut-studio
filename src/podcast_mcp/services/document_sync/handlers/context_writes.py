@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
+from hashlib import sha256
 from typing import Any
 
 from filelock import Timeout
@@ -52,13 +53,15 @@ def _context_sidecar(ws: ProjectWorkspace) -> Iterator[None]:
 def _approval_mark(project: EpisodeProject) -> Iterator[bool]:
     """Mark the approval while it writes; yield whether an earlier one of this item left its mark.
 
-    Only an app that stopped leaves one, so the change it finds saved is this item's own.
+    Only an app that stopped leaves one, so an approval that then finds nothing to change counts
+    as done.
     """
     item = settling_item()
     if item is None:
         yield False
         return
-    mark = project.artifacts_dir() / "approving" / item
+    # The id comes from the project file, which anyone can write: it never names a path.
+    mark = project.artifacts_dir() / "approving" / sha256(item.encode()).hexdigest()
     stopped = mark.exists()
     write_text_atomic(mark, "")
     try:
@@ -87,7 +90,7 @@ def set_transcript_vocabulary(ws: ProjectWorkspace, p: dict[str, Any]) -> Mappin
         service = TranscriptPrecorrectService(ws)
         if stopped:
             saved = service.get_vocabulary()
-            # Saved by the stopped approval, so the revision and lists it was asked on are gone.
+            # If the stopped approval saved it, the revision and lists it was asked on are gone.
             if not service.check_vocabulary(
                 terms=p["terms"], guest_names=p["guest_names"], base_revision=saved["revision"]
             ):
