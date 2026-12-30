@@ -218,6 +218,9 @@ def segment_agreed(
 
     ``reserved_ns`` is the ledger row's ``resumed_ns``, None when there is no row. A row
     reserved before the removal answers to the consent windows only.
+
+    A Decline is dated when the server receives it, so a segment the page cut only on
+    hearing of it ends late and is refused whole (#6521).
     """
     pid = person.participant_id
     removed_at = person.removed_wall_ms

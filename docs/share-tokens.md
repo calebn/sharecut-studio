@@ -398,7 +398,7 @@ Removing a participant closes the record link they joined through to new
 identities (`invite_closed`); existing leases keep working. A participant is
 bound to the link's share id (see below), so the closure never needs the token.
 If a removal cannot be attributed to a link (the removed guest has no lease
-row), every invite of the room closes until **Start new room**, and Replace
+row), every invite of the room closes until the host makes a new room, and Replace
 invite refuses with a "Start a new room" message. When several guests
 share the link, an unaffected guest who loses their lease also needs the
 replacement. Re-invite by minting a replacement for the same role with
