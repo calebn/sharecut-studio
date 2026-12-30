@@ -195,7 +195,14 @@ async function removeAndAnnounce(
             kind: "added",
             entry: removed,
           });
-          options.returnFocus?.()?.focus({ preventScroll: true });
+          // A keyboard Undo already put focus back where F8 took it from.
+          const active = document.activeElement;
+          if (
+            !active ||
+            active === document.body ||
+            active.closest(".ui-toast")
+          )
+            options.returnFocus?.()?.focus({ preventScroll: true });
         }
       : undefined,
   });
