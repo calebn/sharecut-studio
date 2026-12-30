@@ -2,6 +2,7 @@ import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import {
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -29,6 +30,7 @@ import {
   suggestedMark,
 } from "./scriptFixtures";
 import { CENTER, NEAREST, probeScript } from "./scriptScrollProbe";
+import { NO_CARETS, useScriptTurnModel } from "./useScriptTurnModel";
 
 function props(over: Partial<ScriptPaneProps> = {}): ScriptPaneProps {
   return {
@@ -943,6 +945,69 @@ describe("ScriptPane read only", () => {
       />,
     );
     expect(word("7 unsure words, go to the next")).toBeInTheDocument();
+  });
+
+  it("skips scanning turns for unsure words when skipUnsure is set and hides chip when unsureCount is 0", () => {
+    const turns = patchWords(SCRIPT_TURNS, { 26: { lowConfidence: true } });
+    const spy = vi.fn();
+    const guarded = turns.map((turn, idx) =>
+      idx === 0
+        ? {
+            ...turn,
+            words: turn.words.map((w) =>
+              Object.defineProperty({ ...w }, "lowConfidence", {
+                get() {
+                  spy();
+                  return true;
+                },
+                enumerable: true,
+              }),
+            ),
+          }
+        : turn,
+    );
+    const { result: skipped } = renderHook(() =>
+      useScriptTurnModel({
+        turns: guarded,
+        showCutText: false,
+        editing: null,
+        playing: undefined,
+        struck: [],
+        selection: null,
+        carets: NO_CARETS,
+        matches: [],
+        currentMatch: undefined,
+        canSeekTurn: false,
+        canSpeaker: false,
+        skipUnsure: true,
+      }),
+    );
+    expect(skipped.current.unsure).toBe(0);
+    expect(spy).not.toHaveBeenCalled();
+
+    const { result: counted } = renderHook(() =>
+      useScriptTurnModel({
+        turns: guarded,
+        showCutText: false,
+        editing: null,
+        playing: undefined,
+        struck: [],
+        selection: null,
+        carets: NO_CARETS,
+        matches: [],
+        currentMatch: undefined,
+        canSeekTurn: false,
+        canSpeaker: false,
+        skipUnsure: false,
+      }),
+    );
+    expect(counted.current.unsure).toBeGreaterThan(0);
+    expect(spy).toHaveBeenCalled();
+
+    render(<ScriptPane {...props({ unsureCount: 0, turns })} />);
+    expect(
+      screen.queryByRole("button", { name: /unsure words?, go to the next/i }),
+    ).not.toBeInTheDocument();
   });
 });
 
