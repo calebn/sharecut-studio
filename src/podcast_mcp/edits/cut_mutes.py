@@ -8,7 +8,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_effects, cut_placement, cut_safety
 from podcast_mcp.edits import pending_ops as _pending_ops
 from podcast_mcp.edits.audio_check_override import is_human_intent
-from podcast_mcp.edits.cut_holds import _completed_holds
+from podcast_mcp.edits.cut_holds import CompletedHoldContext, _completed_holds
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.cut_quality import recommend_post_pad_fade_in_ms
 from podcast_mcp.edits.decisions import pre_pad_fade_out_ms
@@ -108,10 +108,12 @@ def _apply_mute_edit(
         project,
         ids,
         defaults=defaults,
-        manual_ids=ids
-        if is_human_intent(application_intent) or is_human_intent(edit.boundary_intent)
-        else frozenset(),
-        observation=observed,
+        context=CompletedHoldContext(
+            manual_ids=ids
+            if is_human_intent(application_intent) or is_human_intent(edit.boundary_intent)
+            else frozenset(),
+            observation=observed,
+        ),
     )
     if held:
         return held[0]
@@ -209,11 +211,13 @@ def apply_lower(
         project,
         ids,
         defaults=defaults,
-        observation=observation,
-        mode="mute",
-        manual_ids=ids
-        if is_human_intent(application_intent) or is_human_intent(decision.boundary_intent)
-        else frozenset(),
+        context=CompletedHoldContext(
+            observation=observation,
+            mode="mute",
+            manual_ids=ids
+            if is_human_intent(application_intent) or is_human_intent(decision.boundary_intent)
+            else frozenset(),
+        ),
     )
     if held:
         return False

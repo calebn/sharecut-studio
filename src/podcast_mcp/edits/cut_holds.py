@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.edits import cut_effects, cut_placement, cut_policy, cut_safety, verdict_cache
@@ -13,30 +14,48 @@ from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.util.process import SubprocessError
 
 
+@dataclass(frozen=True)
+class CompletedHoldContext:
+    """Optional scope, safety, and measurement inputs for ``_completed_holds``."""
+
+    manual_ids: frozenset[str] = frozenset()
+    pauses: Mapping[str, cut_safety.HeldPause | cut_placement.CutRejected | None] | None = None
+    contributors_by_clip: Mapping[str, frozenset[str]] | None = None
+    join: cut_policy.CutJoin | None = None
+    observation: cut_safety.SourceCutObservations | None = None
+    pads: Sequence[cut_effects.PadEffect] = ()
+    peers: cut_safety.PeerObservations | None = None
+    owned: bool = True
+    exact_ranges: Mapping[str, ExactRangeTarget] | None = None
+    mode: cut_policy.CutMode | None = None
+    measured: cut_safety.MeasuredSources | None = None
+
+
+_DEFAULT_HOLD_CONTEXT = CompletedHoldContext()
+
+
 def _completed_holds(
     before: EpisodeProject,
     candidate: EpisodeProject,
     ids: frozenset[str],
     *,
     defaults: dict[str, Any],
-    manual_ids: frozenset[str] = frozenset(),
-    pauses: Mapping[str, cut_safety.HeldPause | cut_placement.CutRejected | None] | None = None,
-    contributors_by_clip: Mapping[str, frozenset[str]] | None = None,
-    join: cut_policy.CutJoin | None = None,
-    observation: cut_safety.SourceCutObservations | None = None,
-    pads: Sequence[cut_effects.PadEffect] = (),
-    peers: cut_safety.PeerObservations | None = None,
-    owned: bool = True,
-    exact_ranges: Mapping[str, ExactRangeTarget] | None = None,
-    mode: cut_policy.CutMode | None = None,
-    measured: cut_safety.MeasuredSources | None = None,
+    context: CompletedHoldContext = _DEFAULT_HOLD_CONTEXT,
 ) -> list[cut_placement.CutScopeHold]:
+    manual_ids = context.manual_ids
+    pads = context.pads
+    mode = context.mode
     placement = [
         hold
         for edit_id in sorted(ids)
         if (
             hold := cut_safety.complete_effect_placement(
-                before, candidate, edit_id, observation, pads, (exact_ranges or {}).get(edit_id)
+                before,
+                candidate,
+                edit_id,
+                context.observation,
+                pads,
+                (context.exact_ranges or {}).get(edit_id),
             )
         )
         is not None
@@ -47,9 +66,9 @@ def _completed_holds(
         )
         if placement:
             return placement
-    if peers is not None:
+    if context.peers is not None:
         peer = cut_safety._peer_policy(
-            peers, edit_id=next(iter(ids)), manual=ids <= manual_ids, owned=owned
+            context.peers, edit_id=next(iter(ids)), manual=ids <= manual_ids, owned=context.owned
         )
         edit = next((item for item in before.edit_decisions if item.id in ids), None)
         peer_mode = mode or (cut_policy.edit_time_behavior(edit) if edit is not None else "ripple")
@@ -72,7 +91,7 @@ def _completed_holds(
             candidate,
             ids,
             defaults=defaults,
-            contributors_by_clip=contributors_by_clip,
+            contributors_by_clip=context.contributors_by_clip,
             introduced_clips=frozenset(clip_id for pad in pads for clip_id in pad.clip_ids),
         )
     except cut_placement.DuplicateSourceOccurrence:
@@ -97,10 +116,10 @@ def _completed_holds(
             effects,
             defaults=defaults,
             manual_ids=manual_ids,
-            pauses=pauses,
-            join=join,
+            pauses=context.pauses,
+            join=context.join,
             unavailable=unavailable,
-            measured=measured,
+            measured=context.measured,
         ),
         manual_ids=manual_ids,
         mode=mode,

@@ -11,7 +11,7 @@ from podcast_mcp.edits.join_continuity import (
     assess_existing_join,
     assess_project_joins,
 )
-from podcast_mcp.edits.join_labels import record_label
+from podcast_mcp.edits.join_labels import JoinLabelMeta, record_label
 from podcast_mcp.engines.agent_files import refuse_agent_replace
 from podcast_mcp.models.actor import writer_label
 from podcast_mcp.services.document.join_quality_results import (
@@ -105,15 +105,17 @@ class _JoinAnalysis(WorkspaceService):
             track_id=tid,
             join_sec=float(join_sec),
             verdict=label_verdict,
-            timebase=timebase,
-            cut_start=cut_start,
-            cut_end=cut_end,
-            note=note,
-            features={
-                "risk": features.risk,
-                "detectors": det_map,
-            },
-            source=writer_label("human"),
+            meta=JoinLabelMeta(
+                timebase=timebase,
+                cut_start=cut_start,
+                cut_end=cut_end,
+                note=note,
+                features={
+                    "risk": features.risk,
+                    "detectors": det_map,
+                },
+                source=writer_label("human"),
+            ),
         )
         played = False
         if play:

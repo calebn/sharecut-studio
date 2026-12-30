@@ -12,7 +12,7 @@ from podcast_mcp.edits import cut_effects, cut_policy, cut_safety, verdict_cache
 from podcast_mcp.edits import pending_ops as _pending_ops
 from podcast_mcp.edits.audio_cache import TrackAudioCache, source_jump_caches
 from podcast_mcp.edits.audio_check_override import is_human_intent
-from podcast_mcp.edits.cut_holds import _completed_holds
+from podcast_mcp.edits.cut_holds import CompletedHoldContext, _completed_holds
 from podcast_mcp.edits.cut_inspect import source_cut_placement
 from podcast_mcp.edits.cut_pads import _apply_replace_gap_pad, implicit_full_span_clips
 from podcast_mcp.edits.cut_placement import CutScopeHold
@@ -333,16 +333,19 @@ def _check_source_remove(
                     candidate,
                     ids,
                     defaults=opts.defaults,
-                    manual_ids=ids if opts.manual else frozenset(),
-                    pauses={edit.id: observation.pause},
-                    join=cut_policy.CutJoin.PADDED
-                    if actual.replace_gap_sec
-                    else cut_policy.CutJoin.SPLICE,
-                    observation=observation,
-                    pads=pads,
-                    peers=observation.peers,
-                    owned=observation.removal is not None and bool(observation.removal.selected),
-                    measured=opts.measured,
+                    context=CompletedHoldContext(
+                        manual_ids=ids if opts.manual else frozenset(),
+                        pauses={edit.id: observation.pause},
+                        join=cut_policy.CutJoin.PADDED
+                        if actual.replace_gap_sec
+                        else cut_policy.CutJoin.SPLICE,
+                        observation=observation,
+                        pads=pads,
+                        peers=observation.peers,
+                        owned=observation.removal is not None
+                        and bool(observation.removal.selected),
+                        measured=opts.measured,
+                    ),
                 )
             except UnconfirmedCutSpeech as asked:
                 outcome = asked.confirmation

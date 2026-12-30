@@ -8,7 +8,7 @@ from typing import Any
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_effects, cut_safety
 from podcast_mcp.edits.audio_check_override import is_human_intent
-from podcast_mcp.edits.cut_holds import _completed_holds
+from podcast_mcp.edits.cut_holds import CompletedHoldContext, _completed_holds
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.cut_speech import assess_cut_speech
 from podcast_mcp.edits.project_copy import adopt_cut_copy
@@ -43,10 +43,12 @@ def _checked_trim(
         candidate,
         ids,
         defaults=defaults,
-        peers=cut_safety.PeerObservations(None, speech),
-        owned=bool(plan.removal and plan.removal.selected),
-        manual_ids=ids if is_human_intent(application_intent) else frozenset(),
-        mode="ripple" if plan.mode is EditMode.RIPPLE else "mute",
+        context=CompletedHoldContext(
+            peers=cut_safety.PeerObservations(None, speech),
+            owned=bool(plan.removal and plan.removal.selected),
+            manual_ids=ids if is_human_intent(application_intent) else frozenset(),
+            mode="ripple" if plan.mode is EditMode.RIPPLE else "mute",
+        ),
     )
     if held:
         return candidate, report, held
@@ -134,10 +136,12 @@ def apply_timeline_cut(
         candidate,
         ids,
         defaults=defaults,
-        peers=cut_safety.PeerObservations(None, speech),
-        owned=bool(request.removal.selected),
-        manual_ids=ids if is_human_intent(application_intent) else frozenset(),
-        mode="ripple" if request.mode is EditMode.RIPPLE else "mute",
+        context=CompletedHoldContext(
+            peers=cut_safety.PeerObservations(None, speech),
+            owned=bool(request.removal.selected),
+            manual_ids=ids if is_human_intent(application_intent) else frozenset(),
+            mode="ripple" if request.mode is EditMode.RIPPLE else "mute",
+        ),
     )
     if held:
         raise ScopeChangedAtApproval.for_project(project, held, removal=request.removal)

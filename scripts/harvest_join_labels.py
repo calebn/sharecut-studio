@@ -31,7 +31,7 @@ from podcast_mcp.edits.join_continuity import (
     JoinContinuityReport,
     assess_existing_join,
 )
-from podcast_mcp.edits.join_labels import load_labels, record_label
+from podcast_mcp.edits.join_labels import JoinLabelMeta, load_labels, record_label
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.episode import project_file_path
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -97,10 +97,12 @@ def _harvest_pass_joins(project: EpisodeProject, *, limit: int) -> int:
                 track_id=tid,
                 join_sec=join_t,
                 verdict="pass",
-                timebase="timeline",
-                note="harvest:fixture-narrative-join",
-                features=_feats(rep),
-                source="bulk:join_continuity_fixture",
+                meta=JoinLabelMeta(
+                    timebase="timeline",
+                    note="harvest:fixture-narrative-join",
+                    features=_feats(rep),
+                    source="bulk:join_continuity_fixture",
+                ),
             )
             n += 1
     return n
@@ -144,13 +146,15 @@ def _harvest_fail_from_edit_log(project: EpisodeProject, *, limit: int) -> int:
             project,
             track_id=tid,
             join_sec=float(start),
-            cut_start=float(start),
-            cut_end=float(end),
             verdict="fail",
-            timebase="source",
-            note=f"harvest:edit_log:{reason}",
-            features=_feats(rep),
-            source="bulk:join_continuity_fixture",
+            meta=JoinLabelMeta(
+                timebase="source",
+                cut_start=float(start),
+                cut_end=float(end),
+                note=f"harvest:edit_log:{reason}",
+                features=_feats(rep),
+                source="bulk:join_continuity_fixture",
+            ),
         )
         n += 1
     return n
@@ -181,13 +185,15 @@ def _synthesize_fail_seeds(project: EpisodeProject, *, limit: int) -> int:
                 project,
                 track_id=tid,
                 join_sec=start,
-                cut_start=start,
-                cut_end=end,
                 verdict="fail",
-                timebase="source",
-                note="harvest:synthetic-midclip",
-                features=_feats(rep),
-                source="bulk:join_continuity_fixture",
+                meta=JoinLabelMeta(
+                    timebase="source",
+                    cut_start=start,
+                    cut_end=end,
+                    note="harvest:synthetic-midclip",
+                    features=_feats(rep),
+                    source="bulk:join_continuity_fixture",
+                ),
             )
             n += 1
 
@@ -201,17 +207,19 @@ def _synthesize_fail_seeds(project: EpisodeProject, *, limit: int) -> int:
             track_id=tid,
             join_sec=float(0.5 + i * 0.01),
             verdict="fail",
-            timebase="source",
-            note="harvest:synthetic-feature-seed",
-            features={
-                "risk": risk,
-                "detectors": {
-                    "click": min(1.0, 0.5 + (i % 7) * 0.07),
-                    "mfcc_join_cost": min(1.0, 0.4 + (i % 5) * 0.1),
-                    "lsf_mahalanobis": min(1.0, 0.35 + (i % 6) * 0.08),
+            meta=JoinLabelMeta(
+                timebase="source",
+                note="harvest:synthetic-feature-seed",
+                features={
+                    "risk": risk,
+                    "detectors": {
+                        "click": min(1.0, 0.5 + (i % 7) * 0.07),
+                        "mfcc_join_cost": min(1.0, 0.4 + (i % 5) * 0.1),
+                        "lsf_mahalanobis": min(1.0, 0.35 + (i % 6) * 0.08),
+                    },
                 },
-            },
-            source="bulk:join_continuity_fixture",
+                source="bulk:join_continuity_fixture",
+            ),
         )
         n += 1
         i += 1

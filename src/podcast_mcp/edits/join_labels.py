@@ -48,33 +48,43 @@ def config_hash(cfg: dict[str, Any] | None) -> str:
     return short_digest(blob, 12)
 
 
+@dataclass(frozen=True)
+class JoinLabelMeta:
+    """Optional provenance, range, and feature metadata for ``record_label``."""
+
+    timebase: str = "source"
+    cut_start: float | None = None
+    cut_end: float | None = None
+    note: str = ""
+    features: dict[str, Any] | None = None
+    source: str = "human"
+    config: dict[str, Any] | None = None
+
+
+_DEFAULT_JOIN_LABEL_META = JoinLabelMeta()
+
+
 def record_label(
     project: EpisodeProject,
     *,
     track_id: str,
     join_sec: float,
     verdict: VerdictLabel,
-    timebase: str = "source",
-    cut_start: float | None = None,
-    cut_end: float | None = None,
-    note: str = "",
-    features: dict[str, Any] | None = None,
-    source: str = "human",
-    config: dict[str, Any] | None = None,
+    meta: JoinLabelMeta = _DEFAULT_JOIN_LABEL_META,
 ) -> JoinLabel:
     label = JoinLabel(
         ts=datetime.now(UTC).isoformat(),
         track_id=track_id,
-        timebase=timebase,
+        timebase=meta.timebase,
         join_sec=float(join_sec),
-        cut_start=cut_start,
-        cut_end=cut_end,
+        cut_start=meta.cut_start,
+        cut_end=meta.cut_end,
         verdict=verdict,
-        note=note,
-        features=features or {},
+        note=meta.note,
+        features=meta.features or {},
         episode=project.name,
-        config_hash=config_hash(config),
-        source=source,
+        config_hash=config_hash(meta.config),
+        source=meta.source,
     )
     path = _labels_path(project)
     path.parent.mkdir(parents=True, exist_ok=True)
