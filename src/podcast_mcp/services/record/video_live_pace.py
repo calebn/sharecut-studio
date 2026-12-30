@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 
 from podcast_mcp.services.media import DownloadCancelled
+from podcast_mcp.util.object_store import ObjectHead, ObjectRange, StoredObjects
 
 #: Bytes a second that hashing and copying on this computer may read while a take runs.
 LOCAL_RATE = 64 * 1024**2
@@ -91,11 +92,45 @@ def watching(
     return read
 
 
+class CancellableObjects:
+    """The staged objects, read until *cancel* says stop."""
+
+    def __init__(
+        self, client: StoredObjects, cancel: Callable[[], bool], on_read: Callable[[int], None]
+    ) -> None:
+        self._client = client
+        self._cancel = cancel
+        self._on_read = on_read
+
+    def get_range(
+        self,
+        object_key: str,
+        start: int,
+        end: int,
+        *,
+        if_match: str,
+        into: memoryview,
+        on_read: Callable[[int], None] | None = None,
+    ) -> ObjectRange:
+        if self._cancel():
+            raise DownloadCancelled("The download was cancelled.")
+        return self._client.get_range(
+            object_key, start, end, if_match=if_match, into=into, on_read=on_read or self._on_read
+        )
+
+    def head_object(self, object_key: str) -> ObjectHead | None:
+        return self._client.head_object(object_key)
+
+    def delete_object(self, object_key: str) -> None:
+        self._client.delete_object(object_key)
+
+
 __all__ = [
     "CHECK_BYTES",
     "LIVE_RANGE_BYTES",
     "LOCAL_RATE",
     "SLICE_SEC",
+    "CancellableObjects",
     "Pacer",
     "watching",
 ]

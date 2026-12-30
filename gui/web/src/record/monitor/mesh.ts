@@ -7,7 +7,7 @@ import {
   resolveEffectiveIceServers,
   shouldRefreshIceServers,
 } from "../../utils/icePolicy";
-import type { LinkStats } from "../callHealth";
+import { type LinkStats, readLinkStats } from "../callHealth";
 import type { FrameE2ee } from "../e2ee/liveE2ee";
 import type { RecordRole } from "../types";
 import { EarlySignals, flushPendingIce } from "./earlySignals";
@@ -223,16 +223,8 @@ export class RecordMesh {
   }
 
   /** Each pair's statistics. */
-  async linkStats(): Promise<LinkStats[]> {
-    return (
-      await Promise.all(
-        [...this.peers].map(async ([id, slot]) =>
-          typeof slot.pc.getStats === "function"
-            ? [{ id, report: await slot.pc.getStats() }]
-            : [],
-        ),
-      )
-    ).flat();
+  linkStats(): Promise<LinkStats[]> {
+    return readLinkStats([...this.peers].map(([id, slot]) => [id, slot.pc]));
   }
 
   getDiagnostics(): MeshIceDiagnostics {

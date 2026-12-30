@@ -43,7 +43,7 @@ describe("useCallHealthReport", () => {
     const path = first?.[1];
     const init = first?.[2];
     expect(path).toEqual({ host: "/api/record/call-health?path=%2Fp%20q" });
-    expect(JSON.parse(String(init?.body))).toEqual({
+    expect(JSON.parse(init?.body as string)).toEqual({
       links: [{ id: "p1", delay_ms: null, lost: 0, concealed: 0 }],
     });
   });

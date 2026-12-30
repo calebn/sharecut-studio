@@ -30,6 +30,7 @@ from podcast_mcp.services.media.streamed_download import (
     DownloadPaused,
     DownloadRangeFailed,
     DownloadResult,
+    FetchPlan,
     download_object_to_file,
 )
 from podcast_mcp.util.coded_error import CodedError
@@ -608,9 +609,9 @@ def test_a_callers_reserve_replaces_the_usual_one(
     run = make_run(s3, tmp_path, 5 * MIB, no_sleep)
     reserve = 3 * DISK_RESERVE_BYTES
     with pytest.raises(DownloadPaused) as caught:
-        run.go(free_bytes=lambda _p: 5 * MIB + reserve - 1, reserve_bytes=reserve)
+        run.go(free_bytes=lambda _p: 5 * MIB + reserve - 1, plan=FetchPlan(reserve_bytes=reserve))
     assert caught.value.need_bytes == 5 * MIB + reserve
-    run.go(free_bytes=lambda _p: 5 * MIB + reserve, reserve_bytes=reserve)
+    run.go(free_bytes=lambda _p: 5 * MIB + reserve, plan=FetchPlan(reserve_bytes=reserve))
     assert run.dest.stat().st_size == 5 * MIB
 
 
