@@ -148,13 +148,19 @@ def _state(path: Path) -> dict[str, Any]:
 
 
 def _kept_files(path: Path) -> dict[str, bytes]:
+    """Every workspace file but the project, History, the object store, caches and the journal."""
     root = path.parent
-    found = [
-        *root.glob("export/**/*"),
-        *root.glob("artifacts/*_status.json"),
-        *root.glob("transcript_context.yaml"),
-    ]
-    return {str(f.relative_to(root)): f.read_bytes() for f in found if f.is_file()}
+    found = {}
+    for file in root.rglob("*"):
+        name = file.relative_to(root)
+        if name.parts[0] in ("history", "objects") or "cache" in name.parts:
+            continue
+        if name.name in (path.name, "objects.swept") or name.suffix == ".lock":
+            continue
+        if name.name.startswith("document.db") or not file.is_file():
+            continue
+        found[name.as_posix()] = file.read_bytes()
+    return found
 
 
 def _lost(before: dict[str, bytes], path: Path) -> list[str]:

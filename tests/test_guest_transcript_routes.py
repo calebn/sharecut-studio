@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from filelock import Timeout
 
+from actors import HOST_PERSON
 from guest_helpers import raising, seed_transcript_project, share_id, sidecar
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE, TranscriptRefineRequiredError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
@@ -21,6 +22,8 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.actor import SHARE_AUTHOR_PREFIX, acting_as
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import guest_transcript_ops
 from podcast_mcp.services.collaboration.guest_requests import GuestTranscriptExportRequest
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
@@ -364,6 +367,29 @@ def test_a_waiver_records_the_share_and_a_marked_reason(world) -> None:
     stored = sidecar(world)
     assert stored["source"] == f"{SHARE_ACTOR_PREFIX}{share_id(world)}"
     assert stored["notes"] == f"{GUEST_NOTE_PREFIX}Cut anyway"
+
+
+@pytest.mark.parametrize(
+    ("name", "steps"),
+    [
+        ("transcript_refine_done", ["stamp_review_gate"]),
+        ("transcript_refine_waive", ["stamp_review_gate"]),
+        ("transcript_vocabulary_put", []),
+    ],
+)
+def test_each_guest_write_records_its_step_as_the_share(world, name, steps) -> None:
+    before = load_project(world.ws.path)
+
+    assert _guest(world, name).status_code == 200
+
+    after = load_project(world.ws.path)
+    added = after.history.entries[len(before.history.entries) :]
+    author = f"{SHARE_AUTHOR_PREFIX}{share_id(world)}"
+    assert [(e.operation, e.author) for e in added if e.operation] == [(s, author) for s in steps]
+    if steps:
+        with acting_as(HOST_PERSON):
+            ProjectWorkspace.open(world.ws.path).undo()
+        assert load_project(world.ws.path).setup == before.setup
 
 
 @pytest.mark.parametrize(

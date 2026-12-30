@@ -5,6 +5,8 @@ from __future__ import annotations
 import io
 import json
 import shutil
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -21,7 +23,13 @@ from podcast_mcp.models.actor import acting_as, author_of
 from podcast_mcp.project.history.diff import diff_snapshots
 from podcast_mcp.project.history.summary import summarize_diff
 from podcast_mcp.project.io import copy_relocated_workspace
-from podcast_mcp.project.store import WriteGrantKind, snapshot_from_project, write_grant
+from podcast_mcp.project.store import (
+    WriteGrantKind,
+    history_index_path,
+    read_history_index,
+    snapshot_from_project,
+    write_grant,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AlignAcceptService
 from podcast_mcp.services.document_sync import DocumentSyncService
@@ -170,6 +178,7 @@ def test_an_older_episodes_sign_off_is_read_and_comes_back_on_undo(episode: Path
     with acting_as(HOST_PERSON):
         TranscriptRefineService(ProjectWorkspace.open(episode)).waive(reason="later", source="user")
     assert _status(episode, "refine") == "waived"
+    assert _gate_files(episode) == files
     _undo(episode)
 
     assert REFINE_GATE.load(load_project(episode)) == old
@@ -269,6 +278,69 @@ def test_the_history_preview_names_the_check_that_changed(episode: Path) -> None
     lines = summarize_diff(diff_snapshots(done, snapshot_from_project(project)))
 
     assert lines == ["Alignment check: waiting to waived", "Transcript check: done to waiting"]
+
+
+def _workspace_files(path: Path) -> dict[str, bytes]:
+    """The project file, History's index and every gate file."""
+    root = path.parent
+    files = [path, root / "history" / "index.json", *root.glob("artifacts/*_status.json")]
+    return {str(f.relative_to(root)): f.read_bytes() for f in files}
+
+
+_KILLED = 77
+_MARK_DONE_AND_DIE = """
+import os, sys
+from podcast_mcp.models.actor import HostPerson, acting_as
+from podcast_mcp.project import store
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import TranscriptRefineService
+
+store.save_project = lambda *args, **kwargs: os._exit(int(sys.argv[2]))
+with acting_as(HostPerson("cli", "crash")):
+    TranscriptRefineService(ProjectWorkspace.open(sys.argv[1])).mark_done(source="user")
+"""
+
+
+def _commit_raises(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("podcast_mcp.project.store.save_project", fail)
+        with pytest.raises(OSError, match="disk full"):
+            _host_marks_done(path, "refine")
+
+
+def _process_dies(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    argv = [sys.executable, "-c", _MARK_DONE_AND_DIE, str(path), str(_KILLED)]
+    run = subprocess.run(argv, capture_output=True, text=True, timeout=300, check=False)
+    assert run.returncode == _KILLED, run.stderr
+
+
+@pytest.mark.parametrize("fail", [_commit_raises, _process_dies])
+def test_a_sign_off_that_never_commits_leaves_no_step(
+    fail: Any, episode: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The failure lands after the step's snapshot is written and before the project is saved."""
+    before = _workspace_files(episode)
+    steps = [e.id for e in load_project(episode).history.entries]
+
+    fail(episode, monkeypatch)
+
+    reopened = ProjectWorkspace.open(episode).project
+    assert [e.id for e in reopened.history.entries] == steps
+    assert reopened.setup.sign_offs == {}
+    after = _workspace_files(episode)
+    if fail is _commit_raises:
+        assert after == before
+    else:  # History's index is ahead of the project, and the next commit rewrites it
+        assert after.pop("history/index.json") != before.pop("history/index.json")
+        assert after == before
+
+    _host_marks_done(episode, "refine")
+    assert read_history_index(history_index_path(reopened)) == load_project(episode).history
+    _undo(episode)
+    assert _status(episode, "refine") == "pending"
 
 
 def test_a_project_with_no_sign_off_writes_no_setup(episode: Path) -> None:
