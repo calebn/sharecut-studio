@@ -338,7 +338,8 @@ async def proxy_to_host(
                         meter.charge(len(chunk))
                         if meter.exhausted():
                             await state.notify_limit(session)
-                            break
+                            # Abort, so the client sees an incomplete transfer.
+                            raise RuntimeError("relay byte cap reached")
                         await meter.pace(len(chunk))
                     yield chunk
             finally:
