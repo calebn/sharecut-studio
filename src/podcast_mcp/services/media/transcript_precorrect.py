@@ -32,6 +32,7 @@ from podcast_mcp.project.transcript_context import (
     TranscriptContextView,
     context_from_dict,
     context_lock,
+    context_over_files,
     context_to_dict,
     load_transcript_context,
     new_vocabulary_revision,
@@ -95,9 +96,7 @@ class TranscriptPrecorrectService:
             raise TranscriptContextBusyError(TRANSCRIPT_CONTEXT_BUSY_MESSAGE) from exc
 
     def load_context(self) -> TranscriptContext:
-        return load_transcript_context(
-            self.ws.project.workspace_path(), defaults=self.ws.effective_config()
-        )
+        return load_transcript_context(self.ws.project, defaults=self.ws.effective_config())
 
     def get_context(self) -> TranscriptContextView:
         return context_to_dict(self.load_context())
@@ -188,7 +187,7 @@ class TranscriptPrecorrectService:
     @staticmethod
     def vocabulary_status(project_path: Path | str) -> TranscriptVocabularyView:
         state = read_transcript_vocabulary_state(project_path)
-        return _vocabulary_response(load_transcript_context(state.workspace), state)
+        return _vocabulary_response(context_over_files(state.workspace, state.context), state)
 
     @staticmethod
     def language_status(project_path: Path | str, language: str | None) -> LanguageStatus:

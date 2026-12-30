@@ -50,6 +50,30 @@ def _sign_off_changes(
     ]
 
 
+_SETTING_LINES = {
+    "terms": "Names and terms changed",
+    "guest_names": "Names and terms changed",
+    "learned_replacements": "Word list changed",
+    "analysis.speaker_id.expected_speaker_count": "Speaker count changed",
+    "analysis.speaker_id.speaker_count_source": "Speaker count changed",
+}
+
+
+def _setting_changes(before: ProjectStateSnapshot, after: ProjectStateSnapshot) -> list[str]:
+    """A line for each kind of transcript setting that differs; names, never values."""
+    old = before.setup.get("context") or {}
+    new = after.setup.get("context") or {}
+    changed = [key for key in {*old, *new} if old.get(key) != new.get(key)]
+    lines = {
+        _SETTING_LINES.get(key, "Transcript settings changed")
+        for key in changed
+        if key != "vocabulary_revision"
+    }
+    if changed and not lines:
+        lines = {"Transcript settings changed"}
+    return sorted(lines)
+
+
 def diff_snapshots(
     before: ProjectStateSnapshot,
     after: ProjectStateSnapshot,
@@ -128,4 +152,6 @@ def diff_snapshots(
         result["video"] = video
     if sign_offs := _sign_off_changes(before, after):
         result["sign_offs"] = sign_offs
+    if settings := _setting_changes(before, after):
+        result["settings"] = settings
     return result

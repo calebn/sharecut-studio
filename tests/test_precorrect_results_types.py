@@ -62,6 +62,7 @@ def test_vocabulary_view_matches_the_wire_dict(enabled):
             TranscriptVocabularyRow("host", "rev", True),
             TranscriptVocabularyRow("other", None, False),
         ),
+        context={},
     )
     result = _vocabulary_response(ctx, state)
     assert type(result) is dict

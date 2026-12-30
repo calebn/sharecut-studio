@@ -146,7 +146,7 @@ def _run_mode(
     try:
         with tempfile.TemporaryDirectory(prefix="transcription-scorecard-") as temp:
             project = _scratch_project(Path(temp) / "episode", fixture, tracks)
-            context = load_transcript_context(project.workspace_path())
+            context = load_transcript_context(project)
             terms = list(dict.fromkeys([*context.terms, *context.guest_names]))
             report["vocabulary"] = {
                 "terms": terms,

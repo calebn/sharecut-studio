@@ -1,0 +1,30 @@
+{
+  "cursor": 1,
+  "entries": [
+    {
+      "id": "c9e2bb3e3eca",
+      "label": "before chapter",
+      "created_at": "2026-12-30T18:20:54.865455+00:00",
+      "snapshot_file": "history/snapshots/c9e2bb3e3eca.json",
+      "operation": null,
+      "params": {
+        "timeline_moves": []
+      },
+      "author": "system",
+      "undone_by": null
+    },
+    {
+      "id": "bf06bf93eacb",
+      "label": "after chapter",
+      "created_at": "2026-12-30T18:20:54.868186+00:00",
+      "snapshot_file": "history/snapshots/bf06bf93eacb.json",
+      "operation": null,
+      "params": {
+        "timeline_moves": []
+      },
+      "author": "host",
+      "undone_by": null
+    }
+  ],
+  "snapshots": []
+}

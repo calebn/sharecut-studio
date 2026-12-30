@@ -339,7 +339,7 @@ def resolve_cut_scope(
             config = (
                 speaker.config
                 if speaker is not None and speaker.config is not None
-                else transcript_context.load_transcript_context(project.workspace_path()).speaker_id
+                else transcript_context.load_transcript_context(project).speaker_id
             )
             role = speaker_id.assess_speaker_cut_role(
                 project,

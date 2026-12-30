@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import copy
 import hashlib
+import json
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -14,10 +16,13 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import BAD_SCALAR, defaults_dir, load_defaults
 from podcast_mcp.engines.asr_timing import DEFAULT_MAX_WORD_DURATION_SEC
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.episode_setup import ContextLeaf
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dicts import deep_merge
 from podcast_mcp.util.file_locks import hold_shared_file_lock
+from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.project_state import transcript_context_lock_path
 from podcast_mcp.util.wer import normalize_token
 
@@ -31,6 +36,8 @@ _GLOBAL_DEFAULTS_PATH = defaults_dir() / "transcript_glossary.yaml"
 DEFAULT_PROMPT_PRIMER = "Podcast episode transcript."
 
 LEARNED_MATCH_TYPES = ("word", "homophone")
+
+_EPISODE_FILE = "transcript_context.yaml"
 
 VOCABULARY_MAX_ENTRIES = 100
 VOCABULARY_MAX_ENTRY_CHARS = 100
@@ -576,8 +583,22 @@ def _union_replacements(*layers: list[Any] | None) -> list[Any]:
     return list(merged.values())
 
 
+def _load_layer(path: Path) -> dict[str, Any]:
+    """One YAML layer, its top-level ``speaker_id`` folded into ``analysis.speaker_id``.
+
+    Folding per layer keeps the layer order: a block a person wrote in a lower file does not
+    beat what a higher layer sets.
+    """
+    data = _load_yaml(path)
+    top = data.get("speaker_id")
+    if not isinstance(top, Mapping):
+        return data
+    data = {key: value for key, value in data.items() if key != "speaker_id"}
+    return deep_merge(data, {"analysis": {"speaker_id": dict(top)}}, skip_private=False)
+
+
 def _lower_layers(workspace: Path, defaults: Mapping[str, Any] | None) -> dict[str, Any]:
-    global_layer = _load_yaml(_GLOBAL_DEFAULTS_PATH)
+    global_layer = _load_layer(_GLOBAL_DEFAULTS_PATH)
     merged: dict[str, Any] = global_layer
     effective = load_defaults() if defaults is None else defaults
     analysis_cfg = effective.get("analysis")
@@ -589,7 +610,7 @@ def _lower_layers(workspace: Path, defaults: Mapping[str, Any] | None) -> dict[s
                 {"analysis": {"speaker_id": dict(speaker_cfg)}},
                 skip_private=False,
             )
-    show_layer = _load_yaml(workspace / "show_glossary.yaml")
+    show_layer = _load_layer(workspace / "show_glossary.yaml")
     merged = deep_merge(merged, show_layer, skip_private=False)
     merged["replacements"] = _union_replacements(
         global_layer.get("replacements"), show_layer.get("replacements")
@@ -635,16 +656,149 @@ def write_learned_replacements(workspace: Path, rows: list[LearnedReplacement]) 
     return path
 
 
-def load_transcript_context(
+_APP_OWNED = frozenset({"learned_replacements", "vocabulary_revision"})
+"""Settings only the app writes, so what it set stays whatever the file holds."""
+
+_NESTED_SETTINGS = (("analysis", "speaker_id"), ("cross_track",), ("transcribe",))
+"""Mappings whose members are settings of their own, under a dotted key."""
+
+_SPEAKER_COUNT_KEYS = frozenset(
+    {
+        "analysis.speaker_id.expected_speaker_count",
+        "analysis.speaker_id.speaker_count_source",
+    }
+)
+"""The count and who set it are one value: stored together, and live together."""
+
+
+def _setting_path(key: str) -> list[str]:
+    for prefix in _NESTED_SETTINGS:
+        head = f"{'.'.join(prefix)}."
+        if key.startswith(head):
+            return [*prefix, key[len(head) :]]
+    return [key]
+
+
+def _file_leaf(layer: Mapping[str, Any], key: str) -> Any:
+    held: Any = layer
+    for part in _setting_path(key):
+        if not isinstance(held, Mapping):
+            return None
+        held = held.get(part)
+    return held
+
+
+def _leaf_digest(value: Any) -> str | None:
+    if value is None:
+        return None
+    return short_digest(json.dumps(value, sort_keys=True, default=str))
+
+
+def _overlay(episode: dict[str, Any], leaves: Mapping[str, ContextLeaf]) -> dict[str, Any]:
+    """The episode file's layer with each live setting the app made put over it.
+
+    A setting is live while the file's leaf is the one it was set over, so a later hand edit
+    of that leaf replaces it. The file is never written for it.
+    """
+    live = {
+        key: leaf.value
+        for key, leaf in leaves.items()
+        if key in _APP_OWNED or _leaf_digest(_file_leaf(episode, key)) == leaf.over
+    }
+    if not live.keys() >= _SPEAKER_COUNT_KEYS:
+        live = {key: value for key, value in live.items() if key not in _SPEAKER_COUNT_KEYS}
+    out = copy.deepcopy(episode)
+    for key, value in live.items():
+        *parents, name = _setting_path(key)
+        held = out
+        for part in parents:
+            if not isinstance(held.get(part), dict):
+                held[part] = {}
+            held = held[part]
+        held[name] = copy.deepcopy(value)
+    return out
+
+
+def _settings(view: TranscriptContextView) -> dict[str, Any]:
+    """``view`` as dotted keys and their values."""
+    out: dict[str, Any] = dict(view)
+    for prefix in _NESTED_SETTINGS:
+        held: Any = out
+        for part in prefix[:-1]:
+            held = held[part]
+        for name, value in held.pop(prefix[-1]).items():
+            out[".".join((*prefix, name))] = value
+    out.pop("analysis", None)
+    return out
+
+
+def context_over_files(
     workspace: Path,
+    leaves: Mapping[str, ContextLeaf],
     *,
     defaults: Mapping[str, Any] | None = None,
 ) -> TranscriptContext:
-    """Load layered transcript context: glossary defaults, pipeline speaker_id, show, episode."""
+    """``load_transcript_context`` for a caller that holds only the project's saved settings."""
     lower = _lower_layers(workspace, defaults)
-    episode = _load_yaml(workspace / "transcript_context.yaml")
+    episode = _overlay(_load_layer(workspace / _EPISODE_FILE), leaves)
     merged = deep_merge(lower, episode, skip_private=False)
     merged["replacements"] = _union_replacements(
         lower.get("replacements"), episode.get("replacements")
     )
     return context_from_dict(merged)
+
+
+def load_transcript_context(
+    project: EpisodeProject,
+    *,
+    defaults: Mapping[str, Any] | None = None,
+) -> TranscriptContext:
+    """The layered transcript context of ``project``.
+
+    Glossary defaults, pipeline speaker_id, the show file, the episode file, then what the app
+    set, which the project holds so History can undo it.
+    """
+    return context_over_files(project.workspace_path(), project.setup.context, defaults=defaults)
+
+
+def store_context(
+    project: EpisodeProject,
+    ctx: TranscriptContext,
+    *,
+    defaults: Mapping[str, Any] | None = None,
+) -> bool:
+    """Keep in ``project`` each setting of ``ctx`` that differs from what it reads now.
+
+    Replaces ``project.setup``; the caller saves it. False, with ``setup`` left as it was,
+    when nothing differs.
+    """
+    before = _settings(context_to_dict(load_transcript_context(project, defaults=defaults)))
+    after = _settings(context_to_dict(ctx))
+    changed = {key for key, value in after.items() if before.get(key) != value}
+    if changed & _SPEAKER_COUNT_KEYS:
+        changed |= _SPEAKER_COUNT_KEYS
+    if not changed:
+        return False
+    workspace = project.workspace_path()
+    episode = _load_layer(workspace / _EPISODE_FILE)
+    leaves = dict(project.setup.context)
+    for key in sorted(changed):
+        value = after[key]
+        if key == "replacements":
+            value = _own_replacements(value, _lower_layers(workspace, defaults))
+        leaves[key] = ContextLeaf(value=value, over=_leaf_digest(_file_leaf(episode, key)))
+    project.setup = project.setup.model_copy(update={"context": leaves})
+    return True
+
+
+def _own_replacements(rows: list[Any], lower: Mapping[str, Any]) -> list[Any]:
+    """The rules a lower file does not already give; the load adds those back."""
+    given = {
+        (_replacement_key(row), row.get("replace"), row.get("match_type", "phrase"))
+        for row in lower.get("replacements") or []
+    }
+    return [
+        row
+        for row in rows
+        if (_replacement_key(row), row.get("replace"), row.get("match_type")) not in given
+    ]

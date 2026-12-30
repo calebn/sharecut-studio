@@ -114,7 +114,7 @@ def _prepare_workspace(src_file: Path, out: Path, staging: Path) -> Path:
     # A reused workspace can hold an older refine decision, which is input evidence.
     # Keep exactly the source's current one, in the project and in the older sidecar;
     # the ordinary EditService gate still checks its status and fingerprint.
-    rewrite_workspace_dir(dest_file, refine_sign_off_from=src_file)
+    rewrite_workspace_dir(dest_file, source_setup_from=src_file)
     source_refine = workspace_artifacts_dir(src_file.parent) / REFINE_GATE.filename
     scratch_refine = workspace_artifacts_dir(dest_ws) / REFINE_GATE.filename
     if source_refine.is_file():

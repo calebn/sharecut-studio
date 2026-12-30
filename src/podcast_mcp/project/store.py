@@ -6,7 +6,7 @@ import re
 import sys
 import threading
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -22,6 +22,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.episode import project_not_found
+from podcast_mcp.models.episode_setup import ContextLeaf
 from podcast_mcp.models.history import (
     HISTORY_ENTRY_LIMIT,
     HistoryEntry,
@@ -62,11 +63,13 @@ class TranscriptVocabularyRow:
 class TranscriptVocabularyState:
     workspace: Path
     transcripts: tuple[TranscriptVocabularyRow, ...]
+    context: Mapping[str, ContextLeaf]
 
     @classmethod
     def from_project(cls, project: EpisodeProject) -> TranscriptVocabularyState:
         return cls(
             workspace=project.workspace_path(),
+            context=project.setup.context,
             transcripts=tuple(
                 TranscriptVocabularyRow(t.track_id, t.vocabulary_revision, t.user_edited)
                 for t in project.transcripts

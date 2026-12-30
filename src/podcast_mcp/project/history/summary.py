@@ -4,6 +4,7 @@ import contextlib
 from typing import Any
 
 from podcast_mcp.models.history import (
+    CONTEXT_OPERATION,
     EXPORT_FACTS_OPERATION,
     RUN_REVIEW_OPERATION,
     SETUP_OPERATION,
@@ -36,6 +37,14 @@ _CHECK_STATES = {"pending": "waiting", "done": "done", "waived": "waived"}
 
 
 _REVIEW_CHANGED = "Changed a review check"
+
+_SETTING_TITLES = {
+    "set_transcript_vocabulary": "Changed names and terms",
+    CONTEXT_OPERATION: "Changed transcript settings",
+    "add_glossary_entry": "Added to the word list",
+    "remove_glossary_entry": "Removed from the word list",
+    "set_expected_speaker_count": "Set the speaker count",
+}
 
 
 def _stamp_title(params: dict[str, Any]) -> str:
@@ -94,6 +103,8 @@ def format_history_group_title(
         return _REVIEW_CHANGED
     if operation == RUN_REVIEW_OPERATION:
         return "Updated the review checks"
+    if operation in _SETTING_TITLES:
+        return _SETTING_TITLES[operation]
     if operation == EXPORT_FACTS_OPERATION:
         return "Saved the export's details"
     if operation == "restore_history" and params.get("to_title"):
@@ -245,6 +256,7 @@ def summarize_diff(
     if video.get("sources_video_changed"):
         lines.append("camera files changed")
     lines.extend(_check_line(change) for change in diff.get("sign_offs") or [])
+    lines.extend(diff.get("settings") or [])
 
     if not lines:
         # Fall back to operation/params when the structural diff is empty-ish.

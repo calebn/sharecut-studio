@@ -32,6 +32,20 @@ STAMP_OPERATION = "stamp_review_gate"
 SETUP_OPERATION = "episode_setup"
 """On an entry where all that changed is ``setup``, by someone's choice."""
 
+CONTEXT_OPERATION = "set_transcript_context"
+"""On an entry where all that changed is transcript settings, when nothing else names it."""
+
+CONTEXT_OPERATIONS = frozenset(
+    {
+        CONTEXT_OPERATION,
+        "set_transcript_vocabulary",
+        "add_glossary_entry",
+        "remove_glossary_entry",
+        "set_expected_speaker_count",
+    }
+)
+"""The changes to the transcript settings the app keeps. None of them edits audio."""
+
 OWN_STEPS = frozenset({"render_preview", EXPORT_FACTS_OPERATION, RUN_REVIEW_OPERATION})
 """Steps the app took itself. Undo takes back the edit under them."""
 
@@ -49,6 +63,7 @@ _UNEDITED_OPERATIONS = frozenset(
         STAMP_OPERATION,
         SETUP_OPERATION,
     }
+    | CONTEXT_OPERATIONS
     | OWN_STEPS
 )
 

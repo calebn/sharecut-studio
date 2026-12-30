@@ -151,7 +151,7 @@ def build_refine_brief(project: EpisodeProject, defaults: EffectiveConfig) -> di
 
     from podcast_mcp.edits.transcript_correct import transcript_word_record
 
-    ctx = load_transcript_context(project.workspace_path())
+    ctx = load_transcript_context(project)
     low_conf = 0
     unsure_line = unsure_word_confidence(defaults)
     suspect_count = 0

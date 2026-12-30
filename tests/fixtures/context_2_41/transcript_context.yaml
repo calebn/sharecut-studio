@@ -1,0 +1,15 @@
+terms:
+- Alpha
+guest_names:
+- Nadia
+vocabulary_revision: 18f242a7eabf4ebba66f5670f2f7161e
+learned_replacements:
+- id: b87ae0bca322
+  match: wazoo
+  replace: Wazzu
+  match_type: word
+  added_at: '2026-12-30T18:20:54.880644+00:00'
+analysis:
+  speaker_id:
+    expected_speaker_count: 3
+    speaker_count_source: user

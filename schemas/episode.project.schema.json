@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.43" },
+    "version": { "const": "2.44" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -30,7 +30,20 @@
           "type": "object",
           "propertyNames": { "enum": ["refine", "align"] },
           "additionalProperties": { "$ref": "#/$defs/SignOff" }
+        },
+        "context": {
+          "type": "object",
+          "description": "Transcript settings the app set, by dotted key (format 2.44). Left out when empty.",
+          "additionalProperties": { "$ref": "#/$defs/ContextLeaf" }
         }
+      }
+    },
+    "ContextLeaf": {
+      "type": "object",
+      "required": ["value", "over"],
+      "properties": {
+        "value": {},
+        "over": { "type": ["string", "null"] }
       }
     },
     "SignOff": {

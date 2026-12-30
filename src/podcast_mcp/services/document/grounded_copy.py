@@ -160,9 +160,7 @@ class GroundedCopyService:
             if track.label:
                 names.append(track.label)
         try:
-            ctx = load_transcript_context(
-                project.workspace_path(), defaults=self.ws.effective_config()
-            )
+            ctx = load_transcript_context(project, defaults=self.ws.effective_config())
             if ctx.show_title:
                 names.append(ctx.show_title)
             names.extend(ctx.terms)

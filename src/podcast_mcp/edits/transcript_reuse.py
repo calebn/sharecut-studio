@@ -308,7 +308,7 @@ def plan_retime(
     """
     model = word_aligner_model()
     stored = {t.key: t for t in project.transcripts}
-    plan.context = load_transcript_context(project.workspace_path())
+    plan.context = load_transcript_context(project)
     primed_prompt = plan.context.transcription_vocabulary().initial_prompt
     fallback_prompt = plan.context.full_prompt_text() or None
     kept: list[TranscribeJob] = []
@@ -419,7 +419,7 @@ def run_transcribe_plan(
         log.warning("re-transcribing overwrites edited transcript for track %s", track_id)
     transcripts: list[Transcript] = []
     if plan.run:
-        ctx = plan.context or load_transcript_context(project.workspace_path())
+        ctx = plan.context or load_transcript_context(project)
         vocabulary = ctx.transcription_vocabulary()
         engine = make_engine()
         stored = {t.key: t for t in project.transcripts}

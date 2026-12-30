@@ -93,9 +93,7 @@ class SpeakerService:
         return _doctor_report()
 
     def _load_context(self) -> TranscriptContext:
-        return load_transcript_context(
-            self.ws.project.workspace_path(), defaults=self.ws.effective_config()
-        )
+        return load_transcript_context(self.ws.project, defaults=self.ws.effective_config())
 
     def profiles(self) -> list[dict[str, Any]]:
         return list_profiles(self.ws.project)

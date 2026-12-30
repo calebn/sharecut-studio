@@ -129,7 +129,7 @@ class ProjectMergeConflict(CodedError, RuntimeError):
 def project_merge_data(project: EpisodeProject) -> dict[str, Any]:
     """The project as merge input: the JSON shape it is saved in, with what is empty written out."""
     data = project.model_dump(mode="json", by_alias=True, context=WHOLE)
-    data.setdefault("setup", EpisodeSetup().model_dump(mode="json"))
+    data.setdefault("setup", EpisodeSetup().model_dump(mode="json", context=WHOLE))
     timeline = data["timeline"]
     timeline.setdefault("cameras", [])
     timeline.setdefault("program", Program().model_dump(mode="json", context=WHOLE))
@@ -185,6 +185,9 @@ def _merge(base: Any, ours: Any, theirs: Any, path: str, conflicts: list[str]) -
         return theirs
     if path.startswith("setup.sign_offs."):
         return theirs
+    if path.startswith("setup.context."):
+        conflicts.append(path)
+        return ours
     if isinstance(base, dict) and isinstance(ours, dict) and isinstance(theirs, dict):
         return _merge_dicts(base, ours, theirs, path, conflicts)
     if isinstance(base, list) and isinstance(ours, list) and isinstance(theirs, list):
