@@ -602,6 +602,18 @@ def test_max_bytes_and_size_mismatch_are_refused_before_any_write(
     assert run.acked == [] and run.deleted == []
 
 
+def test_a_callers_reserve_replaces_the_usual_one(
+    s3: FakeS3Server, tmp_path: Path, no_sleep: list[float]
+) -> None:
+    run = make_run(s3, tmp_path, 5 * MIB, no_sleep)
+    reserve = 3 * DISK_RESERVE_BYTES
+    with pytest.raises(DownloadPaused) as caught:
+        run.go(free_bytes=lambda _p: 5 * MIB + reserve - 1, reserve_bytes=reserve)
+    assert caught.value.need_bytes == 5 * MIB + reserve
+    run.go(free_bytes=lambda _p: 5 * MIB + reserve, reserve_bytes=reserve)
+    assert run.dest.stat().st_size == 5 * MIB
+
+
 def test_a_missing_object_is_refused(
     s3: FakeS3Server, tmp_path: Path, no_sleep: list[float]
 ) -> None:

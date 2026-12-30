@@ -17,6 +17,7 @@ from podcast_mcp.services.record.take_wall import take_sec
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.video_host_files import HostVideoFiles
 from podcast_mcp.services.record.video_landing_authority import segment_agreed
+from podcast_mcp.services.record.video_live_floor import note_camera_bytes
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentReason,
     VideoSegmentState,
@@ -99,13 +100,15 @@ def grow_host_video(
     workspace = project_file.parent
     with operation(workspace):
         try:
-            return HostVideoFiles(workspace).append(
+            size = HostVideoFiles(workspace).append(
                 session_id, take_index, segment_index, offset=offset, data=data
             )
         except VideoUploadGoneError:
             project = ProjectWorkspace.open(project_file).project
             RecordUploadService(project).refuse_discarded(session_id, take_index)
             raise
+        note_camera_bytes(workspace, len(data))
+        return size
 
 
 def host_video_status(ws: ProjectWorkspace, session_id: str) -> HostVideoStatus:

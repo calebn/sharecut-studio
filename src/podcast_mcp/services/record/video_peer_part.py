@@ -15,8 +15,9 @@ from pathlib import Path
 from types import TracebackType
 
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import DISK_RESERVE_BYTES, free_disk_bytes
+from podcast_mcp.services.media import free_disk_bytes
 from podcast_mcp.services.record.upload import RecordUploadError, RecordUploadService
+from podcast_mcp.services.record.video_live_floor import disk_reserve_bytes
 from podcast_mcp.services.record.video_part_ticket import PartTicket, read_part_ticket
 from podcast_mcp.services.record.video_peer_store import PeerVideoStore, peer_segment_key
 from podcast_mcp.services.record.video_segment_store import (
@@ -59,7 +60,7 @@ class PeerPartWrite:
             )
             try:
                 # A finished segment is copied once more as it lands: keep that room free.
-                needed = ticket.byte_length + row.declared_bytes + DISK_RESERVE_BYTES
+                needed = ticket.byte_length + row.declared_bytes + disk_reserve_bytes(ws.project)
                 if free_disk_bytes(self._path.parent) < needed:
                     raise VideoDiskFullError(
                         "There is not enough free disk space for guest video. "
