@@ -32,8 +32,8 @@ def _stamp_align(project_path: str, status: Literal["done", "waived"], text: str
 def align_done_tool(project_path: str, notes: str | None = None) -> str:
     """Mark the conversation-clock alignment acceptance gate done, with optional notes.
 
-    An agent's call is held for the host at either agent review setting and the gate stays closed until the host
-    approves; stop and wait, do not retry.
+    An agent's call is held for the host while agent review is required (the default): the gate stays closed
+    until the host approves, so stop and wait, do not retry. At `off` it applies as one History step.
     """
     return _stamp_align(project_path, "done", notes)
 
@@ -41,8 +41,8 @@ def align_done_tool(project_path: str, notes: str | None = None) -> str:
 def align_waive_tool(project_path: str, reason: str) -> str:
     """Waive the alignment acceptance gate with a recorded reason.
 
-    An agent's call is held for the host at either agent review setting and the gate stays closed until the host
-    approves; stop and wait, do not retry.
+    An agent's call is held for the host while agent review is required (the default): the gate stays closed
+    until the host approves, so stop and wait, do not retry. At `off` it applies as one History step.
     """
     return _stamp_align(project_path, "waived", reason)
 

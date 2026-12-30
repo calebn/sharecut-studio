@@ -252,6 +252,7 @@ class TranscriptRefineWaiveResponse(BaseModel):
     source: str
     notes: str
     transcript_fingerprint: str
+    history_head_id: str | None = None
 
 
 class TranscriptPreviewTurnResponse(BaseModel):

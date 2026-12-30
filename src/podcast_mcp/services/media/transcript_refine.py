@@ -19,13 +19,9 @@ class TranscriptChangedSinceReviewError(CodedError, ValueError):
     code = "transcript_changed"
 
 
-class TranscriptGateMovedError(CodedError, ValueError):
-    code = "transcript_gate_moved"
-
-
 class TranscriptRefineService(ReviewGateService):
     def __init__(self, workspace: ProjectWorkspace) -> None:
-        super().__init__(workspace, REFINE_GATE, transactional=True)
+        super().__init__(workspace, REFINE_GATE)
 
     def gate_status(self) -> Mapping[str, Any]:
         """Gate report plus how many words sit below the unsure-word line."""
@@ -61,7 +57,8 @@ class TranscriptRefineService(ReviewGateService):
             return True
 
         return self._stamp(
-            lambda: self.gate.mark_done(self.ws.project, source=source, notes=notes),
+            lambda project: self.gate.mark_done(project, source=source, notes=notes),
+            status="done",
             label="mark refine done",
             before_write=_check,
         )
@@ -87,7 +84,8 @@ class TranscriptRefineService(ReviewGateService):
             return not (current["clear"] and current["stored_status"] == "done")
 
         self._stamp(
-            lambda: self.gate.mark_done(self.ws.project, source=source, notes=notes),
+            lambda project: self.gate.mark_done(project, source=source, notes=notes),
+            status="done",
             label="mark refine checked",
             before_write=_should_write,
         )
@@ -106,30 +104,6 @@ class TranscriptRefineService(ReviewGateService):
             return not current["clear"]
 
         self.waive(reason=reason, source=source, before_write=_should_waive)
-        return self.gate_status()
-
-    def reopen(self, *, expected_status: str, expected_updated_at: str) -> Mapping[str, Any]:
-        def _should_reopen() -> bool:
-            stored = self.gate.load(self.ws.project) or {}
-            status = stored.get("status", "pending")
-            if status == "pending":
-                return False
-            if stored.get("source") != "user" or (status, stored.get("updated_at")) != (
-                expected_status,
-                expected_updated_at,
-            ):
-                raise TranscriptGateMovedError(
-                    "The transcript check was changed since. Nothing was undone."
-                )
-            return True
-
-        self._stamp(
-            lambda: self.gate.mark_pending(
-                self.ws.project, source="user", notes="Reopened from Undo"
-            ),
-            label="reopen refine gate",
-            before_write=_should_reopen,
-        )
         return self.gate_status()
 
     def _require_unchanged(self, expected_fingerprint: str | None) -> None:

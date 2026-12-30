@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { waiveTranscriptRefine } from "./documentTranscriptEdits";
 import { recordProjectKey } from "./http";
-import {
-  loadTranscriptCheck,
-  markTranscriptChecked,
-  reopenTranscriptCheck,
-} from "./transcriptCheck";
+import { loadTranscriptCheck, markTranscriptChecked } from "./transcriptCheck";
 
 const status = {
   status: "done",
@@ -85,50 +81,6 @@ describe("transcript check client", () => {
     await expect(markTranscriptChecked(key)).rejects.toThrow(
       "only available to the host",
     );
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("posts the path and the status and timestamp it expects to reopen the check", async () => {
-    const pending = { ...status, status: "pending", clear: false };
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(new Response(JSON.stringify(pending)));
-    await expect(
-      reopenTranscriptCheck("/tmp/p.json", {
-        status: "waived",
-        updated_at: "2026-10-27T10:00:00+00:00",
-      }),
-    ).resolves.toEqual(pending);
-    const [url, init] = fetch.mock.calls[0] ?? [];
-    expect(requestUrl(url)).toContain("/api/transcript/refine/reopen");
-    expect(init?.method).toBe("POST");
-    expect(JSON.parse(init?.body as string)).toEqual({
-      path: "/tmp/p.json",
-      expected_status: "waived",
-      expected_updated_at: "2026-10-27T10:00:00+00:00",
-    });
-  });
-
-  it("surfaces the moved-gate refusal with its code", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(JSON.stringify({ detail: "moved" }), {
-        status: 409,
-        headers: { "X-Sharecut-Error-Code": "transcript_gate_moved" },
-      }),
-    );
-    await expect(
-      reopenTranscriptCheck("/tmp/p.json", {
-        status: "done",
-        updated_at: "t",
-      }),
-    ).rejects.toMatchObject({ code: "transcript_gate_moved", status: 409 });
-  });
-
-  it("refuses a guest key without sending a reopen request", async () => {
-    const fetch = vi.spyOn(globalThis, "fetch");
-    await expect(
-      reopenTranscriptCheck("share:guest", { status: "done", updated_at: "t" }),
-    ).rejects.toThrow("only available to the host");
     expect(fetch).not.toHaveBeenCalled();
   });
 

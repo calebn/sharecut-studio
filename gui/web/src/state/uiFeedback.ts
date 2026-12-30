@@ -97,14 +97,12 @@ function mergedEdits(
     tone !== "status" ||
     options.action ||
     options.reverse ||
-    options.reopen ||
     options.gesture ||
     standing.kind !== options.kind ||
     standing.tone !== "status" ||
     standing.undo === options.undo ||
     standing.action ||
     standing.reverse ||
-    standing.reopen ||
     standing.gesture
   )
     return null;
@@ -180,7 +178,6 @@ export function feedbackPatch(
     message !== "" &&
     !options.undo &&
     !options.reverse &&
-    !options.reopen &&
     !options.gesture &&
     !options.action &&
     repeatsStanding(message, tone, s.feedbackToast, guest)
@@ -194,9 +191,12 @@ export function feedbackPatch(
       tone,
     };
   const baseHead = s.project?.history?.head_id ?? null;
-  const merged = showToast
-    ? mergedEdits(s.feedbackToast, options, tone, baseHead)
-    : null;
+  const earlierSteps = options.undo ? (options.undoBefore ?? []) : [];
+  const merged = !showToast
+    ? null
+    : earlierSteps.length
+      ? { entries: [options.undo!, ...earlierSteps] }
+      : mergedEdits(s.feedbackToast, options, tone, baseHead);
   const titles =
     input.kind === "public" &&
     tone === "status" &&
@@ -231,7 +231,6 @@ export function feedbackPatch(
               ? { undoAriaLabel: options.undoAriaLabel }
               : {}),
             onUndone: options.onUndone,
-            reopen: options.reopen,
             returnFocus: options.returnFocus ?? null,
             dwellMs: options.dwellMs ?? null,
             gesture: options.gesture === true,

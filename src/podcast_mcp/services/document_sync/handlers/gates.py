@@ -8,12 +8,12 @@ from typing import Any
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE, current_plan_digest
 from podcast_mcp.edits.review_gate import ReviewSource
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import writer_label
-from podcast_mcp.project.history.session import settle_without_step
+from podcast_mcp.models.history import STAMP_OPERATION
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.media import TranscriptChangedSinceReviewError
-from podcast_mcp.util.atomic_json import write_bytes_atomic
 
 GATES = {"refine": REFINE_GATE, "align": ALIGN_GATE}
 
@@ -34,6 +34,12 @@ def _changed(gate: str) -> DocumentConflictError:
 def stamp_review_gate(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     gate = GATES[p["gate"]]
     source: ReviewSource = writer_label("mcp")
+
+    def stamp(project: EpisodeProject) -> Mapping[str, Any]:
+        if p["status"] == "done":
+            return gate.mark_done(project, source=source, notes=p.get("text"))
+        return gate.mark_waived(project, reason=p.get("text") or "", source=source)
+
     with ws.transaction() as project:
         if gate.fingerprint(project) != p["expected_fingerprint"]:
             raise _changed(p["gate"])
@@ -41,19 +47,14 @@ def stamp_review_gate(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
             raise DocumentConflictError(
                 "The alignment plan changed after it was reviewed.", code="align_plan_changed"
             )
-        path = gate.path(project)
-        before = path.read_bytes() if path.exists() else None
-        try:
-            if p["status"] == "done":
-                record = gate.mark_done(project, source=source, notes=p.get("text"))
-            else:
-                record = gate.mark_waived(project, reason=p.get("text") or "", source=source)
-            settle_without_step(project)
-            ws.save()
-        except BaseException:
-            if before is None:
-                path.unlink(missing_ok=True)
-            else:
-                write_bytes_atomic(path, before)
-            raise
-    return record
+        probe = project.model_copy()  # a stamp replaces ``setup``, so the copy shows a change
+        record = stamp(probe)
+        if probe.setup is project.setup:
+            return record
+        return ws.mutate(
+            "before review gate",
+            "after review gate",
+            stamp,
+            operation=STAMP_OPERATION,
+            params={"gate": p["gate"], "status": p["status"]},
+        )

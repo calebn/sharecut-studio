@@ -173,7 +173,7 @@ def test_a_lesser_role_is_refused_with_the_fixed_copy_and_nothing_changes(
     assert http.json()["detail"] == res["error"]["message"]
     assert _revision(world) == before
     assert _exported(world) == []
-    assert not REFINE_GATE.path(load_project(world.ws.path)).exists()
+    assert REFINE_GATE.load(load_project(world.ws.path)) is None
 
 
 @pytest.mark.parametrize("link", ["revoked", "expired"])
@@ -205,7 +205,7 @@ def test_an_unknown_argument_is_invalid_params_and_changes_nothing(world, tool) 
 
     assert res["error"]["code"] == -32602
     assert _exported(world) == []
-    assert not REFINE_GATE.path(load_project(world.ws.path)).exists()
+    assert REFINE_GATE.load(load_project(world.ws.path)) is None
 
 
 @pytest.mark.parametrize(

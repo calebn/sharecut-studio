@@ -28,6 +28,7 @@ from podcast_mcp.models import (
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.pipeline.service import PipelineService
+from sign_off_helpers import keep
 
 # Seconds cut off the end of each lane's file, so the scorer runs instead of the hold.
 TAIL_SEC = {"caleb": 0, "audra": 5, "lana": 9}
@@ -197,6 +198,7 @@ def test_a_reused_run_pends_an_unattended_waiver_as_a_full_run_does(tmp_path: Pa
 def test_unchanged_alignment_keeps_a_persons_accept(tmp_path: Path, older_cache: bool) -> None:
     ws = _armed(tmp_path)
     ALIGN_GATE.mark_done(ws.project, source="cli", notes="listened")
+    keep(ws.project)
     accepted = ALIGN_GATE.load(ws.project)
     if older_cache:
         _older_algorithm(ws)

@@ -13,7 +13,7 @@ from podcast_mcp.cli.agent_policy import new_files_only, refuse_beyond_vocabular
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.export.transcript import CaptionLimits, format_clock, resolve_caption_limits
-from podcast_mcp.models.actor import must_ask, writer_label
+from podcast_mcp.models.actor import agent_is_held, must_ask, writer_label
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService, WordTimingTarget
@@ -481,7 +481,7 @@ def transcript_refine_done_cmd(
     ),
 ) -> None:
     gate = TranscriptRefineService(ProjectWorkspace.open(project))
-    if must_ask(Effect.NO_STEP):
+    if agent_is_held(gate.ws.project):
         result = submit_gate_stamp(
             gate,
             "done",
@@ -501,7 +501,7 @@ def transcript_refine_waive_cmd(
     reason: str = typer.Option(..., "--reason", help="Why, up to 2000 characters."),
 ) -> None:
     gate = TranscriptRefineService(ProjectWorkspace.open(project))
-    if must_ask(Effect.NO_STEP):
+    if agent_is_held(gate.ws.project):
         result = submit_gate_stamp(gate, "waived", reason)
     else:
         result = gate.waive(reason=reason, source=writer_label("cli"))

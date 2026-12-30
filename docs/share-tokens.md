@@ -1368,7 +1368,7 @@ At either setting an agent asks before anything Undo cannot bring back
 an export that would replace a file, `feed_write` (the first feed file too: it takes the
 episode's permanent ID and number), `set_active_review_version_tool`,
 `clear_review_approval_tool`, opening Studio on a network interface without an active scoped
-host approval (below), and the review gate stamps, transcript vocabulary, glossary and
+host approval (below), and the transcript vocabulary, glossary and
 speaker count, which write no History step.
 
 When the host switches `agent_review` to `off` (the next decision: the Settings switch "Let AI assistants apply edits without asking", or `podcast episode
@@ -1382,11 +1382,11 @@ submitted payload as an audit record and never reads `by` or `author` from it as
 
 A `podcast` command run from a coding agent's terminal is the same assistant
 ([setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal)).
-Its document commands meet the same gate. The CLI twins of `align_done_tool`,
-`align_waive_tool`, `transcript_refine_done_tool`, `transcript_refine_waive_tool`,
+Its document commands meet the same gate. The CLI twins of
 `set_transcript_vocabulary_tool`, `add_glossary_entry_tool`, `remove_glossary_entry_tool` and
 `speaker_set_count_tool` submit the command their tool submits at either setting. While
-`agent_review` is `required`, so do the twins of `speaker_attribute_tool`,
+`agent_review` is `required`, so do the twins of `align_done_tool`, `align_waive_tool`,
+`transcript_refine_done_tool`, `transcript_refine_waive_tool`, `speaker_attribute_tool`,
 `speaker_gate_track_tool`, `speaker_split_tool`, `speaker_move_lane_span_tool`,
 `debleed_tracks_tool` and `set_track_debleed_tool`. `transcript context set` waits only for terms
 and guest names, and one that would also change another setting is refused whole. A command that
@@ -1400,10 +1400,11 @@ change originals, `kit remove`, `segment remove`, `storage byo add` and `remove`
 while review is `required`. Replacing a named file, or an export file, is refused at either setting,
 and so are creating a show and replacing an ingest manifest.
 
-A review gate stamp, the transcript vocabulary, the glossary, the speaker count, cleared approvals
+A review gate stamp is one History step, so an agent's waits only while `agent_review` is
+`required`, and Undo takes it back. The transcript vocabulary, the glossary, the speaker count, cleared approvals
 and the active review version take no History step, so an agent's waits for the host at either
 setting. When the host approves one, the agent's credit is the hold row and the approval record in
-the edit log, and the stamp's journal row records the approving host. A review gate also records
+the edit log, and the command's journal row records the approving host. A review gate also records
 `source: agent` for an assistant. A recording track choice stored before the takes are staged is a
 sidecar write too, while moving staged takes is one History step; either can be set again. A gate
 goes stale, and closes again, only when what it reviewed changes (the transcript text for refine,
@@ -1578,7 +1579,7 @@ transcripts as the host's does, but `pipeline_set_config_tool` still cannot turn
 `PrecorrectTranscript` command. The default dry run writes
 `artifacts/transcript_precorrect_report.json` at once (derived). `transcript_refine_done_tool`,
 `transcript_refine_waive_tool`, `align_done_tool` and `align_waive_tool` submit
-`StampReviewGate`, held for an agent at either setting, with the reviewed fingerprint (and for align the
+`StampReviewGate`, held for an agent while review is `required`, with the reviewed fingerprint (and for align the
 accepted plan digest) pinned in the payload. `set_transcript_vocabulary_tool`,
 `add_glossary_entry_tool`, `remove_glossary_entry_tool` and `speaker_set_count_tool` submit
 `SetTranscriptVocabulary`, `AddGlossaryEntry`, `RemoveGlossaryEntry` and

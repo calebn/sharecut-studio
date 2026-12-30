@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import wave
 
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
@@ -75,7 +74,7 @@ def share_id(world, link: str = "editor") -> str:
 
 
 def sidecar(world) -> dict:
-    return json.loads(REFINE_GATE.path(load_project(world.ws.path)).read_text())
+    return REFINE_GATE.load(load_project(world.ws.path))
 
 
 def call_tool(world, name: str, arguments: dict | None = None, link: str = "editor") -> dict:

@@ -314,7 +314,7 @@
       "literals": [
         "align_accept_status.json"
       ],
-      "note": "A person's done or waive on the align gate and per-clip accepted drift; deleting it resets the gate to pending."
+      "note": "An older build's align sign-off, read only while the project holds none; deleting it then resets the gate to pending."
     },
     {
       "id": "refine-gate",
@@ -330,7 +330,7 @@
       "literals": [
         "transcript_refine_status.json"
       ],
-      "note": "The refine gate's done or waive and the transcript fingerprint it covers; deleting it resets the gate to pending."
+      "note": "An older build's refine sign-off, read only while the project holds none; deleting it then resets the gate to pending."
     },
     {
       "id": "shares-json",

@@ -505,7 +505,6 @@ export {
   loadCorrectionReport,
   loadTranscriptCheck,
   markTranscriptChecked,
-  reopenTranscriptCheck,
 } from "./api/transcriptCheck";
 export type {
   TranscriptReplacementOptions,

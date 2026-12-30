@@ -85,12 +85,6 @@ class TranscriptRefineWaiveRequest(BaseModel):
     reason: str = Field(min_length=1)
 
 
-class TranscriptRefineReopenRequest(BaseModel):
-    path: str
-    expected_status: Literal["done", "waived"]
-    expected_updated_at: str
-
-
 class TranscriptRefineDoneRequest(BaseModel):
     path: str
     notes: str | None = None
@@ -111,6 +105,12 @@ class TranscriptRefineStatusView(BaseModel):
     hint: str | None = None
     low_confidence_words: int
     low_confidence_threshold: float
+
+
+class TranscriptRefineStampView(TranscriptRefineStatusView):
+    """The host's reply to marking the check done. Guests never get the History step."""
+
+    history_head_id: str | None = None
 
 
 class TranscriptVocabularyPutRequest(BaseModel):

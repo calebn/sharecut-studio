@@ -378,9 +378,9 @@ class EpisodeService:
             )
         _validate_track_names(label=label, speaker=speaker)
         label, speaker = _one_line(label), _one_line(speaker)
-        ALIGN_GATE.restamp(self.ws.project)
 
         def mutate(p: EpisodeProject) -> None:
+            ALIGN_GATE.restamp(p)  # before the change, which only the older print reads as an edit
             track = p.track_by_id(track_id)
             if track is None:
                 raise unknown_track(track_id)

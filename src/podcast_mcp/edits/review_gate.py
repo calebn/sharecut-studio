@@ -1,10 +1,11 @@
 """Review gate: a person or agent signs off on a stage before the pipeline moves on.
 
-One gate is a status sidecar under ``artifacts/`` (``pending`` / ``done`` / ``waived``) plus
-the fingerprint of what was reviewed. A ``done`` or ``waived`` record clears the gate only
+One gate is a record in the project's ``setup.sign_offs`` (``pending`` / ``done`` / ``waived``)
+plus the fingerprint of what was reviewed. A ``done`` or ``waived`` record clears the gate only
 while the fingerprint still matches, so later edits to the reviewed data make it stale.
+Writing a record changes the project in memory; the caller saves it, in a History step.
 
-A stage defines its gate once, as a :class:`ReviewGate` (name, sidecar file, fingerprint
+A stage defines its gate once, as a :class:`ReviewGate` (name, older sidecar file, fingerprint
 function, ``defaults`` key that holds ``mode``). The mode is ``require``,
 ``waive_unattended`` (the default) or ``off``. A stage whose clear check or sidecar carries
 more than the fingerprint supplies the optional hooks.
@@ -21,8 +22,8 @@ from typing import Any, Literal, NewType
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.pipeline_unattended import is_unattended
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.episode_setup import ReviewGateName
-from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
+from podcast_mcp.models.episode_setup import ReviewGateName, SignOff
+from podcast_mcp.util.atomic_json import load_json_object
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.workspace_paths import workspace_relpath
 
@@ -149,8 +150,22 @@ class ReviewGate:
             self.fingerprint_key: self.fingerprint(project),
             **self.payload_extras(project, status, source),
         }
-        write_json_atomic(self.path(project), payload)
+        try:
+            held = self.load(project)
+        except ValueError:
+            held = None  # an unreadable older sidecar, which this record replaces
+        if held is not None and {**held, "updated_at": payload["updated_at"]} == payload:
+            return held
+        self._store(project, payload)
         return payload
+
+    def _store(self, project: EpisodeProject, record: dict[str, Any]) -> None:
+        fields = dict(record)
+        fields["fingerprint"] = fields.pop(self.fingerprint_key, None)
+        sign_off = SignOff.model_validate(fields)
+        # A new model, never an edit in place: copies of the project share it.
+        sign_offs = {**project.setup.sign_offs, self.name: sign_off}
+        project.setup = project.setup.model_copy(update={"sign_offs": sign_offs})
 
     def mark_pending(
         self,
@@ -200,10 +215,10 @@ class ReviewGate:
             return  # The gate itself reports an unreadable record.
         now = self.fingerprint(project)
         if data and self._matches(project, data) and data.get(self.fingerprint_key) != now:
-            write_json_atomic(self.path(project), {**data, self.fingerprint_key: now})
+            self._store(project, {**data, self.fingerprint_key: now})
 
     def data_is_clear(self, project: EpisodeProject, data: dict[str, Any] | None) -> bool:
-        """Whether ``data`` (this gate's loaded sidecar) clears the gate for ``project`` now."""
+        """Whether ``data`` (this gate's loaded record) clears the gate for ``project`` now."""
         return self._fingerprint_clears(project, data) and self.covers(project, data)
 
     def is_clear(self, project: EpisodeProject) -> bool:

@@ -7,7 +7,6 @@ import pytest
 from filelock import Timeout
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.review_gate import ReviewSource, ShareSource
 from podcast_mcp.edits.tighten_hits import is_tighten_reason, join_risk_from_decision
 from podcast_mcp.engines.transcribe import TranscriptionEngine
 from podcast_mcp.gui.mapper import (
@@ -30,6 +29,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.pipeline import AudioExportResult, PipelineRunResult
 from podcast_mcp.util.project_state import ProjectBusyError, RenderBusyError
+from sign_off_helpers import saved
 from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
 
 
@@ -3460,7 +3460,6 @@ def test_api_transcript_refine_waive_records_user_source(minimal_project, monkey
 
 def test_api_transcript_refine_waive_persists_status(minimal_project) -> None:
     pytest.importorskip("fastapi")
-    import json
 
     from fastapi.testclient import TestClient
 
@@ -3480,8 +3479,8 @@ def test_api_transcript_refine_waive_persists_status(minimal_project) -> None:
         json={"path": str(minimal_project), "reason": "Reviewed in host GUI"},
     )
     assert response.status_code == 200
-    status_path = minimal_project.parent / "artifacts" / "transcript_refine_status.json"
-    status = json.loads(status_path.read_text(encoding="utf-8"))
+    status = saved(minimal_project)
+    assert status is not None
     assert status["status"] == "waived"
     assert status["source"] == "user"
     assert status["notes"] == "Reviewed in host GUI"
@@ -3545,23 +3544,22 @@ def test_api_transcript_refine_status_reads_the_gate(minimal_project) -> None:
 def test_api_transcript_refine_done_is_idempotent_and_waiver_stays_waived(
     minimal_project,
 ) -> None:
-    import json
 
     client = _refine_client(minimal_project)
     path = str(minimal_project)
-    status_path = minimal_project.parent / "artifacts" / "transcript_refine_status.json"
 
     first = client.post("/api/transcript/refine/done", json={"path": path})
     assert first.status_code == 200
     assert (first.json()["status"], first.json()["source"]) == ("done", "user")
-    recorded = json.loads(status_path.read_text(encoding="utf-8"))
+    recorded = saved(minimal_project)
+    assert recorded is not None
     assert recorded["status"] == "done"
     assert recorded["source"] == "user"
 
     second = client.post("/api/transcript/refine/done", json={"path": path, "notes": "again"})
     assert second.status_code == 200
     assert second.json()["updated_at"] == first.json()["updated_at"]
-    assert json.loads(status_path.read_text(encoding="utf-8")) == recorded
+    assert saved(minimal_project) == recorded
 
     reason = "Approved after listening in Review"
     waived = client.post("/api/transcript/refine/waive", json={"path": path, "reason": reason})
@@ -3586,7 +3584,7 @@ def test_api_transcript_refine_done_and_status_refuse_guests(minimal_project, mo
     for response in (done, status):
         assert response.status_code == 403
         assert response.json() == {"detail": "remote client requires PODCAST_SESSION_TOKEN"}
-    assert not (minimal_project.parent / "artifacts" / "transcript_refine_status.json").exists()
+    assert saved(minimal_project) is None
 
 
 def test_api_transcript_refine_routes_refuse_a_relayed_guest(minimal_project) -> None:
@@ -3597,7 +3595,7 @@ def test_api_transcript_refine_routes_refuse_a_relayed_guest(minimal_project) ->
     status = client.get("/api/transcript/refine/status", params={"path": path}, headers=relayed)
     for response in (done, status):
         assert response.status_code == 403
-    assert not (minimal_project.parent / "artifacts" / "transcript_refine_status.json").exists()
+    assert saved(minimal_project) is None
 
 
 def test_api_transcript_refine_routes_require_a_path(minimal_project) -> None:
@@ -4867,142 +4865,3 @@ def test_api_project_create_unknown_user_names_the_user(tmp_path, monkeypatch) -
     assert "nosuchuser2168q" in res.text
     assert "no home folder" not in res.text
     assert not (tmp_path / "ws").exists()
-
-
-_REOPEN = "/api/transcript/refine/reopen"
-_WAIVE = "/api/transcript/refine/waive"
-_DONE = "/api/transcript/refine/done"
-_STALE = "1999-01-01T00:00:00+00:00"
-
-
-def _gate_sidecar(minimal_project) -> str:
-    return (minimal_project.parent / "artifacts" / "transcript_refine_status.json").read_text(
-        encoding="utf-8"
-    )
-
-
-def _reopen(client, minimal_project, status: str, updated_at: str):
-    return client.post(
-        _REOPEN,
-        json={
-            "path": str(minimal_project),
-            "expected_status": status,
-            "expected_updated_at": updated_at,
-        },
-    )
-
-
-def _gate_status(client, minimal_project) -> dict:
-    return client.get("/api/transcript/refine/status", params={"path": str(minimal_project)}).json()
-
-
-def test_api_transcript_refine_reopen_from_waived_returns_the_gate_to_pending(
-    minimal_project,
-) -> None:
-    client = _refine_client(minimal_project)
-    waived = client.post(_WAIVE, json={"path": str(minimal_project), "reason": "Cut anyway"})
-    assert waived.status_code == 200
-
-    res = _reopen(client, minimal_project, "waived", waived.json()["updated_at"])
-
-    assert res.status_code == 200, res.text
-    assert (res.json()["status"], res.json()["clear"]) == ("pending", False)
-    after = _gate_status(client, minimal_project)
-    assert (after["status"], after["clear"]) == ("pending", False)
-
-
-def test_api_transcript_refine_reopen_from_done_returns_the_gate_to_pending(
-    minimal_project,
-) -> None:
-    client = _refine_client(minimal_project)
-    done = client.post(_DONE, json={"path": str(minimal_project)})
-    assert done.status_code == 200
-
-    res = _reopen(client, minimal_project, "done", done.json()["updated_at"])
-
-    assert res.status_code == 200, res.text
-    assert _gate_status(client, minimal_project)["status"] == "pending"
-
-
-def test_api_transcript_refine_reopen_stale_token_leaves_the_sidecar_unchanged(
-    minimal_project,
-) -> None:
-    client = _refine_client(minimal_project)
-    client.post(_WAIVE, json={"path": str(minimal_project), "reason": "Cut anyway"})
-    before = _gate_sidecar(minimal_project)
-
-    res = _reopen(client, minimal_project, "waived", _STALE)
-
-    assert res.status_code == 409
-    assert res.headers["X-Sharecut-Error-Code"] == "transcript_gate_moved"
-    assert _gate_sidecar(minimal_project) == before
-
-
-def test_api_transcript_refine_reopen_wrong_status_is_refused_with_a_current_timestamp(
-    minimal_project,
-) -> None:
-    client = _refine_client(minimal_project)
-    waived = client.post(_WAIVE, json={"path": str(minimal_project), "reason": "Cut anyway"})
-    before = _gate_sidecar(minimal_project)
-
-    res = _reopen(client, minimal_project, "done", waived.json()["updated_at"])
-
-    assert res.status_code == 409
-    assert res.headers["X-Sharecut-Error-Code"] == "transcript_gate_moved"
-    assert _gate_sidecar(minimal_project) == before
-
-
-def test_api_transcript_refine_reopen_is_a_no_op_when_already_pending(minimal_project) -> None:
-    client = _refine_client(minimal_project)
-    done = client.post(_DONE, json={"path": str(minimal_project)})
-    first = _reopen(client, minimal_project, "done", done.json()["updated_at"])
-    assert first.status_code == 200
-    before = _gate_sidecar(minimal_project)
-
-    again = _reopen(client, minimal_project, "done", done.json()["updated_at"])
-
-    assert again.status_code == 200, again.text
-    assert again.json()["status"] == "pending"
-    assert _gate_sidecar(minimal_project) == before
-
-
-def test_api_transcript_refine_reopen_makes_the_gate_block_again(minimal_project) -> None:
-    from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
-    from podcast_mcp.models import load_project
-
-    client = _refine_client(minimal_project)
-    waived = client.post(_WAIVE, json={"path": str(minimal_project), "reason": "Cut anyway"})
-    assert REFINE_GATE.is_clear(load_project(minimal_project)) is True
-
-    _reopen(client, minimal_project, "waived", waived.json()["updated_at"])
-
-    assert REFINE_GATE.is_clear(load_project(minimal_project)) is False
-
-
-@pytest.mark.parametrize("status", ["done", "waived"])
-@pytest.mark.parametrize(
-    "source",
-    ["agent", "cli", "mcp", "unattended", ShareSource("share:cool-guest-token")],
-)
-def test_api_transcript_refine_reopen_refuses_non_user_stamps(
-    minimal_project, status: str, source: ReviewSource
-) -> None:
-    from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
-    from podcast_mcp.models import load_project
-
-    client = _refine_client(minimal_project)
-    proj = load_project(minimal_project)
-    if status == "done":
-        stamped = REFINE_GATE.mark_done(proj, source=source, notes="checked elsewhere")
-    else:
-        stamped = REFINE_GATE.mark_waived(proj, reason="waived elsewhere", source=source)
-    sidecar = minimal_project.parent / "artifacts" / "transcript_refine_status.json"
-    before_bytes = sidecar.read_bytes()
-
-    res = _reopen(client, minimal_project, status, stamped["updated_at"])
-
-    assert res.status_code == 409
-    assert res.headers["X-Sharecut-Error-Code"] == "transcript_gate_moved"
-    assert sidecar.read_bytes() == before_bytes
-    assert REFINE_GATE.is_clear(load_project(minimal_project)) is True
-    assert _gate_status(client, minimal_project)["clear"] is True

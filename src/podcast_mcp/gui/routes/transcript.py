@@ -28,7 +28,7 @@ from podcast_mcp.gui.routes.deps import (
 from podcast_mcp.gui.schemas import (
     TranscriptGlossaryTextRequest,
     TranscriptRefineDoneRequest,
-    TranscriptRefineReopenRequest,
+    TranscriptRefineStampView,
     TranscriptRefineStatusView,
     TranscriptRefineWaiveRequest,
     TranscriptReplacementPreviewRequest,
@@ -47,7 +47,6 @@ from podcast_mcp.services.media import (
     GlossaryLearnService,
     GlossaryNotLearnableError,
     TranscriptChangedSinceReviewError,
-    TranscriptGateMovedError,
     TranscriptPrecorrectService,
     TranscriptRefineService,
     VocabularyConflictError,
@@ -168,19 +167,19 @@ def transcript_refine_status(
     return dict(TranscriptRefineService(ProjectWorkspace.open(project_path)).gate_status())
 
 
-@router.post("/api/transcript/refine/done", response_model=TranscriptRefineStatusView)
+@router.post("/api/transcript/refine/done", response_model=TranscriptRefineStampView)
 def transcript_refine_done(
     req: TranscriptRefineDoneRequest,
     request: Request,
 ) -> dict[str, Any]:
     """Mark the transcript checked for the host. A repeat while done writes nothing."""
     project_path = resolve_project(req.path, request)
+    service = TranscriptRefineService(ProjectWorkspace.open(project_path))
     try:
-        return dict(
-            TranscriptRefineService(ProjectWorkspace.open(project_path)).mark_checked(
-                notes=req.notes, source="user", expected_fingerprint=req.expected_fingerprint
-            )
+        status = service.mark_checked(
+            notes=req.notes, source="user", expected_fingerprint=req.expected_fingerprint
         )
+        return {**status, "history_head_id": service.history_head_id}
     except TranscriptChangedSinceReviewError as exc:
         raise coded_exception_error(409, exc, code="transcript_changed") from exc
     except ValueError as exc:
@@ -194,30 +193,10 @@ def transcript_refine_waive(
 ) -> Mapping[str, Any]:
     """Record an intentional host waiver for the transcript-refine gate."""
     project_path = resolve_project(req.path, request)
+    service = TranscriptRefineService(ProjectWorkspace.open(project_path))
     try:
-        return TranscriptRefineService(ProjectWorkspace.open(project_path)).waive(
-            reason=req.reason,
-            source="user",
-        )
-    except ValueError as exc:
-        raise bad_request_error(exc) from exc
-
-
-@router.post("/api/transcript/refine/reopen", response_model=TranscriptRefineStatusView)
-def transcript_refine_reopen(
-    req: TranscriptRefineReopenRequest,
-    request: Request,
-) -> dict[str, Any]:
-    project_path = resolve_project(req.path, request)
-    try:
-        return dict(
-            TranscriptRefineService(ProjectWorkspace.open(project_path)).reopen(
-                expected_status=req.expected_status,
-                expected_updated_at=req.expected_updated_at,
-            )
-        )
-    except TranscriptGateMovedError as exc:
-        raise coded_exception_error(409, exc, code="transcript_gate_moved") from exc
+        record = service.waive(reason=req.reason, source="user")
+        return {**record, "history_head_id": service.history_head_id}
     except ValueError as exc:
         raise bad_request_error(exc) from exc
 

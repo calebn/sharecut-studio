@@ -40,6 +40,14 @@ from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from test_transcript_reconcile import _echo_stem_project, _voice, _write_stem
 
 
+def _untimed(project: EpisodeProject) -> dict:
+    """The project without the time each run stamped its pending sign-off."""
+    data = project.model_dump(mode="json")
+    for record in data.get("setup", {}).get("sign_offs", {}).values():
+        record.pop("updated_at")
+    return data
+
+
 def _defaults(**heuristics: Any) -> dict[str, Any]:
     defaults = load_defaults()
     if heuristics:
@@ -138,7 +146,7 @@ def test_clean_run_save_reload_reuses_byte_identical_and_marks_refine_pending(
     precorrect_reuse.forget_precorrect_reuse(uncached)
     uncached_summary = steps.precorrect_transcript(uncached, defaults)
     assert uncached_summary == first_summary
-    assert reloaded.model_dump(mode="json") == uncached.model_dump(mode="json")
+    assert _untimed(reloaded) == _untimed(uncached)
 
 
 def test_paired_timing_reuse_is_faster_than_cold(tmp_path: Path) -> None:

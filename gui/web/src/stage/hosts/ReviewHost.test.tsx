@@ -143,6 +143,7 @@ const fresh = () => ({
     head: string;
     pending: PendingEditView[];
     words: ServerWord[];
+    status: "clear" | "pending" | "done" | "waived";
   }[],
   pending: [] as PendingEditView[],
   gate: false,
@@ -156,8 +157,6 @@ const fresh = () => ({
   holdStatus: null as Promise<void> | null,
   status: "clear" as "clear" | "pending" | "done" | "waived",
   waiveFails: false,
-  reopenFails: false,
-  reopenMoved: false,
   undoRefused: false,
   approveFails: false,
   reloadFails: false,
@@ -169,11 +168,6 @@ const fresh = () => ({
 const server = fresh();
 const order: string[] = [];
 const marks: { expected_fingerprint?: string }[] = [];
-const reopens: {
-  path: string;
-  expected_status: string;
-  expected_updated_at: string;
-}[] = [];
 
 const stillUnsure = (index: number) =>
   !server.confirmedNow.has(index) && (server.words[index]?.unsure ?? true);
@@ -245,7 +239,20 @@ function serverUndo() {
     server.pending = prev.pending;
     server.words = prev.words;
     server.head = prev.head;
+    server.status = prev.status;
   }
+}
+
+/** One History step: what Undo returns to, then the new head. */
+function step() {
+  server.stack.push({
+    head: server.head,
+    pending: server.pending,
+    words: server.words,
+    status: server.status,
+  });
+  server.head = `h${server.stack.length}`;
+  return server.head;
 }
 
 const snapshot = (seq = ++server.seq) =>
@@ -316,12 +323,7 @@ function answer(body: { type: string; payload: Record<string, unknown> }) {
       status: 409,
       failure: new ApiError("Moved", null, 409),
     };
-  server.stack.push({
-    head: server.head,
-    pending: server.pending,
-    words: server.words,
-  });
-  server.head = `h${server.stack.length}`;
+  step();
   if (body.type === "CorrectTranscriptWord") {
     const index = body.payload.word_index as number;
     const text = body.payload.text as string;
@@ -385,29 +387,18 @@ const fetchStub = vi.fn(
           headers: { "X-Sharecut-Error-Code": "transcript_changed" },
         });
       if (server.markFails) return json({ detail: "no" }, 500);
+      const head = server.status === "done" ? null : step();
       server.status = "done";
-      return json(statusBody());
+      return json({ ...statusBody(), history_head_id: head });
     }
     if (url.includes("/refine/waive")) {
       order.push("waive");
       server.waived.push(JSON.parse(init?.body as string).reason);
       if (!server.gateSticks) server.gate = false;
       if (server.waiveFails) return json({ detail: "no" }, 500);
+      const head = step();
       server.status = "waived";
-      return json({ ...statusBody(), status: "waived" });
-    }
-    if (url.includes("/refine/reopen")) {
-      order.push("reopen");
-      reopens.push(JSON.parse(init?.body as string));
-      if (server.reopenMoved)
-        return new Response(JSON.stringify({ detail: "moved" }), {
-          status: 409,
-          headers: { "X-Sharecut-Error-Code": "transcript_gate_moved" },
-        });
-      if (server.reopenFails) return json({ detail: "no" }, 500);
-      server.status = "pending";
-      server.gate = true;
-      return json(statusBody());
+      return json({ ...statusBody(), history_head_id: head });
     }
     return json({}, init ? 200 : 404);
   },
@@ -464,7 +455,6 @@ beforeEach(() => {
   Object.assign(server, fresh());
   order.length = 0;
   marks.length = 0;
-  reopens.length = 0;
   wire.rows = [];
   editWorkspace.script = false;
   wire.post.mockImplementation(async (_path: string, body) => answer(body));
@@ -1526,15 +1516,15 @@ describe("Review host unsure words", () => {
     expect(screen.getByRole("button", { name: "Cut" })).toBeEnabled();
   });
 
-  it("brings the check back when undoing a Fix makes the record stale", async () => {
+  it("takes back the re-mark and then the word on Undo of a Fix on a checked transcript", async () => {
     setup("done");
     await pick(/uncle/);
     await fix("oncle");
     await waitFor(() => expect(order).toContain("done"));
-    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
-    server.status = "pending";
     await userEvent.click(await undoButton());
-    await checks();
+    await waitFor(() => expect(sent("UndoHistory")).toHaveLength(2));
+    expect(server.status).toBe("done");
+    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
   });
 
   it("re-waives a waived check with its notes", async () => {
@@ -1967,16 +1957,11 @@ describe("Review host undo of the transcript check", () => {
     await userEvent.click(await undoButton());
   };
 
-  it("offers Undo after Mark as checked, and Undo reopens the check with the token it wrote", async () => {
+  it("offers Undo after Mark as checked, and Undo takes back the step it recorded", async () => {
     await markChecked();
     await userEvent.click(await undoButton());
-    await waitFor(() => expect(reopens).toHaveLength(1));
-    expect(reopens[0]).toEqual({
-      path: PATH,
-      expected_status: "done",
-      expected_updated_at: "done-at",
-    });
-    expect(sent("UndoHistory")).toHaveLength(0);
+    await waitFor(() => expect(sent("UndoHistory")).toHaveLength(1));
+    expect(sent("UndoHistory")[0].payload.expected_head_id).toBe("h1");
   });
 
   it("brings the Check row back, selected, and the status pending after Undo of Mark as checked", async () => {
@@ -1990,7 +1975,7 @@ describe("Review host undo of the transcript check", () => {
     expect(server.status).toBe("pending");
   });
 
-  it("reopens the transcript check on the server when undoing a Fix on the last unsure word", async () => {
+  it("undoes the check and then the word on Undo of a Fix on the last unsure word", async () => {
     server.status = "pending";
     server.words = [
       { text: "uncle", unsure: true, at: 5, listed: true },
@@ -2018,13 +2003,11 @@ describe("Review host undo of the transcript check", () => {
     );
 
     await userEvent.click(await undoButton());
-    await waitFor(() => expect(reopens).toHaveLength(1));
-    expect(order.slice(-2)).toEqual(["UndoHistory", "reopen"]);
-    expect(reopens[0]).toEqual({
-      path: PATH,
-      expected_status: "done",
-      expected_updated_at: "done-at",
-    });
+    await waitFor(() =>
+      expect(
+        sent("UndoHistory").map((u) => u.payload.expected_head_id),
+      ).toEqual(["h3", "h2"]),
+    );
     await checks();
     expect(server.status).toBe("pending");
     await waitFor(() =>
@@ -2037,7 +2020,7 @@ describe("Review host undo of the transcript check", () => {
     );
   });
 
-  it("reopens the transcript check on the server when undoing Looks right on the last unsure word", async () => {
+  it("undoes the check and then the word on Undo of Looks right on the last unsure word", async () => {
     server.status = "pending";
     server.words = [{ text: "gnu", unsure: true, at: 10, listed: true }];
     mount([]);
@@ -2055,36 +2038,18 @@ describe("Review host undo of the transcript check", () => {
     );
 
     await userEvent.click(await undoButton());
-    await waitFor(() => expect(reopens).toHaveLength(1));
-    expect(reopens[0]).toEqual({
-      path: PATH,
-      expected_status: "done",
-      expected_updated_at: "done-at",
-    });
+    await waitFor(() => expect(sent("UndoHistory")).toHaveLength(2));
     await checks();
     expect(server.status).toBe("pending");
   });
 
-  it("says the check changed and restores nothing when Undo of Mark as checked meets a moved gate", async () => {
-    await markChecked();
-    server.reopenMoved = true;
-    await userEvent.click(await undoButton());
-    await waitFor(() => expect(reopens).toHaveLength(1));
-    await waitFor(() =>
-      expect(useDawStore.getState().feedbackToast?.tone).toBe("error"),
-    );
-    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
-  });
-
-  it("runs the history Undo of Cut anyway first, then reopens the waived check", async () => {
+  it("undoes the cut and then the waiver on Undo of Cut anyway", async () => {
     await cutAnywayAndUndo();
-    await waitFor(() => expect(reopens).toHaveLength(1));
-    expect(order.slice(-2)).toEqual(["UndoHistory", "reopen"]);
-    expect(reopens[0]).toEqual({
-      path: PATH,
-      expected_status: "waived",
-      expected_updated_at: "waived-at",
-    });
+    await waitFor(() =>
+      expect(
+        sent("UndoHistory").map((u) => u.payload.expected_head_id),
+      ).toEqual(["h2", "h1"]),
+    );
   });
 
   it("restores the cut row and brings the Check row back after Undo of Cut anyway", async () => {
@@ -2094,36 +2059,14 @@ describe("Review host undo of the transcript check", () => {
     expect(server.status).toBe("pending");
   });
 
-  it("sends no reopen when the history Undo of Cut anyway is refused", async () => {
+  it("keeps the waiver when the Undo of Cut anyway is refused", async () => {
     server.undoRefused = true;
     await cutAnywayAndUndo();
     await waitFor(() =>
       expect(useDawStore.getState().feedbackToast?.tone).toBe("error"),
     );
-    expect(reopens).toHaveLength(0);
-    expect(order).not.toContain("reopen");
-  });
-
-  it("keeps the cut restored and shows an error when the reopen after Undo of Cut anyway fails", async () => {
-    server.reopenFails = true;
-    await cutAnywayAndUndo();
-    await waitFor(() => expect(reopens).toHaveLength(1));
-    await waitFor(() => expect(sent("UndoHistory")).toHaveLength(1));
-    await waitFor(() =>
-      expect(useDawStore.getState().feedbackToast?.tone).toBe("error"),
-    );
-    await waitFor(() => expect(heading()).toBe("filler f1"));
-  });
-
-  it("names a moved gate after Undo of Cut anyway and leaves the cut restored", async () => {
-    server.reopenMoved = true;
-    await cutAnywayAndUndo();
-    await waitFor(() => expect(reopens).toHaveLength(1));
-    await waitFor(() =>
-      expect(useDawStore.getState().feedbackToast?.tone).toBe("error"),
-    );
     expect(sent("UndoHistory")).toHaveLength(1);
-    await waitFor(() => expect(heading()).toBe("filler f1"));
+    expect(server.status).toBe("waived");
   });
 });
 

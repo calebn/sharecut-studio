@@ -13,7 +13,7 @@ analyze_focus_cuts
 ...
 ```
 
-Precorrect `--apply` resets `artifacts/transcript_refine_status.json` to **pending**.
+Precorrect `--apply` resets the refine sign-off in the project (`setup.sign_offs.refine`) to **pending**.
 
 See [transcript-workflow.md](transcript-workflow.md).
 

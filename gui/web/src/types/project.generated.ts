@@ -648,10 +648,20 @@ export interface TranscriptRefineDoneRequest {
   expected_fingerprint?: string | null;
 }
 
-export interface TranscriptRefineReopenRequest {
-  path: string;
-  expected_status: "done" | "waived";
-  expected_updated_at: string;
+/** The host's reply to marking the check done. Guests never get the History step. */
+export interface TranscriptRefineStampView {
+  status: "pending" | "done" | "waived";
+  clear: boolean;
+  stale: boolean;
+  mode: "require" | "waive_unattended" | "off";
+  fingerprint: string;
+  source?: string | null;
+  notes?: string;
+  updated_at?: string | null;
+  hint?: string | null;
+  low_confidence_words: number;
+  low_confidence_threshold: number;
+  history_head_id?: string | null;
 }
 
 /** The transcript check as the Review stage reads it. */

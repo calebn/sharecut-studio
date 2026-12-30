@@ -34,11 +34,9 @@ import type { ReviewIntent, ReviewItem } from "../../review/reviewQueueModel";
 import { itemVerb } from "../../review/reviewQueueModel";
 import {
   markTranscriptCheckDone,
-  reopenTranscriptCheckStatus,
   waiveTranscriptCheckStatus,
 } from "../../review/transcriptCheckCache";
 import { useDawStore } from "../../state/dawStore";
-import type { ReverseAction } from "../../state/types";
 import type { AuditionSide } from "../../system/auditionWindow";
 import type {
   HistoryEntryId,
@@ -62,7 +60,6 @@ import {
 import {
   CHANGED_MESSAGE,
   CLOSER_LOOK,
-  GATE_MOVED,
   OPEN_CHECK,
   PICKUP_HANDLED,
   PICKUP_UNEXPECTED,
@@ -77,9 +74,24 @@ export const changedMessage = (error: unknown) =>
     ? CHANGED_MESSAGE
     : undefined;
 
+/** The sign-off History steps one decision recorded, around its edit. */
 export type Wrote = {
-  token?: { status: "done" | "waived"; updated_at: string | null };
+  /** "Cut anyway", recorded before the edit. */
+  waived?: HistoryEntryId | null;
+  /** The check marked after the word edit. */
+  signed?: HistoryEntryId | null;
 };
+
+/** One toast Undo takes back every step of a decision, newest first. */
+export function undoSteps(
+  { waived, signed }: Wrote,
+  edit: HistoryEntryId | null,
+): { undo: HistoryEntryId | null; undoBefore: HistoryEntryId[] } {
+  const [undo = null, ...undoBefore] = [
+    ...new Set([signed, edit, waived].filter((id) => id != null)),
+  ];
+  return { undo, undoBefore };
+}
 
 export type Reply = {
   queued: boolean;
@@ -117,7 +129,7 @@ export async function sendReviewDecision({
       epoch,
       intent.waive.note || WAIVE_NOTE,
     );
-    wrote.token = { status: "waived", updated_at: waived.updated_at };
+    wrote.waived = replyHistoryHead(waived);
   }
   if (word) {
     const { target, text } = word;
@@ -139,7 +151,7 @@ export async function sendReviewDecision({
         undefined,
         fingerprint,
       );
-      wrote.token = { status: "done", updated_at: marked.updated_at ?? null };
+      wrote.signed = replyHistoryHead(marked);
     }
     return;
   }
@@ -169,33 +181,6 @@ export async function sendReviewDecision({
     true,
     intent.group || ids.length > 1 ? { skipUnsure: true } : undefined,
   );
-}
-
-export function reopenTranscriptCheckAction(
-  path: string,
-  epoch: number,
-  token: NonNullable<Wrote["token"]>,
-  current: () => boolean,
-  refreshStatus: () => Promise<unknown>,
-  after?: () => void,
-): ReverseAction {
-  return {
-    done: "Transcript check reopened",
-    run: async () => {
-      try {
-        await reopenTranscriptCheckStatus(path, epoch, token);
-        if (current()) {
-          after?.();
-        }
-        return true;
-      } catch (error) {
-        if (current()) void refreshStatus();
-        if (error instanceof ApiError && error.code === "transcript_gate_moved")
-          return GATE_MOVED;
-        throw error;
-      }
-    },
-  };
 }
 
 export async function settleTranscriptCheck({
@@ -231,7 +216,7 @@ export async function settleTranscriptCheck({
         undefined,
         (await loadTranscriptCheck(path)).fingerprint,
       );
-      wrote.token = { status: "done", updated_at: next.updated_at ?? null };
+      wrote.signed = replyHistoryHead(next);
     } catch (error) {
       revert([CHECK_ID]);
       useDawStore
@@ -247,14 +232,22 @@ export async function settleTranscriptCheck({
   } else if (changed && seen?.clear) {
     try {
       if (seen.status === "done")
-        await markTranscriptCheckDone(
-          path,
-          epoch,
-          undefined,
-          (await loadTranscriptCheck(path)).fingerprint,
+        wrote.signed = replyHistoryHead(
+          await markTranscriptCheckDone(
+            path,
+            epoch,
+            undefined,
+            (await loadTranscriptCheck(path)).fingerprint,
+          ),
         );
       else if (seen.status === "waived")
-        await waiveTranscriptCheckStatus(path, epoch, seen.notes || WAIVE_NOTE);
+        wrote.signed = replyHistoryHead(
+          await waiveTranscriptCheckStatus(
+            path,
+            epoch,
+            seen.notes || WAIVE_NOTE,
+          ),
+        );
     } catch (error) {
       return `The transcript check could not be kept. ${changedMessage(error) ?? "Mark it checked again."}`;
     }

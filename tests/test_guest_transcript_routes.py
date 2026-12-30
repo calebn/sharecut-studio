@@ -128,7 +128,7 @@ def _exported_names(world) -> list[str]:
 
 
 def _sidecar_missing(world) -> bool:
-    return not REFINE_GATE.path(load_project(world.ws.path)).exists()
+    return REFINE_GATE.load(load_project(world.ws.path)) is None
 
 
 def _pair(world, name: str, body=None):

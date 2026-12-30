@@ -148,7 +148,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "TranscriptPrecorrectService": "transcript_precorrect",
     "VocabularyConflictError": "transcript_precorrect",
     "TranscriptChangedSinceReviewError": "transcript_refine",
-    "TranscriptGateMovedError": "transcript_refine",
     "TranscriptRefineService": "transcript_refine",
     "StaleWaveformKeyError": "waveform",
     "WaveformBusyError": "waveform",

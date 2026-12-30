@@ -107,6 +107,7 @@ A published review version is made once, like the feed's guid, and is not undoab
 - An automatic re-cut by the video director, and the sound of b-roll that follows its picture, are part of the edit's own step, and Undo never runs the director again.
 - One Undo takes back the video segments of one recorded take that landed with no other History step in between (preview renders aside), and Redo brings them back; each keeps its own History row. A segment that landed after another step undoes on its own ([recording-session.md](recording-session.md)).
 - A pipeline run records its starting state if it differs from the current step, then one step per changed state.
+- Each done or waive on the transcript or alignment check that changes the record is one step (`stamp_review_gate`), written by whoever signed off; a call that changes nothing records none.
 - A step whose only change is a sign-off edits no audio, so reviewer approval and exported files keep their basis. When a run reset or waived its own sign-off (after `align_tracks` or precorrect, or in an unattended run), Undo goes past that step to the edit under it, Redo brings it back with that edit, and after an Undo it records nothing, so Redo survives. A run that reset a person's sign-off records a step that Undo takes back.
 - Go back and Undo restore the sign-offs of the step. The preview names a check that changed, without its notes.
 - When two writers change one sign-off at once, the one already saved wins.

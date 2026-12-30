@@ -2,8 +2,9 @@
 
 Every built-in leaf command is in exactly one table. ``RUNS`` commands run: they read, submit a document
 command (whose own gate holds or refuses an agent), or are the assistant's to run. Those in
-``NO_STEP_SUBMITS`` write no History step, so an agent's always submits and waits. The rest of
-``SUBMITS_WHEN_HELD`` submit only for an agent at agent review ``required``. ``WAITS`` commands
+``SUBMITS_WHEN_HELD`` submit for an agent at agent review ``required``. Of those,
+``NO_STEP_IN_OLDER_STUDIO`` are written with no History step by an older Studio, and those that
+still have no step here submit and wait at either setting. ``WAITS`` commands
 write without that gate: one that loses something (``Waits.loses``) is refused to an agent at
 either setting, the others at ``required``. ``EXPORTS`` commands run but may not replace a file.
 An extension's command is in no table and runs, as its MCP tools do: the extension answers for
@@ -119,14 +120,14 @@ GATED = (
     )
 )
 
-NO_STEP_SUBMITS = (
+NO_STEP_IN_OLDER_STUDIO = (
     _ops("align", "done waive")
     | _ops("speaker", "set-speaker-count")
     | _ops("transcript", "context.set glossary.add glossary.remove refine-done refine-waive")
 )
 
 SUBMITS_WHEN_HELD = (
-    NO_STEP_SUBMITS
+    NO_STEP_IN_OLDER_STUDIO
     | _ops("", "gui")
     | _ops("edit", "debleed set-debleed")
     | _ops("speaker", "attribute gate-track move-lane-span split")
@@ -365,7 +366,7 @@ def may_lose(op: str, argv: list[str]) -> bool:
     return (
         (row is not None and row.loses is not None)
         or op in EXPORTS
-        or op in NO_STEP_SUBMITS
+        or op in NO_STEP_IN_OLDER_STUDIO
         or op == "pipeline.run"
         or op in _KEEPS_FILES
         or op in _HANDLES_LINKS

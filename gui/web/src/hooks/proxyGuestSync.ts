@@ -45,7 +45,6 @@ export function hasActionableToast(toast: FeedbackToast | null): boolean {
     toast !== null &&
     (toast.undo !== null ||
       toast.reverse !== null ||
-      toast.reopen !== undefined ||
       toast.action !== null ||
       toast.gesture)
   );

@@ -43,6 +43,7 @@ from podcast_mcp.services.media import restore_on_demand
 from podcast_mcp.services.pipeline import agent_runs, config_store, rebuild_config
 from podcast_mcp.services.pipeline import config as pipeline_config
 from podcast_mcp.util.model_missing import ModelMissing
+from sign_off_helpers import drop, keep
 
 pytestmark = pytest.mark.refine_gate
 
@@ -139,11 +140,11 @@ def _clear_gates(path: Path) -> None:
     loaded = load_project(path)
     ALIGN_GATE.mark_done(loaded, source="mcp", notes=None)
     REFINE_GATE.mark_done(loaded, source="mcp", notes=None)
+    keep(loaded)
 
 
 def _open_gates(path: Path) -> None:
-    loaded = load_project(path)
-    ALIGN_GATE.path(loaded).unlink(missing_ok=True)
+    drop(path, "align")
 
 
 def _edit_transcript(path: Path) -> None:
