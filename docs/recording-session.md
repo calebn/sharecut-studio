@@ -392,7 +392,7 @@ The alert clears on unmute, take stop, or after 4 s of quiet.
 
 ## Progressive upload and recovery
 
-Relay never stores audio, but keeper chunks may transit the tunnel. The full-quality recording lives on each device until chunked upload and host ingest **ACK** (sha256 + byte length per chunk, then per file) and confirmed timeline landing. Upload is progressive per **segment**, not per sample: a segment's chunks are sent only after its writable closes and its metadata says `complete: true`. During an uninterrupted take the keeper rolls every 20 minutes (115,200,044 bytes including the header), without a pause or microphone restart; a full segment is eligible for upload before Stop. While capture may still write an open segment, only its durable bytes may be read or uploaded ([Decision: The durable bytes of an open segment may upload during the take](#decision-the-durable-bytes-of-an-open-segment-may-upload-during-the-take)). The audio keeper still uploads a segment only after it closes. The assembled WAV waits in `artifacts/record/acked/` until landing copies it into `raw/` and registers clips.
+Relay never stores audio, but keeper chunks may transit the tunnel. The full-quality recording lives on each device until chunked upload and host ingest **ACK** (sha256 + byte length per chunk, then per file) and confirmed timeline landing. Audio upload is progressive per **segment**, not per sample: an audio segment's chunks are sent only after its writable closes and its metadata says `complete: true`. During an uninterrupted take the keeper rolls every 20 minutes (115,200,044 bytes including the header), without a pause or microphone restart; a full segment is eligible for upload before Stop. While capture may still write an open segment, only its durable bytes may be read or uploaded ([Decision: The durable bytes of an open segment may upload during the take](#decision-the-durable-bytes-of-an-open-segment-may-upload-during-the-take)). The audio keeper still uploads a segment only after it closes; the video keeper uploads complete 16 MiB durable parts of its open segment during the take. The assembled WAV waits in `artifacts/record/acked/` until landing copies it into `raw/` and registers clips.
 
 Chunks (30 s of PCM, the final part shorter) `POST` to a dedicated record upload route gated by `join` (not `edit`): through the tunnel to the host, or through the bucket when one is configured (staged parts are deleted after commit); neither is a backup, and nothing is stored on the relay. Audio limits: 256 parts and 512 MiB assembled per segment, 1 GiB of pending parts, 5 MiB per part. A refused upload is HTTP `400` with a path-free message and `X-Sharecut-Error-Code`; an unmarked failure is a fixed `500` logged on the host. After the file ACK a failed landing keeps `200` with `landed=false` and `land_failed=true`; sending the same final room-tone file again re-arms it and lands once more.
 
@@ -427,9 +427,8 @@ enforced-by:
 - docs-sync: recording-session
 -->
 
-Planned, built by later slices. This decision replaces the earlier rule of this
-section, "An open segment is never read or uploaded while capture may still be
-writing it".
+This decision replaces the earlier rule of this section, "An open segment is
+never read or uploaded while capture may still be writing it".
 
 A keeper may read and upload the durable bytes of a segment that is still open:
 the bytes up to `durable_len`, which the keeper records after each `flush()`.
@@ -441,10 +440,14 @@ The budget halves when the round trip rises more than 100 ms over its baseline
 or jitter passes 30 ms for 2 s, and it grows back by 10% every 5 s. Video upload
 never delays audio capture or audio upload.
 
-Neither keeper does this yet: audio and video both upload a segment only after it
-closes (#7357). The video keeper ([video-editing.md](video-editing.md#local-recording))
-is meant to be the first user. Uploading during the take keeps the backlog after Stop short,
-and the bucket already holds most of the take if the device loses its copy.
+The video keeper ([video-editing.md](video-editing.md#local-recording)) uploads
+complete 16 MiB durable parts of its open segment during the take (#7357): it
+presigns without `sha256` while open (leaving `video-{n}.json` at `open`),
+paces part dispatch under the live-call budget, and once the segment seals
+re-presigns with the final SHA-256 and uploads any trailing or truncated tail
+part before `complete`. The audio keeper still uploads a segment only after it
+closes. Uploading during the take keeps the backlog after Stop short, and the
+bucket already holds most of the take if the device loses its copy.
 
 **Browser video keeper files.** Each segment file is a playable MP4 on its own.
 
@@ -467,7 +470,7 @@ and the bucket already holds most of the take if the device loses its copy.
 - **K2 is off.** The WebCodecs tier stores raw encoder chunks until it has an MP4 muxer, so it is not selected. Those browsers use `MediaRecorder` (K3), or record audio only (K4). K3 tells the guest "Reduced recovery: a crash could lose about the last 10 seconds."
 - **Segment records.** In a guest room that can upload, each segment on device storage has `video-{n}.json` beside its MP4: written `open`, then `sealed` with length, duration and SHA-256, then `sent` or `stopped`. It holds no URL, key, lease or token. A crash leaves the old or the new record, and resume seals a segment left `open`.
 
-**Browser video keeper queue.** With a build that can upload, a guest (not a producer) sends each sealed segment from one queue, one 16 MiB part at a time. Video never delays audio: no video step starts while audio is uploading, and an audio upload that starts during one aborts it, to be redone without spending a retry. A retry sends only the parts the store lacks. A segment the host refuses for consent is held by itself. A `Retry-After` pauses all of this device's video uploads. The host's page instead [writes into the project](#the-hosts-own-camera-6042).
+**Browser video keeper queue.** With a build that can upload, a guest (not a producer) sends each segment from one queue, one 16 MiB part at a time—starting with complete 16 MiB durable parts while the segment is still open (paced under the live-call bandwidth budget), then re-presigning with the final SHA-256 when it seals and sending any trailing bytes before `complete`. Video never delays audio: no video step starts while audio is uploading, and an audio upload that starts during one aborts it, to be redone without spending a retry. A retry sends only the parts the store lacks. A segment the host refuses for consent is held by itself. A `Retry-After` pauses all of this device's video uploads. The host's page instead [writes into the project](#the-hosts-own-camera-6042).
 
 - **Takes.** Queued, running and failed uploads carry over into the next take; disabling or unmounting the video keeper, or a change of session or participant, cancels them.
 - **Clock.** A segment's start and end are on the take recording clock (pauses excluded), read when capture starts. The recorder needs a while for its first picture, so the first piece corrects the start by at most a second; the [sync sound](#the-sync-sound-in-a-cameras-file-6040) is exact.

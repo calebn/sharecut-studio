@@ -21,6 +21,7 @@ import {
   type HoldReason,
   type SegmentUpload,
   type UploadFault,
+  type UploadSegmentState,
   type UploadSource,
   VIDEO_STEP_RETRY,
   VideoUploadFaultError,
@@ -908,5 +909,248 @@ describe("guest video upload gate", () => {
     h.add(0, 1);
     await h.time.settle();
     expect(h.done).toEqual(["0:1"]);
+  });
+});
+
+describe("progressive open-segment video upload", () => {
+  const FINAL_SHA = "b".repeat(64);
+
+  function openSource(initialBufferBytes: number) {
+    let buffer = new Uint8Array(initialBufferBytes).fill(7);
+    let state: UploadSegmentState = {
+      open: true,
+      durableBytes: 0,
+      durableDurationSec: 0,
+      startSec: 12,
+      rung: "1080p30",
+    };
+    const reads: [number, number][] = [];
+    const source: UploadSource = {
+      segment: {
+        v: 1,
+        take: 0,
+        segment: 0,
+        rung: "1080p30",
+        startSec: 12,
+        bytes: 0,
+        durationSec: 0,
+        sha256: "",
+      },
+      read: async (start, end) => {
+        reads.push([start, end]);
+        return buffer.subarray(start, Math.min(end, buffer.byteLength));
+      },
+      durable: true,
+      progress: () => state,
+    };
+    return {
+      source,
+      reads,
+      setDurable: (durableBytes: number, durableDurationSec: number) => {
+        state = {
+          open: true,
+          durableBytes,
+          durableDurationSec,
+          startSec: 12,
+          rung: "1080p30",
+        };
+      },
+      shrinkBuffer: (bytes: number) => {
+        buffer = buffer.slice(0, bytes);
+      },
+      seal: (bytes: number, durationSec: number, sha256 = FINAL_SHA) => {
+        state = {
+          open: false,
+          bytes,
+          durationSec,
+          sha256,
+          startSec: 12,
+          rung: "1080p30",
+        };
+      },
+    };
+  }
+
+  it("uploads full 16 MiB parts while open, waits between boundaries, and seals with final sha256 + tail", async () => {
+    vi.stubGlobal("crypto", {});
+    const server = fakeTransport();
+    const src = openSource(2 * PART + 128);
+    const upload = createGuestVideoUploader(server.transport).handler(
+      src.source,
+    );
+
+    // Below 16 MiB: waits without calling presign or complete.
+    src.setDurable(PART - 1, 8);
+    expect(await upload.step(signal())).toBe("wait");
+    expect(server.presigns).toEqual([]);
+    expect(server.completes).toEqual([]);
+    expect(upload.storedBytes()).toBe(0);
+
+    // Crosses 16 MiB: presigns without sha256, uploads part 1, then waits.
+    src.setDurable(PART + 4096, 12);
+    expect(await upload.step(signal())).toBe("more");
+    expect(server.puts).toEqual([1]);
+    expect(upload.storedBytes()).toBe(PART);
+    expect(server.presigns[0]).toEqual({
+      take_index: 0,
+      segment_index: 0,
+      declared_bytes: PART,
+      start_session_sec: 12,
+      duration_sec: 12,
+      rung_id: "1080p30",
+      parts: [],
+    });
+    expect(Object.hasOwn(server.presigns[0]!, "sha256")).toBe(false);
+    expect(Object.hasOwn(server.presigns[1]!, "sha256")).toBe(false);
+    expect(server.completes).toEqual([]);
+
+    // Still below 32 MiB: waits cleanly without network calls or complete.
+    expect(await upload.step(signal())).toBe("wait");
+    expect(server.presigns).toHaveLength(2);
+    expect(server.completes).toEqual([]);
+
+    // Crosses 32 MiB: re-presigns with 32 MiB (still no sha256) and uploads part 2.
+    src.setDurable(2 * PART + 128, 24);
+    expect(await upload.step(signal())).toBe("more");
+    expect(server.puts).toEqual([1, 2]);
+    expect(upload.storedBytes()).toBe(2 * PART);
+    expect(server.presigns[2]).toMatchObject({
+      declared_bytes: 2 * PART,
+      duration_sec: 24,
+    });
+    expect(Object.hasOwn(server.presigns[2]!, "sha256")).toBe(false);
+    expect(await upload.step(signal())).toBe("wait");
+    expect(server.completes).toEqual([]);
+
+    // Seals at 2 * PART + 128: invalidates open cache, presigns with final sha256,
+    // uploads only tail part 3, then completes.
+    src.seal(2 * PART + 128, 25);
+    expect(await upload.step(signal())).toBe("more");
+    expect(server.puts).toEqual([1, 2, 3]);
+    expect(server.presigns[3]).toEqual({
+      take_index: 0,
+      segment_index: 0,
+      sha256: FINAL_SHA,
+      declared_bytes: 2 * PART + 128,
+      start_session_sec: 12,
+      duration_sec: 25,
+      rung_id: "1080p30",
+      parts: [],
+    });
+    expect(upload.storedBytes()).toBe(2 * PART + 128);
+    expect(await upload.step(signal())).toBe("done");
+    expect(server.completes).toEqual([
+      { take_index: 0, segment_index: 0, sha256: FINAL_SHA },
+    ]);
+  });
+
+  it("still presigns with final sha256 before complete when sealed at an exact 16 MiB multiple", async () => {
+    vi.stubGlobal("crypto", {});
+    const server = fakeTransport();
+    const src = openSource(PART);
+    const upload = createGuestVideoUploader(server.transport).handler(
+      src.source,
+    );
+
+    src.setDurable(PART, 10);
+    expect(await upload.step(signal())).toBe("more");
+    expect(await upload.step(signal())).toBe("wait");
+    expect(server.puts).toEqual([1]);
+    expect(server.completes).toEqual([]);
+
+    src.seal(PART, 10);
+    expect(await upload.step(signal())).toBe("done");
+    expect(server.puts).toEqual([1]);
+    expect(server.presigns.at(-1)).toMatchObject({
+      sha256: FINAL_SHA,
+      declared_bytes: PART,
+      parts: [],
+    });
+    expect(server.completes).toEqual([
+      { take_index: 0, segment_index: 0, sha256: FINAL_SHA },
+    ]);
+  });
+
+  it("re-uploads a shortened tail when cutLateEnd shrinks the segment before sealing", async () => {
+    vi.stubGlobal("crypto", {});
+    const server = fakeTransport();
+    const src = openSource(PART + 1024);
+    const upload = createGuestVideoUploader(server.transport).handler(
+      src.source,
+    );
+
+    // Part 1 uploaded while open.
+    src.setDurable(PART + 1024, 14);
+    expect(await upload.step(signal())).toBe("more");
+    expect(server.puts).toEqual([1]);
+    expect(upload.storedBytes()).toBe(PART);
+
+    // cutLateEnd trims segment to 1024 bytes; backend's matching_uploaded_parts drops part 1.
+    src.shrinkBuffer(1024);
+    server.stored.delete(1);
+    src.seal(1024, 4);
+
+    expect(await upload.step(signal())).toBe("more");
+    expect(server.puts).toEqual([1, 1]);
+    expect(server.presigns.at(-1)?.sha256).toBe(FINAL_SHA);
+    expect(server.presigns.at(-1)?.declared_bytes).toBe(1024);
+    expect(upload.storedBytes()).toBe(1024);
+    expect(await upload.step(signal())).toBe("done");
+    expect(server.completes).toHaveLength(1);
+  });
+
+  it("discards a short open read caused by simultaneous cutLateEnd and seals cleanly", async () => {
+    vi.stubGlobal("crypto", {});
+    const server = fakeTransport();
+    let sealedNow = false;
+    let state: UploadSegmentState = {
+      open: true,
+      durableBytes: PART,
+      durableDurationSec: 10,
+      startSec: 0,
+      rung: "1080p30",
+    };
+    const finalBytes = new Uint8Array(512).fill(9);
+    const source: UploadSource = {
+      segment: {
+        v: 1,
+        take: 0,
+        segment: 0,
+        rung: "1080p30",
+        startSec: 0,
+        bytes: 0,
+        durationSec: 0,
+        sha256: "",
+      },
+      progress: () => state,
+      read: async (start, end) => {
+        if (!sealedNow) {
+          // Simulate cutLateEnd truncating + sealing concurrently during the open read.
+          sealedNow = true;
+          state = {
+            open: false,
+            bytes: finalBytes.byteLength,
+            durationSec: 2,
+            sha256: FINAL_SHA,
+            startSec: 0,
+            rung: "1080p30",
+          };
+          return finalBytes;
+        }
+        return finalBytes.subarray(start, end);
+      },
+      durable: true,
+    };
+    const upload = createGuestVideoUploader(server.transport).handler(source);
+    expect(await upload.step(signal())).toBe("more");
+    expect(server.puts).toEqual([1]);
+    expect(server.presigns.at(-1)).toMatchObject({
+      sha256: FINAL_SHA,
+      declared_bytes: 512,
+    });
+    expect(await upload.step(signal())).toBe("done");
+    expect(server.completes).toEqual([
+      { take_index: 0, segment_index: 0, sha256: FINAL_SHA },
+    ]);
   });
 });

@@ -16,10 +16,12 @@ afterEach(() => {
 
 const TOKEN = "tok-secret";
 
+const SHA = "a".repeat(64);
+
 const body: VideoPresignBody = {
   take_index: 1,
   segment_index: 2,
-  sha256: "a".repeat(64),
+  sha256: SHA,
   declared_bytes: 3,
   start_session_sec: 4,
   duration_sec: 5,
@@ -106,7 +108,7 @@ describe("guestVideoTransport", () => {
       mode: "unavailable",
     });
     lease = "two";
-    const done = { take_index: 1, segment_index: 2, sha256: body.sha256 };
+    const done = { take_index: 1, segment_index: 2, sha256: SHA };
     expect(await transport.complete(done, live())).toEqual({
       state: "uploaded",
     });
@@ -128,6 +130,23 @@ describe("guestVideoTransport", () => {
         "x-record-lease": value,
       })),
     );
+  });
+
+  it("omits sha256 on the wire when presigning an open segment", async () => {
+    const calls = stubFetch(() => json({ mode: "unavailable" }));
+    const transport = guestVideoTransport(TOKEN, auth);
+    const { sha256: _ignored, ...openBase } = body;
+    await transport.presign(openBase, live());
+    await transport.presign({ ...openBase, sha256: null }, live());
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      const parsed = JSON.parse(call.init.body as string) as Record<
+        string,
+        unknown
+      >;
+      expect(parsed).toEqual(openBase);
+      expect(Object.hasOwn(parsed, "sha256")).toBe(false);
+    }
   });
 
   it("gets the status with the lease headers and times out at 30 seconds", async () => {
@@ -166,7 +185,7 @@ describe("guestVideoTransport", () => {
     );
     await expect(
       transport.complete(
-        { take_index: 1, segment_index: 2, sha256: body.sha256 },
+        { take_index: 1, segment_index: 2, sha256: SHA },
         live(),
       ),
     ).rejects.toBeInstanceOf(VideoAuthMissingError);

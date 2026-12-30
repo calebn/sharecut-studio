@@ -62,6 +62,8 @@ export type LiveTransport = {
   relink(): boolean;
   /** Mesh only: each pair's route, for the connection details panel. */
   getDiagnostics(): MeshIceDiagnostics | undefined;
+  /** Mesh only: refreshes candidate-pair RTT/jitter/bitrate stats for active peers. */
+  refreshDiagnostics?(): void;
   dispose(): void;
 };
 
@@ -181,6 +183,7 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
       return false;
     },
     getDiagnostics: () => mesh.getDiagnostics?.(),
+    refreshDiagnostics: () => mesh.refreshDiagnostics?.(),
     dispose: () => {
       unsubscribe();
       sealed?.stopKeys();

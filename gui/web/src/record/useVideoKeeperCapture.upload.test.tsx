@@ -29,7 +29,9 @@ import {
 } from "./keeper/videoUploadPacer";
 import {
   guestVideoTransport,
+  type VideoCompleteBody,
   VideoPartRefusedError,
+  type VideoPresignBody,
   type VideoTransport,
 } from "./upload/videoHttp";
 import {
@@ -465,6 +467,98 @@ describe("useVideoKeeperCapture segment upload", () => {
     );
     expect(seen).toEqual(["first", "first", null, "second"]);
     vi.restoreAllMocks();
+  });
+
+  it("uploads durable 16 MiB parts while open, keeps video-0.json open, and seals with storedBytes ahead at Stop", async () => {
+    vi.stubGlobal("crypto", {});
+    const PART = 16 * MIB;
+    const stored = new Set<number>();
+    const presigns: VideoPresignBody[] = [];
+    const puts: { n: number; bytes: number }[] = [];
+    const completes: VideoCompleteBody[] = [];
+    const transport: VideoTransport = {
+      presign: async (body) => {
+        presigns.push(body);
+        const count = Math.ceil(body.declared_bytes / PART);
+        return {
+          mode: "direct",
+          state: "open",
+          checksum: "md5",
+          part_bytes: PART,
+          part_count: count,
+          uploaded: [...stored],
+          parts: body.parts
+            .filter((part) => !stored.has(part.n))
+            .map((part) => ({
+              n: part.n,
+              url: `https://bucket.example/p${String(part.n)}`,
+              content_length: Math.min(
+                PART,
+                body.declared_bytes - (part.n - 1) * PART,
+              ),
+              headers: {},
+            })),
+        };
+      },
+      putPart: async (part, bytes) => {
+        puts.push({ n: part.n, bytes: bytes.byteLength });
+        stored.add(part.n);
+      },
+      complete: async (body) => {
+        completes.push(body);
+        return { state: "uploaded" };
+      },
+      status: async () => ({ segments: [] }),
+    };
+
+    const view = mount({
+      uploader: testUploader(createGuestVideoUploader(transport).handler),
+      digestSha256: async () => "d".repeat(64),
+    });
+    const partChunk = new Uint8Array(PART).fill(5);
+    const tailChunk = new Uint8Array(256).fill(6);
+
+    await act(async () => {
+      await view.hook.result.current.startRecording();
+      await view.hook.result.current.pushFragment({
+        data: partChunk,
+        durationSec: 2,
+        ptsSec: 2,
+      });
+    });
+
+    // Mid-take: part 1 uploads while video-0.json stays "open" and complete is never called.
+    await waitFor(() => expect(puts).toEqual([{ n: 1, bytes: PART }]));
+    expect(completes).toEqual([]);
+    expect(presigns[0]?.sha256).toBeUndefined();
+    expect(view.record()?.state).toBe("open");
+    expect(view.hook.result.current.send?.entries[0]).toMatchObject({
+      state: "open",
+      durableBytes: PART,
+      storedBytes: PART,
+    });
+
+    // Push tail (< next 16 MiB) and Stop: only the 256-byte tail is uploaded and completed.
+    await act(async () => {
+      await view.hook.result.current.pushFragment({
+        data: tailChunk,
+        durationSec: 2,
+        ptsSec: 4,
+      });
+      await view.hook.result.current.stopRecording();
+    });
+
+    await waitFor(() =>
+      expect(sendCounts(view.hook.result.current.send).uploaded).toBe(1),
+    );
+    expect(puts).toEqual([
+      { n: 1, bytes: PART },
+      { n: 2, bytes: 256 },
+    ]);
+    expect(completes).toEqual([
+      { take_index: 0, segment_index: 0, sha256: "d".repeat(64) },
+    ]);
+    expect(view.record()?.state).toBe("sent");
   });
 });
 

@@ -8,6 +8,8 @@ import {
   videoSource,
 } from "../../test/videoSend";
 import {
+  type SegmentStepOutcome,
+  type UploadSegmentState,
   type UploadSource,
   VideoUploadFaultError,
 } from "../upload/videoSegmentUpload";
@@ -17,7 +19,11 @@ import {
   offersCopy,
   type SendEntry,
 } from "./videoSendQueue";
-import { createVideoUploadPacer, type PacerClock } from "./videoUploadPacer";
+import {
+  createVideoUploadPacer,
+  type PacerClock,
+  VIDEO_UPLOAD_PART_BYTES,
+} from "./videoUploadPacer";
 
 function manualClock() {
   let next = 1;
@@ -41,7 +47,7 @@ function manualClock() {
   return { clock, fire, waiting: () => timers.size };
 }
 
-type Step = () => "more" | "done" | Promise<"more" | "done">;
+type Step = () => SegmentStepOutcome | Promise<SegmentStepOutcome>;
 
 const retry = () => new VideoUploadFaultError({ kind: "retry" }, null);
 const hold = (reason: "no_bucket" | "other" = "other") =>
@@ -491,5 +497,187 @@ describe("video send queue reclaim", () => {
     const reclaim = vi.spyOn(record, "reclaim");
     await h.queue.reclaim("0:0", deps);
     expect(reclaim).not.toHaveBeenCalled();
+  });
+});
+
+describe("open-segment progressive upload in videoSendQueue", () => {
+  const PART = VIDEO_UPLOAD_PART_BYTES;
+
+  function openableSource(take: number, segment: number) {
+    let state: UploadSegmentState = {
+      open: true,
+      durableBytes: 0,
+      durableDurationSec: 0,
+    };
+    const source: UploadSource = {
+      segment: {
+        v: 1,
+        take,
+        segment,
+        rung: "1080p30",
+        startSec: 0,
+        get bytes() {
+          return state.open ? state.durableBytes : state.bytes;
+        },
+        get durationSec() {
+          return state.open ? state.durableDurationSec : state.durationSec;
+        },
+        get sha256() {
+          return state.open ? "" : state.sha256;
+        },
+      },
+      read: async (start, end) => new Uint8Array(end - start),
+      durable: true,
+      progress: () => state,
+    };
+    return {
+      source,
+      setDurable: (durableBytes: number, durableDurationSec: number) => {
+        state = { open: true, durableBytes, durableDurationSec };
+      },
+      seal: (bytes: number, durationSec: number) => {
+        state = {
+          open: false,
+          bytes,
+          durationSec,
+          sha256: "c".repeat(64),
+        };
+      },
+    };
+  }
+
+  it("uploads 16 MiB parts while open, waits without spinning, and transitions seamlessly on seal", async () => {
+    const src = openableSource(0, 0);
+    let stored = 0;
+    const stepLog: string[] = [];
+    const h = setup(() => () => {
+      const current = src.source.progress!();
+      if (current.open) {
+        const uploadable = Math.floor(current.durableBytes / PART) * PART;
+        if (stored < uploadable) {
+          stored += PART;
+          h.setStored(stored);
+          stepLog.push(`open-part:${String(stored / PART)}`);
+          return "more";
+        }
+        stepLog.push("open-wait");
+        return "wait";
+      }
+      if (stored < current.bytes) {
+        stored = current.bytes;
+        h.setStored(stored);
+        stepLog.push("sealed-tail");
+        return "more";
+      }
+      stepLog.push("sealed-done");
+      return "done";
+    });
+    const recordEvents: string[] = [];
+    const record = fakeRecord(recordEvents);
+    const sig = live();
+
+    // Opening and pushing < 16 MiB does not instantiate a job.
+    h.queue.opened(0, 0, true, {
+      source: src.source,
+      record: null,
+      signal: sig,
+      inFlightReads: null,
+    });
+    src.setDurable(PART - 1, 8);
+    h.queue.durable(0, 0, PART - 1, 8);
+    expect(h.sources).toHaveLength(0);
+    expect(h.only().state).toBe("open");
+
+    // Crossing 16 MiB starts the single job, uploads part 1, then parks in wait.
+    src.setDurable(PART + 512, 12);
+    h.queue.durable(0, 0, PART + 512, 12);
+    await waitFor(() => expect(stepLog).toEqual(["open-part:1", "open-wait"]));
+    expect(h.sources).toHaveLength(1);
+    expect(h.only()).toMatchObject({
+      state: "open",
+      durableBytes: PART + 512,
+      storedBytes: PART,
+    });
+
+    // Growing without crossing 32 MiB does not spin or wake the parked job.
+    src.setDurable(PART + 4096, 14);
+    h.queue.durable(0, 0, PART + 4096, 14);
+    await Promise.resolve();
+    expect(stepLog).toEqual(["open-part:1", "open-wait"]);
+
+    // Crossing 32 MiB wakes the SAME job and uploads part 2.
+    src.setDurable(2 * PART + 100, 24);
+    h.queue.durable(0, 0, 2 * PART + 100, 24);
+    await waitFor(() =>
+      expect(stepLog).toEqual([
+        "open-part:1",
+        "open-wait",
+        "open-part:2",
+        "open-wait",
+      ]),
+    );
+    expect(h.sources).toHaveLength(1);
+    expect(h.only()).toMatchObject({ state: "open", storedBytes: 2 * PART });
+
+    // Sealing reuses the existing job, starts queued with 32 MiB already stored,
+    // uploads tail + completes, and writes record.sent().
+    src.seal(2 * PART + 100, 25);
+    h.queue.add(src.source, record, sig);
+    expect(h.only()).toMatchObject({
+      state: "queued",
+      bytes: 2 * PART + 100,
+      storedBytes: 2 * PART,
+    });
+    expect(h.sources).toHaveLength(1);
+
+    await waitFor(() => expect(h.only().state).toBe("sent"));
+    expect(stepLog).toEqual([
+      "open-part:1",
+      "open-wait",
+      "open-part:2",
+      "open-wait",
+      "sealed-tail",
+      "sealed-done",
+    ]);
+    expect(recordEvents).toEqual(["sent"]);
+  });
+
+  it("preserves held state across open-to-sealed transition so retry finishes cleanly", async () => {
+    const src = openableSource(0, 0);
+    let heldOnce = false;
+    const h = setup(() => () => {
+      if (!heldOnce) {
+        heldOnce = true;
+        throw hold("no_bucket");
+      }
+      return "done";
+    });
+    const events: string[] = [];
+    const record = fakeRecord(events);
+    const sig = live();
+
+    h.queue.opened(0, 0, true, {
+      source: src.source,
+      record: null,
+      signal: sig,
+      inFlightReads: null,
+    });
+    src.setDurable(PART, 10);
+    h.queue.durable(0, 0, PART, 10);
+    await waitFor(() => expect(h.time.waiting()).toBe(1));
+    expect(h.only()).toMatchObject({ state: "open", reason: "no_bucket" });
+
+    src.seal(PART + 16, 11);
+    h.queue.add(src.source, record, sig);
+    expect(h.only()).toMatchObject({
+      state: "held",
+      reason: "no_bucket",
+      bytes: PART + 16,
+    });
+    expect(h.sources).toHaveLength(1);
+
+    h.queue.retry();
+    await waitFor(() => expect(h.only().state).toBe("sent"));
+    expect(events).toEqual(["sent"]);
   });
 });

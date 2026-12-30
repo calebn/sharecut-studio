@@ -17,6 +17,7 @@ export type PeerCandidatePath = {
   rttMs: number | null;
   jitterMs: number | null;
   packetsLost: number | null;
+  availableOutgoingBitrateBps?: number;
   observedAtMs: number;
 };
 
@@ -165,6 +166,7 @@ type CandidatePairSummary = {
   nominated: boolean;
   state: string | null;
   rttMs: number | null;
+  availableOutgoingBitrateBps: number | null;
 };
 
 /**
@@ -217,6 +219,12 @@ export function extractSelectedCandidatePair(
         nominated: stat.nominated === true,
         state: typeof stat.state === "string" ? stat.state : null,
         rttMs: secondsToMs(stat.currentRoundTripTime),
+        availableOutgoingBitrateBps:
+          typeof stat.availableOutgoingBitrate === "number" &&
+          Number.isFinite(stat.availableOutgoingBitrate) &&
+          stat.availableOutgoingBitrate >= 0
+            ? stat.availableOutgoingBitrate
+            : null,
       });
       return;
     }
@@ -271,6 +279,9 @@ export function extractSelectedCandidatePair(
     rttMs: pair.rttMs,
     jitterMs,
     packetsLost,
+    ...(pair.availableOutgoingBitrateBps !== null
+      ? { availableOutgoingBitrateBps: pair.availableOutgoingBitrateBps }
+      : {}),
     observedAtMs: nowMs,
   };
 }

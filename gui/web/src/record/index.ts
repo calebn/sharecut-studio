@@ -134,6 +134,7 @@ export {
 } from "./keeper/videoCopies";
 export type { VideoSegmentFileHandle } from "./keeper/videoFiles";
 export {
+  type DurableSegmentProgress,
   type SealedSegmentDescriptor,
   type VideoWriterSink,
 } from "./keeper/videoKeeperRuntime";
@@ -147,6 +148,10 @@ export {
   type VideoSegmentRecoveryReport,
   type VideoSegmentStorageBackend,
 } from "./keeper/videoOpfsWriter";
+export {
+  deriveLiveCallMetrics,
+  type LiveCallNetworkMetrics,
+} from "./keeper/videoUploadPacer";
 export {
   COMMENTS_CLOSED_REASON,
   HOST_COMMENT_QUEUE_TOKEN,
@@ -182,6 +187,7 @@ export {
   setLocalLiveVideo,
   useRemoteLiveVideo,
 } from "./monitor/liveVideoBridge";
+export type { MeshIceDiagnostics } from "./monitor/mesh";
 export type { LiveVideoSendCaps } from "./monitor/meshVideo";
 export { emitRecordSignal, isRecordSignal } from "./monitor/signalBus";
 export { noteItems } from "./noteItems";

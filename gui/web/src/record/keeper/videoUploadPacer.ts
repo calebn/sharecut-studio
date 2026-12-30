@@ -13,111 +13,58 @@
  *   resumes in strict priority order when online returns.
  */
 
-export const VIDEO_UPLOAD_PART_BYTES = 16 * 1024 * 1024;
-export const OFFLINE_UPLOAD_NOTICE = "Uploads when the host is online";
+import {
+  createVideoBudgetGate,
+  type LiveCallNetworkMetrics,
+} from "./liveCallBudget";
+import {
+  type EnqueueUploadTaskOptions,
+  NonRetryableUploadError,
+  OFFLINE_UPLOAD_NOTICE,
+  type PacerClock,
+  type PacerListener,
+  type RetryPolicy,
+  type UploadPacerSnapshot,
+  type UploadPriorityLane,
+  type UploadTaskHandle,
+  type VideoPausedReason,
+  VideoUploadCancelledError,
+  type VideoUploadPacerOptions,
+} from "./videoUploadPacerTypes";
 
-export type UploadPriorityLane = "heartbeat" | "audio" | "video";
-
-export type VideoPausedReason =
-  "high_priority_active" | "offline" | "paused" | "concurrency_full";
-
-export type PacerClock = {
-  readonly nowMs: () => number;
-  readonly setTimer: (fn: () => void, delayMs: number) => unknown;
-  readonly clearTimer: (handle: unknown) => void;
-};
-
-export type RetryPolicy = {
-  readonly maxAttempts?: number;
-  readonly baseBackoffMs?: number;
-  readonly maxBackoffMs?: number;
-  readonly backoffFactor?: number;
-  readonly isRetryable?: (error: unknown, attempt: number) => boolean;
-  readonly delayMs?: (error: unknown, attempt: number) => number | null;
-};
+export {
+  createLiveCallBudgetController,
+  deriveLiveCallMetrics,
+  LIVE_CALL_AUDIO_BITRATE_BPS,
+  LIVE_CALL_HEADROOM_FACTOR,
+  LIVE_CALL_JITTER_SPIKE_MS,
+  LIVE_CALL_JITTER_SUSTAIN_MS,
+  LIVE_CALL_RECOVERY_FACTOR,
+  LIVE_CALL_RECOVERY_INTERVAL_MS,
+  LIVE_CALL_RTT_SPIKE_DELTA_MS,
+  type LiveCallBudgetController,
+  type LiveCallBudgetSnapshot,
+  type LiveCallNetworkMetrics,
+} from "./liveCallBudget";
+export {
+  type EnqueueUploadTaskOptions,
+  NonRetryableUploadError,
+  OFFLINE_UPLOAD_NOTICE,
+  type PacerClock,
+  type PacerListener,
+  planMultipartUploadParts,
+  type RetryPolicy,
+  type UploadPacerSnapshot,
+  type UploadPriorityLane,
+  type UploadTaskHandle,
+  VIDEO_UPLOAD_PART_BYTES,
+  type VideoPausedReason,
+  VideoUploadCancelledError,
+  type VideoUploadPacerOptions,
+  type VideoUploadPartSlice,
+} from "./videoUploadPacerTypes";
 
 type BackoffRetry = Required<Omit<RetryPolicy, "isRetryable" | "delayMs">>;
-
-export type VideoUploadPacerOptions = {
-  readonly initialOnline?: boolean;
-  readonly initialPaused?: boolean;
-  readonly maxHeartbeatConcurrency?: number;
-  readonly maxAudioConcurrency?: number;
-  readonly maxVideoConcurrency?: number;
-  readonly preemptActiveVideo?: boolean;
-  readonly blockVideoDuringAudioRetry?: boolean;
-  readonly defaultRetry?: RetryPolicy;
-  readonly clock?: PacerClock;
-};
-
-export type EnqueueUploadTaskOptions<T> = {
-  readonly lane: UploadPriorityLane;
-  readonly id?: string;
-  readonly tag?: string;
-  readonly seq?: number;
-  readonly byteLength?: number;
-  readonly signal?: AbortSignal;
-  readonly retry?: RetryPolicy;
-  readonly run: (signal: AbortSignal, attempt: number) => Promise<T>;
-};
-
-export type UploadTaskHandle<T> = {
-  readonly id: string;
-  readonly lane: UploadPriorityLane;
-  readonly seq: number;
-  readonly promise: Promise<T>;
-  readonly cancel: (reason?: string) => void;
-};
-
-export type UploadPacerSnapshot = {
-  readonly online: boolean;
-  readonly paused: boolean;
-  readonly queued: Readonly<Record<UploadPriorityLane, number>>;
-  readonly active: Readonly<Record<UploadPriorityLane, number>>;
-  readonly waitingRetry: Readonly<Record<UploadPriorityLane, number>>;
-  readonly completed: Readonly<Record<UploadPriorityLane, number>>;
-  readonly failed: Readonly<Record<UploadPriorityLane, number>>;
-  readonly cancelled: Readonly<Record<UploadPriorityLane, number>>;
-  readonly queuedVideoBytes: number;
-  readonly activeVideoBytes: number;
-  readonly audioProtected: boolean;
-  readonly videoPausedReason: VideoPausedReason | null;
-  readonly offlineNotice: string | null;
-};
-
-export type PacerListener = (snapshot: UploadPacerSnapshot) => void;
-
-export type VideoUploadPartSlice = {
-  readonly partNumber: number;
-  readonly offsetBytes: number;
-  readonly byteLength: number;
-};
-
-export class VideoUploadCancelledError extends Error {
-  readonly taskId: string;
-  readonly lane: UploadPriorityLane;
-
-  constructor(taskId: string, lane: UploadPriorityLane, reason?: string) {
-    super(
-      reason
-        ? `Upload cancelled (${taskId}): ${reason}`
-        : `Upload cancelled (${taskId})`,
-    );
-    this.name = "VideoUploadCancelledError";
-    this.taskId = taskId;
-    this.lane = lane;
-  }
-}
-
-export class NonRetryableUploadError extends Error {
-  readonly causeError: unknown;
-
-  constructor(message: string, causeError?: unknown) {
-    super(message);
-    this.name = "NonRetryableUploadError";
-    this.causeError = causeError;
-  }
-}
 
 class PreemptSignalReason extends Error {
   constructor() {
@@ -158,49 +105,13 @@ function emptyLaneCounts(): Record<UploadPriorityLane, number> {
   return { heartbeat: 0, audio: 0, video: 0 };
 }
 
-/**
- * Splits a durable byte range into 1-based S3/R2 multipart slices of up to
- * `VIDEO_UPLOAD_PART_BYTES` (16 MiB).
- */
-export function planMultipartUploadParts(
-  totalBytes: number,
-  partSizeBytes: number = VIDEO_UPLOAD_PART_BYTES,
-): readonly VideoUploadPartSlice[] {
-  if (!Number.isFinite(totalBytes) || totalBytes < 0) {
-    throw new RangeError(`totalBytes must be >= 0 (got ${String(totalBytes)})`);
-  }
-  if (!Number.isFinite(partSizeBytes) || partSizeBytes <= 0) {
-    throw new RangeError(
-      `partSizeBytes must be > 0 (got ${String(partSizeBytes)})`,
-    );
-  }
-  const total = Math.floor(totalBytes);
-  const partSize = Math.floor(partSizeBytes);
-  if (total === 0) return [];
-
-  const slices: VideoUploadPartSlice[] = [];
-  let offset = 0;
-  let partNumber = 1;
-  while (offset < total) {
-    const remaining = total - offset;
-    const len = Math.min(partSize, remaining);
-    slices.push({
-      partNumber,
-      offsetBytes: offset,
-      byteLength: len,
-    });
-    offset += len;
-    partNumber += 1;
-  }
-  return slices;
-}
-
 type InternalTask = {
   readonly id: string;
   readonly lane: UploadPriorityLane;
   readonly seq: number;
   readonly tag: string | undefined;
   readonly byteLength: number;
+  readonly pacingBytes: ((result: unknown) => number) | undefined;
   readonly run: (signal: AbortSignal, attempt: number) => Promise<unknown>;
   readonly retry: BackoffRetry & Pick<RetryPolicy, "isRetryable" | "delayMs">;
   readonly externalSignal: AbortSignal | undefined;
@@ -222,6 +133,7 @@ export type VideoUploadPacer = {
   ) => UploadTaskHandle<T>;
   readonly setOnline: (online: boolean) => void;
   readonly setPaused: (paused: boolean) => void;
+  readonly setLiveCallMetrics: (metrics: LiveCallNetworkMetrics | null) => void;
   readonly cancelByTag: (tag: string, reason?: string) => number;
   readonly wakeRetries: (tag: string) => number;
   readonly cancelAll: (reason?: string) => number;
@@ -246,6 +158,8 @@ export function createVideoUploadPacer(
   let online = options.initialOnline ?? true;
   let paused = options.initialPaused ?? false;
   let nextSeq = 1;
+  const budgetGate = createVideoBudgetGate(clock.nowMs());
+  let budgetTimer: unknown = null;
 
   const queued: Record<UploadPriorityLane, InternalTask[]> = {
     heartbeat: [],
@@ -295,7 +209,14 @@ export function createVideoUploadPacer(
     );
   }
 
-  function computeVideoPausedReason(): VideoPausedReason | null {
+  function clearBudgetTimer(): void {
+    if (budgetTimer !== null) {
+      clock.clearTimer(budgetTimer);
+      budgetTimer = null;
+    }
+  }
+
+  function computeVideoPausedReason(nowMs: number): VideoPausedReason | null {
     const videoWaitingOrActive =
       queued.video.length > 0 ||
       waitingRetry.video.size > 0 ||
@@ -307,10 +228,14 @@ export function createVideoUploadPacer(
     if (queued.video.length > 0 && active.video.size >= maxConcurrency.video) {
       return "concurrency_full";
     }
+    if (queued.video.length > 0 && budgetGate.waitMs(nowMs) !== null) {
+      return "bandwidth_budget";
+    }
     return null;
   }
 
   function buildSnapshot(): UploadPacerSnapshot {
+    const nowMs = clock.nowMs();
     const queuedVideoBytes =
       queued.video.reduce((sum, t) => sum + t.byteLength, 0) +
       Array.from(waitingRetry.video).reduce((sum, t) => sum + t.byteLength, 0);
@@ -318,7 +243,8 @@ export function createVideoUploadPacer(
       (sum, t) => sum + t.byteLength,
       0,
     );
-    const videoPausedReason = computeVideoPausedReason();
+    const videoPausedReason = computeVideoPausedReason(nowMs);
+    const budgetState = budgetGate.snapshot(nowMs);
     const hasPendingVideo = queuedVideoBytes > 0 || activeVideoBytes > 0;
     return {
       online,
@@ -345,6 +271,8 @@ export function createVideoUploadPacer(
       activeVideoBytes,
       audioProtected: true,
       videoPausedReason,
+      videoBudgetBps: budgetState.effectiveBudgetBps,
+      videoBudgetMultiplier: budgetState.multiplier,
       offlineNotice: !online && hasPendingVideo ? OFFLINE_UPLOAD_NOTICE : null,
     };
   }
@@ -482,6 +410,7 @@ export function createVideoUploadPacer(
     active[task.lane].add(task);
 
     const attemptNum = task.attemptsStarted;
+    const startedAtMs = clock.nowMs();
     Promise.resolve()
       .then(() => task.run(controller.signal, attemptNum))
       .then(
@@ -491,6 +420,12 @@ export function createVideoUploadPacer(
           if (task.cancelRequested) {
             settleCancel(task, task.cancelReason);
           } else {
+            if (task.lane === "video") {
+              const sentBytes = task.pacingBytes
+                ? Math.max(0, task.pacingBytes(result))
+                : task.byteLength;
+              budgetGate.charge(sentBytes, startedAtMs, clock.nowMs());
+            }
             settleSuccess(task, result);
           }
           notifyListeners();
@@ -582,12 +517,25 @@ export function createVideoUploadPacer(
         queued.video.length > 0 &&
         active.video.size < maxConcurrency.video
       ) {
-        const next = queued.video.shift();
-        if (next) {
-          startTask(next);
-          dispatched = true;
-          continue;
+        const delayMs = budgetGate.nextDelayMs(clock.nowMs());
+        if (delayMs === null) {
+          clearBudgetTimer();
+          const next = queued.video.shift();
+          if (next) {
+            startTask(next);
+            dispatched = true;
+            continue;
+          }
+        } else if (Number.isFinite(delayMs) && budgetTimer === null) {
+          budgetTimer = clock.setTimer(() => {
+            budgetTimer = null;
+            notifyListeners();
+            pump();
+          }, delayMs);
+          notifyListeners();
         }
+      } else if (queued.video.length === 0) {
+        clearBudgetTimer();
       }
     }
   }
@@ -652,6 +600,9 @@ export function createVideoUploadPacer(
       seq,
       tag: taskOptions.tag,
       byteLength,
+      pacingBytes: taskOptions.pacingBytes as
+        | ((result: unknown) => number)
+        | undefined,
       run: taskOptions.run as (
         signal: AbortSignal,
         attempt: number,
@@ -724,6 +675,7 @@ export function createVideoUploadPacer(
   function setOnline(nextOnline: boolean): void {
     if (online === nextOnline) return;
     online = nextOnline;
+    if (!online) clearBudgetTimer();
     notifyListeners();
     if (online) {
       pump();
@@ -733,10 +685,18 @@ export function createVideoUploadPacer(
   function setPaused(nextPaused: boolean): void {
     if (paused === nextPaused) return;
     paused = nextPaused;
+    if (paused) clearBudgetTimer();
     notifyListeners();
     if (!paused) {
       pump();
     }
+  }
+
+  function setLiveCallMetrics(metrics: LiveCallNetworkMetrics | null): void {
+    budgetGate.observe(metrics, clock.nowMs());
+    clearBudgetTimer();
+    notifyListeners();
+    pump();
   }
 
   function cancelWhere(
@@ -776,9 +736,13 @@ export function createVideoUploadPacer(
     wakeRetries,
     setOnline,
     setPaused,
+    setLiveCallMetrics,
     cancelByTag: (tag: string, reason?: string) =>
       cancelWhere((t) => t.tag === tag, reason),
-    cancelAll: (reason?: string) => cancelWhere(() => true, reason),
+    cancelAll: (reason?: string) => {
+      clearBudgetTimer();
+      return cancelWhere(() => true, reason);
+    },
     snapshot: buildSnapshot,
     subscribe: (listener: PacerListener) => {
       listeners.add(listener);

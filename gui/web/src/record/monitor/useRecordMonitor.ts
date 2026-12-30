@@ -74,6 +74,8 @@ const NO_IDS: readonly string[] = [];
 export type CantHearMarks = Readonly<Record<string, CantHearReason>>;
 const NO_MARKS: CantHearMarks = {};
 
+const DIAGNOSTICS_POLL_INTERVAL_MS = 2_000;
+
 /**
  * How long the host keeps an `encrypt-failed` mark that isn't said again:
  * three of the page's reports (`HELLO_KEEPALIVE_MS`, every 5 seconds while it
@@ -514,15 +516,18 @@ class MonitorResources {
   }
 
   watchLevels(remoteCount: number): (() => void) | undefined {
-    if (remoteCount === 0) {
-      return;
-    }
+    if (remoteCount === 0) return;
     const taps = this.taps;
-    const timer = window.setInterval(() => {
-      const next = readPeerLevels(taps);
-      this.observe({ kind: "peer-levels", levels: next });
+    const levelsTimer = window.setInterval(() => {
+      this.observe({ kind: "peer-levels", levels: readPeerLevels(taps) });
     }, PEER_LEVEL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    const statsTimer = window.setInterval(() => {
+      this.mesh?.refreshDiagnostics?.();
+    }, DIAGNOSTICS_POLL_INTERVAL_MS);
+    return () => {
+      window.clearInterval(levelsTimer);
+      window.clearInterval(statsTimer);
+    };
   }
 
   connectLocal(localStream: MediaStream | null, role: RecordRole): void {

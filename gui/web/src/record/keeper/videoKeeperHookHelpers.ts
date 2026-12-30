@@ -46,7 +46,6 @@ import {
   type OwnedOpfsWriter,
   resolveValidStoragePart,
   retireOwnedVideoWriter,
-  type SegmentOutcomeRecord,
   type VideoKeeperStorageMode,
   type VideoRecoveryDescriptor,
 } from "./videoKeeperWriterHelpers";
@@ -56,6 +55,7 @@ import type {
 } from "./videoOpfsWriter";
 import type { AskedForSec } from "./videoSegmentResume";
 import type {
+  LiveCallNetworkMetrics,
   UploadPacerSnapshot,
   VideoUploadPacer,
   VideoUploadPacerOptions,
@@ -93,6 +93,8 @@ export type UseVideoKeeperCaptureOptions = {
   readonly takeClockSec?: () => number;
   readonly askedForSec?: AskedForSec;
   readonly pacerOptions?: VideoUploadPacerOptions;
+  /** Live-call uplink, send bitrate, RTT, and jitter for open-segment bandwidth pacing. */
+  readonly liveCallMetrics?: LiveCallNetworkMetrics | null;
   readonly mediaStream?: MediaStreamLike | null;
   readonly captureFactories?: BrowserVideoCaptureFactories;
   readonly onSegmentSealed?: (segment: SealedSegmentDescriptor) => void;
@@ -206,6 +208,7 @@ export function createConfiguredKeeperRuntime(params: {
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
   readonly pacer: VideoUploadPacer;
   readonly onSegmentOpened?: VideoKeeperRuntimeDeps["onSegmentOpened"];
+  readonly onSegmentDurable?: VideoKeeperRuntimeDeps["onSegmentDurable"];
   readonly onSegmentSealed: (segment: SealedSegmentDescriptor) => void;
   readonly onStopped?: VideoKeeperRuntimeDeps["onStopped"];
   readonly onNotice?: (notice: KeeperNotice) => void;
@@ -280,6 +283,7 @@ export function createConfiguredKeeperRuntime(params: {
     pacer: params.pacer,
     rotateSec: e2eVideoRotateSec(),
     onSegmentOpened: params.onSegmentOpened,
+    onSegmentDurable: params.onSegmentDurable,
     onSegmentSealed,
     onStopped: params.onStopped,
     onNotice: params.onNotice,
@@ -548,7 +552,9 @@ export async function executeHookStartRecording(params: {
   readonly uploadSignal: AbortSignal;
   readonly trackSegments: (
     takeIndex: number,
-    durable: boolean,
+    writer: VideoWriterSink,
+    inFlightReads: Set<Promise<unknown>> | null,
+    uploadSignal: AbortSignal,
   ) => TrackedSegments;
   readonly isCurrentStart: () => boolean;
   readonly ensureOwnedOpfsWriter: () => Promise<OwnedOpfsWriter | null>;
@@ -561,13 +567,6 @@ export async function executeHookStartRecording(params: {
   readonly captureRef: { current: BrowserVideoCaptureSession | null };
   readonly isMounted: () => boolean;
   readonly onSegmentSealed?: (segment: SealedSegmentDescriptor) => void;
-  readonly enqueueSealedSegment: (
-    segment: SealedSegmentDescriptor,
-    targetWriter: VideoWriterSink,
-    inFlightReads: Set<Promise<unknown>> | null,
-    signal: AbortSignal,
-    record: SegmentOutcomeRecord | null,
-  ) => void;
   readonly onNotice?: (notice: KeeperNotice) => void;
   readonly setPreflight: (report: VideoPreflightReport) => void;
   readonly setStatus: (status: VideoKeeperStatus) => void;
@@ -642,7 +641,9 @@ export async function executeHookStartRecording(params: {
 
     const tracked = params.trackSegments(
       takeIndex,
-      resolvedWriter.durable !== false,
+      resolvedWriter,
+      ownedEntry?.inFlightReads ?? null,
+      params.uploadSignal,
     );
     const activeRuntime = createConfiguredKeeperRuntime({
       cameraId: params.cameraId,
@@ -662,7 +663,10 @@ export async function executeHookStartRecording(params: {
       pacer: params.pacer,
       onSegmentOpened: (segment) => {
         records?.opened(segment);
-        tracked.opened(segment.segmentIndex);
+        tracked.opened(segment);
+      },
+      onSegmentDurable: (progress) => {
+        tracked.durable(progress);
       },
       onStopped: (bytesUnsealed) => {
         records?.close();
@@ -671,13 +675,7 @@ export async function executeHookStartRecording(params: {
       onSegmentSealed: (segment) => {
         const record = records?.sealed(segment) ?? null;
         params.onSegmentSealed?.(segment);
-        params.enqueueSealedSegment(
-          segment,
-          resolvedWriter,
-          ownedEntry?.inFlightReads ?? null,
-          params.uploadSignal,
-          record,
-        );
+        tracked.sealed(segment, record);
       },
       onNotice: params.onNotice,
     });

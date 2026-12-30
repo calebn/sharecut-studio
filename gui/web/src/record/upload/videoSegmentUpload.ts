@@ -2,6 +2,7 @@ import { md5 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { VideoStatusResponse } from "../../types/api.generated";
 import { ApiError } from "../../utils/apiError";
+import type { ActiveVideoRungId } from "../keeper/videoKeeperJournal";
 import type {
   SegmentFacts,
   SegmentIdentity,
@@ -42,14 +43,34 @@ const REFUSAL_CODES: ReadonlySet<string> = new Set([
   "video_object_rejected",
 ]);
 
+export type UploadSegmentState =
+  | {
+      readonly open: true;
+      readonly durableBytes: number;
+      readonly durableDurationSec: number;
+      readonly startSec?: number;
+      readonly rung?: ActiveVideoRungId;
+    }
+  | {
+      readonly open: false;
+      readonly bytes: number;
+      readonly durationSec: number;
+      readonly sha256: string;
+      readonly startSec?: number;
+      readonly rung?: ActiveVideoRungId;
+    };
+
 export type UploadSource = {
   readonly segment: SegmentIdentity & SegmentFacts;
   readonly read: (start: number, end: number) => Promise<Uint8Array>;
   readonly durable: boolean;
+  readonly progress?: () => UploadSegmentState;
 };
 
+export type SegmentStepOutcome = "more" | "wait" | "done";
+
 export type SegmentUpload = {
-  step(signal: AbortSignal): Promise<"more" | "done">;
+  step(signal: AbortSignal): Promise<SegmentStepOutcome>;
   storedBytes(): number;
 };
 
@@ -194,7 +215,11 @@ type Gate = { readonly untilMs: number; readonly fault: UploadFault };
 type Known = {
   readonly checksum: "sha256" | "md5";
   readonly stored: Set<number>;
+  readonly open: boolean;
+  declaredParts: number;
 };
+
+const MIN_OPEN_DURATION_SEC = 0.001;
 
 export function createGuestVideoUploader(
   transport: VideoTransport,
@@ -212,44 +237,58 @@ export function createGuestVideoUploader(
     return Math.min(HOLD_MS, Math.round(base * (1 + random())));
   };
 
-  const handler: VideoSegmentUploadHandler = ({ segment, read }) => {
-    const partCount = Math.ceil(segment.bytes / VIDEO_UPLOAD_PART_BYTES);
-    const id = {
-      take_index: segment.take,
-      segment_index: segment.segment,
-      sha256: segment.sha256,
-    };
+  const handler: VideoSegmentUploadHandler = ({ segment, read, progress }) => {
     let known: Known | null = null;
     let refusals = 0;
     let storedBytes = 0;
-    const partBytes = (n: number): number =>
+
+    const readState = (): UploadSegmentState =>
+      progress
+        ? progress()
+        : {
+            open: false,
+            bytes: segment.bytes,
+            durationSec: segment.durationSec,
+            sha256: segment.sha256,
+          };
+
+    const partBytes = (n: number, totalBytes: number): number =>
       Math.max(
         0,
         Math.min(
           VIDEO_UPLOAD_PART_BYTES,
-          segment.bytes - (n - 1) * VIDEO_UPLOAD_PART_BYTES,
+          totalBytes - (n - 1) * VIDEO_UPLOAD_PART_BYTES,
         ),
       );
-    const countStored = (stored: ReadonlySet<number>): void => {
+
+    const countStored = (
+      stored: ReadonlySet<number>,
+      totalBytes: number,
+    ): void => {
       storedBytes = 0;
-      for (const n of stored) storedBytes += partBytes(n);
+      for (const n of stored) storedBytes += partBytes(n, totalBytes);
     };
 
     const ask = async (
+      state: UploadSegmentState,
+      declaredBytes: number,
+      expectedPartCount: number,
       parts: VideoPresignBody["parts"],
       signal: AbortSignal,
     ): Promise<{ verdict: Verdict; answer: VideoPresignAnswer }> => {
-      const answer = await transport.presign(
-        {
-          ...id,
-          declared_bytes: segment.bytes,
-          start_session_sec: segment.startSec,
-          duration_sec: segment.durationSec,
-          rung_id: segment.rung,
-          parts,
-        },
-        signal,
-      );
+      const baseBody: VideoPresignBody = {
+        take_index: segment.take,
+        segment_index: segment.segment,
+        ...(state.open ? {} : { sha256: state.sha256 }),
+        declared_bytes: declaredBytes,
+        start_session_sec: state.startSec ?? segment.startSec,
+        duration_sec: state.open
+          ? Math.max(state.durableDurationSec, MIN_OPEN_DURATION_SEC)
+          : state.durationSec,
+        rung_id: state.rung ?? segment.rung,
+        parts,
+      };
+      const answer = await transport.presign(baseBody, signal);
       busyMs = FIRST_BUSY_MS;
       if (
         answer.mode === "unavailable" ||
@@ -264,34 +303,53 @@ export function createGuestVideoUploader(
       if (verdict === "open") {
         if (
           answer.part_bytes !== VIDEO_UPLOAD_PART_BYTES ||
-          answer.part_count !== partCount
+          answer.part_count !== expectedPartCount
         ) {
           throw holdSegment();
         }
-      } else if (verdict !== "done" && verdict !== "complete") {
+      } else if (state.open || (verdict !== "done" && verdict !== "complete")) {
         throw faultOfState(verdict, answer.state);
       }
       return { verdict, answer };
     };
 
-    const finish = async (signal: AbortSignal): Promise<"done"> => {
-      const { state } = await transport.complete(id, signal);
+    const finish = async (
+      state: Extract<UploadSegmentState, { open: false }>,
+      signal: AbortSignal,
+    ): Promise<"done"> => {
+      const { state: remoteState } = await transport.complete(
+        {
+          take_index: segment.take,
+          segment_index: segment.segment,
+          sha256: state.sha256,
+        },
+        signal,
+      );
       busyMs = FIRST_BUSY_MS;
-      const verdict = verdictOf(state);
+      const verdict = verdictOf(remoteState);
       if (verdict === "done") return "done";
-      throw faultOfState(verdict, state);
+      throw faultOfState(verdict, remoteState);
     };
 
-    const readPart = async (n: number): Promise<Uint8Array> => {
-      const start = (n - 1) * VIDEO_UPLOAD_PART_BYTES;
-      const end = Math.min(segment.bytes, start + VIDEO_UPLOAD_PART_BYTES);
-      let bytes: Uint8Array;
+    const readRange = async (
+      start: number,
+      end: number,
+    ): Promise<Uint8Array> => {
       try {
-        bytes = await read(start, end);
+        return await read(start, end);
       } catch (error) {
         if (error instanceof VideoUploadCancelledError) throw error;
         throw holdSegment();
       }
+    };
+
+    const readSealedPart = async (
+      state: Extract<UploadSegmentState, { open: false }>,
+      n: number,
+    ): Promise<Uint8Array> => {
+      const start = (n - 1) * VIDEO_UPLOAD_PART_BYTES;
+      const end = Math.min(state.bytes, start + VIDEO_UPLOAD_PART_BYTES);
+      const bytes = await readRange(start, end);
       if (bytes.byteLength !== end - start) throw holdSegment();
       return bytes;
     };
@@ -322,55 +380,209 @@ export function createGuestVideoUploader(
       }
     };
 
-    const advance = async (signal: AbortSignal): Promise<"more" | "done"> => {
-      if (!known) {
-        const { verdict, answer } = await ask([], signal);
-        if (verdict === "done") return "done";
-        if (verdict === "complete") return finish(signal);
-        const { checksum } = answer;
-        if (checksum !== "sha256" && checksum !== "md5") throw holdSegment();
-        known = { checksum, stored: new Set(answer.uploaded ?? []) };
-        countStored(known.stored);
-      }
-      let n = 1;
-      while (known.stored.has(n)) n += 1;
-      if (n > partCount) return finish(signal);
-      const bytes = await readPart(n);
-      const digest_b64 = await digestBase64(known.checksum, bytes);
-      const { verdict, answer } = await ask([{ n, digest_b64 }], signal);
-      if (verdict === "done") return "done";
-      if (verdict === "complete") return finish(signal);
-      if (!answer.uploaded?.includes(n)) {
-        try {
-          await put(answer, n, bytes, signal);
-        } catch (error) {
-          if (
-            !signal.aborted &&
-            error instanceof DOMException &&
-            error.name === "TimeoutError"
-          ) {
-            putTimeoutMs = Math.min(MAX_PUT_TIMEOUT_MS, putTimeoutMs * 2);
-          }
-          throw error;
+    const putWithTimeout = async (
+      answer: VideoPresignAnswer,
+      n: number,
+      bytes: Uint8Array,
+      signal: AbortSignal,
+    ): Promise<void> => {
+      try {
+        await put(answer, n, bytes, signal);
+      } catch (error) {
+        if (
+          !signal.aborted &&
+          error instanceof DOMException &&
+          error.name === "TimeoutError"
+        ) {
+          putTimeoutMs = Math.min(MAX_PUT_TIMEOUT_MS, putTimeoutMs * 2);
         }
+        throw error;
       }
-      known.stored.add(n);
-      countStored(known.stored);
-      return "more";
+    };
+
+    const missingOpenPart = (uploadableParts: number): number | null => {
+      if (!known?.open) return uploadableParts > 0 ? 1 : null;
+      if (uploadableParts < known.declaredParts) return null;
+      for (let n = 1; n <= uploadableParts; n += 1) {
+        if (!known.stored.has(n)) return n;
+      }
+      return null;
+    };
+
+    const openNeedsWork = (
+      state: Extract<UploadSegmentState, { open: true }>,
+    ): boolean => {
+      const uploadableParts = Math.floor(
+        state.durableBytes / VIDEO_UPLOAD_PART_BYTES,
+      );
+      if (uploadableParts <= 0) return false;
+      if (!known || !known.open) return true;
+      return missingOpenPart(uploadableParts) !== null;
+    };
+
+    const advance = async (
+      signal: AbortSignal,
+    ): Promise<SegmentStepOutcome> => {
+      for (let round = 0; round < 2; round += 1) {
+        const state = readState();
+        if (state.open) {
+          const uploadableParts = Math.floor(
+            state.durableBytes / VIDEO_UPLOAD_PART_BYTES,
+          );
+          if (uploadableParts <= 0) return "wait";
+          if (known && !known.open) known = null;
+          if (known && uploadableParts < known.declaredParts) return "wait";
+          const declaredBytes = uploadableParts * VIDEO_UPLOAD_PART_BYTES;
+          if (!known) {
+            const { answer } = await ask(
+              state,
+              declaredBytes,
+              uploadableParts,
+              [],
+              signal,
+            );
+            const { checksum } = answer;
+            if (checksum !== "sha256" && checksum !== "md5") {
+              throw holdSegment();
+            }
+            known = {
+              checksum,
+              stored: new Set(answer.uploaded ?? []),
+              open: true,
+              declaredParts: uploadableParts,
+            };
+            countStored(known.stored, declaredBytes);
+          }
+          const n = missingOpenPart(uploadableParts);
+          if (n === null) return "wait";
+          const start = (n - 1) * VIDEO_UPLOAD_PART_BYTES;
+          const end = n * VIDEO_UPLOAD_PART_BYTES;
+          const bytes = await readRange(start, end);
+          if (bytes.byteLength !== VIDEO_UPLOAD_PART_BYTES) {
+            const afterShort = readState();
+            known = null;
+            if (!afterShort.open) continue;
+            if (afterShort.durableBytes < end) return "wait";
+            throw holdSegment();
+          }
+          const afterRead = readState();
+          if (!afterRead.open) {
+            known = null;
+            continue;
+          }
+          if (afterRead.durableBytes < end) {
+            known = null;
+            return "wait";
+          }
+          const digest_b64 = await digestBase64(known.checksum, bytes);
+          const afterDigest = readState();
+          if (!afterDigest.open) {
+            known = null;
+            continue;
+          }
+          if (afterDigest.durableBytes < end) {
+            known = null;
+            return "wait";
+          }
+          const activeParts = Math.max(
+            uploadableParts,
+            Math.floor(afterDigest.durableBytes / VIDEO_UPLOAD_PART_BYTES),
+          );
+          const activeDeclaredBytes = activeParts * VIDEO_UPLOAD_PART_BYTES;
+          const { answer } = await ask(
+            afterDigest,
+            activeDeclaredBytes,
+            activeParts,
+            [{ n, digest_b64 }],
+            signal,
+          );
+          known.declaredParts = activeParts;
+          if (!answer.uploaded?.includes(n)) {
+            await putWithTimeout(answer, n, bytes, signal);
+          }
+          known.stored.add(n);
+          countStored(known.stored, activeDeclaredBytes);
+          return "more";
+        }
+
+        if (known?.open) known = null;
+        const partCount = Math.ceil(state.bytes / VIDEO_UPLOAD_PART_BYTES);
+        if (!known) {
+          const { verdict, answer } = await ask(
+            state,
+            state.bytes,
+            partCount,
+            [],
+            signal,
+          );
+          if (verdict === "done") {
+            storedBytes = state.bytes;
+            return "done";
+          }
+          if (verdict === "complete") {
+            await finish(state, signal);
+            storedBytes = state.bytes;
+            return "done";
+          }
+          const { checksum } = answer;
+          if (checksum !== "sha256" && checksum !== "md5") throw holdSegment();
+          known = {
+            checksum,
+            stored: new Set(answer.uploaded ?? []),
+            open: false,
+            declaredParts: partCount,
+          };
+          countStored(known.stored, state.bytes);
+        }
+        let n = 1;
+        while (known.stored.has(n)) n += 1;
+        if (n > partCount) {
+          await finish(state, signal);
+          storedBytes = state.bytes;
+          return "done";
+        }
+        const bytes = await readSealedPart(state, n);
+        const digest_b64 = await digestBase64(known.checksum, bytes);
+        const { verdict, answer } = await ask(
+          state,
+          state.bytes,
+          partCount,
+          [{ n, digest_b64 }],
+          signal,
+        );
+        if (verdict === "done") {
+          storedBytes = state.bytes;
+          return "done";
+        }
+        if (verdict === "complete") {
+          await finish(state, signal);
+          storedBytes = state.bytes;
+          return "done";
+        }
+        if (!answer.uploaded?.includes(n)) {
+          await putWithTimeout(answer, n, bytes, signal);
+        }
+        known.stored.add(n);
+        countStored(known.stored, state.bytes);
+        return "more";
+      }
+      return "wait";
     };
 
     return {
       storedBytes: () => storedBytes,
       async step(signal) {
+        const current = readState();
+        if (current.open && !openNeedsWork(current)) {
+          return "wait";
+        }
         const leftMs = roomGate ? roomGate.untilMs - nowMs() : 0;
         if (roomGate && leftMs > 0) {
           throw new VideoUploadFaultError(roomGate.fault, leftMs);
         }
         const startedIn = generation;
         try {
-          const outcome = await advance(signal);
-          if (outcome === "done") storedBytes = segment.bytes;
-          return outcome;
+          return await advance(signal);
         } catch (error) {
           const limited = error instanceof ApiError && error.status === 429;
           if (!limited) known = null;
