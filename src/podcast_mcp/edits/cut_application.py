@@ -45,7 +45,10 @@ from podcast_mcp.edits.cut_speech import CutSpeechConfirmation, SourceExtent
 from podcast_mcp.edits.decisions import (
     AskedEdits,
     HeldEdit,
+    _near,
+    _near_on_timeline,
     _source_extents,
+    edit_timeline_range,
     unplayed_pending_ids,
 )
 from podcast_mcp.edits.edit_log import archive_decision
@@ -234,7 +237,13 @@ def _apply_removes(
             defaults=rules.defaults,
             application_intent=rules.application_intent,
         )
-    neighbours = build_cut_neighbours(project, removes)
+    neighbours = build_cut_neighbours(
+        project,
+        removes,
+        edit_range_fn=edit_timeline_range,
+        near_fn=_near,
+        near_on_timeline_fn=_near_on_timeline,
+    )
     mute_base = _cut_copy(project)
     mute_ids = applied_ids.copy()
     excluded: set[str] = set()
