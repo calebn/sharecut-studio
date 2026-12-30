@@ -447,8 +447,11 @@ def drop_absolute_path_strings(obj: Any) -> Any:
         for k, v in obj.items():
             if isinstance(v, str) and looks_like_abs_fs_path(v):
                 log.debug("Stripped absolute path from guest payload key %s", k)
-                # ``done`` marks a comment action item; transcript ``text`` stays nullable.
-                required = k in _HIDDEN_TEXT_KEYS or (k == "text" and "done" in obj)
+                # ``done`` marks an action item, ``speaker`` a transcript row; word ``text``
+                # stays nullable.
+                required = k in _HIDDEN_TEXT_KEYS or (
+                    k == "text" and ("done" in obj or "speaker" in obj)
+                )
                 out[k] = _HIDDEN_TEXT if required else None
             else:
                 out[k] = drop_absolute_path_strings(v)
