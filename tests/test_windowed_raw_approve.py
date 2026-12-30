@@ -17,8 +17,14 @@ from podcast_mcp.engines import audio_audit, decode_memo, level_profile, ungated
 from podcast_mcp.engines.audio_audit import build_track_rms_caches
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
+from podcast_mcp.engines.play_audit import stem_path, write_stem_hash
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.engines.windowed_raw_rms import windowed_raw_track_cache
+from podcast_mcp.engines.windowed_raw_rms import (
+    _read_raw_window_slice,
+    wav_non_native_info,
+    windowed_raw_track_cache,
+    windowed_wav_cache,
+)
 from podcast_mcp.engines.windowed_rms import TimelineWindow, WindowedTrackRmsCache, WindowMiss
 from podcast_mcp.models import (
     Clip,
@@ -31,6 +37,8 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.models.timeline import ClipTiming
+from podcast_mcp.util.batch_scope import batch_scope
 
 SR = 48_000
 SECONDS = 40
@@ -142,6 +150,7 @@ def test_windowed_raw_track_cache_matches_whole_build_bit_for_bit(
         )
     ]
     # Split clips, gap, back-to-back ripple join, and optional clock drift
+    timing = ClipTiming(drift_ppm=round((scale - 1.0) * 1e6), steps=[]) if scale != 1.0 else None
     project.clips = [
         Clip(
             id="a",
@@ -149,7 +158,7 @@ def test_windowed_raw_track_cache_matches_whole_build_bit_for_bit(
             source_start=1.0,
             source_end=10.0,
             timeline_start=0.5,
-            time_scale=scale,
+            timing=timing,
         ),
         Clip(
             id="b",
@@ -157,7 +166,7 @@ def test_windowed_raw_track_cache_matches_whole_build_bit_for_bit(
             source_start=12.5,
             source_end=22.0,
             timeline_start=0.5 + (9.0 * scale),
-            time_scale=scale,
+            timing=timing,
         ),
         Clip(
             id="c",
@@ -165,9 +174,10 @@ def test_windowed_raw_track_cache_matches_whole_build_bit_for_bit(
             source_start=25.0,
             source_end=35.0,
             timeline_start=22.0,
-            time_scale=scale,
+            timing=timing,
         ),
     ]
+    assert all(c.time_scale == pytest.approx(scale) for c in project.clips)
     project.timeline.duration_sec = 32.0
     defaults = load_defaults()
     _clear_process_audio()
@@ -350,6 +360,7 @@ def test_missing_media_path_returns_none_from_recorded_profile_and_skips_in_rms_
     tmp_path: Path,
 ) -> None:
     missing = tmp_path / "raw" / "missing.wav"
+    assert level_profile.recorded_file_profile(missing, 8000, record_dir=None, hold=False) is None
     assert (
         level_profile.recorded_file_profile(missing, 8000, record_dir=tmp_path, hold=True) is None
     )
@@ -370,3 +381,204 @@ def test_missing_media_path_returns_none_from_recorded_profile_and_skips_in_rms_
         defaults=load_defaults(),
     )
     assert built.caches == {}
+
+
+def test_build_track_rms_caches_windows_fresh_unchained_stem(tmp_path: Path) -> None:
+    rng = np.random.default_rng(7)
+    t = np.arange(16 * SR) / SR
+    sig = 0.08 * np.sin(2.0 * np.pi * 220.0 * t) + rng.normal(0.0, 0.002, 16 * SR)
+    proj = EpisodeProject.create("stem_win", str(tmp_path))
+    _write_wav(tmp_path / "raw" / "host.wav", sig)
+    proj.timeline.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=16.0, sample_rate=SR),
+        )
+    ]
+    proj.timeline.duration_sec = 16.0
+    defaults = load_defaults()
+    stem = stem_path(proj, "host")
+    _write_wav(stem, sig)
+    write_stem_hash(proj, "host", defaults=defaults)
+    _clear_process_audio()
+
+    whole = build_track_rms_caches(
+        proj, track_ids=["host"], unprocessed=True, defaults=defaults
+    ).caches["host"]
+    _clear_process_audio()
+    win = build_track_rms_caches(
+        proj,
+        track_ids=["host"],
+        unprocessed=True,
+        window=TimelineWindow(4.0, 11.0, {"host": BASE}),
+        defaults=defaults,
+    ).caches["host"]
+    assert isinstance(win, WindowedTrackRmsCache)
+    assert win.total_size == whole.samples.size
+    assert np.array_equal(_bits(win.window(4.5, 10.5)), _bits(whole.window(4.5, 10.5)))
+
+
+def test_windowed_raw_track_cache_held_and_empty_spans_parity(tmp_path: Path) -> None:
+    rng = np.random.default_rng(11)
+    t = np.arange(12 * SR) / SR
+    sig = 0.1 * np.sin(2.0 * np.pi * 180.0 * t) + rng.normal(0.0, 0.003, 12 * SR)
+    wav = tmp_path / "raw" / "host.wav"
+    _write_wav(wav, sig)
+
+    proj = EpisodeProject.create("held", str(tmp_path))
+    proj.timeline.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=12.0, sample_rate=SR),
+        )
+    ]
+    proj.timeline.duration_sec = 12.0
+    _clear_process_audio()
+
+    win_cold_empty = windowed_raw_track_cache([], [wav], TimelineWindow(2.0, 6.0, {}), BASE)
+    assert win_cold_empty is not None
+    whole = TrackRmsCache.from_recording(wav)
+
+    # Populate held_mono_full inside batch_scope, then verify empty spans and clipped/scaled spans.
+    with batch_scope():
+        ungated_audio.load_mono_full(wav, sample_rate=8000)
+        assert ungated_audio.held_mono_full(wav, sample_rate=8000) is not None
+        win_held_empty = windowed_raw_track_cache([], [wav], TimelineWindow(2.0, 6.0, {}), BASE)
+        assert win_held_empty is not None
+        assert np.array_equal(_bits(win_held_empty.window(2.2, 5.8)), _bits(whole.window(2.2, 5.8)))
+        assert np.array_equal(_bits(win_cold_empty.window(2.2, 5.8)), _bits(whole.window(2.2, 5.8)))
+
+        timing = ClipTiming(drift_ppm=800, steps=[])
+        proj.clips = [
+            Clip(
+                id="c1",
+                track_id="host",
+                source_start=0.5,
+                source_end=4.0,
+                timeline_start=0.0,
+            ),
+            Clip(
+                id="c2",
+                track_id="host",
+                source_start=5.0,
+                source_end=10.0,
+                timeline_start=4.5,
+                timing=timing,
+            ),
+        ]
+        spans = SessionTimeline(proj).lane_clip_spans("host")
+        win_held_spans = windowed_raw_track_cache(
+            spans, [wav, wav], TimelineWindow(1.0, 8.0, {}), BASE
+        )
+        assert win_held_spans is not None
+        defaults = load_defaults()
+        whole_clips = build_track_rms_caches(
+            proj, track_ids=["host"], unprocessed=True, defaults=defaults
+        ).caches["host"]
+        assert np.array_equal(
+            _bits(win_held_spans.window(1.2, 7.8)), _bits(whole_clips.window(1.2, 7.8))
+        )
+
+
+def test_windowed_raw_rms_edge_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    mp3 = tmp_path / "raw" / "clip.mp3"
+    mp3.parent.mkdir(parents=True, exist_ok=True)
+    mp3.write_bytes(b"not-a-wav")
+    assert wav_non_native_info(mp3, 8000) is None
+    assert windowed_wav_cache(mp3, 0.0, 1.0, BASE) is None
+
+    corrupt = tmp_path / "raw" / "corrupt.wav"
+    corrupt.write_bytes(b"RIFF\x00\x00\x00\x00BAD")
+    assert wav_non_native_info(corrupt, 8000) is None
+
+    empty_wav = tmp_path / "raw" / "empty.wav"
+    _write_wav(empty_wav, np.zeros(0), rate=SR)
+    assert wav_non_native_info(empty_wav, 8000) is None
+
+    wav = tmp_path / "raw" / "host.wav"
+    _write_wav(wav, np.zeros(SR * 4), rate=SR)
+    assert _read_raw_window_slice(corrupt, 0, 100, BASE) is None
+    with batch_scope():
+        ungated_audio.load_mono_full(wav, sample_rate=8000)
+        assert _read_raw_window_slice(wav, -1, 100, BASE) is None
+        assert _read_raw_window_slice(wav, 0, 999_999, BASE) is None
+
+    # Negative timeline_start / zero-total-size / sub-sample zero-cell guards
+    proj = EpisodeProject.create("guards", str(tmp_path))
+    proj.timeline.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=4.0, sample_rate=SR),
+        )
+    ]
+    proj.clips = [
+        Clip(id="neg", track_id="host", source_start=0.0, source_end=1.0, timeline_start=-0.5)
+    ]
+    assert (
+        windowed_raw_track_cache(
+            SessionTimeline(proj).lane_clip_spans("host"), [wav], TimelineWindow(0.0, 1.0, {}), BASE
+        )
+        is None
+    )
+
+    proj.clips = [
+        Clip(id="tiny", track_id="host", source_start=0.0, source_end=1e-6, timeline_start=0.0)
+    ]
+    assert (
+        windowed_raw_track_cache(
+            SessionTimeline(proj).lane_clip_spans("host"), [wav], TimelineWindow(0.0, 1.0, {}), BASE
+        )
+        is None
+    )
+
+    # Zero-cell skipped in loop + slice returning None mid-loop (unscaled & scaled)
+    proj.clips = [
+        Clip(id="sub", track_id="host", source_start=0.0, source_end=1e-6, timeline_start=0.1),
+        Clip(id="ok", track_id="host", source_start=0.0, source_end=2.0, timeline_start=0.5),
+    ]
+    win_sub = windowed_raw_track_cache(
+        SessionTimeline(proj).lane_clip_spans("host"),
+        [wav, wav],
+        TimelineWindow(0.0, 1.0, {}),
+        BASE,
+    )
+    assert win_sub is not None
+
+    monkeypatch.setattr(
+        "podcast_mcp.engines.windowed_raw_rms._read_raw_window_slice",
+        lambda *a, **k: None,
+    )
+    assert (
+        windowed_raw_track_cache(
+            SessionTimeline(proj).lane_clip_spans("host"),
+            [wav, wav],
+            TimelineWindow(0.5, 1.5, {}),
+            BASE,
+        )
+        is None
+    )
+    proj.clips = [
+        Clip(
+            id="scaled",
+            track_id="host",
+            source_start=0.0,
+            source_end=2.0,
+            timeline_start=0.0,
+            timing=ClipTiming(drift_ppm=800, steps=[]),
+        )
+    ]
+    assert (
+        windowed_raw_track_cache(
+            SessionTimeline(proj).lane_clip_spans("host"),
+            [wav],
+            TimelineWindow(0.0, 1.0, {}),
+            BASE,
+        )
+        is None
+    )

@@ -329,7 +329,7 @@ def build_track_rms_caches(
                 tid,
                 proc,
                 window=window,
-                unprocessed=unprocessed,
+                unprocessed=unprocessed and tid not in chained,
                 reuse_published=identity is not None and not private_copy and tid not in chained,
                 record_dir=record_dir if unprocessed and tid not in chained else None,
             )
