@@ -63,7 +63,7 @@ REFUSAL_OF: dict[type[RecordUploadError], VideoRefusal | None] = {
 class OfferedSegment(Protocol):
     take_index: int
     segment_index: int
-    sha256: str
+    sha256: str | None
     duration_sec: float
 
 
@@ -102,7 +102,10 @@ def _note(
         takes = RecordSnapshot.model_validate(session.snapshot()).takes
         if any(take.take_index == segment.take_index for take in takes):
             store.note_refusal(
-                key, sha256=segment.sha256, reason=reason, duration_sec=segment.duration_sec
+                key,
+                sha256=segment.sha256 or "",
+                reason=reason,
+                duration_sec=segment.duration_sec,
             )
     except Exception as exc:
         log.warning("could not note a camera video refusal (%s)", type(exc).__name__)

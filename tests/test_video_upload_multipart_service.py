@@ -1075,14 +1075,14 @@ def test_a_missing_number_in_the_range_is_a_missing_part() -> None:
     assert stub.completed == []
 
 
-def test_one_part_too_many_goes_on_to_complete_and_is_judged_there() -> None:
+def test_extra_trailing_parts_are_excluded_and_valid_parts_are_sorted() -> None:
     stub = _Stub(numbers=(1, 2), complete_error=MultipartPartSizeError("too many bytes"))
     with pytest.raises(CodedError) as caught:
         _complete_stub(stub)
     assert caught.value.code == "video_object_rejected"
-    assert stub.completed == [[1, 2]]
-    ok = _Stub(numbers=(2, 1))
-    _complete_stub(ok)
+    assert stub.completed == [[1]]
+    ok = _Stub(numbers=(3, 2, 1))
+    _complete_stub(ok, declared=VIDEO_PART_BYTES + 1)
     assert ok.completed == [[1, 2]]
 
 

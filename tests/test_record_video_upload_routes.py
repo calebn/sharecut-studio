@@ -698,3 +698,68 @@ def test_a_guest_video_uploads_resumes_and_lands(
         [item] = built.status().json()["segments"]
         assert (item["state"], item["landed"], item["kept"]) == ("landed", True, True)
         assert built.client.head_object(built.row().object_key) is None
+
+
+def test_open_presign_route_validation_refusal_and_seal_to_land(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reset_host_limiters_for_tests()
+    with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
+        guest = built.guests[0]
+        payload = padded_mp4(tmp_workspace, 20 * MIB)
+        part1, _part2 = pieces(payload)
+
+        # Partial part (< 16 MiB) while open is rejected with 400 and noted as refusal cleanly.
+        bad_open = presign_body(payload, parts=True)
+        del bad_open["sha256"]
+        refused = built.http.post(built.url("/presign"), json=bad_open, headers=guest.headers)
+        assert refused.status_code == 400, refused.text
+        assert refused.headers["x-sharecut-error-code"] == "record_upload_refused"
+
+        # Open presign with null sha256 and full 16 MiB part 1 succeeds.
+        open_body = presign_body(payload, parts=False)
+        open_body["sha256"] = None
+        open_body["parts"] = [
+            {"n": 1, "digest_b64": presign_body(part1, parts=True)["parts"][0]["digest_b64"]}
+        ]
+        opened = built.http.post(built.url("/presign"), json=open_body, headers=guest.headers)
+        assert opened.status_code == 200, opened.text
+        assert built.put(opened, payload) == [1]
+        open_upload_id = built.row().upload_id
+        assert open_upload_id is not None and built.row().sha256 == ""
+
+        # Completing before sealing is rejected with 409 video_segment_conflict.
+        too_early = built.complete(payload)
+        assert too_early.status_code == 409
+        assert too_early.headers["x-sharecut-error-code"] == "video_segment_conflict"
+
+        # Sealing presign reuses the same upload_id and skips already-uploaded part 1.
+        sealed = built.presign(payload, parts=True)
+        assert sealed.status_code == 200, sealed.text
+        assert sealed.json()["uploaded"] == [1]
+        assert [part["n"] for part in sealed.json()["parts"]] == [2]
+        assert built.row().upload_id == open_upload_id
+        assert built.put(sealed, payload) == [2]
+
+        # Complete and land end-to-end.
+        assert built.complete(payload).status_code == 202
+        built.service().submit(_cmd("Stop"), now_wall_ms=20_000)
+        _ack_pcm(
+            RecordUploadService(ProjectWorkspace.open(built.ws.path).project),
+            session_id=built.sid,
+            take=0,
+            pid=guest.pid,
+            segment=0,
+            join_offset_ms=0,
+            pcm=_noise_pcm(duration_s=4.0),
+        )
+        RecordLandingService(ProjectWorkspace.open(built.ws.path)).land(align=lambda _p: None)
+        worker = VideoLandingWorker(lambda: built.ws.path, client_factory=lambda: built.client)
+        while worker.process_once():
+            pass
+        [item] = built.status().json()["segments"]
+        assert (item["state"], item["landed"], item["kept"]) == ("landed", True, True)
+        assert built.client.head_object(built.row().object_key) is None

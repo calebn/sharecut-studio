@@ -32008,9 +32008,16 @@
             "type": "integer"
           },
           "sha256": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Sha256",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
           },
           "start_session_sec": {
             "maximum": 86400.0,
@@ -32028,7 +32035,6 @@
         "required": [
           "take_index",
           "segment_index",
-          "sha256",
           "declared_bytes",
           "start_session_sec",
           "duration_sec",

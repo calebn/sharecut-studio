@@ -173,3 +173,41 @@ def test_a_sweep_lists_the_folders_before_it_asks_what_is_held(
     store.sweep(held)
     assert store.head_object(KEY) is None
     assert len(store.list_multipart_uploads(late)) == 1
+
+
+def test_open_key_builds_parses_and_verifies() -> None:
+    open_key = video_segment_object_key("s1", "p_ava", 2, 3, None, peer=True)
+    assert open_key == "peer-uploads/s1/video/p_ava/2/3-open.mp4"
+    assert video_segment_object_key("s1", "p_ava", 2, 3, "", peer=True) == open_key
+    assert peer_segment_key(open_key) == ("s1", 2, "p_ava", 3)
+    slot = {"session_id": "s1", "participant_id": "p_ava", "take_index": 2, "segment_index": 3}
+    assert verify_video_segment_key(open_key, **slot, sha256=None)
+    assert verify_video_segment_key(open_key, **slot, sha256="")
+    assert verify_video_segment_key(open_key, **slot, sha256="ab" * 32, allow_open=True)
+    assert not verify_video_segment_key(open_key, **slot, sha256="ab" * 32, allow_open=False)
+    assert not verify_video_segment_key(open_key, **{**slot, "segment_index": 4}, sha256=None)
+    assert not verify_video_segment_key(KEY, **slot, sha256=None)
+
+
+def test_complete_drops_stale_tail_parts_after_shrink(
+    store: PeerVideoStore, tmp_path: Path
+) -> None:
+    open_key = video_segment_object_key("s1", "p_ava", 2, 3, None, peer=True)
+    upload_id = store.create_multipart(open_key)
+    for part_num, byte in ((1, b"a"), (2, b"b"), (3, b"c")):
+        store.part_path(open_key, upload_id, part_num).write_bytes(byte * MULTIPART_PART_BYTES)
+    trimmed_tail = b"trimmed-end"
+    store.part_path(open_key, upload_id, 2).write_bytes(trimmed_tail)
+    expected_size = MULTIPART_PART_BYTES + len(trimmed_tail)
+    keep_parts = [part for part in store.list_parts(open_key, upload_id) if part.part_number <= 2]
+    store.complete(open_key, upload_id, keep_parts, expected_size=expected_size)
+    head = store.head_object(open_key)
+    assert head is not None and head.size == expected_size
+    [folder] = (record_artifacts_dir(tmp_path) / STORE_DIR_NAME).iterdir()
+    done = folder / f"object-{upload_id}"
+    assert sorted(entry.name for entry in done.iterdir()) == ["00001.part", "00002.part"]
+    into = memoryview(bytearray(len(trimmed_tail)))
+    got = store.get_range(
+        open_key, MULTIPART_PART_BYTES, expected_size - 1, if_match=head.etag, into=into
+    )
+    assert (got.length, bytes(into)) == (len(trimmed_tail), trimmed_tail)

@@ -1843,3 +1843,194 @@ def test_an_unreachable_bucket_counts_at_once_when_the_session_has_ended(
         [],
         [("store_unreachable", 30.0)],
     )
+
+
+def _reserve_open(
+    store: VideoSegmentStore,
+    key: VideoSegmentKey,
+    *,
+    declared: int = 16 * 1024**2,
+    start: float = 0.0,
+    duration: float = 30.0,
+    rung: str = "1080p",
+    peer: bool = False,
+    now_ns: int | None = None,
+    aborted: str | None = None,
+    take_span: caps.TakeSpan | None = _LONG_TAKE,
+) -> object:
+    return store.reserve(
+        key,
+        sha256=None,
+        declared_bytes=declared,
+        object_key=video_segment_object_key(
+            key.session_id, key.participant_id, key.take_index, key.segment_index, None, peer=peer
+        ),
+        start_session_sec=start,
+        duration_sec=duration,
+        rung_id=rung,
+        now_ns=now_ns,
+        aborted_upload_id=aborted,
+        take_span=take_span,
+    )
+
+
+def test_open_reserve_grows_in_place_and_enforces_quotas(store: VideoSegmentStore) -> None:
+    key = _key(0)
+    first = _reserve_open(store, key, declared=16 * 1024**2, duration=10.0, now_ns=1_000)
+    assert first.created is True
+    assert first.row.sha256 == ""
+    assert first.row.object_key.endswith("/0-open.mp4")
+    attached = store.set_upload_id(key, "", "up-open")
+    assert attached.applied and attached.row.upload_id == "up-open"
+
+    grown = _reserve_open(store, key, declared=32 * 1024**2, duration=20.0, now_ns=2_000)
+    assert grown.created is False
+    assert grown.row.upload_id == "up-open"
+    assert grown.row.sha256 == ""
+    assert (grown.row.declared_bytes, grown.row.duration_sec) == (32 * 1024**2, 20.0)
+    assert (grown.row.created_ns, grown.row.resumed_ns) == (1_000, 2_000)
+
+    with pytest.raises(caps.VideoSegmentTooLargeError):
+        _reserve_open(store, key, declared=400 * 1024**2, duration=20.0, now_ns=3_000)
+    _reserve_open(store, _key(1), declared=16 * 1024**2, duration=890.0, now_ns=2_500)
+    with pytest.raises(caps.VideoQuotaExceededError):
+        _reserve_open(
+            store,
+            key,
+            declared=32 * 1024**2,
+            duration=25.0,
+            take_span=caps.TakeSpan(0.0, live=False),
+            now_ns=3_000,
+        )
+    assert store.get(key).declared_bytes == 32 * 1024**2
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"declared": 8 * 1024**2},
+        {"duration": 5.0},
+        {"start": 1.0},
+        {"rung": "720p30"},
+        {"peer": True},
+    ],
+    ids=["shrank_bytes", "shrank_duration", "start_changed", "rung_changed", "store_switched"],
+)
+def test_open_reserve_shrink_or_metadata_change_aborts_and_rereserves(
+    store: VideoSegmentStore, change: dict[str, object]
+) -> None:
+    key = _key(0)
+    _reserve_open(store, key, declared=32 * 1024**2, start=0.0, duration=20.0, rung="1080p")
+    store.set_upload_id(key, "", "up-open")
+    params = {"declared": 32 * 1024**2, "start": 0.0, "duration": 20.0, "rung": "1080p", **change}
+    with pytest.raises(caps.VideoUploadNotAbortedError) as exc:
+        _reserve_open(store, key, **params)
+    assert exc.value.row.upload_id == "up-open"
+    replaced = _reserve_open(store, key, aborted="up-open", **params)
+    assert replaced.created is True
+    assert replaced.row.upload_id is None
+    assert replaced.replaced is not None and replaced.replaced.upload_id == "up-open"
+
+
+@pytest.mark.parametrize(
+    ("final_bytes", "final_dur"),
+    [(36 * 1024**2, 24.0), (24 * 1024**2, 15.0)],
+    ids=["grew_on_seal", "cut_late_end_shrink"],
+)
+def test_sealing_open_row_transitions_in_place_and_keeps_upload_id(
+    store: VideoSegmentStore, final_bytes: int, final_dur: float
+) -> None:
+    key = _key(0)
+    opened = _reserve_open(store, key, declared=32 * 1024**2, duration=20.0, now_ns=1_000)
+    store.set_upload_id(key, "", "up-open")
+    digest = _sha("sealed")
+    sealed = store.reserve(
+        key,
+        sha256=digest,
+        declared_bytes=final_bytes,
+        object_key=opened.row.object_key,
+        start_session_sec=0.0,
+        duration_sec=final_dur,
+        rung_id="1080p",
+        take_span=_LONG_TAKE,
+        now_ns=2_000,
+    )
+    assert sealed.created is False
+    assert sealed.row.sha256 == digest
+    assert sealed.row.object_key == opened.row.object_key
+    assert sealed.row.upload_id == "up-open"
+    assert (sealed.row.declared_bytes, sealed.row.duration_sec) == (final_bytes, final_dur)
+
+
+def test_sealing_open_row_with_switched_store_or_changed_rung_aborts_first(
+    store: VideoSegmentStore,
+) -> None:
+    key = _key(0)
+    _reserve_open(store, key, declared=32 * 1024**2, duration=20.0, rung="1080p", peer=False)
+    store.set_upload_id(key, "", "up-open")
+    digest = _sha("sealed-peer")
+    peer_key = video_segment_object_key(SESSION, PID, 0, 0, digest, peer=True)
+    with pytest.raises(caps.VideoUploadNotAbortedError) as exc:
+        store.reserve(
+            key,
+            sha256=digest,
+            declared_bytes=32 * 1024**2,
+            object_key=peer_key,
+            start_session_sec=0.0,
+            duration_sec=20.0,
+            rung_id="1080p",
+            take_span=_LONG_TAKE,
+        )
+    assert exc.value.row.upload_id == "up-open"
+    reopened = store.reserve(
+        key,
+        sha256=digest,
+        declared_bytes=32 * 1024**2,
+        object_key=peer_key,
+        start_session_sec=0.0,
+        duration_sec=20.0,
+        rung_id="1080p",
+        take_span=_LONG_TAKE,
+        aborted_upload_id="up-open",
+    )
+    assert reopened.created is True
+    assert reopened.row.upload_id is None
+    assert reopened.row.object_key == peer_key
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        VideoSegmentState.OPEN,
+        VideoSegmentState.COMPLETING,
+        VideoSegmentState.UPLOADED,
+        VideoSegmentState.STAGED,
+        VideoSegmentState.LANDED,
+    ],
+    ids=lambda s: s.value,
+)
+def test_open_presign_cannot_downgrade_a_sealed_row(
+    store: VideoSegmentStore, state: VideoSegmentState
+) -> None:
+    key = _key(0)
+    _reserve(store, key, seed="a")
+    if state is not VideoSegmentState.OPEN:
+        _walk(store, key, _sha("a"), state)
+    with pytest.raises(caps.VideoSegmentConflictError):
+        _reserve_open(store, key)
+
+
+def test_unsealed_row_rejects_completing_transition_but_allows_refusal_and_expiry(
+    store: VideoSegmentStore,
+) -> None:
+    key = _key(0)
+    _reserve_open(store, key, now_ns=1_000)
+    with pytest.raises(RecordUploadError, match="invalid sha256"):
+        store.transition(key, "", VideoSegmentState.OPEN, VideoSegmentState.COMPLETING)
+    store.note_refusal(key, sha256="", reason=VideoRefusal.HOST_AWAY, duration_sec=10.0)
+    expired = store.expire_open(now_ns=1_000 + caps.VIDEO_OPEN_EXPIRY_S * 10**9 + 1, key=key)
+    assert [row.key for row in expired] == [key]
+    purged = store.mark_purged(key, "", VideoSegmentState.EXPIRED)
+    assert purged.applied and purged.row.purge_owed is False
+    reopened = _reserve_open(store, key, now_ns=2_000)
+    assert reopened.created is True and reopened.row.state is VideoSegmentState.OPEN

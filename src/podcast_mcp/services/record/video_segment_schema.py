@@ -80,4 +80,83 @@ def _drop_unknown_refusals(conn: sqlite3.Connection) -> None:
         conn.execute(f"DELETE {unknown}", reasons)
 
 
-__all__ = ["SCHEMA", "migrate"]
+SELECT_SLOT = (
+    "SELECT * FROM record_video_segments WHERE session_id = ? AND take_index = ? "
+    "AND participant_id = ? AND segment_index = ?"
+)
+SELECT_REFUSAL = (
+    "SELECT sha256, reason, duration_sec, refused_ns FROM record_video_refusals "
+    "WHERE session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?"
+)
+DELETE_REFUSAL = (
+    "DELETE FROM record_video_refusals "
+    "WHERE session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?"
+)
+# What the host holds or is getting. A failed or expired slot is sent again in its place, and a
+# discarded take gets no more video.
+# The host's own video is held to no length and takes none of the room's.
+SUM_TAKE_SEC = (
+    "SELECT COALESCE(SUM(duration_sec), 0) AS room, "
+    "COALESCE(SUM(CASE WHEN participant_id = :participant THEN duration_sec END), 0) AS own "
+    "FROM record_video_segments "
+    "WHERE session_id = :session AND take_index = :take AND participant_id != :host "
+    "AND NOT (participant_id = :participant AND segment_index = :segment) "
+    "AND state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed', 'landed') "
+    "AND reason IS NOT 'deleted_by_host'"
+)
+SELECT_WORK = (
+    "SELECT * FROM record_video_segments "
+    "WHERE state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed') "
+    "ORDER BY session_id, take_index, participant_id, segment_index"
+)
+SELECT_WORK_IN_SESSION = (
+    "SELECT * FROM record_video_segments "
+    "WHERE state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed') "
+    "AND session_id = ? ORDER BY session_id, take_index, participant_id, segment_index"
+)
+SESSION_TOTALS = """
+WITH said AS (
+  SELECT * FROM record_video_refusals AS r
+  WHERE r.session_id = :session
+    AND NOT (r.reason IN ('host_away', 'store_unreachable') AND r.refused_ns > :blip_after)
+    AND NOT EXISTS (
+      SELECT 1 FROM record_video_segments AS s
+      WHERE s.session_id = r.session_id AND s.take_index = r.take_index
+        AND s.participant_id = r.participant_id AND s.segment_index = r.segment_index
+        AND s.sha256 = r.sha256 AND s.state NOT IN ('open', 'failed', 'expired')
+    )
+)
+SELECT NULL AS state, participant_id, take_index, reason, 0 AS lapsed, 0 AS to_host,
+  SUM(duration_sec) AS total
+FROM said GROUP BY participant_id, take_index, reason
+UNION ALL
+SELECT state, participant_id, take_index, reason,
+  state = 'open' AND resumed_ns < :lapsed_before AS lapsed,
+  state = 'open' AND substr(object_key, 1, length(:peer_root)) = :peer_root AS to_host,
+  SUM(duration_sec) AS total
+FROM record_video_segments AS s
+WHERE s.session_id = :session
+  AND s.reason IS NOT 'deleted_by_host'
+  AND NOT (
+    s.state IN ('open', 'failed', 'expired')
+    AND EXISTS (
+      SELECT 1 FROM said
+      WHERE said.take_index = s.take_index AND said.participant_id = s.participant_id
+        AND said.segment_index = s.segment_index
+    )
+  )
+GROUP BY participant_id, take_index, state, reason, lapsed, to_host
+"""
+
+
+__all__ = [
+    "DELETE_REFUSAL",
+    "SCHEMA",
+    "SELECT_REFUSAL",
+    "SELECT_SLOT",
+    "SELECT_WORK",
+    "SELECT_WORK_IN_SESSION",
+    "SESSION_TOTALS",
+    "SUM_TAKE_SEC",
+    "migrate",
+]
