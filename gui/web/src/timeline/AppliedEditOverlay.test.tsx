@@ -1,8 +1,10 @@
 import { render } from "@testing-library/react";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { appliedEditRecord, clipRow } from "../test/fixtures";
 import { AppliedEditOverlay } from "./AppliedEditOverlay";
+import { type AppliedTick, visibleAppliedTicks } from "./appliedEditTicks";
 
 describe("AppliedEditOverlay", () => {
   const clips = [
@@ -237,5 +239,41 @@ describe("AppliedEditOverlay", () => {
     );
     expect(container.querySelector(".applied-edit-layer")).toBeNull();
     expect(container.querySelectorAll(".applied-tick")).toHaveLength(0);
+  });
+
+  it("matches linear filtering across unsorted timestamps, boundary ticks, and inverted windows", async () => {
+    await fc.assert(
+      fc.property(
+        fc.array(
+          fc.double({ min: 0, max: 500, noNaN: true, noDefaultInfinity: true }),
+          { minLength: 0, maxLength: 80 },
+        ),
+        fc.constantFrom(1, 7.5, 20, 50),
+        fc.double({ min: -10, max: 500, noNaN: true, noDefaultInfinity: true }),
+        fc.double({ min: -20, max: 200, noNaN: true, noDefaultInfinity: true }),
+        (rawSecs, zoom, leftSec, spanSec) => {
+          const sortedTicks: AppliedTick[] = [...rawSecs]
+            .sort((a, b) => a - b)
+            .map((sec, i) => ({
+              key: `k-${i}`,
+              recordId: `r-${i}`,
+              mute: i % 2 === 0,
+              sec,
+            }));
+          const secs = sortedTicks.map((t) => t.sec);
+          const viewWindow = {
+            leftPx: leftSec * zoom,
+            rightPx: (leftSec + spanSec) * zoom,
+          };
+          const got = visibleAppliedTicks(sortedTicks, secs, zoom, viewWindow);
+          const expected = sortedTicks.filter((tick) => {
+            const xPx = tick.sec * zoom;
+            return xPx >= viewWindow.leftPx && xPx <= viewWindow.rightPx;
+          });
+          expect(got).toEqual(expected);
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 });

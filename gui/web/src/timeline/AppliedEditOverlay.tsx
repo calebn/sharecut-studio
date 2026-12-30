@@ -2,7 +2,7 @@ import { memo, useMemo } from "react";
 import type { AppliedEditRecord, ClipRow } from "../types/project";
 import { isRestorableMuteRecord } from "../utils/appliedRecords";
 import { appliedKind, markerVariant } from "../utils/editMarkerRegistry";
-import { appliedEditTicks } from "./appliedEditTicks";
+import { appliedEditTicks, visibleAppliedTicks } from "./appliedEditTicks";
 import type { LaneViewportWindow } from "./useLaneViewportWindow";
 
 interface AppliedEditOverlayProps {
@@ -32,24 +32,40 @@ export const AppliedEditOverlay = memo(function AppliedEditOverlay({
   // `appliedEditTicks` still filters by `trackId` on purpose, though
   // TimelineView passes this lane its own slice (see PendingEditOverlay).
   // Individually restorable automatic mutes are rendered interactively by `AppliedMuteLayer`.
-  const ticks = useMemo(
-    () =>
-      appliedEditTicks(
-        records.filter((record) => !isRestorableMuteRecord(record)),
-        trackId,
-        clips,
-      ),
-    [records, trackId, clips],
-  );
-  const visibleTicks = useMemo(() => {
-    if (!viewWindow || zoomPxPerSec <= 0) {
-      return ticks;
+  const { ticks, secs, sorted } = useMemo(() => {
+    const out = appliedEditTicks(
+      records.filter((record) => !isRestorableMuteRecord(record)),
+      trackId,
+      clips,
+    );
+    let allFinite = true;
+    for (let i = 0; i < out.length; i += 1) {
+      if (!Number.isFinite(out[i]!.sec)) {
+        allFinite = false;
+        break;
+      }
     }
-    return ticks.filter((tick) => {
-      const xPx = tick.sec * zoomPxPerSec;
-      return xPx >= viewWindow.leftPx && xPx <= viewWindow.rightPx;
-    });
-  }, [ticks, viewWindow, zoomPxPerSec]);
+    if (allFinite) {
+      out.sort((a, b) => a.sec - b.sec);
+    }
+    return {
+      ticks: out,
+      secs: allFinite ? out.map((t) => t.sec) : [],
+      sorted: allFinite,
+    };
+  }, [records, trackId, clips]);
+  const visibleTicks = useMemo(
+    () =>
+      sorted
+        ? visibleAppliedTicks(ticks, secs, zoomPxPerSec, viewWindow)
+        : !viewWindow || zoomPxPerSec <= 0
+          ? ticks
+          : ticks.filter((tick) => {
+              const xPx = tick.sec * zoomPxPerSec;
+              return xPx >= viewWindow.leftPx && xPx <= viewWindow.rightPx;
+            }),
+    [ticks, secs, sorted, viewWindow, zoomPxPerSec],
+  );
 
   if (visibleTicks.length === 0) {
     return null;

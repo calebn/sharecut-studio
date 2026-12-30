@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
 import { useDawStore } from "../state/dawStore";
+import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
 import { ContextStrip } from "./ContextStrip";
 import type { ReviewItem } from "./reviewQueueModel";
@@ -68,6 +69,57 @@ describe("ContextStrip", () => {
       />,
     );
     expect(container.querySelectorAll(".sys-overview-tick")).toHaveLength(1);
+  });
+
+  it("keeps SVG tick references identical across 60 playback frames while updating ARIA and playhead position", async () => {
+    let reads = 0;
+    const watchedItems: ReviewItem[] = [
+      {
+        ...item("s1", 12),
+        get at() {
+          reads += 1;
+          return 12;
+        },
+      },
+      {
+        id: "m1",
+        kind: "comment",
+        get at() {
+          reads += 1;
+          return 42;
+        },
+        savedSeconds: 0,
+      },
+    ];
+    useDawStore.setState({ playheadSec: 0 });
+    const { container } = render(
+      <ContextStrip items={watchedItems} duration={60} selectedId="s1" />,
+    );
+    const initialLine = container.querySelector("line.sys-overview-tick");
+    const initialDot = container.querySelector(".sys-overview-dot");
+    expect(initialLine).not.toBeNull();
+    expect(initialDot).not.toBeNull();
+    reads = 0;
+
+    for (let f = 1; f <= 60; f += 1) {
+      act(() => useDawStore.setState({ playheadSec: f * 0.5 }));
+    }
+
+    expect(reads).toBe(0);
+    expect(container.querySelector("line.sys-overview-tick")).toBe(initialLine);
+    expect(container.querySelector(".sys-overview-dot")).toBe(initialDot);
+
+    const slider = screen.getByRole("slider", {
+      name: "Episode overview, queue markers",
+    });
+    expect(slider).toHaveAttribute("aria-valuenow", "30");
+    expect(slider).toHaveAttribute("aria-valuetext", "0:30 of 1:00");
+    expect(
+      container.querySelector<HTMLElement>(".sys-overview-playhead")?.style
+        .insetInlineStart,
+    ).toBe("50%");
+
+    await expectNoA11yViolations(container);
   });
 
   describe("seeking", () => {
