@@ -443,11 +443,10 @@ def assess_proposed_cut(
     natural_p95, baseline_ready = resolve_cached_baseline(
         track_cache, samples, cfg, join_continuity._natural_baseline_p95
     )
+    target = join_continuity.JoinTarget(track_id, "proposed_cut", float(cut_start), timebase)
+    baseline = join_continuity.JoinBaseline(natural_p95=natural_p95, ready=baseline_ready)
     return join_continuity._finalize(
-        track_id=track_id,
-        mode="proposed_cut",
-        join_sec=float(cut_start),
-        timebase=timebase,
+        target,
         risk=worst.risk,
         hits=worst.hits,
         samples=samples,
@@ -457,8 +456,7 @@ def assess_proposed_cut(
             *worst.reasons(cfg, cfg.sample_rate),
         ],
         artifacts_dir=project.artifacts_dir(),
-        natural_p95=natural_p95,
-        baseline_ready=baseline_ready,
+        baseline=baseline,
     )
 
 
