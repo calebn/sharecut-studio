@@ -12,7 +12,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import audio_identity as identity
 from podcast_mcp.engines.clips_ops import (
     MuteIndex,
-    clips_for_track,
+    clips_for_track_readonly,
     crossfade_borrow_sec,
     mute_index,
 )
@@ -36,6 +36,7 @@ from podcast_mcp.models import (
     FadeCurve,
     Track,
 )
+from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import FileRevision
 
@@ -84,7 +85,9 @@ def envelope_audio_payload(envelope: AutomationEnvelope | None) -> dict[str, Any
 
 _LINEAR = FadeCurve.LINEAR
 _CROSSFADE = ClipJoinMode.CROSSFADE
-_enum_str = str.__str__
+_JOIN_MODE_VALUE: dict[ClipJoinMode, str] = {mode: mode.value for mode in ClipJoinMode}
+_FADE_CURVE_VALUE: dict[FadeCurve, str] = {curve: curve.value for curve in FadeCurve}
+_SENTINEL = object()
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,9 +105,13 @@ def _set_clip_audio_fields(clip_payload: dict[str, Any], clip: Clip) -> None:
     if clip.gain_db:
         clip_payload["gain_db"] = clip.gain_db
     if clip.fade_in_curve is not _LINEAR:
-        clip_payload["fade_in_curve"] = _enum_str(clip.fade_in_curve)
+        clip_payload["fade_in_curve"] = (
+            _FADE_CURVE_VALUE.get(clip.fade_in_curve) or clip.fade_in_curve.value
+        )
     if clip.fade_out_curve is not _LINEAR:
-        clip_payload["fade_out_curve"] = _enum_str(clip.fade_out_curve)
+        clip_payload["fade_out_curve"] = (
+            _FADE_CURVE_VALUE.get(clip.fade_out_curve) or clip.fade_out_curve.value
+        )
 
 
 def _clip_audio_payload(
@@ -115,7 +122,7 @@ def _clip_audio_payload(
     *,
     mutes: MuteIndex | None,
     hole_joins: set[str] | None,
-    ignored_lookup: IgnoredWordRegions,
+    ignored_lookup: IgnoredWordRegions | None,
     defaults: EffectiveConfig,
     stable: bool,
 ) -> dict[str, Any]:
@@ -128,7 +135,7 @@ def _clip_audio_payload(
         "timeline_start": clip.timeline_start,
         "fade_in_ms": clip.fade_in_ms,
         "fade_out_ms": clip.fade_out_ms,
-        "join_in_mode": _enum_str(clip.join_in_mode),
+        "join_in_mode": _JOIN_MODE_VALUE.get(clip.join_in_mode) or clip.join_in_mode.value,
         "mute_regions": mute_regions_payload(clip_mutes) if clip_mutes else [],
     }
     _set_clip_audio_fields(clip_payload, clip)
@@ -147,26 +154,47 @@ def _clip_audio_payload(
         clip_payload["micro_fade_ms"] = shell_micro_fade_ms([clip], defaults)
     if clip.bleed_restore is not None:
         clip_payload["bleed_restore"] = clip.bleed_restore.model_dump(mode="json")
-    if ignored_lookup.raw_for_source(clip.track_id, clip.source_id) and (
+    if ignored_lookup is not None and (
         ignored_regions := mute_regions_payload(ignored_lookup.for_clip(clip))
     ):
         clip_payload["ignored_words"] = ignored_regions
     return clip_payload
 
 
+def _applied_edits_by_track(project: EpisodeProject) -> dict[str, list[Any]]:
+    def build() -> dict[str, list[Any]]:
+        grouped: dict[str, list[Any]] = {}
+        for decision in project.edit_decisions:
+            if decision.applied and decision.track_id is not None:
+                grouped.setdefault(decision.track_id, []).append(decision)
+        return grouped
+
+    return frozen(("applied_edits_by_track", id(project)), build, keep=project)
+
+
 def _track_edits_payload(
     project: EpisodeProject, track_id: str, *, stable: bool
 ) -> list[dict[str, Any]]:
+    decisions = _applied_edits_by_track(project).get(track_id, ())
+    if stable:
+        return [
+            {
+                "start": e.start,
+                "end": e.end,
+                "type": e.type.value,
+                "applied": e.applied,
+            }
+            for e in decisions
+        ]
     return [
         {
-            **({} if stable else {"id": e.id}),
+            "id": e.id,
             "start": e.start,
             "end": e.end,
             "type": e.type.value,
             "applied": e.applied,
         }
-        for e in project.edit_decisions
-        if e.track_id == track_id and e.applied
+        for e in decisions
     ]
 
 
@@ -183,27 +211,43 @@ def _track_clips_payload(
     ignored_lookup = ignored_word_regions(project)
     mutes: MuteIndex | None = None
     hole_joins: set[str] | None = None
-    media_by_source: dict[str | None, dict[str, Any]] = {}
-    has_ignored_by_source: dict[str | None, bool] = {}
+    media_by_source: dict[tuple[str, str | None], dict[str, Any]] = {}
+    has_ignored_by_source: dict[tuple[str, str | None], bool] = {}
+    last_key: Any = _SENTINEL
+    last_media: dict[str, Any] = {}
+    last_has_ignored = False
     previous: Clip | None = None
-    track_clips = clips_for_track(project, track_id)
+    track_clips = clips_for_track_readonly(project, track_id)
     has_join_blend = False
     has_timing = False
     has_bleed_restore = False
     linear = _LINEAR
     crossfade = _CROSSFADE
-    enum_str = _enum_str
+    join_values = _JOIN_MODE_VALUE
     append = clips.append
     for c in track_clips:
         sid = c.source_id
-        media = media_by_source.get(sid)
-        if media is None:
-            media = media_identity_fn(project, track, c, stable=stable)
-            media_by_source[sid] = media
-        has_ignored = has_ignored_by_source.get(sid)
-        if has_ignored is None:
-            has_ignored = bool(ignored_lookup.raw_for_source(c.track_id, sid))
-            has_ignored_by_source[sid] = has_ignored
+        c_track_id = c.track_id
+        key = (c_track_id, sid)
+        if key == last_key:
+            media = last_media
+            has_ignored = last_has_ignored
+        else:
+            media_hit = media_by_source.get(key)
+            if media_hit is None:
+                media = media_identity_fn(project, track, c, stable=stable)
+                media_by_source[key] = media
+            else:
+                media = media_hit
+            ignored_hit = has_ignored_by_source.get(key)
+            if ignored_hit is None:
+                has_ignored = bool(ignored_lookup.raw_for_source(c_track_id, sid))
+                has_ignored_by_source[key] = has_ignored
+            else:
+                has_ignored = ignored_hit
+            last_key = key
+            last_media = media
+            last_has_ignored = has_ignored
         join_mode = c.join_in_mode
         timing = c.timing
         bleed_restore = c.bleed_restore
@@ -227,7 +271,7 @@ def _track_clips_payload(
                     "timeline_start": c.timeline_start,
                     "fade_in_ms": c.fade_in_ms,
                     "fade_out_ms": c.fade_out_ms,
-                    "join_in_mode": enum_str(join_mode),
+                    "join_in_mode": join_values.get(join_mode) or join_mode.value,
                     "mute_regions": [],
                 }
             )
@@ -245,7 +289,7 @@ def _track_clips_payload(
             media,
             mutes=mutes,
             hole_joins=hole_joins,
-            ignored_lookup=ignored_lookup,
+            ignored_lookup=ignored_lookup if has_ignored else None,
             defaults=defaults,
             stable=stable,
         )

@@ -683,3 +683,194 @@ def test_encode_snapshot_round_trip_with_decoders_and_read_snapshot_file(tmp_pat
     loaded = read_snapshot_file(target, ws.path.parent, target.name)
     assert snapshots_equal(loaded, snapshot)
     assert _snapshot_texts(loaded) == _snapshot_texts(snapshot)
+
+
+def test_hydrate_section_reuses_words_across_cuts_undo_and_redo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.models.stored_transcripts import StoredWordsError, pack_transcript
+    from podcast_mcp.project import transcript_objects as to_mod
+
+    ws = _workspace(tmp_path)
+    # Start with clean unarchived tracks so undo -> empty archived is tested too.
+    ws.project.transcripts[0].archived_words.clear()
+    base_section = ws.project.transcript_data.model_copy(deep=True)
+    base_packed = to_mod.pack_section(base_section)
+    objects = to_mod.MemoryObjects(base_packed.objects)
+
+    # First cut on track 0, leaving track 1 unchanged.
+    cut1_section = base_section.model_copy(deep=True)
+    t0 = cut1_section.per_track[0]
+    t0.archived_words.append(ArchivedTranscriptWord(ordinal=1, word=t0.words.pop(1)))
+    cut1_packed = to_mod.pack_section(cut1_section)
+    assert (
+        cut1_packed.stored["per_track"][0]["words_ref"]
+        == base_packed.stored["per_track"][0]["words_ref"]
+    )
+
+    # Second (multi-cut) state on track 0.
+    cut2_section = cut1_section.model_copy(deep=True)
+    t0_2 = cut2_section.per_track[0]
+    t0_2.archived_words.append(ArchivedTranscriptWord(ordinal=3, word=t0_2.words.pop(2)))
+    t0_2.archived_words.append(ArchivedTranscriptWord(ordinal=4, word=t0_2.words.pop(2)))
+    cut2_packed = to_mod.pack_section(cut2_section)
+    assert (
+        cut2_packed.stored["per_track"][0]["words_ref"]
+        == base_packed.stored["per_track"][0]["words_ref"]
+    )
+
+    unpack_word_calls = 0
+    real_unpack_words = to_mod.unpack_words
+
+    def spy_unpack_words(*args, **kwargs):
+        nonlocal unpack_word_calls
+        unpack_word_calls += 1
+        return real_unpack_words(*args, **kwargs)
+
+    monkeypatch.setattr(to_mod, "unpack_words", spy_unpack_words)
+
+    memo_hits = {"t0": 0, "t1": 0}
+
+    def seed_memos(sec):
+        sec.per_track[0].memoize_words(
+            "test.memo",
+            lambda: memo_hits.__setitem__("t0", memo_hits["t0"] + 1) or ("t0", memo_hits["t0"]),
+        )
+        sec.per_track[1].memoize_words(
+            "test.memo",
+            lambda: memo_hits.__setitem__("t1", memo_hits["t1"] + 1) or ("t1", memo_hits["t1"]),
+        )
+
+    # 1. Cut from base -> cut1: zero unpack_words calls; t0 memo invalidated, t1 memo kept.
+    seed_memos(base_section)
+    h_cut1 = hydrate_section(cut1_packed.stored, objects, existing=base_section)
+    assert unpack_word_calls == 0
+    assert h_cut1.per_track[0].memoize_words("test.memo", lambda: ("recomputed", 99)) == (
+        "recomputed",
+        99,
+    )
+    assert h_cut1.per_track[1].memoize_words("test.memo", lambda: ("recomputed", 99)) == ("t1", 1)
+    assert pack_transcript(h_cut1.per_track[0]) == pack_transcript(cut1_section.per_track[0])
+    assert _word_texts_and_archive(h_cut1.per_track[0]) == _word_texts_and_archive(
+        cut1_section.per_track[0]
+    )
+
+    # 2. Multi-cut cut1 -> cut2: zero unpack_words calls.
+    h_cut2 = hydrate_section(cut2_packed.stored, objects, existing=h_cut1)
+    assert unpack_word_calls == 0
+    assert _word_texts_and_archive(h_cut2.per_track[0]) == _word_texts_and_archive(
+        cut2_section.per_track[0]
+    )
+
+    # 3. Undo cut2 -> empty archived (base): zero unpack_words calls.
+    h_undone = hydrate_section(base_packed.stored, objects, existing=h_cut2)
+    assert unpack_word_calls == 0
+    assert h_undone.per_track[0].archived_words == []
+    assert _word_texts_and_archive(h_undone.per_track[0]) == _word_texts_and_archive(
+        base_section.per_track[0]
+    )
+
+    # 4. Redo base -> cut2: zero unpack_words calls.
+    h_redone = hydrate_section(cut2_packed.stored, objects, existing=h_undone)
+    assert unpack_word_calls == 0
+    assert _word_texts_and_archive(h_redone.per_track[0]) == _word_texts_and_archive(
+        cut2_section.per_track[0]
+    )
+
+    # 5. Invalid/overlapping archived runs still raise StoredWordsError.
+    bad_runs = json.loads(json.dumps(cut2_packed.stored))
+    bad_runs["per_track"][0]["archived"] = [[0, 0, 2], [1, 1, 2]]
+    with pytest.raises(StoredWordsError):
+        hydrate_section(bad_runs, objects, existing=h_undone)
+    assert unpack_word_calls == 0
+
+    # 6. Duplicate blob with different archived runs never aliases mutable words.
+    dup_stored = json.loads(json.dumps(cut1_packed.stored))
+    dup_row = json.loads(json.dumps(cut2_packed.stored["per_track"][0]))
+    dup_row["track_id"] = "host_dup"
+    dup_stored["per_track"].append(dup_row)
+    h_dup = hydrate_section(dup_stored, objects, existing=h_undone)
+    assert unpack_word_calls == 1
+    assert h_dup.per_track[0].words[0] is not h_dup.per_track[-1].words[0]
+    orig = h_dup.per_track[-1].words[0].text
+    h_dup.per_track[0].words[0].text = "EDITED"
+    assert h_dup.per_track[-1].words[0].text == orig
+
+
+def _word_texts_and_archive(tr) -> tuple[list[str], list[tuple[int, str]]]:
+    return ([w.text for w in tr.words], [(e.ordinal, e.word.text) for e in tr.archived_words])
+
+
+def test_hydrate_section_cross_cut_faults_and_non_contiguous_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.models.stored_transcripts import StoredWordsError, pack_words
+    from podcast_mcp.models.transcript import Transcript, TranscriptsSection, TranscriptWord
+    from podcast_mcp.project import transcript_objects as to_mod
+
+    ws = _workspace(tmp_path)
+    packed = to_mod.pack_section(ws.project.transcript_data)
+    first_sha = packed.stored["per_track"][0]["words_ref"]["sha256"]
+
+    # Corrupt blob bytes and missing blob still fail even with cross-cut existing.
+    cut_stored = json.loads(json.dumps(packed.stored))
+    cut_stored["per_track"][0]["archived"] = []
+    missing = to_mod.MemoryObjects({k: v for k, v in packed.objects.items() if k != first_sha})
+    with pytest.raises(ObjectUnavailableError):
+        hydrate_section(cut_stored, missing, existing=ws.project.transcript_data)
+    corrupt = to_mod.MemoryObjects({**packed.objects, first_sha: b"corrupt"})
+    with pytest.raises(StoredWordsError):
+        hydrate_section(cut_stored, corrupt, existing=ws.project.transcript_data)
+
+    # Non-contiguous existing (gapped/duplicate ordinals where slots is None) falls back cleanly.
+    raw_words = [TranscriptWord(text=f"w{i}", start=i, end=i + 0.5) for i in range(4)]
+    gapped = Transcript(
+        track_id="g",
+        words=[raw_words[0], raw_words[2]],
+        archived_words=[
+            ArchivedTranscriptWord(ordinal=7, word=raw_words[1]),
+            ArchivedTranscriptWord(ordinal=7, word=raw_words[3]),
+        ],
+    )
+    gapped_sec = TranscriptsSection(per_track=[gapped])
+    gapped_packed = pack_words(gapped.words, gapped.archived_words)
+    blob_order = [raw_words[0], raw_words[2], raw_words[1], raw_words[3]]
+    stored_target = to_mod.pack_section(
+        TranscriptsSection(per_track=[Transcript(track_id="g", words=blob_order)])
+    )
+    assert stored_target.stored["per_track"][0]["words_ref"] == {
+        "sha256": gapped_packed.ref.sha256,
+        "count": gapped_packed.ref.count,
+    }
+
+    unpack_calls = 0
+    real_unpack = to_mod.unpack_words
+
+    def spy_unpack(*args, **kwargs):
+        nonlocal unpack_calls
+        unpack_calls += 1
+        return real_unpack(*args, **kwargs)
+
+    monkeypatch.setattr(to_mod, "unpack_words", spy_unpack)
+    hydrated = hydrate_section(
+        stored_target.stored,
+        to_mod.MemoryObjects(stored_target.objects),
+        existing=gapped_sec,
+    )
+    assert unpack_calls == 1
+    assert [w.text for w in hydrated.per_track[0].words] == [w.text for w in blob_order]
+
+    # Displaced slot != ordinal in existing must also fall back to unpack_words rather than scrambling order.
+    displaced_stored = json.loads(json.dumps(stored_target.stored))
+    displaced_stored["per_track"][0]["archived"] = [[2, 0, 1]]
+    displaced_existing = hydrate_section(
+        displaced_stored, to_mod.MemoryObjects(stored_target.objects)
+    )
+    assert unpack_calls == 2
+    rehydrated_full = hydrate_section(
+        stored_target.stored,
+        to_mod.MemoryObjects(stored_target.objects),
+        existing=displaced_existing,
+    )
+    assert unpack_calls == 3
+    assert [w.text for w in rehydrated_full.per_track[0].words] == [w.text for w in blob_order]

@@ -1967,3 +1967,59 @@ def test_a_mute_too_short_for_both_ramps_is_cut_hard(gain, last):
         )
 
     assert [at(n) for n in range(8, last + 2)] == [1, 1, *[gain] * (last - 10), 1, 1]
+
+
+def test_ignored_word_regions_invalidates_on_in_place_word_and_archive_mutations(
+    tmp_path, sample_wav
+) -> None:
+    from podcast_mcp.models.transcript import ArchivedTranscriptWord
+
+    project = _project_with_audio(tmp_path, sample_wav)
+    w0 = TranscriptWord(text="a", start=0.2, end=0.4, confidence=0.9, ignored=False)
+    w1 = TranscriptWord(text="b", start=0.5, end=0.7, confidence=0.9, ignored=True)
+    w_arch = TranscriptWord(text="c", start=0.8, end=0.9, confidence=0.9, ignored=True)
+    tr = Transcript(track_id="host", words=[w0, w1])
+    project.transcripts = [tr]
+    clip = next(c for c in project.clips if c.track_id == "host")
+
+    assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
+        (0.5, 0.7)
+    ]
+    # Second lookup hits memoized active spans cleanly.
+    assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
+        (0.5, 0.7)
+    ]
+
+    # In-place ignored toggle and timing mutation invalidate memoized spans immediately.
+    w0.ignored = True
+    assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
+        (0.2, 0.4),
+        (0.5, 0.7),
+    ]
+    w1.end = 0.75
+    assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
+        (0.2, 0.4),
+        (0.5, 0.75),
+    ]
+
+    # List mutation invalidates memoized spans.
+    tr.words.pop(0)
+    assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
+        (0.5, 0.75)
+    ]
+
+    # Archived words changes and in-place archived word mutation invalidate cleanly.
+    tr.archived_words.append(ArchivedTranscriptWord(ordinal=5, word=w_arch))
+    assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
+        (0.5, 0.75),
+        (0.8, 0.9),
+    ]
+    w_arch.ignored = False
+    assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
+        (0.5, 0.75)
+    ]
+    w_arch.ignored = True
+    tr.archived_words.pop()
+    assert [(r.start_s, r.end_s) for r in IgnoredWordRegions(project).for_clip(clip)] == [
+        (0.5, 0.75)
+    ]
