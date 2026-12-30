@@ -33,6 +33,7 @@ from podcast_mcp.services.media.streamed_download import (
     download_object_to_file,
 )
 from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.object_store import RangeReadError
 
 KEY = "rec-uploads/s1/video/p_a/0/0-0123456789abcdef.mp4"
 SEED = "download"
@@ -784,3 +785,322 @@ def test_is_disk_full_names_only_space_and_quota_errors() -> None:
     assert is_disk_full(OSError(errno.EDQUOT, "quota"))
     assert not is_disk_full(OSError(errno.EACCES, "denied"))
     assert not is_disk_full(RuntimeError("full"))
+
+
+def _partial(run: Run) -> Path:
+    return run.dest.with_name("seg.mp4.partial")
+
+
+def _interrupted(run: Run, small_ranges: int, ranges: int) -> Path:
+    """Cancel a resumable download once *ranges* whole ranges are written."""
+    written = _partial(run)
+
+    def cancel() -> bool:
+        return written.exists() and written.stat().st_size >= ranges * small_ranges
+
+    with pytest.raises(DownloadCancelled):
+        run.go(resume=True, cancel=cancel)
+    assert written.stat().st_size == ranges * small_ranges
+    run.server.get_order.clear()
+    return written
+
+
+def _exact(run: Run, seed: str = SEED) -> None:
+    assert run.dest.read_bytes() == synthetic_bytes(seed, 0, run.size)
+    assert list(run.dest.parent.iterdir()) == [run.dest]
+
+
+@pytest.mark.parametrize("failure", ["cancel", "drop"])
+def test_an_interrupted_download_goes_on_where_it_stopped(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    run = make_run(s3, tmp_path, 4 * small_ranges + 7, no_sleep)
+    etag = s3.objects[KEY].etag
+    real_get = run.client.get_range
+    if failure == "cancel":
+        _interrupted(run, small_ranges, 2)
+    else:
+
+        def dropping(key: str, start: int, end: int, **kwargs: object) -> object:
+            if start >= 2 * small_ranges:
+                raise RangeReadError("gone")
+            return real_get(key, start, end, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(run.client, "get_range", dropping)
+        with pytest.raises(DownloadRangeFailed):
+            run.go(resume=True)
+        assert _partial(run).stat().st_size == 2 * small_ranges
+        assert run.deleted == [] and run.acked == []
+        s3.get_order.clear()
+    matches: list[str] = []
+
+    def seen(key: str, start: int, end: int, **kwargs: object) -> object:
+        matches.append(str(kwargs["if_match"]))
+        return real_get(key, start, end, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(run.client, "get_range", seen)
+    result = run.go(resume=True)
+    assert result.sha256 == synthetic_sha256(SEED, run.size)
+    assert sorted(s3.get_order) == [i * small_ranges for i in (2, 3, 4)]
+    assert matches == [f'"{etag}"'] * 3
+    assert run.deleted == [KEY]
+    _exact(run)
+
+
+# Where a killed process can leave the partial, against ranges of R and an object of 4R + 7.
+@pytest.mark.parametrize(
+    ("ranges", "extra", "resumed_at"),
+    [
+        (0, 0, 0),
+        (0, 1, 0),
+        (1, -1, 0),
+        (1, 0, 1),
+        (1, 1, 1),
+        (2, 12_345, 2),
+        (4, 0, 4),
+        (4, 6, 4),
+        (4, 7, None),
+        (4, 8, 0),
+    ],
+)
+def test_a_partial_is_cut_to_a_whole_range(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    ranges: int,
+    extra: int,
+    resumed_at: int | None,
+) -> None:
+    run = make_run(s3, tmp_path, 4 * small_ranges + 7, no_sleep)
+    partial = _interrupted(run, small_ranges, 1)
+    length = ranges * small_ranges + extra
+    partial.write_bytes(synthetic_bytes(SEED, 0, length))
+    run.go(resume=True)
+    expected = [] if resumed_at is None else list(range(resumed_at, 5))
+    assert sorted(s3.get_order) == [i * small_ranges for i in expected]
+    _exact(run)
+
+
+def test_a_changed_object_starts_over(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    size = 3 * small_ranges
+    run = make_run(s3, tmp_path, size, no_sleep, seed="before")
+    with pytest.raises(DownloadCancelled):
+        run.go(
+            resume=True,
+            expected_sha256=synthetic_sha256("before", size),
+            cancel=lambda: _partial(run).exists() and _partial(run).stat().st_size > 0,
+        )
+    s3.add_generated_object(KEY, size, SEED)
+    s3.get_order.clear()
+    run.go(resume=True)
+    assert sorted(s3.get_order) == [0, small_ranges, 2 * small_ranges]
+    _exact(run)
+
+
+def test_an_object_that_changes_under_a_resume_drops_the_partial(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    _interrupted(run, small_ranges, 1)
+    real_get = run.client.get_range
+
+    def swapped(key: str, start: int, end: int, **kwargs: object) -> object:
+        old = s3.objects[key]
+        s3.objects[key] = StoredObject(old.size, "changedetag", old.sha256_hex, None, old.seed)
+        return real_get(key, start, end, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(run.client, "get_range", swapped)
+    with pytest.raises(DownloadObjectChanged):
+        run.go(resume=True)
+    assert list(run.dest.parent.iterdir()) == []
+    assert KEY in s3.objects and run.deleted == []
+
+
+def test_a_damaged_partial_is_fetched_again_from_zero_and_the_object_stays(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    run = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    partial = _interrupted(run, small_ranges, 2)
+    with partial.open("r+b") as handle:
+        handle.write(b"\xff" * 16)
+    run.go(resume=True)
+    assert sorted(s3.get_order) == sorted([2 * small_ranges, 0, small_ranges, 2 * small_ranges])
+    assert run.deleted == [KEY]
+    assert len(run.acked) == 1
+    _exact(run)
+
+
+def test_an_object_that_is_bad_is_deleted_only_after_a_fetch_from_zero(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    run = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    _interrupted(run, small_ranges, 2)
+    with pytest.raises(DownloadHashMismatch):
+        run.go(resume=True, expected_sha256="0" * 64)
+    assert sorted(s3.get_order) == sorted([2 * small_ranges, 0, small_ranges, 2 * small_ranges])
+    assert run.deleted == [KEY]
+    assert list(run.dest.parent.iterdir()) == []
+
+
+def test_without_an_etag_nothing_is_resumed(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    s3.omit_etag = True
+    run = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    _interrupted(run, small_ranges, 1)
+    run.go(resume=True)
+    assert sorted(s3.get_order) == [0, small_ranges, 2 * small_ranges]
+    _exact(run)
+
+
+def test_a_store_that_ignores_range_cannot_corrupt_a_resume(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    run = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    partial = _interrupted(run, small_ranges, 1)
+    s3.ignore_range = True
+    with pytest.raises(DownloadRangeFailed):
+        run.go(resume=True)
+    assert partial.read_bytes() == synthetic_bytes(SEED, 0, small_ranges)
+    assert not run.dest.exists()
+    assert KEY in s3.objects and run.deleted == [] and run.acked == []
+
+
+def test_a_store_that_cannot_be_asked_leaves_the_partial(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    partial = _interrupted(run, small_ranges, 1)
+
+    def offline(_key: str) -> None:
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(run.client, "head_object", offline)
+    with pytest.raises(ConnectionError):
+        run.go(resume=True)
+    assert partial.stat().st_size == small_ranges
+
+
+def test_the_disk_floor_counts_what_the_partial_already_holds(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    run = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    partial = _interrupted(run, small_ranges, 2)
+    partial.write_bytes(synthetic_bytes(SEED, 0, 2 * small_ranges + 99))
+    # What is past the whole ranges is cut off before the free space is read.
+    lengths: list[int] = []
+
+    def exactly(_path: Path) -> int:
+        lengths.append(partial.stat().st_size)
+        return small_ranges + DISK_RESERVE_BYTES
+
+    run.go(resume=True, free_bytes=exactly)
+    assert lengths == [2 * small_ranges]
+    _exact(run)
+
+
+def test_a_download_paused_for_disk_space_gives_up_its_partial(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    run = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    _interrupted(run, small_ranges, 2)
+    with pytest.raises(DownloadPaused) as caught:
+        run.go(resume=True, free_bytes=lambda _p: small_ranges + DISK_RESERVE_BYTES - 1)
+    assert caught.value.need_bytes == small_ranges + DISK_RESERVE_BYTES
+    assert list(run.dest.parent.iterdir()) == []
+    assert s3.get_order == []
+
+
+@pytest.mark.parametrize("error", [errno.ENOSPC, errno.EIO])
+def test_a_resumable_download_gives_up_its_partial_when_the_disk_fails(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    error: int,
+) -> None:
+    run = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    _interrupted(run, small_ranges, 1)
+
+    def write(_fd: int, _data: object) -> int:
+        raise OSError(error, "failed")
+
+    monkeypatch.setattr(os, "write", write)
+    with pytest.raises(DownloadPaused if error == errno.ENOSPC else OSError):
+        run.go(resume=True)
+    assert list(run.dest.parent.iterdir()) == []
+
+
+def test_a_cancel_while_the_partial_is_read_back_keeps_it(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    run = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    partial = _interrupted(run, small_ranges, 2)
+    with pytest.raises(DownloadCancelled):
+        run.go(resume=True, cancel=lambda: True)
+    assert partial.stat().st_size == 2 * small_ranges
+    assert s3.get_order == []
+
+
+def test_a_second_resume_of_one_partial_is_refused_and_leaves_it(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = make_run(s3, tmp_path, 3 * small_ranges, no_sleep)
+    partial = _interrupted(first, small_ranges, 1)
+    second = Run(s3, first.dest, first.size, [])
+    real_get = first.client.get_range
+    refused: list[int] = []
+
+    def held(key: str, start: int, end: int, **kwargs: object) -> object:
+        if start == small_ranges and os.name == "posix":
+            before = partial.read_bytes()
+            with pytest.raises(DownloadBusy):
+                second.go(resume=True)
+            assert partial.read_bytes() == before
+            refused.append(start)
+        return real_get(key, start, end, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(first.client, "get_range", held)
+    first.go(resume=True)
+    assert refused == ([small_ranges] if os.name == "posix" else [])
+    _exact(first)
+
+
+@posix_only
+@pytest.mark.parametrize("name", ["seg.mp4.partial", "seg.mp4.partial.meta"])
+def test_a_link_where_the_partial_or_its_note_goes_is_not_followed(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float], name: str
+) -> None:
+    run = make_run(s3, tmp_path, 2 * small_ranges, no_sleep)
+    _interrupted(run, small_ranges, 1)
+    elsewhere = tmp_path / "elsewhere"
+    link = run.dest.with_name(name)
+    elsewhere.write_bytes(link.read_bytes())
+    before = elsewhere.read_bytes()
+    link.unlink()
+    link.symlink_to(elsewhere)
+    run.go(resume=True)
+    assert elsewhere.read_bytes() == before
+    assert sorted(s3.get_order) == [0, small_ranges]
+    _exact(run)

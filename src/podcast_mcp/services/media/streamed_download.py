@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import logging
 import os
 import shutil
@@ -35,6 +36,8 @@ RANGE_BACKOFF_S = 0.5
 RANGE_BACKOFF_MAX_S = 5.0
 PARTIAL_SUFFIX = ".partial"
 PARTIAL_OPEN_ATTEMPTS = 3
+NOTE_SUFFIX = ".meta"
+HASH_CHUNK_BYTES = 1024**2
 
 
 @dataclass(frozen=True)
@@ -173,11 +176,50 @@ def _release_download_lock(lock_fd: int | None, lock_path: Path) -> None:
     os.close(lock_fd)
 
 
-def _open_partial(partial: Path) -> int:
-    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+def partial_files(dest: Path) -> tuple[Path, Path, Path]:
+    """The partial of a download to *dest*, its note of which object it holds, and its lock."""
+    partial = dest.with_name(dest.name + PARTIAL_SUFFIX)
+    return (
+        partial,
+        partial.with_name(partial.name + NOTE_SUFFIX),
+        partial.with_name(partial.name + ".lock"),
+    )
+
+
+def _resumable_bytes(partial: Path, note: Path, etag: str, size: int) -> int:
+    """How much of *partial* is whole ranges of the object *note* names; 0 starts over."""
+    if not etag or partial.is_symlink() or note.is_symlink():
+        return 0
+    try:
+        held = partial.stat().st_size
+        noted = json.loads(note.read_bytes())
+    except (OSError, ValueError):
+        return 0
+    if noted != {"etag": etag, "size": size} or held > size:
+        return 0
+    return held if held == size else held - held % RANGE_BYTES
+
+
+def _write_note(note: Path, etag: str, size: int) -> None:
+    note.unlink(missing_ok=True)
+    # "x" never follows a link put there meanwhile.
+    with note.open("x", encoding="utf-8") as handle:
+        json.dump({"etag": etag, "size": size}, handle)
+
+
+def _discard_partial(partial: Path, note: Path) -> None:
+    for path in (partial, note):
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+
+
+def _open_partial(partial: Path, keep: int) -> int:
+    if partial.is_symlink():
+        partial.unlink()
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     fd = os.open(partial, flags, 0o600)
     try:
-        os.ftruncate(fd, 0)
+        os.ftruncate(fd, keep)
     except BaseException:
         os.close(fd)
         raise
@@ -195,8 +237,10 @@ def stream_object(
     cancel: Callable[[], bool] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     patience_s: float = 0.0,
+    offset: int = 0,
 ) -> None:
-    """Hand the object to *write* in order, reading a range again where the connection drops.
+    """Hand the object from *offset* to *write* in order, reading a range again where the
+    connection drops.
 
     A range is tried ``RANGE_ATTEMPTS`` times, and for at least *patience_s* seconds.
     """
@@ -205,7 +249,7 @@ def stream_object(
     def stopped() -> bool:
         return ended.is_set() or (cancel is not None and cancel())
 
-    starts = list(range(0, size, range_bytes))
+    starts = list(range(offset, size, range_bytes))
     buffers = [bytearray(min(range_bytes, size)) for _ in range(min(WINDOW, len(starts)))]
     pending: dict[int, Future[memoryview]] = {}
 
@@ -248,6 +292,22 @@ def stream_object(
                 future.cancel()
 
 
+def _hash_prefix(
+    fd: int, length: int, digest: hashlib._Hash, cancel: Callable[[], bool] | None
+) -> None:
+    """Read the first *length* bytes of the partial into *digest*, leaving *fd* after them."""
+    os.lseek(fd, 0, os.SEEK_SET)
+    left = length
+    while left:
+        if cancel is not None and cancel():
+            raise DownloadCancelled("The download was cancelled.")
+        chunk = os.read(fd, min(left, HASH_CHUNK_BYTES))
+        if not chunk:
+            raise OSError("the partial download is shorter than it was")
+        digest.update(chunk)
+        left -= len(chunk)
+
+
 def _stream_to_partial(
     client: StoredObjects,
     object_key: str,
@@ -256,8 +316,10 @@ def _stream_to_partial(
     etag: str,
     cancel: Callable[[], bool] | None,
     sleep: Callable[[float], None],
+    kept: int,
 ) -> str:
     digest = hashlib.sha256()
+    _hash_prefix(fd, kept, digest, cancel)
 
     def write(view: memoryview) -> None:
         digest.update(view)
@@ -272,6 +334,7 @@ def _stream_to_partial(
         range_bytes=RANGE_BYTES,
         cancel=cancel,
         sleep=sleep,
+        offset=kept,
     )
     os.fsync(fd)
     return digest.hexdigest()
@@ -289,7 +352,14 @@ def download_object_to_file(
     free_bytes: Callable[[Path], int] = free_disk_bytes,
     cancel: Callable[[], bool] | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    resume: bool = False,
 ) -> DownloadResult:
+    """Fetch the object to *dest*, delete it once *ack* has taken the file.
+
+    With *resume*, a download that stops keeps its partial and the next call goes on from the
+    last whole range of the same object. A partial is dropped when the object changed, or the
+    disk is full or fails.
+    """
     head = client.head_object(object_key)
     if head is None:
         raise DownloadObjectRejected("The staged copy is no longer in the bucket.")
@@ -298,15 +368,8 @@ def download_object_to_file(
     if head.size != expected_size:
         raise DownloadObjectRejected("The staged copy is not the size the upload declared.")
     dest.parent.mkdir(parents=True, exist_ok=True)
+    partial, note, lock_path = partial_files(dest)
     need = head.size + DISK_RESERVE_BYTES
-    free = free_bytes(dest.parent)
-    if free < need:
-        raise DownloadPaused(
-            "There is not enough free disk space for this download. Free some space, then resume.",
-            need_bytes=need,
-            free_bytes=free,
-        )
-    partial = dest.with_name(dest.name + PARTIAL_SUFFIX)
 
     def filled_up() -> DownloadPaused:
         return DownloadPaused(
@@ -315,8 +378,6 @@ def download_object_to_file(
             free_bytes=free_bytes(dest.parent),
         )
 
-    lock_path = partial.with_name(partial.name + ".lock")
-
     try:
         lock_fd = _acquire_download_lock(lock_path)
     except OSError as exc:
@@ -324,22 +385,43 @@ def download_object_to_file(
             raise filled_up() from exc
         raise
     try:
+        kept = _resumable_bytes(partial, note, head.etag, head.size) if resume else 0
+        need -= kept
         try:
-            fd = _open_partial(partial)
+            fd = _open_partial(partial, kept)
         except OSError as exc:
             if is_disk_full(exc):
                 raise filled_up() from exc
             raise
         try:
             try:
+                free = free_bytes(dest.parent)
+                if free < need:
+                    _discard_partial(partial, note)
+                    raise DownloadPaused(
+                        "There is not enough free disk space for this download. "
+                        "Free some space, then resume.",
+                        need_bytes=need,
+                        free_bytes=free,
+                    )
+                if resume and head.etag and not kept:
+                    _write_note(note, head.etag, head.size)
                 sha256 = _stream_to_partial(
-                    client, object_key, fd, head.size, head.etag, cancel, sleep
+                    client, object_key, fd, head.size, head.etag, cancel, sleep, kept
                 )
+                if kept and sha256 != expected_sha256.lower():
+                    # The partial may be what is damaged: the object gets its own try.
+                    log.warning("resumed download does not match; fetching it from the start")
+                    os.ftruncate(fd, 0)
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    sha256 = _stream_to_partial(
+                        client, object_key, fd, head.size, head.etag, cancel, sleep, 0
+                    )
             finally:
                 os.close(fd)
         except BaseException as exc:
-            with contextlib.suppress(OSError):
-                partial.unlink(missing_ok=True)
+            if not resume or isinstance(exc, ObjectChangedError | OSError):
+                _discard_partial(partial, note)
             if isinstance(exc, ObjectChangedError):
                 raise DownloadObjectChanged(
                     "The staged copy changed while it was being read."
@@ -348,10 +430,12 @@ def download_object_to_file(
                 raise filled_up() from exc
             raise
         if sha256 != expected_sha256.lower():
-            partial.unlink(missing_ok=True)
+            _discard_partial(partial, note)
             _delete_staged(client, object_key)
             raise DownloadHashMismatch("The downloaded file does not match the recorded checksum.")
         os.replace(partial, dest)
+        with contextlib.suppress(OSError):
+            note.unlink(missing_ok=True)
         _fsync_dir(dest.parent)
         result = DownloadResult(dest, head.size, sha256)
         ack(result)
@@ -383,5 +467,6 @@ __all__ = [
     "RangeStore",
     "download_object_to_file",
     "free_disk_bytes",
+    "partial_files",
     "stream_object",
 ]

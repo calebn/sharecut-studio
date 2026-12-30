@@ -65,6 +65,7 @@ from podcast_mcp.services.record.video_upload_multipart import (
     purge_video_segment_files,
     stage_video_segment,
     sweep_video_staging,
+    video_staging_path,
     video_upload_ready,
 )
 from podcast_mcp.services.session_sync import session_dir_for_workspace
@@ -248,14 +249,28 @@ class VideoLandingCycle:
     def _prime(self) -> bool:
         if self._root in self._mem.primed:
             return False
-        sweep_video_staging(self._root)
         store = self.store()
+        sweep_video_staging(self._root, resumable=self._staging_paths(_S.UPLOADED))
         PeerVideoStore(self._root).sweep(self._peer_keys_in_use)
         for row in store.non_terminal_rows():
             if row.state is _S.LAND_FAILED and row.land_attempts < LAND_RETRY_LIMIT:
                 store.transition(row.key, row.sha256, _S.LAND_FAILED, _S.STAGED)
         self._mem.primed.add(self._root)
         return False
+
+    def _staging_paths(self, state: VideoSegmentState) -> list[Path]:
+        return [
+            video_staging_path(
+                self._root,
+                session_id=row.session_id,
+                participant_id=row.participant_id,
+                take_index=row.take_index,
+                segment_index=row.segment_index,
+                sha256=row.sha256,
+            )
+            for row in self.store().non_terminal_rows()
+            if row.state is state
+        ]
 
     def _peer_keys_in_use(self) -> set[str]:
         store = self.store()

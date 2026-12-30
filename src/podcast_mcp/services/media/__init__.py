@@ -275,6 +275,7 @@ if TYPE_CHECKING:
         DownloadResult,
         download_object_to_file,
         free_disk_bytes,
+        partial_files,
     )
     from podcast_mcp.services.media.transcript_precorrect import (
         TranscriptContextBusyError,
@@ -670,6 +671,7 @@ __all__ = [
     "parse_stage_id",
     "parse_target",
     "part_checksum_support",
+    "partial_files",
     "pcm_block",
     "picture_rows",
     "piece_storage",
