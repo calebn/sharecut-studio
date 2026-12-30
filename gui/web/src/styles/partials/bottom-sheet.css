@@ -162,7 +162,9 @@ html .bottom-sheet-root:has(> .bottom-sheet[data-over-header]) {
   height: min(50%, 26.25rem);
 }
 
-/* Keep a header and a strip of body when large-text wrapping outgrows half of a short slot (#4660). */
+/* Keep a header and a strip of body when large-text wrapping outgrows half of a
+   short slot (#4660). The header wraps: on one row its actions leave the title
+   too narrow to read. */
 .bottom-sheet--half.sys-room-comments {
   min-block-size: min(6rem, 100%);
 }

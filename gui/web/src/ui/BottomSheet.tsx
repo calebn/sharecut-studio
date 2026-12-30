@@ -175,6 +175,8 @@ export function BottomSheet({
   const fixedRef = useRef(false);
   fixedRef.current = fixed;
   const [measures, setMeasures] = useState(0);
+  // Measure again only when the slot's height changes. Watching the panel too can
+  // oscillate, because the resize controls change the header's height.
   const slotChanged = () => {
     const slot = panelRef.current?.parentElement?.offsetHeight ?? 0;
     if (Math.abs(slot - decidedSlot.current) < 1) return;
