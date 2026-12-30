@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.services.record.landing_results import RoomToneAsk
+from podcast_mcp.services.record.live_comments_results import LiveCommentRow
 from podcast_mcp.services.record.recovery_results import LandConflictMode
 from podcast_mcp.services.record.state import RecordSnapshot
 
@@ -72,7 +73,7 @@ class LandWrite:
     inputs: LandInputs
     scope: LandScope
     copies: LandCopies
-    comments: list[dict[str, Any]]
+    comments: list[LiveCommentRow]
     conflict_mode: LandConflictMode
     align_fallback: bool
     workspace_dir: Path

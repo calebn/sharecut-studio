@@ -35,6 +35,7 @@ from podcast_mcp.services.record.landing_start import (
     close_start_tail,
     is_start_session,
 )
+from podcast_mcp.services.record.live_comments_results import LiveCommentRow
 from podcast_mcp.services.record.state import (
     RecordSnapshot,
 )
@@ -104,8 +105,8 @@ class LandingStaging(LandingBase):
             )
 
     def _unstaged_comments(
-        self, rows: list[dict[str, Any]], copied: Sequence[Mapping[str, Any]]
-    ) -> list[dict[str, Any]]:
+        self, rows: list[LiveCommentRow], copied: Sequence[Mapping[str, Any]]
+    ) -> list[LiveCommentRow]:
         """Live comments a staged land still has to hold: their take has a staged segment, they do not."""
         suggestion = session_suggestion_for(self.workspace.project, self.session_id)
         held = staged_comment_ids(suggestion) if suggestion is not None else set()
@@ -120,7 +121,7 @@ class LandingStaging(LandingBase):
     def _hold_comments(
         self,
         project: EpisodeProject,
-        rows: list[dict[str, Any]],
+        rows: list[LiveCommentRow],
         offsets: Mapping[int, float],
         anchor_s: float,
     ) -> list[dict[str, Any]]:
