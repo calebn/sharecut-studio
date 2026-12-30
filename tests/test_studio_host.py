@@ -8,6 +8,7 @@ import http.client
 import io
 import json
 import os
+import signal
 import socket
 import socketserver
 import struct
@@ -344,6 +345,50 @@ def test_quit_signal_cancels_handed_off_commands_before_uvicorn_drains() -> None
 
     assert run.cancel.is_set()
     assert seen == [2]
+
+
+#: A Studio whose main thread is signalled while it holds the quiescence lock (#7488).
+_SIGNALLED_HOLDING_LOCK = """
+import signal, sys
+from pathlib import Path
+
+from podcast_mcp.gui.bind import build_gui_server, exclusive_listen_socket
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.services.app.workspace_quiescence import get_quiescence_coordinator
+
+sock = exclusive_listen_socket("127.0.0.1", 0)
+server = build_gui_server(create_app(served_project=Path(sys.argv[1])), sock, log_level="warning")
+tick = server.on_tick
+
+
+async def signalled_tick(counter):
+    if counter == 0:
+        with get_quiescence_coordinator()._lock:
+            signal.raise_signal(int(sys.argv[2]))
+        print("handler returned", flush=True)
+    return await tick(counter)
+
+
+server.on_tick = signalled_tick
+server.run(sockets=[sock])
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"])
+def test_quit_signal_while_the_main_thread_holds_a_lock_still_exits(
+    project: Path, stop: signal.Signals
+) -> None:
+    done = subprocess.run(
+        [sys.executable, "-c", _SIGNALLED_HOLDING_LOCK, str(project), str(int(stop))],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert "handler returned" in done.stdout, done.stderr
+    assert not studio_host_path(project).exists()
 
 
 def test_workspace_folder_finds_the_same_announcement_as_the_project_file(project: Path) -> None:
