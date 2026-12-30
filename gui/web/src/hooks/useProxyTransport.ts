@@ -340,13 +340,13 @@ export function useProxyTransport(): boolean {
     if (isPlaying) retryBlockedProxy();
   }, [isPlaying]);
 
-  const resyncAfterReconnect = useEffectEvent((): void => {
+  const resyncAfterReconnect = (): void => {
     if (!ownsTimeline || !shareToken || active) return;
     if (ownedErrorRef.current === null || engineFaultRef.current !== null)
       return;
     if (!engineRef.current) return;
     setRefresh((value) => value + 1);
-  });
+  };
 
   useShareBack(shareToken, () => {
     holdRef.current?.ask();
