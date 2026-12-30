@@ -1,8 +1,11 @@
 /**
  * Live-call upload bandwidth budget and bit-debt pacer
- * (`D-video-open-segment-durable-upload`, `#7357`).
+ * (`D-video-open-segment-durable-upload`, `#7357`, `#7433`).
  *
- * - Base budget: `max(0, measuredUplinkBps - liveCallSendBitrateBps) * 0.8`.
+ * - Base budget: when explicit `measuredUplinkBps` is supplied,
+ *   `max(0, measuredUplinkBps - liveCallSendBitrateBps) * 0.8`. Otherwise
+ *   measured from achieved upload throughput alongside the live call * 0.8
+ *   (unbounded on the first part while call RTT and jitter are healthy).
  * - Halves when RTT rises > 100 ms over baseline OR jitter > 30 ms for 2 s.
  * - Grows back by 10% every 5 s while healthy (capped at 1.0).
  */
@@ -43,6 +46,7 @@ export type LiveCallBudgetController = {
     nowMs: number,
   ) => void;
   readonly effectiveBudgetBps: (nowMs: number) => number | null;
+  readonly isCongestionPaused: (nowMs: number) => boolean;
   readonly nextRecoveryInMs: (nowMs: number) => number | null;
   readonly snapshot: (nowMs: number) => LiveCallBudgetSnapshot;
 };
@@ -53,6 +57,7 @@ export function createLiveCallBudgetController(): LiveCallBudgetController {
   let multiplier = 1;
   let jitterHighSinceMs: number | null = null;
   let healthySinceMs: number | null = null;
+  let unprobedHold = false;
 
   const nonNegative = (value: number | null | undefined): number | null =>
     typeof value === "number" && Number.isFinite(value) && value >= 0
@@ -75,6 +80,7 @@ export function createLiveCallBudgetController(): LiveCallBudgetController {
       multiplier >= 1
         ? null
         : healthySinceMs + steps * LIVE_CALL_RECOVERY_INTERVAL_MS;
+    unprobedHold = false;
   };
 
   return {
@@ -85,6 +91,7 @@ export function createLiveCallBudgetController(): LiveCallBudgetController {
         multiplier = 1;
         jitterHighSinceMs = null;
         healthySinceMs = null;
+        unprobedHold = false;
         return;
       }
 
@@ -125,6 +132,7 @@ export function createLiveCallBudgetController(): LiveCallBudgetController {
         multiplier *= 0.5;
         if (jitterSustained) jitterHighSinceMs = nowMs;
         healthySinceMs = null;
+        unprobedHold = true;
       } else if (jitterHigh) {
         healthySinceMs = null;
       } else if (multiplier < 1) {
@@ -141,6 +149,11 @@ export function createLiveCallBudgetController(): LiveCallBudgetController {
     effectiveBudgetBps(nowMs) {
       applyRecovery(nowMs);
       return baseBudgetBps === null ? null : baseBudgetBps * multiplier;
+    },
+
+    isCongestionPaused(nowMs) {
+      applyRecovery(nowMs);
+      return unprobedHold;
     },
 
     nextRecoveryInMs(nowMs) {
@@ -189,11 +202,45 @@ export type VideoBudgetGate = {
 /** Bit-debt token bucket enforcing `LiveCallBudgetController` on video dispatches. */
 export function createVideoBudgetGate(initialNowMs: number): VideoBudgetGate {
   const budget = createLiveCallBudgetController();
+  let hasLiveMetrics = false;
+  let observedSpareBps: number | null = null;
   let debtBits = 0;
   let updatedAtMs = initialNowMs;
 
+  const resolveBudget = (
+    nowMs: number,
+  ): {
+    readonly ctrlSnap: LiveCallBudgetSnapshot;
+    readonly baseBudgetBps: number | null;
+    readonly effectiveBudgetBps: number | null;
+  } => {
+    const ctrlSnap = budget.snapshot(nowMs);
+    if (!hasLiveMetrics) {
+      return { ctrlSnap, baseBudgetBps: null, effectiveBudgetBps: null };
+    }
+    if (ctrlSnap.baseBudgetBps !== null) {
+      return {
+        ctrlSnap,
+        baseBudgetBps: ctrlSnap.baseBudgetBps,
+        effectiveBudgetBps: ctrlSnap.effectiveBudgetBps,
+      };
+    }
+    if (observedSpareBps !== null) {
+      const baseBudgetBps = observedSpareBps * LIVE_CALL_HEADROOM_FACTOR;
+      return {
+        ctrlSnap,
+        baseBudgetBps,
+        effectiveBudgetBps: baseBudgetBps * ctrlSnap.multiplier,
+      };
+    }
+    if (budget.isCongestionPaused(nowMs)) {
+      return { ctrlSnap, baseBudgetBps: null, effectiveBudgetBps: 0 };
+    }
+    return { ctrlSnap, baseBudgetBps: null, effectiveBudgetBps: null };
+  };
+
   const refill = (nowMs: number): number | null => {
-    const bps = budget.effectiveBudgetBps(nowMs);
+    const { effectiveBudgetBps: bps } = resolveBudget(nowMs);
     if (bps === null) {
       debtBits = 0;
       updatedAtMs = nowMs;
@@ -219,31 +266,72 @@ export function createVideoBudgetGate(initialNowMs: number): VideoBudgetGate {
     observe(metrics, nowMs) {
       refill(nowMs);
       budget.observe(metrics, nowMs);
-      if (metrics === null || budget.effectiveBudgetBps(nowMs) === null) {
+      hasLiveMetrics = metrics !== null;
+      if (metrics === null) {
+        observedSpareBps = null;
         debtBits = 0;
+      } else {
+        const resolved = resolveBudget(nowMs);
+        if (resolved.ctrlSnap.baseBudgetBps !== null) {
+          observedSpareBps = null;
+        }
+        if (resolved.effectiveBudgetBps === null) {
+          debtBits = 0;
+        }
       }
       updatedAtMs = nowMs;
     },
     charge(sentBytes, startedAtMs, finishedAtMs) {
+      if (sentBytes <= 0) {
+        refill(finishedAtMs);
+        return;
+      }
+      if (
+        hasLiveMetrics &&
+        budget.snapshot(finishedAtMs).baseBudgetBps === null &&
+        finishedAtMs > startedAtMs
+      ) {
+        const spareBps =
+          (sentBytes * 8) / ((finishedAtMs - startedAtMs) / 1000);
+        if (Number.isFinite(spareBps) && spareBps >= 0) {
+          observedSpareBps = spareBps;
+        }
+      }
       const bps = refill(finishedAtMs);
-      if (bps === null || sentBytes <= 0) return;
+      if (bps === null) return;
       const elapsedSec = Math.max(0, (finishedAtMs - startedAtMs) / 1000);
-      debtBits += Math.max(0, sentBytes * 8 - bps * elapsedSec);
+      debtBits += Math.min(
+        sentBytes * 8,
+        Math.max(0, sentBytes * 8 - bps * elapsedSec),
+      );
     },
     waitMs,
     nextDelayMs(nowMs) {
       const wait = waitMs(nowMs);
-      if (wait === null || !Number.isFinite(wait)) return wait;
+      if (wait === null) return null;
       const recovery = budget.nextRecoveryInMs(nowMs);
+      if (!Number.isFinite(wait)) return recovery ?? wait;
       return recovery === null ? wait : Math.min(wait, recovery);
     },
-    snapshot: (nowMs) => budget.snapshot(nowMs),
+    snapshot(nowMs) {
+      const { ctrlSnap, baseBudgetBps, effectiveBudgetBps } =
+        resolveBudget(nowMs);
+      return {
+        baseBudgetBps,
+        effectiveBudgetBps,
+        multiplier: ctrlSnap.multiplier,
+        baselineRttMs: ctrlSnap.baselineRttMs,
+      };
+    },
   };
 }
 
 /**
  * Derives live-call pacing inputs from monitor ICE diagnostics and outbound
  * audio/video send caps. Returns `null` when no live-call metrics are present.
+ *
+ * Does not use WebRTC `availableOutgoingBitrateBps`, which is per-peer and
+ * application-limited by what the live call already sends (`#7433`).
  */
 export function deriveLiveCallMetrics(input: {
   readonly iceDiagnostics?: MeshIceDiagnostics | null;
@@ -256,22 +344,11 @@ export function deriveLiveCallMetrics(input: {
   const peers = Object.values(input.iceDiagnostics?.peers ?? {});
   if (input.remotePeerCount <= 0 && peers.length === 0) return null;
 
-  let measuredUplinkBps: number | null = null;
   let rttMs: number | null = null;
   let jitterMs: number | null = null;
   let observedAtMs: number | undefined;
 
   for (const peer of peers) {
-    if (
-      typeof peer.availableOutgoingBitrateBps === "number" &&
-      Number.isFinite(peer.availableOutgoingBitrateBps) &&
-      peer.availableOutgoingBitrateBps >= 0
-    ) {
-      measuredUplinkBps =
-        measuredUplinkBps === null
-          ? peer.availableOutgoingBitrateBps
-          : Math.min(measuredUplinkBps, peer.availableOutgoingBitrateBps);
-    }
     if (typeof peer.rttMs === "number" && Number.isFinite(peer.rttMs)) {
       rttMs = rttMs === null ? peer.rttMs : Math.max(rttMs, peer.rttMs);
     }
@@ -290,14 +367,12 @@ export function deriveLiveCallMetrics(input: {
     }
   }
 
-  if (
-    measuredUplinkBps === null &&
+  const measuredUplinkBps =
     typeof input.fallbackUplinkBps === "number" &&
     Number.isFinite(input.fallbackUplinkBps) &&
     input.fallbackUplinkBps >= 0
-  ) {
-    measuredUplinkBps = input.fallbackUplinkBps;
-  }
+      ? input.fallbackUplinkBps
+      : null;
 
   if (measuredUplinkBps === null && rttMs === null && jitterMs === null) {
     return null;
