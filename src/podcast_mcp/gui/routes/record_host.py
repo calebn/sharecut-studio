@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -33,9 +33,7 @@ from podcast_mcp.gui.routes.deps import (
     resolve_project,
 )
 from podcast_mcp.gui.routes.record_upload_http import (
-    ClippingParam,
-    ClippingTruncatedParam,
-    RecordUploadPartMeta,
+    RecordUploadQuery,
     UploadKindParam,
     ingest_record_upload_request,
 )
@@ -295,39 +293,18 @@ def get_host_record_upload(
 )
 async def post_host_record_upload(
     request: Request,
-    path: str = Query(..., description="Path to episode.sharecut"),
-    take_index: int = Query(...),
-    segment_index: int = Query(...),
-    part_seq: int = Query(...),
-    sha256: str = Query(""),
-    file_sha256: str | None = Query(None),
-    final: bool = Query(False),
-    expected_parts: int | None = Query(None, ge=1),
-    join_offset_ms: int | None = Query(None),
-    clipping: ClippingParam = None,
-    clipping_truncated: ClippingTruncatedParam = False,
-    kind: UploadKindParam = None,
+    path: Annotated[str, Query(description="Path to episode.sharecut")],
+    upload: Annotated[RecordUploadQuery, Depends()],
 ) -> dict[str, Any] | JSONResponse:
     uploader, session_id, ws = _host_upload(request, path)
     try:
         return await ingest_record_upload_request(
             request,
             uploader,
-            meta=RecordUploadPartMeta(
+            meta=upload.to_part_meta(
                 session_id=session_id,
                 participant_id=HOST_PARTICIPANT_ID,
-                take_index=take_index,
-                segment_index=segment_index,
-                part_seq=part_seq,
-                sha256=sha256,
-                file_sha256=file_sha256,
-                final=final,
-                expected_parts=expected_parts,
-                join_offset_ms=join_offset_ms,
-                clipping=clipping,
-                clipping_truncated=clipping_truncated,
                 workspace=ws,
-                kind=kind,
             ),
         )
     except RecordUploadError as exc:

@@ -15,7 +15,7 @@ from hold_support import held_items, host
 from podcast_mcp.cli.main import app
 from podcast_mcp.engines import transcribe
 from podcast_mcp.engines.models import registry
-from podcast_mcp.gui.routes.pipeline_jobs import start_pipeline_job
+from podcast_mcp.gui.routes.pipeline_jobs import PipelineJobStartSpec, start_pipeline_job
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
     MediaAsset,
@@ -314,14 +314,16 @@ def _host_transcribes_again(path: Path, manager: jobs_manager.JobManager) -> Non
     job = start_pipeline_job(
         manager,
         path,
-        config=dict(build_config_payload(path)["config"]),
-        from_step=None,
-        only_step="transcribe_tracks",
-        skip_steps=None,
-        unattended=True,
-        force_transcribe=True,
-        overwrite_edited=True,
-        retime_words=False,
+        PipelineJobStartSpec(
+            config=dict(build_config_payload(path)["config"]),
+            from_step=None,
+            only_step="transcribe_tracks",
+            skip_steps=None,
+            unattended=True,
+            force_transcribe=True,
+            overwrite_edited=True,
+            retime_words=False,
+        ),
     )
     assert manager.wait(job, timeout=60).status == "ok"
 

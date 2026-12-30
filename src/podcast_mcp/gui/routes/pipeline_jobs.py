@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -51,31 +52,37 @@ def owner_busy_error(exc: RuntimeError) -> HTTPException:
     return coded_exception_error(409, exc, code="pipeline_busy")
 
 
+@dataclass(frozen=True)
+class PipelineJobStartSpec:
+    """Explicit parameters for starting a pipeline job."""
+
+    config: dict[str, Any] | None
+    from_step: str | None
+    only_step: str | None
+    skip_steps: list[str] | None
+    unattended: bool
+    force_transcribe: bool
+    overwrite_edited: bool
+    retime_words: bool
+    persist: Callable[[], None] | None = None
+    busy_error: Callable[[RuntimeError], HTTPException] | None = None
+
+
 def start_pipeline_job(
     jobs: JobManager,
     project_path: Path,
-    *,
-    config: dict[str, Any] | None,
-    from_step: str | None,
-    only_step: str | None,
-    skip_steps: list[str] | None,
-    unattended: bool,
-    force_transcribe: bool,
-    overwrite_edited: bool,
-    retime_words: bool,
-    persist: Callable[[], None] | None = None,
-    busy_error: Callable[[RuntimeError], HTTPException] | None = None,
+    spec: PipelineJobStartSpec,
 ) -> Job:
-    """``persist`` runs before the model checks; a guest passes none."""
+    """``spec.persist`` runs before the model checks; a guest passes none."""
     try:
         run_config = transcribe_run_config(
-            config,
-            force=force_transcribe,
-            overwrite_edited=overwrite_edited,
-            retime_words=retime_words,
+            spec.config,
+            force=spec.force_transcribe,
+            overwrite_edited=spec.overwrite_edited,
+            retime_words=spec.retime_words,
         )
-        if persist is not None:
-            persist()
+        if spec.persist is not None:
+            spec.persist()
     except DefaultsFileError:
         raise
     except ValueError as exc:
@@ -83,17 +90,23 @@ def start_pipeline_job(
 
     try:
         ensure_word_aligner_override_supported_for_run(
-            run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
+            run_config,
+            from_step=spec.from_step,
+            only_step=spec.only_step,
+            skip_steps=spec.skip_steps,
         )
         ensure_whisper_cached_for_run(
             config=run_config,
-            from_step=from_step,
-            only_step=only_step,
-            skip_steps=skip_steps,
+            from_step=spec.from_step,
+            only_step=spec.only_step,
+            skip_steps=spec.skip_steps,
             memoize=True,  # early 409 only; PipelineService.run re-hashes before its checkpoint
         )
         ensure_word_aligner_for_run(
-            run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
+            run_config,
+            from_step=spec.from_step,
+            only_step=spec.only_step,
+            skip_steps=spec.skip_steps,
         )
     except OnnxOverrideUnsupportedError as exc:
         raise coded_http_error(409, str(exc), code=exc.code) from exc
@@ -101,13 +114,13 @@ def start_pipeline_job(
     try:
         return jobs.start(
             project_path,
-            from_step=from_step,
-            only_step=only_step,
-            skip_steps=skip_steps,
-            unattended=unattended,
+            from_step=spec.from_step,
+            only_step=spec.only_step,
+            skip_steps=spec.skip_steps,
+            unattended=spec.unattended,
             config=run_config,
         )
     except RuntimeError as exc:
-        if busy_error is None:
+        if spec.busy_error is None:
             raise
-        raise busy_error(exc) from exc
+        raise spec.busy_error(exc) from exc
