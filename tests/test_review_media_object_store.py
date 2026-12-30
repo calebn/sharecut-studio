@@ -52,7 +52,7 @@ class _FakeObjectStore:
         self.uploaded.append((source.name, object_key))
 
     def presigned_get_url(self, object_key: str, *, expires_in: int) -> str:
-        assert expires_in >= 3600
+        assert 0 < expires_in <= 900
         return f"https://object-store.example.test/{object_key}?expires={expires_in}"
 
     def delete_object(self, object_key: str) -> None:
@@ -69,13 +69,13 @@ def _seed_premix(minimal_project, sample_wav):
 
 
 def test_presign_ttl_clamped():
-    assert presign_ttl_seconds(None) == 24 * 3600
+    assert presign_ttl_seconds(None) == 900
     far = (datetime.now(UTC) + timedelta(days=10)).isoformat()
-    assert presign_ttl_seconds(far) == 24 * 3600
+    assert presign_ttl_seconds(far) == 900
     near = (datetime.now(UTC) + timedelta(seconds=60)).isoformat()
     assert 0 < presign_ttl_seconds(near) <= 60
     mid = (datetime.now(UTC) + timedelta(hours=6)).isoformat()
-    assert 6 * 3600 - 60 <= presign_ttl_seconds(mid) <= 6 * 3600
+    assert presign_ttl_seconds(mid) == 900
 
 
 def test_media_type_for_path():
@@ -459,9 +459,9 @@ def test_delete_object_store_skips_when_other_share_active(
 
 
 def test_presign_ttl_invalid_and_naive():
-    assert presign_ttl_seconds("not-a-date") == 24 * 3600
+    assert presign_ttl_seconds("not-a-date") == 900
     naive = (datetime.now(UTC) + timedelta(hours=2)).replace(tzinfo=None).isoformat()
-    assert 3600 <= presign_ttl_seconds(naive) <= 24 * 3600
+    assert presign_ttl_seconds(naive) == 900
     past = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     assert presign_ttl_seconds(past) == 0
 

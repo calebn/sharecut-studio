@@ -154,6 +154,7 @@ if TYPE_CHECKING:
         ensure_and_upload_all_proxies,
         ensure_track_proxy,
         guest_bucket_urls,
+        guest_chunk_url,
         has_object_store,
         presigned_proxy_urls,
     )
@@ -644,6 +645,7 @@ __all__ = [
     "guest_bucket_urls",
     "guest_check",
     "guest_chunk_path",
+    "guest_chunk_url",
     "guest_manifest",
     "gui_media_chunk_max_bytes",
     "gui_media_max_bytes",

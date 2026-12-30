@@ -10,7 +10,6 @@ from typing import Any
 
 from podcast_mcp.config.runtime import load_relay_config
 from podcast_mcp.services.collaboration.guest_audio import (
-    keeps_pinned_mix,
     review_mix_is_shareable,
 )
 from podcast_mcp.services.collaboration.review_versions import get_version
@@ -57,22 +56,12 @@ def share_public_origin(request_base: str | None = None) -> str:
     return "http://127.0.0.1:8765"
 
 
-def object_store_cors_blocked(
-    tracks_out: dict[str, Any], store_tracks: dict[str, tuple[str, ...]]
-) -> Any:
-    """The failed probe when the first object-store chunk is unreadable to guests, else None."""
+def object_store_cors_blocked(url: str) -> Any:
+    """The failed probe when guests cannot read this object-store address, else None."""
     from podcast_mcp.services.media import cached_guest_cors
 
-    for tid in store_tracks:
-        urls = tracks_out[tid]["urls"]
-        if not urls:
-            continue
-        probe = cached_guest_cors(urls[0], share_public_origin())
-        if probe.blocked:
-            log.warning("Object store has no CORS rule for %s; guests use the share", probe.origin)
-            return probe
-        return None
-    return None
+    probe = cached_guest_cors(url, share_public_origin())
+    return probe if probe.blocked else None
 
 
 def _meta_property(prop: str, content: str) -> str:
@@ -175,35 +164,12 @@ def inject_share_boot_header(index_html: str, name: str) -> str:
 
 
 def share_audio_url_for_preview(
-    token: str,
-    *,
-    public_origin: str,
-    row: Mapping[str, Any],
-    project: Any,
+    token: str, *, public_origin: str, row: Mapping[str, Any]
 ) -> str | None:
-    """HTTPS audio URL for crawlers (object storage when uploaded, else public share API)."""
+    """Audio address for crawlers: the public share route, never a signed one."""
     if not has_capability(row.get("capabilities"), CAP_PLAY):
         return None
-    origin = public_origin.rstrip("/")
-    api_url = f"{origin}/api/review/{token}/audio"
-    vid = str(row.get("review_version_id") or "")
-    if not vid:
-        return api_url
-    if not keeps_pinned_mix(row):
-        return api_url
-    try:
-        from podcast_mcp.services.media import presigned_review_audio_url
-
-        signed = presigned_review_audio_url(
-            project,
-            vid,
-            expires_at=row.get("expires_at"),
-        )
-        if signed and signed.startswith("https://"):
-            return signed
-    except Exception:
-        log.debug("Share preview audio URL fallback to API", exc_info=True)
-    return api_url
+    return f"{public_origin.rstrip('/')}/api/review/{token}/audio"
 
 
 def render_share_spa_html(
@@ -229,7 +195,7 @@ def render_share_spa_html(
 
         row, ws = open_share_workspace(token)
         if access_required(row):
-            # Restricted leftovers: never embed object storage/presigned URLs in OG HTML.
+            # Restricted leftovers: no audio in OG HTML.
             audio_url = None
             description = "Shared podcast review"
             title = "Podcast review"
@@ -246,12 +212,7 @@ def render_share_spa_html(
                 log.debug("Share SPA review version label lookup failed", exc_info=True)
                 description = f"Review of {title}"
             if review_mix_is_shareable(row, ws, str(row["review_version_id"])):
-                audio_url = share_audio_url_for_preview(
-                    token,
-                    public_origin=public_origin,
-                    row=row,
-                    project=ws.project,
-                )
+                audio_url = share_audio_url_for_preview(token, public_origin=public_origin, row=row)
         if audio_url:
             try:
                 from podcast_mcp.services.media import (

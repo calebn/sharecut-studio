@@ -1154,6 +1154,8 @@ read pipeline settings.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PODCAST_RATE_LIMIT` | `1` | Host rate limiting; 0, false, no or off disables. |
+| `PODCAST_REVIEW_CHUNK_RPM` | `1200` | Audio chunk requests per minute, per review link. |
+| `PODCAST_REVIEW_CHUNK_BURST` | `240` | Burst for those chunk requests. |
 | `PODCAST_REVIEW_FRAME_RPM` | `300` | Small pictures beside comments per minute, per review link. |
 | `PODCAST_REVIEW_FRAME_BURST` | `60` | Burst for those small pictures. |
 | `PODCAST_REVIEW_FRAME_CONCURRENT` | `4` | Of them drawn at once, per review link. |

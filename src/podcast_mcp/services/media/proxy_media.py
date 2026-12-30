@@ -282,6 +282,26 @@ def guest_bucket_urls(
     return urls
 
 
+def guest_chunk_url(
+    ws: ProjectWorkspace,
+    track_id: str,
+    chunk_idx: int,
+    chunk_id: str | None,
+    *,
+    expires_at: str | None = None,
+) -> str | None:
+    """A signed address for one current chunk in object storage, else None."""
+    from podcast_mcp.services.media.guest_proxy import uploaded_chunk_key
+
+    if _object_store_client(None) is None:
+        return None
+    key = uploaded_chunk_key(ws, track_id, chunk_idx, chunk_id)
+    if key is None:
+        return None
+    urls = presigned_proxy_urls(ws.project, track_id, expires_at=expires_at, keys=[key])
+    return urls[0] if urls else None
+
+
 def prune_guest_proxy_objects(project: EpisodeProject) -> None:
     from podcast_mcp.services.media.guest_proxy import prune_guest_objects
 

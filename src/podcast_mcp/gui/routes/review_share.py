@@ -132,6 +132,7 @@ from podcast_mcp.services.collaboration import (
     share_pending_preview_wav_cached,
     share_project_view,
     share_proxy_chunk_path,
+    share_proxy_chunk_url,
     share_proxy_manifest,
     share_set_action_done,
     share_upload_media,
@@ -215,6 +216,7 @@ def _media_deps() -> ReviewMediaDeps:
         audition_info_fn=share_audition_context_info,
         manifest_fn=share_proxy_manifest,
         proxy_chunk_path_fn=share_proxy_chunk_path,
+        proxy_chunk_url_fn=share_proxy_chunk_url,
         document_sync_cls=DocumentSyncService,
         feed_service_cls=FeedService,
         upload_media_fn=share_upload_media,
@@ -470,10 +472,13 @@ def get_daw_proxy_manifest(
 
 
 @router.get("/api/review/{token}/daw/proxy/{track_id}/{proxy_hash}/{chunk_idx}")
-def get_daw_proxy_chunk(token: str, track_id: str, proxy_hash: str, chunk_idx: int) -> Response:
+def get_daw_proxy_chunk(
+    token: str, track_id: str, proxy_hash: str, chunk_idx: int, request: Request
+) -> Response:
     with _review_media_operation(token) as workspace:
         return serve_daw_proxy_chunk(
             token,
+            request,
             workspace,
             track_id=track_id,
             proxy_hash=proxy_hash,

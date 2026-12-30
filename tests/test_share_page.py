@@ -161,66 +161,18 @@ def test_inject_without_head_marker():
     assert "<title>X</title>" in out
 
 
-def test_share_audio_url_requires_play_and_https_object_store(monkeypatch):
+def test_share_audio_url_requires_play():
     from podcast_mcp.services.collaboration.share_page import share_audio_url_for_preview
 
     assert (
         share_audio_url_for_preview(
-            "tok",
-            public_origin="https://x",
-            row={"capabilities": ["comment"], "review_version_id": "v"},
-            project=None,
+            "tok", public_origin="https://x", row={"capabilities": ["comment"]}
         )
         is None
     )
     assert (
         share_audio_url_for_preview(
-            "tok",
-            public_origin="https://x",
-            row={"capabilities": ["play"]},
-            project=None,
-        )
-        == "https://x/api/review/tok/audio"
-    )
-
-    monkeypatch.setattr(
-        "podcast_mcp.services.media.presigned_review_audio_url",
-        lambda *a, **k: "https://object-store.example.test/a.mp3",
-    )
-    assert (
-        share_audio_url_for_preview(
-            "tok",
-            public_origin="https://x",
-            row={"capabilities": ["play"], "review_version_id": "v1"},
-            project=object(),
-        )
-        == "https://object-store.example.test/a.mp3"
-    )
-
-    monkeypatch.setattr(
-        "podcast_mcp.services.media.presigned_review_audio_url",
-        lambda *a, **k: "http://insecure.example/a.mp3",
-    )
-    assert (
-        share_audio_url_for_preview(
-            "tok",
-            public_origin="https://x",
-            row={"capabilities": ["play"], "review_version_id": "v1"},
-            project=object(),
-        )
-        == "https://x/api/review/tok/audio"
-    )
-
-    monkeypatch.setattr(
-        "podcast_mcp.services.media.presigned_review_audio_url",
-        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")),
-    )
-    assert (
-        share_audio_url_for_preview(
-            "tok",
-            public_origin="https://x",
-            row={"capabilities": ["play"], "review_version_id": "v1"},
-            project=object(),
+            "tok", public_origin="https://x", row={"capabilities": ["play"]}
         )
         == "https://x/api/review/tok/audio"
     )

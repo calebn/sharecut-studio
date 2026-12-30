@@ -38,6 +38,14 @@ HOST_RATE_ROWS = [
         20.0,
     ),
     (
+        "review_chunk",
+        "host_review_chunk",
+        "PODCAST_REVIEW_CHUNK_RPM",
+        1200.0,
+        "PODCAST_REVIEW_CHUNK_BURST",
+        240.0,
+    ),
+    (
         "review_frame",
         "host_review_frame",
         "PODCAST_REVIEW_FRAME_RPM",
@@ -412,7 +420,7 @@ def test_host_and_relay_limiter_env_name_counts() -> None:
     host |= {r[2] for r in HOST_GATE_ROWS}
     relay = {r[2] for r in RELAY_RATE_ROWS} | {r[4] for r in RELAY_RATE_ROWS}
     relay |= {r[2] for r in RELAY_GATE_ROWS}
-    assert (len(host), len(relay)) == (62, 29)
+    assert (len(host), len(relay)) == (64, 29)
 
 
 @pytest.mark.parametrize(("attr", "bucket", "rpm_env", "rpm", "burst_env", "burst"), HOST_RATE_ROWS)

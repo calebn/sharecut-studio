@@ -226,20 +226,48 @@ def share_proxy_manifest(
     if restore and not _sp.is_share_paused(row):
         restore_freed(ws, wait=False, guest=True, play_id=play)
     plan = guest_manifest(ws)
+    # Uploads the chunks. The manifest names the share's own routes, which sign per request.
     urls = guest_bucket_urls(ws, plan, expires_at=row.get("expires_at"))
 
     def chunk_url(tid: str, proxy_hash: str, index: int) -> str:
         return f"/api/review/{token}/daw/proxy/{tid}/{proxy_hash}/{index}"
 
-    out: dict[str, Any] = dict(plan.payload(chunk_url, track_urls=urls))
-    store_tracks = {tid: plan.tracks[tid].chunk_ids for tid in urls}
-    blocked = None if loopback_page else object_store_cors_blocked(out["tracks"], store_tracks)
-    if loopback_page or blocked is not None:
-        for tid, ids in store_tracks.items():
-            out["tracks"][tid]["urls"] = [chunk_url(tid, chunk, i) for i, chunk in enumerate(ids)]
-    if blocked is not None:
+    out: dict[str, Any] = dict(plan.payload(chunk_url))
+    probe_url = next((signed[0] for signed in urls.values() if signed), None)
+    if loopback_page or probe_url is None:
+        return out
+    if (blocked := object_store_cors_blocked(probe_url)) is not None:
+        log.warning("Object store has no CORS rule for %s; guests use the share", blocked.origin)
         out["object_store_cors"] = {"status": "blocked", "origin": blocked.origin}
     return out
+
+
+def _require_live_stems(token: str) -> tuple[Mapping[str, Any], Any]:
+    row, ws = require_share_cap(token, CAP_VIEW, to_read=True)
+    if not has_capability(row.get("capabilities"), CAP_PLAY):
+        raise CodedPermissionError("share does not allow play", code="share_capability_required")
+    refuse_if_frozen(row, ws, "Live stem proxies")
+    return row, ws
+
+
+def share_proxy_chunk_url(
+    token: str,
+    track_id: str,
+    chunk_idx: int,
+    *,
+    proxy_hash: str | None = None,
+) -> str | None:
+    """A signed object-storage address for a live chunk a guest can read there, else None."""
+    from podcast_mcp.services.collaboration.share_page import object_store_cors_blocked
+    from podcast_mcp.services.media import guest_chunk_url
+
+    row, ws = _require_live_stems(token)
+    if _sp.is_share_paused(row):
+        return None
+    url = guest_chunk_url(ws, track_id, chunk_idx, proxy_hash, expires_at=row.get("expires_at"))
+    if url is None or object_store_cors_blocked(url) is not None:
+        return None
+    return url
 
 
 def share_proxy_chunk_path(
@@ -249,10 +277,7 @@ def share_proxy_chunk_path(
     *,
     proxy_hash: str | None = None,
 ) -> Path:
-    row, ws = require_share_cap(token, CAP_VIEW, to_read=True)
-    if not has_capability(row.get("capabilities"), CAP_PLAY):
-        raise CodedPermissionError("share does not allow play", code="share_capability_required")
-    refuse_if_frozen(row, ws, "Live stem proxies")
+    row, ws = _require_live_stems(token)
     return _sp.resolve_snapshot_proxy_chunk_path(
         row, ws, track_id, chunk_idx, proxy_hash=proxy_hash
     )

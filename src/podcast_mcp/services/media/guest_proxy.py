@@ -120,13 +120,8 @@ class GuestPlan:
     def all(self) -> list[GuestArtifact]:
         return [*self.tracks.values(), *self.artifacts.values()]
 
-    def payload(
-        self,
-        chunk_url: Callable[[str, str, int], str],
-        *,
-        track_urls: Mapping[str, list[str]] | None = None,
-    ) -> ProxyManifest:
-        def descriptor(item: GuestArtifact, urls: list[str] | None = None) -> ProxyDescriptor:
+    def payload(self, chunk_url: Callable[[str, str, int], str]) -> ProxyManifest:
+        def descriptor(item: GuestArtifact) -> ProxyDescriptor:
             artifact = item.artifact
             return {
                 "hash": item.hash,
@@ -135,15 +130,12 @@ class GuestPlan:
                 "chunk_count": artifact.chunk_count,
                 "duration_sec": artifact.duration_sec,
                 "chunk_hashes": list(item.chunk_ids),
-                "urls": urls
-                if urls is not None
-                else [
+                "urls": [
                     chunk_url(artifact.context_track_id, chunk_id, index)
                     for index, chunk_id in enumerate(item.chunk_ids)
                 ],
             }
 
-        signed = track_urls or {}
         generation = self.generation
         return {
             "revision": _digest(
@@ -156,7 +148,7 @@ class GuestPlan:
                 ]
             ),
             "project_basis": generation.project_basis.model_dump(mode="json"),
-            "tracks": {t: descriptor(item, signed.get(t)) for t, item in self.tracks.items()},
+            "tracks": {t: descriptor(item) for t, item in self.tracks.items()},
             "artifacts": {item.hash: descriptor(item) for item in self.artifacts.values()},
             "occurrences": {
                 key: {
@@ -357,33 +349,49 @@ def _build_guest_manifest(ws: ProjectWorkspace) -> GuestPlan:
     return plan
 
 
-def guest_chunk_path(ws: ProjectWorkspace, track_id: str, index: int, chunk_id: str | None) -> Path:
+def _current_chunk(
+    project: EpisodeProject, track_id: str, index: int, chunk_id: str | None
+) -> GuestArtifact:
+    """The current guest audio that holds this chunk, or a refusal."""
     missing = CodedKeyError("Proxy chunk is not available", code="proxy_not_found")
     if chunk_id is None or not _CHUNK_ID.fullmatch(chunk_id) or index < 0:
         raise missing
+    generations = project.render.proxy_manifests
+    plan = plan_guest(project, generations[0]) if generations else None
+    items = [
+        item for item in (plan.all() if plan else []) if item.artifact.context_track_id == track_id
+    ]
+    if not items:
+        raise missing
+    found = next((item for item in items if chunk_id in item.chunk_ids), None)
+    if found is None:
+        raise CodedKeyError(
+            "Proxy generation is no longer available", code="proxy_generation_unavailable"
+        )
+    if index >= len(found.chunk_ids) or found.chunk_ids[index] != chunk_id:
+        raise missing
+    return found
+
+
+def guest_chunk_path(ws: ProjectWorkspace, track_id: str, index: int, chunk_id: str | None) -> Path:
     with ws.transaction() as project:
-        generations = project.render.proxy_manifests
-        plan = plan_guest(project, generations[0]) if generations else None
-        items = [
-            item
-            for item in (plan.all() if plan else [])
-            if item.artifact.context_track_id == track_id
-        ]
-        if not items:
-            raise missing
-        found = next((item for item in items if chunk_id in item.chunk_ids), None)
-        if found is None:
-            raise CodedKeyError(
-                "Proxy generation is no longer available", code="proxy_generation_unavailable"
-            )
-        if index >= len(found.chunk_ids) or found.chunk_ids[index] != chunk_id:
-            raise missing
+        found = _current_chunk(project, track_id, index, chunk_id)
         path = guest_chunk_file(project, found, index)
         if path.is_file():
             return path
         snapshot = project.model_copy(deep=True)
     with render_lock(ws.project):
         return _materialize_chunk(snapshot, found, index, FFmpegEngine(), ws.effective_config())
+
+
+def uploaded_chunk_key(
+    ws: ProjectWorkspace, track_id: str, index: int, chunk_id: str | None
+) -> str | None:
+    """The object key of a current chunk that is in object storage, else None."""
+    with ws.transaction() as project:
+        _current_chunk(project, track_id, index, chunk_id)
+        key = f"{guest_object_prefix(project, track_id)}{chunk_id}.mp3"
+        return key if key in uploaded_keys(project) else None
 
 
 def guest_object_prefix(project: EpisodeProject, track_id: str) -> str:

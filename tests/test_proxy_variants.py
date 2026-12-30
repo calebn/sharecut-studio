@@ -1790,7 +1790,8 @@ def test_live_share_manifest_hands_loopback_pages_local_chunk_urls(
         assert probes == []
         assert "object_store_cors" not in body
     else:
-        assert body["tracks"]["host"]["urls"] == ["https://store.example.test/chunk"]
+        (chunk_id,) = body["tracks"]["host"]["chunk_hashes"]
+        assert body["tracks"]["host"]["urls"] == [f"/api/review/token/daw/proxy/host/{chunk_id}/0"]
         assert probes == [("https://store.example.test/chunk", "https://share.example.test")]
 
 
@@ -1863,7 +1864,8 @@ def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
             "origin": "https://share.example.test",
         }
     else:
-        assert body["tracks"]["host"]["urls"] == ["https://store.example.test/chunk"]
+        (chunk_id,) = body["tracks"]["host"]["chunk_hashes"]
+        assert body["tracks"]["host"]["urls"] == [f"/api/review/token/daw/proxy/host/{chunk_id}/0"]
         assert "object_store_cors" not in body
     assert ws.path.read_bytes() == saved
 

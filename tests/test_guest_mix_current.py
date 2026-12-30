@@ -162,7 +162,7 @@ def test_pinned_link_keeps_its_own_version(
         return_value="https://bucket.example.test/mix",
     ):
         assert resolve_share_audio_redirect(world.tokens[link]) == "https://bucket.example.test/mix"
-        assert 'content="https://bucket.example.test/mix"' in _page(world, link)
+        assert "bucket.example.test" not in _page(world, link)
 
 
 BUCKET = "https://bucket.example.test/mix"

@@ -286,7 +286,7 @@ def test_manifest_serves_chunks_through_the_share_when_the_bucket_blocks_guests(
     assert len(urls) == body["tracks"]["host"]["chunk_count"]
 
 
-def test_manifest_keeps_bucket_urls_when_cors_is_in_place(
+def test_manifest_names_share_chunk_urls_when_cors_is_in_place(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ) -> None:
     _store(monkeypatch)
@@ -295,7 +295,7 @@ def test_manifest_keeps_bucket_urls_when_cors_is_in_place(
     )
     share = _share(minimal_project, sample_wav, follow_latest=True)
     body = TestClient(create_app()).get(f"/api/review/{share['token']}/daw/proxy/manifest").json()
-    assert body["tracks"]["host"]["urls"][0].startswith("https://object-store.example.test/")
+    assert body["tracks"]["host"]["urls"][0].startswith(f"/api/review/{share['token']}/")
     assert "object_store_cors" not in body
 
 
