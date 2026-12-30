@@ -92,6 +92,7 @@ class StagedComment(BaseModel):
     author: str
     recording_ms: int = Field(ge=0)
     timeline_offset_s: float = Field(default=0.0, ge=0)
+    visibility: Literal["hosts"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class StagedTake(BaseModel):

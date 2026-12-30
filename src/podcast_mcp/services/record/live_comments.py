@@ -212,7 +212,12 @@ class RecordLiveCommentStore:
 
     def clear_all(self) -> None:
         with store_access(self._workspace_ref, self._lock):
-            self._conn.execute("DELETE FROM record_live_comments")
+            self._conn.execute(
+                """
+                DELETE FROM record_live_comments
+                WHERE visibility IS NOT 'hosts' OR landed_ns IS NULL
+                """
+            )
 
     def upsert(
         self,
@@ -281,6 +286,13 @@ class RecordLiveCommentStore:
                 (session_id,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def hosts_only_ids(self) -> set[str]:
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                "SELECT comment_id FROM record_live_comments WHERE visibility = 'hosts'"
+            ).fetchall()
+        return {str(row["comment_id"]) for row in rows}
 
     def ids_for_take(self, session_id: str, take_index: int) -> list[str]:
         with store_access(self._workspace_ref, self._lock):

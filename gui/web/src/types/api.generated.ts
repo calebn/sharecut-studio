@@ -4315,6 +4315,7 @@ export interface TimelineComment {
   resolved_by?: string | null;
   review_version_id?: string | null;
   edit_decision_id?: string | null;
+  visibility?: "hosts" | null;
 }
 
 export interface TimelineSpanWire {

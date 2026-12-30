@@ -99,6 +99,8 @@ def _land_live_comments(
             timeline_start=timeline_s,
             context=CommentContext(comment_id=cid),
         )
+        if row.get("visibility") == "hosts":
+            comment.visibility = "hosts"
         landed.append(
             {
                 "id": comment.id,

@@ -362,7 +362,12 @@ Host, guests, and producers can add live marker comments during a record
 session (C on the host or M for a guest → `body` `"Marker"`; typed notes use the same path). Anchors are
 the **recording clock**; at landing they become ordinary `review.comments[]`
 entries via `add_comment` under
-`ProjectWorkspace.mutate()`. Spec:
+`ProjectWorkspace.mutate()`. A comment marked for hosts keeps
+`visibility: "hosts"` on the project comment, also when it waits on a staged
+session: no share link (page, pushed update or guest MCP tool) reads it or acts
+on it, and the host reads it like any other. A new room keeps the store rows of
+landed hosts comments, so a project comment saved without the field is still
+hidden while its row is there. Spec:
 [recording-session.md § Live comments](recording-session.md#live-comments).
 
 Range Comment carries exact selected `timeline_spans` and `track_ids` into the

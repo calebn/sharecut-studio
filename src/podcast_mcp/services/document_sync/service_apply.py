@@ -134,12 +134,15 @@ def prepare_guest_submit(
     """Authorize and sanitize a guest submission payload on ``command``."""
     if not isinstance(actor, Guest):
         return
+    from podcast_mcp.services.collaboration.guest_scope import refuse_unseen_comment
     from podcast_mcp.services.document_sync.capabilities import (
         authorize_document_payload,
         stamp_guest_payload,
     )
 
     authorize_document_payload(actor.capabilities, command.type, command.payload)
+    if "comment_id" in command.payload:
+        refuse_unseen_comment(project, command.payload["comment_id"])
     command.payload = dict(stamp_guest_payload(command.type, command.payload))
     command.payload = dict(proposals.leave_agent_items_to_the_host(command, project))
 

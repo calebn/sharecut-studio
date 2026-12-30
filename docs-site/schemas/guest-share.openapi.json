@@ -28929,6 +28929,18 @@
               }
             ],
             "title": "Updated At"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "const": "hosts",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
           }
         },
         "required": [

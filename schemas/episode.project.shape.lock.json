@@ -1,5 +1,5 @@
 {
-  "project_version": "2.39",
+  "project_version": "2.40",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -1356,7 +1356,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.39",
+              "default": "2.40",
               "type": "string"
             }
           },
@@ -2241,7 +2241,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.39",
+              "default": "2.40",
               "type": "string"
             }
           },
@@ -5064,6 +5064,18 @@
               "default": 0.0,
               "minimum": 0,
               "type": "number"
+            },
+            "visibility": {
+              "anyOf": [
+                {
+                  "const": "hosts",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -5217,7 +5229,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.39",
+              "default": "2.40",
               "type": "string"
             }
           },
@@ -5537,6 +5549,18 @@
             "updated_at": {
               "anyOf": [
                 {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "visibility": {
+              "anyOf": [
+                {
+                  "const": "hosts",
                   "type": "string"
                 },
                 {
@@ -7864,7 +7888,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.39",
+              "default": "2.40",
               "type": "string"
             }
           },
@@ -8749,7 +8773,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.39",
+              "default": "2.40",
               "type": "string"
             }
           },
@@ -11668,6 +11692,18 @@
               "default": 0.0,
               "minimum": 0,
               "type": "number"
+            },
+            "visibility": {
+              "anyOf": [
+                {
+                  "const": "hosts",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -11821,7 +11857,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.39",
+              "default": "2.40",
               "type": "string"
             }
           },
@@ -12141,6 +12177,18 @@
             "updated_at": {
               "anyOf": [
                 {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "visibility": {
+              "anyOf": [
+                {
+                  "const": "hosts",
                   "type": "string"
                 },
                 {

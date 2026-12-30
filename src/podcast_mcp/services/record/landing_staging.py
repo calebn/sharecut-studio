@@ -138,6 +138,7 @@ class LandingStaging(LandingBase):
                         id=str(row["comment_id"]),
                         body=str(row["body"]),
                         author=str(row["author"]),
+                        visibility="hosts" if row.get("visibility") == "hosts" else None,
                         recording_ms=int(row["recording_ms"]),
                         timeline_offset_s=max(
                             offsets.get(int(row["take_index"]), 0.0) - anchor_s, 0.0
