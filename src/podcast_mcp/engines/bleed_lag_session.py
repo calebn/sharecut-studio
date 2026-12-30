@@ -438,7 +438,14 @@ def solve_session(
     steady = dict.fromkeys(preferred, 0)
     steps: set[str] = set()
     moving: set[frozenset[str]] = set()
+    usual = preferred[0]
+
+    def reached(track: str) -> bool:
+        return (track, usual) in links or any(track in pair for pair in moving)
+
     for first, second in itertools.combinations(preferred, 2):
+        if first != usual and usual not in steps and reached(first) and reached(second):
+            continue
         # The other track's steps fall anywhere in this lane's speech, so none is ruled out.
         free = replace(lanes[second], blocks=lanes[second].blocks.anywhere())
         report(second, first)

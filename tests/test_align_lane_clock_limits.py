@@ -278,3 +278,28 @@ def test_cancelling_during_the_early_decode_ends_its_stream(
                 ws.project, bleed_latency.DEFAULT_SETTINGS, None, decoding.is_set
             )
     assert closed.is_set()
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_two_other_lanes_are_compared_only_when_one_lacks_the_usual_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: bool
+) -> None:
+    audio = bh.call(latency={"caleb": 0.0, "audra": 0.1, "lana": 0.145}, repeats=1)
+    sizes = {name: samples.size / bh.RATE for name, samples in audio.items()}
+    compared: list[tuple[float, float]] = []
+    link = bleed_lag_session.link
+
+    def noted(lane, other, *args, **kwargs):
+        compared.append((lane.reference_db, other.reference_db))
+        if cut and len(compared) == 1:
+            return None
+        return link(lane, other, *args, **kwargs)
+
+    monkeypatch.setattr(bleed_lag_session, "link", noted)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = bh.workspace(tmp_path, audio, duration_sec=sizes)
+        clock = align_lane_clock.session_clock(ws.project, bleed_latency.DEFAULT_SETTINGS, None)
+
+    assert clock is not None and clock.steady
+    assert len(clock.lanes) == 2
+    assert len(compared) == (4 if cut else 2)
