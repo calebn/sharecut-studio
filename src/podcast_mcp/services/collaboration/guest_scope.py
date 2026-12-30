@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -58,13 +59,17 @@ def hidden_edit_ids(project: EpisodeProject) -> frozenset[str]:
     )
 
 
-def host_only_comment_ids(project: EpisodeProject) -> frozenset[str]:
+def host_only_comment_ids(project: EpisodeProject) -> frozenset[str] | None:
     from podcast_mcp.services.record import host_only_live_comment_ids
     from podcast_mcp.services.session_sync import sync_db_path
 
     ids = {c.id for c in project.comments if c.visibility == "hosts"}
-    if sync_db_path(project).is_file():
-        ids |= host_only_live_comment_ids(project)
+    try:
+        if sync_db_path(project).is_file():
+            ids |= host_only_live_comment_ids(project)
+    except (sqlite3.Error, CodedValueError, OSError, KeyError, ValueError, RuntimeError):
+        log.warning("Private comments unknown; guests get no comments", exc_info=True)
+        return None
     return frozenset(ids)
 
 
@@ -72,6 +77,8 @@ def without_host_only(project: EpisodeProject, comments: Any) -> Any:
     if not isinstance(comments, list):
         return comments
     private = host_only_comment_ids(project)
+    if private is None:
+        return []
     return [c for c in comments if not (isinstance(c, Mapping) and c.get("id") in private)]
 
 
@@ -122,7 +129,8 @@ def drop_private_comments(
 
 
 def refuse_unseen_comment(project: EpisodeProject, comment_id: object) -> None:
-    if comment_id in host_only_comment_ids(project):
+    private = host_only_comment_ids(project)
+    if private is None or comment_id in private:
         raise CodedKeyError(f"comment not found: {comment_id}", code="comment_not_found")
 
 
@@ -210,7 +218,7 @@ def unlink_hidden_edits_in_snapshot(snapshot: Mapping[str, Any], hidden: frozens
 
 
 def unlink_edits(project: EpisodeProject, snapshot: Mapping[str, Any]) -> Any:
-    shown = _rewrite_snapshot_comments(snapshot, lambda rows: without_host_only(project, rows))
+    shown = drop_private_comments(snapshot, host_only_comment_ids(project))
     return unlink_hidden_edits_in_snapshot(shown, hidden_edit_ids(project))
 
 
@@ -221,7 +229,7 @@ def guest_visible_project(project: EpisodeProject) -> EpisodeProject:
     comments = [
         c.model_copy(update={"edit_decision_id": None}) if c.edit_decision_id in hidden else c
         for c in project.comments
-        if c.id not in private
+        if private is not None and c.id not in private
     ]
     editorial = project.editorial.model_copy(update={"edit_decisions": seen})
     review = project.review.model_copy(update={"comments": comments})

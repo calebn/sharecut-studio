@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -27,8 +29,10 @@ from podcast_mcp.services.document.session_suggestion import SessionSuggestionSe
 from podcast_mcp.services.document_sync import (
     DocumentSyncService,
     submit_host_command_result,
+    submit_host_document_command,
 )
 from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.live_comments import RecordLiveCommentStore
 from podcast_mcp.services.session_sync.hub import get_hub
 from test_record_landing_pause_trim import _Room
 from test_record_live_comments import _cmd, _comment_payload, _consent_room, _isolate, _seed
@@ -85,7 +89,7 @@ def _guest_reads(token) -> str:
         [
             share_views.share_project_view(token)["comments"],
             share_views.share_daw_project_view(token)["comments"],
-            state["snapshot"]["comments"],
+            state["snapshot"].get("comments", []),
         ]
     )
 
@@ -417,3 +421,109 @@ def test_new_room_keeps_the_record_of_a_note_still_held_for_an_insert(
     SessionSuggestionService(ws).accept(saved.editorial.session_suggestions[0].id)
 
     assert PRIVATE not in _guest_reads(_link(ws))
+
+
+def _connected_link(minimal_project, sample_wav, monkeypatch):
+    ws = _recorded_room(minimal_project, sample_wav)
+    RecordLandingService(ws).land(align=lambda _p: None)
+    token = _link(ws)
+    published: list[dict] = []
+
+    class Hub:
+        def publish(self, _key, event) -> None:
+            published.append(event)
+
+        def has_guest_listeners(self, _key) -> bool:
+            return True
+
+        def mark_published(self, *_args) -> None:
+            return None
+
+        def listener_count(self, _key) -> int:
+            return 1
+
+    monkeypatch.setattr("podcast_mcp.services.document_sync.service.get_hub", lambda: Hub())
+    return ws, token, published
+
+
+def _lock_comment_record(monkeypatch) -> None:
+    def locked(_self, _session_id):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(RecordLiveCommentStore, "hosts_only_ids", locked)
+
+
+def _assert_guests_got_no_comments(ws, published) -> None:
+    assert published
+    for event in published:
+        known = private_comment_ids(ws.path)
+        seen = str(sanitize_guest_document_event(event, private_comments=known))
+        assert PRIVATE not in seen
+        assert OPEN not in seen
+
+
+def test_host_comment_is_saved_once_while_the_comment_record_is_locked(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, _token, published = _connected_link(minimal_project, sample_wav, monkeypatch)
+    _lock_comment_record(monkeypatch)
+    payload = {"body": "later", "author": "host", "timeline_start": 1.0}
+
+    for _ in range(2):
+        reply = submit_host_document_command(
+            str(ws.path), "AddComment", payload, command_id="cmd-locked"
+        )
+        assert reply["ok"]
+
+    assert [c.body for c in load_project(ws.path).comments].count("later") == 1
+    assert private_comment_ids(ws.path) is None
+    _assert_guests_got_no_comments(ws, published)
+
+
+def test_link_comment_is_saved_while_the_comment_record_is_locked(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, token, published = _connected_link(minimal_project, sample_wav, monkeypatch)
+    _lock_comment_record(monkeypatch)
+
+    posted = share_add_comment(token, body="from the link", author="Sam", timeline_start=1.0)
+    with pytest.raises(KeyError):
+        share_add_reply(token, posted["id"], body="more", author="Sam")
+
+    [saved] = [c for c in load_project(ws.path).comments if c.body == "from the link"]
+    assert saved.replies == []
+    _assert_guests_got_no_comments(ws, published)
+
+
+def test_link_reads_no_comments_while_the_comment_record_is_locked(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws = _recorded_room(minimal_project, sample_wav)
+    RecordLandingService(ws).land(align=lambda _p: None)
+    token = _link(ws)
+    _lock_comment_record(monkeypatch)
+
+    seen = _guest_reads(token)
+    assert PRIVATE not in seen
+    assert OPEN not in seen
+    with pytest.raises(KeyError):
+        share_add_reply(token, "live-private", body="hello", author="Sam")
+
+
+@pytest.mark.parametrize("audience", ["host", "guest"])
+def test_history_moves_and_other_commands_answer_while_the_comment_record_is_locked(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch, audience
+):
+    ws, token, published = _connected_link(minimal_project, sample_wav, monkeypatch)
+    _lock_comment_record(monkeypatch)
+    if audience == "guest":
+        share_add_comment(token, body="from the link", author="Sam", timeline_start=1.0)
+    else:
+        submit_host_command_result(str(ws.path), "AddChapter", {"title": "one", "time": 1.0})
+    for move in ("UndoHistory", "RedoHistory"):
+        head = DocumentSyncService.open(ws.path).document_snapshot()["project"]["history"]
+        submit_host_command_result(str(ws.path), move, {"expected_head_id": head["head_id"]})
+
+    DocumentSyncService.open(ws.path).publish_document_changed()
+
+    _assert_guests_got_no_comments(ws, published)

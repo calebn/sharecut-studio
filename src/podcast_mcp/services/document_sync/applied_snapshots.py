@@ -232,6 +232,8 @@ def _guest_snapshots(
     if "resync" in before or "resync" in after:
         return refused
     private = host_only_comment_ids(project)
+    if private is None:
+        return refused
     views = [
         [
             sanitize_guest_document_event(

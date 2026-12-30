@@ -306,7 +306,7 @@ def _comments(project: Any, is_host: bool) -> list[dict[str, Any]]:
         return comments_for_view(project)
     from podcast_mcp.services.collaboration import unlink_edits
 
-    return unlink_edits(project, {"comments": comments_for_view(project)})["comments"]
+    return unlink_edits(project, {"comments": comments_for_view(project)}).get("comments", [])
 
 
 def build_project_view(
