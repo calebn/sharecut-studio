@@ -694,9 +694,7 @@ def test_tool_call_runs_in_the_studio_serving_the_project(studio: Path) -> None:
 
 def test_tool_call_runs_in_the_studio_serving_https(https_studio: Path) -> None:
     server = _wrapped()
-    result = asyncio.run(
-        server.call_tool("list_clips_tool", {"project_path": str(https_studio)})
-    )
+    result = asyncio.run(server.call_tool("list_clips_tool", {"project_path": str(https_studio)}))
     assert isinstance(result, CallToolResult)
     assert not result.is_error, result.content
     assert server.calls == []

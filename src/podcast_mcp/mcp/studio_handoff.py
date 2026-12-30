@@ -23,9 +23,14 @@ from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast
 
 import anyio
+import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from mcp.shared._httpx_utils import create_mcp_http_client
+from mcp.shared._httpx_utils import (
+    MCP_DEFAULT_SSE_READ_TIMEOUT,
+    MCP_DEFAULT_TIMEOUT,
+    create_mcp_http_client,
+)
 from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, TextContent
 
@@ -37,6 +42,7 @@ from podcast_mcp.services.app import (
     StudioHost,
     StudioUnresponsive,
     locate_studio,
+    studio_tls_context,
 )
 from podcast_mcp.util.mcp_call_tool import CallNext, wrap_call_tool
 from podcast_mcp.util.progress import mcp_progress_sink
@@ -134,7 +140,20 @@ def _progress_relay(context: Any) -> Any:
 def _studio_mcp_url(host: StudioHost) -> str:
     """The Studio's MCP endpoint; an IPv6 literal such as ``::1`` needs brackets in a URL."""
     name = f"[{host.host}]" if ":" in host.host else host.host
-    return f"http://{name}:{host.port}{HOST_MCP_PATH}"
+    scheme = "https" if host.tls else "http"
+    return f"{scheme}://{name}:{host.port}{HOST_MCP_PATH}"
+
+
+def _studio_http_client(host: StudioHost, headers: dict[str, str]) -> httpx2.AsyncClient:
+    if not host.tls:
+        return create_mcp_http_client(headers=headers)
+    # Straight to this computer (no proxy), trusting only the certificate Studio announced.
+    return httpx2.AsyncClient(
+        headers=headers,
+        timeout=httpx2.Timeout(MCP_DEFAULT_TIMEOUT, read=MCP_DEFAULT_SSE_READ_TIMEOUT),
+        verify=studio_tls_context(host),
+        trust_env=False,
+    )
 
 
 async def _studio_stopped_answering(
@@ -178,9 +197,7 @@ async def _run_in_studio(
         url = _studio_mcp_url(host)
         with anyio.fail_after(INITIALIZE_TIMEOUT_SEC) as initialization:
             async with (
-                create_mcp_http_client(
-                    headers={AGENT_HEADER: agent_slug_from_context(context)}
-                ) as http,
+                _studio_http_client(host, {AGENT_HEADER: agent_slug_from_context(context)}) as http,
                 streamable_http_client(url, http_client=http, terminate_on_close=False) as (
                     read,
                     write,
