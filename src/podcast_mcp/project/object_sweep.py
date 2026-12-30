@@ -4,8 +4,8 @@ A commit that drops the last reference to a blob (an old history entry pruned, a
 snapshot purged, a tail cut or rollback that left a snapshot file behind) leaves it on disk.
 ``sweep_objects`` runs at the end of ``ProjectStore.commit``, under the commit lock, and:
 
-1. removes snapshot files no history entry names (a tail cut or rollback left them), so the
-   blobs they alone named can be freed, unless there is a second project file;
+1. removes snapshot files that no history entry or saved snapshot names (a tail cut or rollback
+   left them), so the blobs they alone named can be freed, unless there is a second project file;
 2. marks every 64-hex sha256 quoted in the roots: the project files in the folder, the
    snapshots the history index names (plus any snapshot file it cannot prove orphaned) and
    every ``history/saved`` file. The scan is over the JSON bytes (a compressed snapshot is
@@ -32,7 +32,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -106,12 +106,44 @@ def snapshots_dir_in_workspace(workspace: Path) -> Path | None:
     return owned
 
 
+def _named_by_saved(history: ProjectHistory) -> set[str]:
+    """The file names of saved snapshots. One that was found in history is a step's own file."""
+    return {Path(saved.snapshot_file).name for saved in history.snapshots}
+
+
+def remove_pruned_snapshots(
+    project_file: Path, workspace: Path, history: ProjectHistory, pruned_ids: Collection[str]
+) -> None:
+    """Delete the files of the steps that the history limit dropped, once the project is saved.
+
+    A second project file may name them. Then they stay, and the sweep takes them after it is gone.
+    """
+    if not pruned_ids or other_project_files(project_file):
+        return
+    snapshots_dir = snapshots_dir_in_workspace(workspace)
+    if snapshots_dir is None:
+        return
+    saved = _named_by_saved(history)
+    for entry_id in pruned_ids:
+        name = f"{entry_id}.json"
+        if name in saved:
+            continue
+        if _GENERATED_SNAPSHOT_FILE.fullmatch(name) is None:
+            log.warning("Skipping unsafe pruned history snapshot id %r", entry_id)
+            continue
+        path = snapshots_dir / name
+        if path.resolve().parent != snapshots_dir:
+            log.warning("Skipping pruned history snapshot outside %s: %s", snapshots_dir, path)
+            continue
+        path.unlink(missing_ok=True)
+
+
 def remove_orphan_snapshots(workspace: Path, history: ProjectHistory) -> int:
     """Delete generated snapshot files no history entry names; return how many went."""
     snapshots_dir = snapshots_dir_in_workspace(workspace)
     if snapshots_dir is None:
         return 0
-    named = {Path(entry.snapshot_file).name for entry in history.entries}
+    named = {Path(entry.snapshot_file).name for entry in history.entries} | _named_by_saved(history)
     removed = 0
     for path in _json_files(snapshots_dir):
         if path.name in named or _GENERATED_SNAPSHOT_FILE.fullmatch(path.name) is None:

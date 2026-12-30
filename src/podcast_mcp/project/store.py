@@ -7,7 +7,7 @@ import sys
 import threading
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
@@ -32,7 +32,8 @@ from podcast_mcp.models.history import (
 from podcast_mcp.models.project_format import snapshot_editable_state
 from podcast_mcp.models.storage_carry import without_rows_no_edit_made
 from podcast_mcp.project.invariants import validate_project_invariants
-from podcast_mcp.project.object_sweep import snapshots_dir_in_workspace, sweep_if_due
+from podcast_mcp.project.newer_history import FOUND_IN_HISTORY, list_lost_version
+from podcast_mcp.project.object_sweep import remove_pruned_snapshots, sweep_if_due
 from podcast_mcp.project.snapshot_objects import (
     attach_workspace_objects,
     read_snapshot_document,
@@ -167,7 +168,8 @@ def saved_snapshot_path(index_path: Path, snapshot_id: str) -> Path:
 def read_saved_snapshot(project: EpisodeProject, saved: SavedSnapshot) -> ProjectStateSnapshot:
     if _GENERATED_SNAPSHOT_ID.fullmatch(saved.id) is None:
         raise ValueError(f"unsafe saved snapshot id {saved.id!r}")
-    path = saved_snapshot_path(history_index_path(project), saved.id)
+    place = history_snapshot_path if saved.author == FOUND_IN_HISTORY else saved_snapshot_path
+    path = place(history_index_path(project), saved.id)
     return read_snapshot_file(path, project.workspace_path(), saved.snapshot_file)
 
 
@@ -184,13 +186,19 @@ def remove_saved_snapshot(project: EpisodeProject, snapshot_id: str) -> None:
 def stored_snapshot_document(project_file: Path, snapshot_id: str) -> Any:
     """The JSON of a history step or saved snapshot, as stored: no blob is read.
 
-    ``snapshot_id`` is looked up in the project file's ``history``, never used as a path.
+    ``snapshot_id`` is looked up in the project file's ``history`` and then in the index, which
+    can have more (``newer_history``). It is never used as a path.
     ``OSError`` / ``ValueError`` when the id is unknown or a file cannot be read.
     """
     data = load_json_object(project_file) or {}
-    history = ProjectHistory.model_validate(data.get("history") or {})
-    files = {entry.id: entry.snapshot_file for entry in history.entries}
-    files.update((saved.id, saved.snapshot_file) for saved in history.snapshots)
+    own = ProjectHistory.model_validate(data.get("history") or {})
+    index = None
+    with suppress(OSError, ValueError):
+        index = read_history_index(project_file.parent / "history" / "index.json")
+    files: dict[str, str] = {}
+    for history in (index or own, own):
+        files.update((entry.id, entry.snapshot_file) for entry in history.entries)
+        files.update((saved.id, saved.snapshot_file) for saved in history.snapshots)
     if snapshot_id not in files:
         raise ValueError("no history entry or saved snapshot has that id")
     return read_snapshot_document(project_file.parent / files[snapshot_id])
@@ -412,7 +420,7 @@ def read_history_snapshot(project: EpisodeProject, entry: HistoryEntry) -> Proje
     onto the workspace unchecked: ``history/index.json`` is written only by local writers
     under ``project_commit_lock``, and no share or guest path writes history. If one ever
     does, confine the resolved path to ``history/snapshots/`` here, as
-    ``ProjectStore._remove_pruned_snapshots`` does.
+    ``remove_pruned_snapshots`` does.
     """
     path = project.workspace_path() / entry.snapshot_file
     return read_snapshot_file(path, project.workspace_path(), entry.snapshot_file)
@@ -653,6 +661,8 @@ class ProjectStore:
         with operation(self.project_path.parent):
             project = load_project(self.project_path)
             self.adopt_history_index(project)
+            index_path = history_index_path(project)
+            list_lost_version(project, self.project_path, lambda: read_history_index(index_path))
             return project
 
     def transcript_vocabulary_state(self) -> TranscriptVocabularyState:
@@ -734,19 +744,9 @@ class ProjectStore:
 
     def _remove_pruned_snapshots(self, project: EpisodeProject, pruned_ids: set[str]) -> None:
         """Only collect snapshots after the canonical project replacement has landed."""
-        index_path = history_index_path(project)
-        snapshots_dir = snapshots_dir_in_workspace(project.workspace_path())
-        if snapshots_dir is None:
-            return
-        for entry_id in pruned_ids:
-            if _GENERATED_SNAPSHOT_ID.fullmatch(entry_id) is None:
-                log.warning("Skipping unsafe pruned history snapshot id %r", entry_id)
-                continue
-            path = history_snapshot_path(index_path, entry_id)
-            if path.resolve().parent != snapshots_dir:
-                log.warning("Skipping pruned history snapshot outside %s: %s", snapshots_dir, path)
-                continue
-            path.unlink(missing_ok=True)
+        remove_pruned_snapshots(
+            self.project_path, project.workspace_path(), project.history, pruned_ids
+        )
 
     def reload(self, project: EpisodeProject) -> EpisodeProject:
         loaded = self.load()
