@@ -441,9 +441,9 @@ The budget halves when the round trip rises more than 100 ms over its baseline
 or jitter passes 30 ms for 2 s, and it grows back by 10% every 5 s. Video upload
 never delays audio capture or audio upload.
 
-The audio keeper does not use this yet: it uploads a segment only after it
-closes. The video keeper ([video-editing.md](video-editing.md#local-recording))
-is the first user. Uploading during the take keeps the backlog after Stop short,
+Neither keeper does this yet: audio and video both upload a segment only after it
+closes (#7357). The video keeper ([video-editing.md](video-editing.md#local-recording))
+is meant to be the first user. Uploading during the take keeps the backlog after Stop short,
 and the bucket already holds most of the take if the device loses its copy.
 
 **Browser video keeper files.** Each segment file is a playable MP4 on its own.
