@@ -19,7 +19,6 @@
     "mcp/tools/timeline.py": 1023,
     "pipeline/meta.py": 1093,
     "services/collaboration/share_registry.py": 1073,
-    "services/document/timeline.py": 836,
     "services/document_sync/registry.py": 965,
     "services/document_sync/service.py": 1359,
     "services/record/service.py": 1258,

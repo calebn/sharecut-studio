@@ -7,7 +7,6 @@ import math
 from collections.abc import Callable, Mapping
 from typing import Any, TypeVar, cast
 
-from podcast_mcp.edits import transcript_cuts
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreTarget
 from podcast_mcp.edits.chapters import (
     add_chapter,
@@ -19,12 +18,6 @@ from podcast_mcp.edits.chapters import (
 from podcast_mcp.edits.clip_auto_reduction import ClipAutoReductionBaseline
 from podcast_mcp.edits.clip_fades import ClipFadeBaseline, ClipFadeEdit
 from podcast_mcp.edits.clip_gain import ClipGainBaseline
-from podcast_mcp.edits.cut_speech import assess_cut_speech
-from podcast_mcp.edits.edit_reasons import (
-    GUEST_SUGGEST_DELETE_REASON,
-    GUEST_SUGGEST_RIPPLE_DELETE_REASON,
-    GUEST_SUGGEST_SPLIT_REASON,
-)
 from podcast_mcp.edits.join_modes import (
     crossfade_joins,
     fade_joins,
@@ -106,6 +99,10 @@ from podcast_mcp.services.document.timeline_move_results import (
     MoveClipsResult,
     MoveSegmentResult,
 )
+from podcast_mcp.services.document.timeline_plans import (
+    apply_split_at_time_step,
+    suggest_delete_clips_step,
+)
 from podcast_mcp.services.document.timeline_segment_results import (
     DuplicateSegmentResult,
     PasteSegmentResult,
@@ -117,7 +114,6 @@ from podcast_mcp.services.document.trim_edge_results import (
 )
 from podcast_mcp.util.change_summary import change_summary
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.tracks import dialogue_track_ids
 
 from .boundary import (
     RollBoundaryTarget,
@@ -579,63 +575,19 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         skipped as long as another splits.
         """
         times = [float(at_time), *(float(t) for t in extra_at_times or [])]
-
-        def mutate(p: EpisodeProject) -> SplitAtTimeResult | ProposeSplitResult:
-            tids = list(track_ids) if track_ids else dialogue_track_ids(p)
-            if not tids:
-                raise CodedValueError("no tracks to split", code="no_tracks_to_split")
-            if propose:
-                edits = [
-                    transcript_cuts.append_split_decision(
-                        p,
-                        t,
-                        tids,
-                        reason=reason or GUEST_SUGGEST_SPLIT_REASON,
-                        author=author,
-                    ).model_dump(exclude={"bound_pad"})
-                    for t in times
-                ]
-                return ProposeSplitResult(operation="propose_split", edit=edits[0], edits=edits)
-            summary: dict[str, Any] | None = None
-            failure: CodedValueError | None = None
-            split_times: list[float] = []
-            first_right_pieces: list[dict[str, str]] | None = None
-            for t in times:
-                try:
-                    summary = split_clips_at(p, t, tids, defaults=self.ws.effective_config())
-                except CodedValueError as exc:
-                    if len(times) == 1 or exc.code != "no_clip_at_time":
-                        raise
-                    failure = exc
-                    continue
-                split_times.append(t)
-                replacements = summary["split_pieces"]
-                if first_right_pieces is None:
-                    first_right_pieces = [
-                        {"track_id": piece["track_id"], "clip_id": piece["right_clip_id"]}
-                        for piece in replacements
-                    ]
-                else:
-                    for replacement in replacements:
-                        for piece in first_right_pieces:
-                            if (
-                                piece["track_id"] == replacement["track_id"]
-                                and piece["clip_id"] == replacement["original_clip_id"]
-                            ):
-                                piece["clip_id"] = replacement["left_clip_id"]
-            if summary is None:
-                assert failure is not None
-                raise failure
-            if len(times) > 1:
-                summary["split_times"] = split_times
-            summary.pop("split_pieces", None)
-            summary["first_right_pieces"] = first_right_pieces or []
-            return SplitAtTimeResult(**summary)
-
         return self.ws.mutate(
             "before split at time",
             "after split at time",
-            mutate,
+            lambda p: apply_split_at_time_step(
+                p,
+                times,
+                track_ids,
+                propose=propose,
+                reason=reason,
+                author=author,
+                split_clips_fn=split_clips_at,
+                defaults=self.ws.effective_config(),
+            ),
         )
 
     def delete_clips(
@@ -654,43 +606,20 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         cut other speakers' speech records it, so approving it asks to confirm.
         """
         ripple = mode is EditMode.RIPPLE
-        if propose:
-
-            def suggest(p: EpisodeProject) -> DeleteClipsProposal:
-                plan_delete_clips(p, clip_ids)
-                by_id = {c.id: c for c in p.clips}
-                edits = []
-                for cid in clip_ids:
-                    clip = by_id[cid]
-                    decision = transcript_cuts.append_remove_decision(
-                        p,
-                        clip.track_id,
-                        float(clip.source_start),
-                        float(clip.source_end),
-                        reason=reason
-                        or (
-                            GUEST_SUGGEST_RIPPLE_DELETE_REASON
-                            if ripple
-                            else GUEST_SUGGEST_DELETE_REASON
-                        ),
-                        review_required=True,
-                        defaults=self.ws.effective_config(),
-                        options=transcript_cuts.AppendDecisionOptions(
-                            scope="session" if ripple else "track", author=author
-                        ),
-                    )
-                    if ripple:
-                        decision.cut_speech = assess_cut_speech(
-                            p, plan_delete_clips(p, [cid]), defaults=self.ws.effective_config()
-                        )
-                    edits.append(decision.model_dump(mode="json", exclude={"bound_pad"}))
-                return DeleteClipsProposal(
-                    operation="propose_delete_clips", mode=mode.value, edits=edits
-                )
-
-            label = "ripple delete clips" if ripple else "delete clips"
-            return self.ws.mutate(f"before {label}", f"after {label}", suggest)
         label = "ripple delete clips" if ripple else "delete clips"
+        if propose:
+            return self.ws.mutate(
+                f"before {label}",
+                f"after {label}",
+                lambda p: suggest_delete_clips_step(
+                    p,
+                    clip_ids,
+                    mode=mode,
+                    reason=reason,
+                    author=author,
+                    defaults=self.ws.effective_config(),
+                ),
+            )
         op = "ripple_delete_clips" if ripple else "delete_clips"
         with self.ws.transaction() as project:
             return delete_clips_result(
