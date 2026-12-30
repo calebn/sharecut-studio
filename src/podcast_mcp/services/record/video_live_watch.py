@@ -14,7 +14,7 @@ from podcast_mcp.services.media import DownloadCancelled, DownloadPaused, Ranges
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import is_peer_video_key
 from podcast_mcp.services.record.video_call_health import call_governor
-from podcast_mcp.services.record.video_landing_authority import take_live
+from podcast_mcp.services.record.video_landing_authority import running_take
 from podcast_mcp.services.record.video_live_floor import disk_reserve_bytes
 from podcast_mcp.services.record.video_live_pace import (
     LIVE_RANGE_BYTES,
@@ -53,12 +53,16 @@ class TakeWatch:
         self._project = project
         self._cancel = cancel
         self._checked_at = 0.0
-        #: Whether a take ran when last read.
-        self.live = False
+        #: The take that ran when last read, None for none.
+        self.take: tuple[str, int] | None = None
+
+    @property
+    def live(self) -> bool:
+        return self.take is not None
 
     def read(self, project: EpisodeProject | None = None) -> bool:
         self._checked_at = time.monotonic()
-        self.live = take_live(project or self._project())
+        self.take = running_take(project or self._project())
         return self.live
 
     def now(self) -> bool:

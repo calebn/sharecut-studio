@@ -77,6 +77,23 @@ describe("linkHealth", () => {
     });
   });
 
+  it("has no delay when a part of it is missing, also once totals fall", () => {
+    const at = (
+      rttMs: number | null,
+      jitterDelaySec: number,
+      jitterEmitted: number,
+    ) => ({ ...before, rttMs, jitterDelaySec, jitterEmitted });
+    const then = at(20, 13, 100);
+    for (const now of [
+      at(20, 13, 100), // no sample left the buffer
+      at(20, 1, 10), // the connection was built again
+      at(20, 12, 150), // a stream left, others went on
+      at(null, 26, 200), // no round trip
+    ]) {
+      expect(linkHealth("media", then, now).delay_ms).toBeNull();
+    }
+  });
+
   it("has no delay to report without a round trip or any audio", () => {
     expect(linkHealth("media", before, before)).toEqual({
       id: "media",

@@ -401,9 +401,10 @@ def test_a_take_that_stops_during_a_fetch_lets_it_read_large_ranges(
     assert held(world, key)[0] is _S.LANDED
 
 
+@pytest.mark.parametrize("next_take", [False, True], ids=["stopped", "next take"])
 @pytest.mark.parametrize("reason", ["disk_full", "store_unreachable"])
 def test_a_wait_from_during_a_take_ends_with_it(
-    world: World, monkeypatch: pytest.MonkeyPatch, reason: str
+    world: World, monkeypatch: pytest.MonkeyPatch, reason: str, next_take: bool
 ) -> None:
     live(world)
     world.ack_audio(0, ((0, 0, 4.0),))
@@ -424,10 +425,14 @@ def test_a_wait_from_during_a_take_ends_with_it(
     assert held(world, key) == (_S.UPLOADED, reason)
     assert world.get(key).retry_after_ns > world.clock()
     world.stop_take()
-    world.land_audio()
+    if next_take:
+        # Stop and Start both between two passes of the worker.
+        world.start_take()
+    else:
+        world.land_audio()
     # No time passes on the worker's clock.
     world.drain(worker)
-    assert held(world, key)[0] is _S.LANDED
+    assert held(world, key)[0] is (_S.STAGED if next_take else _S.LANDED)
 
 
 def test_a_take_discarded_during_a_fetch_stops_it(

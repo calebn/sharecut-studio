@@ -6,7 +6,7 @@ stops the download for a while. Without reports the rate is the starting one.
 
 Each connection is judged against its own last ten minutes: the delay against the least of
 them (RFC 6817, BASE_HISTORY), and loss and concealment against what they usually were while
-no video came in, so that what the download itself causes never becomes the usual.
+no video came in.
 """
 
 from __future__ import annotations
