@@ -919,6 +919,7 @@ Undo and Redo are in the app header (`history.undo`, `history.redo`; "Nothing to
 | `GET /api/shares?path=`, `POST /api/shares`, `POST /api/shares/{token}/…`, `…/rooms/{session_id}/…`, `…/record/{source_token}/replace` | Shares (see [Prepare routes](#prepare-stage-orchestration)) |
 | `GET /api/record/state?path=` | Record snapshot plus `unlanded_take`, `unlanded_takes`, `unlanded_saving`, `unlanded_stalled`, `land_first_possible` (204 if no room) |
 | `POST /api/record/command` | `Start` / `Pause` / `Resume` / `Stop` |
+| `POST /api/record/call-health?path=` | Host only: the host page's live call report, which guest video gives way to during a take ([recording-session.md](recording-session.md#video-during-a-take-6521)) |
 | `GET`/`POST /api/record/upload` | Full-quality upload ACK status (all participants); host `p_host` chunks (5 MB part cap) |
 | `PUT /api/record/video/part?path=` | One part (≤16 MiB) of a guest's camera video via the host page's data channel, ticket in `X-Record-Video-Ticket` ([recording-session.md](recording-session.md#direct-from-the-guests-browser-6041)) |
 | `GET`/`POST /api/record/sessions/{session_id}/host-video?path=`, `PUT …/{take_index}/{segment_index}`, `POST …/finish` | Host only: the host's own camera video status, open, grow (≤4 MiB) and finish ([recording-session.md](recording-session.md#the-hosts-own-camera-6042)) |
