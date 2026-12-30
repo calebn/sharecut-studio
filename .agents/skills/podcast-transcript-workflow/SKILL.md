@@ -68,7 +68,7 @@ ASR prompts and leave existing words unchanged.
 
 ## Workspace setup
 
-Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; while agent review is `required` the CLI commands wait for the host from your terminal, and `context set` is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal):
+Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; while agent review is `required` the CLI commands wait for the host from your terminal; at either setting `context set` is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal):
 
 ```bash
 podcast transcript context set --project PATH --show-title "..." --guest-name "..." --term "..."
