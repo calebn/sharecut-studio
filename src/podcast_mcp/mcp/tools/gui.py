@@ -22,7 +22,9 @@ def open_gui_tool(
     covering ``host`` (required for iPhone/Safari audio playback on a LAN IP).
 
     Binding every interface (``0.0.0.0`` or ``::``) also returns ``network_url``,
-    the address other devices open, when this computer has one.
+    this computer's network address, when it has one. An assistant's ``network_url``
+    has no session token, so another device is refused by it; use
+    ``deliver_review_share_tool`` for a link another device can open.
 
     Loopback binds run immediately. Non-loopback binds obey the shared
     delegated-sharing authorization policy: they run directly for the host or
