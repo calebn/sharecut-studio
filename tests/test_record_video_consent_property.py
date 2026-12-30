@@ -152,6 +152,18 @@ def _refusals(room: Room, said: Said) -> list[float]:
     ]
 
 
+def test_a_resume_is_old_before_anything_is_held() -> None:
+    room = Room(random.Random(0))
+    room.now += 20_000
+    room.send("Pause", HOST_PARTICIPANT_ID, "host")
+    room.now += 10_000
+    room.send("Resume", HOST_PARTICIPANT_ID, "host")
+    said = Said(0.0, 5.0, START_MS * 1_000_000)
+    # A Stop in the Resume's millisecond would leave the take paused from 20 s on.
+    assert not _asked(room, said, room.now + HOLD_MARGIN_MS)
+    assert _asked(room, said, room.now + HOLD_MARGIN_MS + 1)
+
+
 def test_a_yes_to_holding_is_never_a_no_later() -> None:
     yes_mid_take = yes_after = declined_after = removed_after = paused_after = 0
     for seed in range(1500):
