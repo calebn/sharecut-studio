@@ -1,66 +1,37 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  addTrackCommand,
-  landHostRecordSession,
-  mintRecordRecoveryLink,
-  setRecordSessionNameCommand,
-} from "../../api";
-import {
   executePointerCommand,
   runPointerCommand,
 } from "../../commands/pointer";
-import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
-import { timesHead } from "../../document/timesHead";
-import { useHasFeature } from "../../extensions/FeaturesContext";
-import { FEATURE_TUNNEL_STATUS } from "../../extensions/features";
 import { useElapsedSince } from "../../hooks/useElapsedSince";
 import { useLandscape } from "../../hooks/useLandscape";
 import { useViewportClass } from "../../hooks/useViewportClass";
-import { slugText, uniqueTrackId } from "../../ingest/ingestFiles";
 import {
-  announceRoomToneAsks,
   COMMENTS_CLOSED_REASON,
-  canAddBack,
-  canOfferLink,
   cantHearGroups,
   clippingGate,
-  copyForMicStatus,
-  deviceMic,
-  deviceTone,
   END_ROOM_UNCHECKED_REASON,
-  filterRosterAnnouncement,
-  HEARING_COPY,
   HOST_MIC_STILL_WAITING_COPY,
   HOST_PARTICIPANT_ID,
   type HostRoom,
   hostMicStatus,
   hostRoomPhase,
-  type LandConflictMode,
-  LOCAL_KEEPER_COPY,
   liveTakeOpen,
   MIC_PROMPT_SLOW_MS,
-  MIC_RETRY_LABEL,
-  MIC_SAVED_DEVICE_MISSING_COPY,
   noteItems,
   peerClipCounts,
-  RECORD_ROOM_RECONNECTING_COPY,
-  type RecordSessionSummary,
-  recoveryInstructions,
-  recoveryName,
   roomAlerts,
   roomPeople,
   type SessionTarget,
   staleLinkNames,
   startPromptFor,
   takeInputs,
-  useDisplayedSessions,
   useEndRoom,
   useGoneGuestNotices,
   useHostRoomContext,
   useHostRosterAnnouncer,
   useHostVideoAlert,
   useInputPeakDb,
-  useLastEndedSession,
   useLookingInAnnouncer,
   useMutedSpeech,
   useOpenSessionName,
@@ -68,10 +39,8 @@ import {
   useRoomToneAnnouncement,
   useSheetMic,
 } from "../../record";
-import { sessionItemId } from "../../review/reviewItems";
 import { useDawStore } from "../../state/dawStore";
 import { setRoomKeys } from "../../state/roomKeys";
-import { DeviceSheet } from "../../system/DeviceSheet";
 import type { StartPromptView } from "../../system/RecordButton";
 import {
   END_ROOM_SAVING_LABEL,
@@ -82,27 +51,18 @@ import { TakesTray } from "../../system/TakesTray";
 import { dbToFraction } from "../../ui/metering";
 import { takeAutoRoom } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
-import { copyWhenReady } from "./copyWhenReady";
 import { endRoomBlockedReason } from "./endRoomBlockedReason";
 import { HostVideoSlot } from "./HostVideoSlot";
-import { selectHandoffClips } from "./handoffSelection";
 import { hostStateOf, type LoadFailure } from "./hostModels";
 import { liveRoomVideoOf } from "./liveRoomVideoOf";
-import { RecordMoreSheet } from "./RecordMoreSheet";
-import {
-  type RecordNotice,
-  RecordStageView,
-  type SrNote,
-} from "./RecordStageView";
+import { RecordStageSheets } from "./RecordStageSheets";
+import { RecordStageView } from "./RecordStageView";
 import { RecordStorageNotes } from "./RecordStorageNotes";
 import { RecordTargetChip } from "./RecordTargetChip";
-import { remapMoves, sessionHandoff } from "./recordRemapModel";
 import { confirmRemovePerson, confirmStopTake } from "./recordStageConfirms";
-import { buildEndedSessionCards } from "./recordStageEndedCards";
 import {
+  buildRecordStageNotes,
   firstClipped,
-  hostKept,
-  moreSheetRoomToneReason,
   startDisabledReason,
   takeIndexOf,
   trayTakes,
@@ -110,12 +70,9 @@ import {
 import { Flow } from "./shareFlowContext";
 import { useCloseHiddenStartPrompt } from "./useCloseHiddenStartPrompt";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
-import { useRecoveryRowActions } from "./useRecoveryRowActions";
-import { useRereadMovedSessions } from "./useRereadMovedSessions";
+import { useRecordEndedSessions } from "./useRecordEndedSessions";
 import { useRoomUnreadStore } from "./useRoomUnreadStore";
 import { useSoloRoomStart } from "./useSoloRoomStart";
-import { useTunnelStatus } from "./useTunnelStatus";
-import { videoArrivalNotes } from "./videoArrivalNotes";
 
 export type RecordStageProps = {
   loadFailure?: LoadFailure | null;
@@ -194,282 +151,19 @@ function RecordStageBody({
       }
     });
   }, [lookup, projectPath]);
-  const {
-    session: lastSession,
-    sessions: allSessions,
-    now,
-    inbox,
-    refresh: refreshLastSession,
-  } = useLastEndedSession(projectPath, lookup === "none" || lookup === "found");
+
   const sessionName = useOpenSessionName(
     projectPath,
     snapshot?.session_id ?? null,
     snapshot?.state,
   );
-  const displayed = useDisplayedSessions(allSessions, lookup, now, projectPath);
-  const displayedSessions = displayed.sessions;
-  const tunnelOffered = useHasFeature(FEATURE_TUNNEL_STATUS);
-  const needsTunnel =
-    tunnelOffered &&
-    displayedSessions.some((s) =>
-      s.participants.some((p) => canOfferLink(p, now)),
-    );
-  const { status: tunnel } = useTunnelStatus(needsTunnel);
-  const tunnelPending = needsTunnel && tunnel === null;
-
-  const [remapBusy, setRemapBusy] = useState(false);
-  const [recoveryBusyKey, setRecoveryBusyKey] = useState<string | null>(null);
-  const [manualCopies, setManualCopies] = useState<Record<string, string>>({});
-  const clipTracks = project?.clips.tracks;
-  const projectTracks = useMemo(
-    () => (project?.tracks ?? []).map((t) => ({ id: t.id, label: t.label })),
-    [project?.tracks],
-  );
-  useRereadMovedSessions(
-    displayedSessions,
-    clipTracks,
-    project?.history?.head_id ?? null,
-    refreshLastSession,
-  );
-  const { videoActions, ...rowActions } = useRecoveryRowActions({
+  const { lastSession, now, endedCards, inboxProps } = useRecordEndedSessions({
+    project,
     projectPath,
-    busyKey: recoveryBusyKey,
-    setBusyKey: setRecoveryBusyKey,
-    setManualCopies,
-    refresh: refreshLastSession,
+    lookup,
+    announceStatus,
   });
-  const announceError = (message: string) =>
-    announceStatus(message, { tone: "error" });
-  const errText = (e: unknown) =>
-    e instanceof Error ? e.message : "try again";
-  const failRemap = (why: string) =>
-    announceError(toastCopy("record.changeTrackFailed", why));
-  const moveTo = async (
-    targetSession: RecordSessionSummary,
-    participantId: string,
-    trackId: string,
-  ) => {
-    const clips = remapMoves(
-      clipTracks,
-      targetSession.session_id,
-      participantId,
-      trackId,
-    );
-    if (clips.length === 0) {
-      return;
-    }
-    const result = await executePointerCommand("edit.moveClips", {
-      clips,
-      timesHeadId: timesHead(),
-    });
-    if (result.status !== "ok") {
-      failRemap(result.status === "disabled" ? result.reason : "try again");
-    }
-  };
-  const remap = async (
-    targetSession: RecordSessionSummary,
-    participantId: string,
-    trackId: string,
-  ) => {
-    if (remapBusy) {
-      return;
-    }
-    setRemapBusy(true);
-    try {
-      await moveTo(targetSession, participantId, trackId);
-    } finally {
-      setRemapBusy(false);
-    }
-  };
-  // The track is made first and stays, empty, if the move then fails.
-  const newTrack = async (
-    targetSession: RecordSessionSummary,
-    participantId: string,
-  ) => {
-    const person = targetSession.participants.find(
-      (p) => p.participant_id === participantId,
-    );
-    if (!person || remapBusy) {
-      return;
-    }
-    if (
-      remapMoves(clipTracks, targetSession.session_id, participantId, "")
-        .length === 0
-    ) {
-      return;
-    }
-    setRemapBusy(true);
-    try {
-      const name = recoveryName(person);
-      const trackId = uniqueTrackId(
-        slugText(name),
-        new Set((project?.tracks ?? []).map((t) => t.id)),
-      );
-      await addTrackCommand(projectPath, {
-        track_id: trackId,
-        label: name,
-        speaker: name,
-      });
-      await moveTo(targetSession, participantId, trackId);
-    } catch (e) {
-      failRemap(e instanceof Error ? e.message : "try again");
-    } finally {
-      setRemapBusy(false);
-    }
-  };
-  const rename = async (targetSession: RecordSessionSummary, name: string) => {
-    if (remapBusy) {
-      return;
-    }
-    setRemapBusy(true);
-    try {
-      await setRecordSessionNameCommand(
-        projectPath,
-        targetSession.session_id,
-        name,
-      );
-      refreshLastSession();
-    } catch (e) {
-      announceError(toastCopy("record.renameSessionFailed", errText(e)));
-    } finally {
-      setRemapBusy(false);
-    }
-  };
-  const editSession = async (
-    handoff: NonNullable<ReturnType<typeof sessionHandoff>>,
-  ) => {
-    const opened = await executePointerCommand("stage.edit");
-    if (opened.status !== "ok") {
-      return;
-    }
-    await executePointerCommand("transport.seek", { sec: handoff.startSec });
-    selectHandoffClips(handoff);
-  };
-  const copyRecoveryLink = async (
-    targetSession: RecordSessionSummary,
-    participantId: string,
-  ) => {
-    const person = targetSession.participants.find(
-      (p) => p.participant_id === participantId,
-    );
-    const key = `${targetSession.session_id}:${participantId}`;
-    if (!person || !projectPath || recoveryBusyKey === key) {
-      return;
-    }
-    const name = recoveryName(person);
-    setRecoveryBusyKey(key);
-    setManualCopies((current) => {
-      if (!(key in current)) return current;
-      const next = { ...current };
-      delete next[key];
-      return next;
-    });
-    const existing = person.recovery_link;
-    const linkPromise = existing
-      ? Promise.resolve(existing)
-      : mintRecordRecoveryLink(
-          projectPath,
-          targetSession.session_id,
-          participantId,
-        );
-    const textPromise = linkPromise.then((link) =>
-      recoveryInstructions(person, link.url, now),
-    );
-    // Start the clipboard write synchronously inside the click gesture.
-    const copying = copyWhenReady(textPromise);
-    let text: string;
-    try {
-      text = await textPromise;
-    } catch (e) {
-      copying.catch(() => undefined);
-      announceError(
-        toastCopy("record.recoveryLinkCreateFailed", name, errText(e)),
-      );
-      setRecoveryBusyKey(null);
-      return;
-    }
-    if (!existing) {
-      refreshLastSession();
-    }
-    try {
-      await copying;
-      announceStatus(toastCopy("record.recoveryLinkCopied", name));
-    } catch {
-      setManualCopies((current) => ({ ...current, [key]: text }));
-      announceError(toastCopy("record.recoveryLinkCopyBlocked", name));
-    } finally {
-      setRecoveryBusyKey(null);
-    }
-  };
-  const resolveConflict = async (
-    targetSession: RecordSessionSummary,
-    participantId: string,
-    mode: LandConflictMode,
-  ) => {
-    const person = targetSession.participants.find(
-      (p) => p.participant_id === participantId,
-    );
-    const key = `${targetSession.session_id}:${participantId}`;
-    if (!person || !projectPath || recoveryBusyKey === key) {
-      return;
-    }
-    const name = recoveryName(person);
-    setRecoveryBusyKey(key);
-    try {
-      const result = await landHostRecordSession(
-        projectPath,
-        targetSession.session_id,
-        { conflictMode: mode, participantId },
-      );
-      await refreshDocumentProject(projectPath).catch(() => undefined);
-      refreshLastSession();
-      announceRoomToneAsks(result.roomToneAsks);
-      if (result.conflicts.length > 0) {
-        announceError(
-          toastCopy(
-            "record.placeRecordingFailed",
-            name,
-            "a conflict still remains.",
-          ),
-        );
-      } else if (
-        mode === "skip" &&
-        canAddBack(person) &&
-        result.clips.length === 0
-      ) {
-        announceError(
-          toastCopy(
-            "record.placeRecordingFailed",
-            name,
-            "its file is no longer on this computer.",
-          ),
-        );
-      } else if (mode === "replace") {
-        announceStatus(toastCopy("record.placedRecordingReplaced", name));
-      } else if (mode === "add") {
-        announceStatus(toastCopy("record.placedRecordingAdded", name));
-      } else {
-        announceStatus(toastCopy("record.placedRecording", name));
-      }
-    } catch (e) {
-      announceError(toastCopy("record.placeRecordingFailed", name, errText(e)));
-    } finally {
-      setRecoveryBusyKey(null);
-    }
-  };
-  const reviewPickup = async (suggestionId: string) => {
-    useDawStore.getState().setPendingReviewItem(sessionItemId(suggestionId));
-    const opened = await executePointerCommand("stage.review", {
-      section: "queue",
-    });
-    if (opened.status !== "ok") {
-      useDawStore.getState().setPendingReviewItem(null);
-    }
-  };
-  const trackNames = useMemo(
-    () => new Map((project?.tracks ?? []).map((t) => [t.id, t.label])),
-    [project?.tracks],
-  );
+
   const roundOpen =
     !!snapshot?.room_tone &&
     state === "stopped" &&
@@ -764,175 +458,27 @@ function RecordStageBody({
     : null;
 
   const goneGuests = useGoneGuestNotices(people, phase);
-  const rosterText = filterRosterAnnouncement(
-    rosterAnnouncement.text,
-    goneGuests.ownedLeftTexts,
-  );
-  // Failures live in the Alert slot (roomAlerts); the two always-on lines are for screen readers only, as on the guest page.
-  const srNotes: SrNote[] = [];
-  if (cap.recordingLocally && !cap.keeperError && !room.noAudioNeedsAttention) {
-    srNotes.push({ key: LOCAL_KEEPER_COPY, text: LOCAL_KEEPER_COPY });
-  }
-  if (cap.hearing) {
-    srNotes.push({ key: HEARING_COPY, text: HEARING_COPY });
-  }
-  if (lookingInAnnouncement.text) {
-    srNotes.push({
-      key: `looking-in-${lookingInAnnouncement.seq}`,
-      text: lookingInAnnouncement.text,
-    });
-  }
-  if (rosterText) {
-    srNotes.push({ key: `roster-${rosterAnnouncement.seq}`, text: rosterText });
-  }
-  const notices: RecordNotice[] = [];
-  const note = (text: string) => notices.push({ text });
-  if (room.offline) {
-    note(RECORD_ROOM_RECONNECTING_COPY);
-  }
-  if (room.reconnectCopy) {
-    note(room.reconnectCopy);
-  }
-  if (room.micCopy) {
-    notices.push({
-      text: room.micCopy,
-      action:
-        room.micFailed && cap.onRetryMic && !cap.micLost
-          ? { label: MIC_RETRY_LABEL, onClick: cap.onRetryMic }
-          : undefined,
-    });
-  }
-  if (cap.micError && cap.micStatus === "error") {
-    note(cap.micError);
-  }
-  if (room.doneNotice) {
-    note(room.doneNotice);
-  }
-  for (const gone of goneGuests.notices) {
-    notices.push({
-      key: `gone-${gone.key}`,
-      text: gone.text,
-      action: {
-        label: "Dismiss",
-        ariaLabel: `Dismiss ${gone.text}`,
-        variant: "link",
-        onClick: () => goneGuests.dismiss(gone.key),
-      },
-      onHoverChange: (hovered) => goneGuests.setHovered(gone.key, hovered),
-      onFocusChange: (focused) => goneGuests.setFocused(gone.key, focused),
-    });
-  }
-
-  const video = videoArrivalNotes(arrivals, snapshot);
-  notices.push(...video.rows);
-  srNotes.push(...video.spoken);
-
-  const toneAvailable = state === "lobby" || state === "stopped";
-  const roomToneReason = snapshot
-    ? moreSheetRoomToneReason(
-        snapshot,
-        elapsed,
-        room.roomTone.status === "capturing",
-        room.transportBusy,
-      )
-    : undefined;
-  const more = snapshot ? (
-    <RecordMoreSheet
-      open={moreOpen}
-      onOpenChange={room.setMoreSheetOpen}
-      onClose={() => setMoreOpen(false)}
-      busy={room.transportBusy}
-      upload={room.upload}
-      keeperActions={room.keeperActions}
-      kept={hostKept(inputs)}
-      stopped={state === "stopped"}
-      onResumeUpload={room.resumeUpload}
-      removedInvite={room.hasRemovedParticipant}
-      onInvite={() => {
-        setMoreOpen(false);
-        runPointerCommand("share.manage", { at: "record" });
-      }}
-      guestsSeeNotes={snapshot.guests_see_notes === true}
-      onGuestsSeeNotesChange={room.setGuestsSeeNotes}
-      guestsSeeNotesError={room.guestsSeeNotesError}
-      preRollEnabled={snapshot.pre_roll_enabled !== false}
-      onPreRollChange={(enabled) =>
-        room.runCommand("record.setPreRoll", { enabled })
-      }
-      preRollReason={
-        (snapshot.takes?.length ?? 0) > 0
-          ? "Only the first take counts down."
-          : undefined
-      }
-      micOn={room.micOn}
-      onMicChange={room.setMicOn}
-      micReason={
-        state === "recording" || state === "paused"
-          ? "Stop the take to change this."
-          : undefined
-      }
-      onDevices={() => {
-        setMoreOpen(false);
-        setDeviceOpen(true);
-      }}
-      onRoomTone={() => room.runCommand("record.roomTone")}
-      roomToneReason={roomToneReason}
-    />
-  ) : undefined;
-  const micNotes = [
-    cap.staleMic ? MIC_SAVED_DEVICE_MISSING_COPY : null,
-    micStillWaiting ? HOST_MIC_STILL_WAITING_COPY : null,
-    micStatus === "denied" ? copyForMicStatus("denied") : null,
-  ].filter((note): note is string => !!note);
-  const devices =
-    snapshot && deviceOpen ? (
-      <DeviceSheet
-        viewerWidth={shell === "phone" ? "phone" : "desktop"}
-        mic={deviceMic(sheetMic.input, sheetMic.options)}
-        micNotes={micNotes}
-        onMicAction={() => cap.onRetryMic?.()}
-        onInputChange={cap.onDeviceChange}
-        output={cap.output}
-        onOutputChange={cap.output.onChange}
-        onOutputRefresh={cap.output.refresh}
-        tone={deviceTone({
-          ...room.roomTone,
-          micReady: !!cap.stream,
-          captureReady: room.sink !== null && room.roomTone.captureReady,
-          takeRunning: !toneAvailable,
-        })}
-        onRecordRoomTone={room.roomTone.record}
-        onResendRoomTone={room.roomTone.resend}
-        onEndRoomToneEarly={room.roomTone.endEarly}
-        onCancelRoomTone={room.roomTone.cancel}
-        onClose={() => setDeviceOpen(false)}
-      />
-    ) : null;
-
-  const endedCards = buildEndedSessionCards({
-    displayedSessions,
-    dismissals: displayed.dismissals,
-    now,
-    project,
-    clipTracks,
-    projectTracks,
-    trackNames,
-    manualCopies,
-    recoveryBusyKey,
-    remapBusy,
-    tunnel,
-    tunnelPending,
-    onRemap: remap,
-    onNewTrack: newTrack,
-    onEditSession: editSession,
-    onReviewPickup: reviewPickup,
-    onRename: rename,
-    onCopyRecoveryLink: copyRecoveryLink,
-    onRevokeRecoveryLink: rowActions.revokeRecoveryLink,
-    onResolveConflict: resolveConflict,
-    onStopAddingAudio: rowActions.stopAddingAudio,
-    ...videoActions,
+  const { notices, srNotes } = buildRecordStageNotes({
+    snapshot,
+    recordingLocally: cap.recordingLocally,
+    keeperError: cap.keeperError,
+    noAudioNeedsAttention: room.noAudioNeedsAttention,
+    hearing: cap.hearing,
+    lookingInAnnouncement,
+    rosterAnnouncement,
+    offline: room.offline,
+    reconnectCopy: room.reconnectCopy,
+    micCopy: room.micCopy,
+    micFailed: room.micFailed,
+    micLost: cap.micLost,
+    micError: cap.micError,
+    micStatus: cap.micStatus,
+    doneNotice: room.doneNotice,
+    onRetryMic: cap.onRetryMic,
+    goneGuests,
+    arrivals,
   });
+  const toneAvailable = state === "lobby" || state === "stopped";
 
   return (
     <RecordStageView
@@ -948,11 +494,7 @@ function RecordStageBody({
       lastSession={lastSession}
       now={now}
       endedCards={endedCards}
-      inbox={{
-        ...inbox,
-        busyKey: recoveryBusyKey,
-        onStopAddingAudio: rowActions.stopAddingAudio,
-      }}
+      inbox={inboxProps}
       storage={
         <RecordStorageNotes
           projectPath={projectPath}
@@ -963,10 +505,20 @@ function RecordStageBody({
       notices={notices}
       srNotes={srNotes}
       more={
-        <>
-          {more}
-          {devices}
-        </>
+        <RecordStageSheets
+          snapshot={snapshot}
+          room={room}
+          shell={shell}
+          elapsed={elapsed}
+          inputs={inputs}
+          micStatus={micStatus}
+          micStillWaiting={micStillWaiting}
+          sheetMic={sheetMic}
+          moreOpen={moreOpen}
+          setMoreOpen={setMoreOpen}
+          deviceOpen={deviceOpen}
+          setDeviceOpen={setDeviceOpen}
+        />
       }
       onCreateRoom={onCreateRoom}
       onCreateSoloRoom={onCreateSoloRoom}

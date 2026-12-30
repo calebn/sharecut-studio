@@ -1,11 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { takeInputs } from "../../record";
+import { describe, expect, it, vi } from "vitest";
+import {
+  HEARING_COPY,
+  LOCAL_KEEPER_COPY,
+  MIC_RETRY_LABEL,
+  RECORD_ROOM_RECONNECTING_COPY,
+  takeInputs,
+} from "../../record";
 import {
   minimalProject,
   recordParticipant,
   recordSnapshot,
 } from "../../test/fixtures";
 import {
+  buildRecordStageNotes,
   hostKept,
   lastClipEndSec,
   targetViewOf,
@@ -153,5 +160,71 @@ describe("hostKept", () => {
     expect(hostKept([take(1, false, [person("saved", 60)])])).toBeNull();
     expect(hostKept([take(1, true, [person("partly-saved", 60)])])).toBeNull();
     expect(hostKept([])).toBeNull();
+  });
+});
+
+describe("buildRecordStageNotes", () => {
+  it("builds visible notices and screen-reader notes including mic retry and gone-guest dismiss", () => {
+    const onRetryMic = vi.fn();
+    const dismiss = vi.fn();
+    const setHovered = vi.fn();
+    const setFocused = vi.fn();
+    const { notices, srNotes } = buildRecordStageNotes({
+      snapshot: null,
+      recordingLocally: true,
+      keeperError: null,
+      noAudioNeedsAttention: false,
+      hearing: true,
+      lookingInAnnouncement: { seq: 1, text: "Guest looking in" },
+      rosterAnnouncement: { seq: 2, text: "Bo left" },
+      offline: true,
+      reconnectCopy: "Reconnected",
+      micCopy: "Mic disconnected",
+      micFailed: true,
+      micLost: false,
+      micError: "Mic error",
+      micStatus: "error",
+      doneNotice: "Take saved",
+      onRetryMic,
+      goneGuests: {
+        notices: [
+          {
+            key: "k1",
+            participantId: "p_g",
+            name: "Bo",
+            reason: "left",
+            text: "Bo left",
+          },
+        ],
+        ownedLeftTexts: new Set(["Bo left"]),
+        dismiss,
+        setHovered,
+        setFocused,
+      },
+      arrivals: [],
+    });
+
+    expect(srNotes).toEqual([
+      { key: LOCAL_KEEPER_COPY, text: LOCAL_KEEPER_COPY },
+      { key: HEARING_COPY, text: HEARING_COPY },
+      { key: "looking-in-1", text: "Guest looking in" },
+    ]);
+    expect(notices.map((n) => n.text)).toEqual([
+      RECORD_ROOM_RECONNECTING_COPY,
+      "Reconnected",
+      "Mic disconnected",
+      "Mic error",
+      "Take saved",
+      "Bo left",
+    ]);
+    expect(notices[2]?.action?.label).toBe(MIC_RETRY_LABEL);
+    notices[2]?.action?.onClick();
+    expect(onRetryMic).toHaveBeenCalledOnce();
+    notices[5]?.action?.onClick();
+    notices[5]?.onHoverChange?.(true);
+    notices[5]?.onFocusChange?.(true);
+    expect(dismiss).toHaveBeenCalledWith("k1");
+    expect(setHovered).toHaveBeenCalledWith("k1", true);
+    expect(setFocused).toHaveBeenCalledWith("k1", true);
   });
 });

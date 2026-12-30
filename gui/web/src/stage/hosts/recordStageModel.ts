@@ -1,19 +1,28 @@
 import { lastClipEndSec } from "../../edit/pickupTarget";
 import {
+  filterRosterAnnouncement,
+  type GoneGuestNotice,
+  HEARING_COPY,
   HOST_PARTICIPANT_ID,
+  LOCAL_KEEPER_COPY,
+  MIC_RETRY_LABEL,
   moreRoomToneReason,
   preRollLeftMs,
+  RECORD_ROOM_RECONNECTING_COPY,
   type RecordSnapshot,
   roomToneRoundLeftMs,
   type SegmentAckRow,
   type SessionTarget,
   type StartBlockerItem,
   type TakeInput as TrayInput,
+  type VideoArrival,
 } from "../../record";
 import { clockText } from "../../system/roomPhase";
 import type { SessionTargetView } from "../../system/sessionTargetText";
 import type { TakeInput, TakeLineInput } from "../../system/takesTrayModel";
 import { BUSY_REASON } from "../../ui/disabledReason";
+import type { RecordNotice, SrNote } from "./RecordStageView";
+import { videoArrivalNotes } from "./videoArrivalNotes";
 
 export function startDisabledReason(
   blocked: boolean,
@@ -216,4 +225,122 @@ export function moreSheetRoomToneReason(
       ),
     }) ?? (transportBusy ? BUSY_REASON : undefined)
   );
+}
+
+export type RecordStageNotesInput = {
+  readonly snapshot: RecordSnapshot | null;
+  readonly recordingLocally: boolean;
+  readonly keeperError: string | null | undefined;
+  readonly noAudioNeedsAttention: boolean;
+  readonly hearing: boolean;
+  readonly lookingInAnnouncement: {
+    readonly seq: number;
+    readonly text: string;
+  };
+  readonly rosterAnnouncement: { readonly seq: number; readonly text: string };
+  readonly offline: boolean;
+  readonly reconnectCopy: string | null | undefined;
+  readonly micCopy: string | null | undefined;
+  readonly micFailed: boolean;
+  readonly micLost: boolean;
+  readonly micError: string | null | undefined;
+  readonly micStatus: string | null;
+  readonly doneNotice: string | null | undefined;
+  readonly onRetryMic?: () => void;
+  readonly goneGuests: {
+    readonly notices: readonly GoneGuestNotice[];
+    readonly ownedLeftTexts: ReadonlySet<string>;
+    readonly dismiss: (key: string) => void;
+    readonly setHovered: (key: string, hovered: boolean) => void;
+    readonly setFocused: (key: string, focused: boolean) => void;
+  };
+  readonly arrivals: readonly VideoArrival[];
+};
+
+/** Derives visible inline notices and screen-reader-only status lines for RecordStage. */
+export function buildRecordStageNotes({
+  snapshot,
+  recordingLocally,
+  keeperError,
+  noAudioNeedsAttention,
+  hearing,
+  lookingInAnnouncement,
+  rosterAnnouncement,
+  offline,
+  reconnectCopy,
+  micCopy,
+  micFailed,
+  micLost,
+  micError,
+  micStatus,
+  doneNotice,
+  onRetryMic,
+  goneGuests,
+  arrivals,
+}: RecordStageNotesInput): { notices: RecordNotice[]; srNotes: SrNote[] } {
+  const rosterText = filterRosterAnnouncement(
+    rosterAnnouncement.text,
+    goneGuests.ownedLeftTexts,
+  );
+  // Failures live in the Alert slot (roomAlerts); the two always-on lines are for screen readers only, as on the guest page.
+  const srNotes: SrNote[] = [];
+  if (recordingLocally && !keeperError && !noAudioNeedsAttention) {
+    srNotes.push({ key: LOCAL_KEEPER_COPY, text: LOCAL_KEEPER_COPY });
+  }
+  if (hearing) {
+    srNotes.push({ key: HEARING_COPY, text: HEARING_COPY });
+  }
+  if (lookingInAnnouncement.text) {
+    srNotes.push({
+      key: `looking-in-${lookingInAnnouncement.seq}`,
+      text: lookingInAnnouncement.text,
+    });
+  }
+  if (rosterText) {
+    srNotes.push({ key: `roster-${rosterAnnouncement.seq}`, text: rosterText });
+  }
+
+  const notices: RecordNotice[] = [];
+  const note = (text: string) => notices.push({ text });
+  if (offline) {
+    note(RECORD_ROOM_RECONNECTING_COPY);
+  }
+  if (reconnectCopy) {
+    note(reconnectCopy);
+  }
+  if (micCopy) {
+    notices.push({
+      text: micCopy,
+      action:
+        micFailed && onRetryMic && !micLost
+          ? { label: MIC_RETRY_LABEL, onClick: onRetryMic }
+          : undefined,
+    });
+  }
+  if (micError && micStatus === "error") {
+    note(micError);
+  }
+  if (doneNotice) {
+    note(doneNotice);
+  }
+  for (const gone of goneGuests.notices) {
+    notices.push({
+      key: `gone-${gone.key}`,
+      text: gone.text,
+      action: {
+        label: "Dismiss",
+        ariaLabel: `Dismiss ${gone.text}`,
+        variant: "link",
+        onClick: () => goneGuests.dismiss(gone.key),
+      },
+      onHoverChange: (hovered) => goneGuests.setHovered(gone.key, hovered),
+      onFocusChange: (focused) => goneGuests.setFocused(gone.key, focused),
+    });
+  }
+
+  const video = videoArrivalNotes(arrivals, snapshot);
+  notices.push(...video.rows);
+  srNotes.push(...video.spoken);
+
+  return { notices, srNotes };
 }
