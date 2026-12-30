@@ -32,6 +32,7 @@ from podcast_mcp.services.record import (
     RecordSessionService,
     RecordSnapshot,
     RecordUploadService,
+    UploadPartOptions,
     apply_record_ws_message,
     list_record_sessions,
     measure_keeper_drifts,
@@ -300,7 +301,11 @@ def _upload_prefix(
 ) -> None:
     for seq in range(stop):
         args = _part_args(plan, pid, seq, part_frames, file_hash)
-        ack = uploader.ingest_part(session_id=sid, **args)
+        options = UploadPartOptions(
+            expected_parts=args.pop("expected_parts"),
+            join_offset_ms=args.pop("join_offset_ms"),
+        )
+        ack = uploader.ingest_part(session_id=sid, options=options, **args)
         _require(
             ack["acked"] and ack["file_ack"] == args["final"],
             "Keeper part acknowledgement mismatch",
