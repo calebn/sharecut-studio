@@ -428,7 +428,7 @@ def test_batch_cuts_read_preserves_ulp_clip_end_and_merge_eps_seam_bridge(tmp_pa
             source_id="s_host",
             source_start=4.0,
             source_end=5.0,
-            timeline_start=0.0,
+            timeline_start=4.0,
         ),
         Clip(
             id="g_right",
@@ -444,4 +444,5 @@ def test_batch_cuts_read_preserves_ulp_clip_end_and_merge_eps_seam_bridge(tmp_pa
     got_bridge = chosen_by_track_in_window(
         proj, ["host"], [seam_ext], seam_lo, seam_hi, _chosen_on_timeline
     )
+    assert got_bridge == {"host": [(seam_lo, seam_hi)]}
     assert got_bridge == {"host": _chosen_on_timeline(proj, "host", [seam_ext], seam_lo, seam_hi)}

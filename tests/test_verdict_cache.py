@@ -1307,7 +1307,7 @@ def test_chosen_by_track_in_window_preserves_merge_eps_seam_bridge(tmp_path: Pat
             source_id="s_host",
             source_start=4.0,
             source_end=5.0,
-            timeline_start=0.0,
+            timeline_start=4.0,
         ),
         Clip(
             id="s2",
@@ -1320,6 +1320,6 @@ def test_chosen_by_track_in_window_preserves_merge_eps_seam_bridge(tmp_path: Pat
     ]
     ext = LaneSourceExtent("host", 4.0, 6.0)
     lo, hi = 5.0000002, 5.0000006
-    assert chosen_by_track_in_window(project, ["host"], [ext], lo, hi, _chosen_on_timeline) == {
-        "host": _chosen_on_timeline(project, "host", [ext], lo, hi)
-    }
+    got = chosen_by_track_in_window(project, ["host"], [ext], lo, hi, _chosen_on_timeline)
+    assert got == {"host": [(lo, hi)]}
+    assert got == {"host": _chosen_on_timeline(project, "host", [ext], lo, hi)}
