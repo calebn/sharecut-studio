@@ -15,6 +15,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from podcast_mcp.gui.response_schemas_record_video import (
+    CallHealthRequest,
+    CallHealthResponse,
     HostVideoFinishRequest,
     HostVideoGrownResponse,
     HostVideoOpenedResponse,
@@ -32,7 +34,9 @@ from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.record import (
     HostVideoFiles,
+    LinkHealth,
     RecordUploadError,
+    call_governor,
     grow_host_video,
     host_video_status,
     open_host_video,
@@ -69,6 +73,22 @@ def _boundary(response: Response) -> Iterator[None]:
         error = coded_exception_error(_STATUS.get(exc.code, 400), exc, code=exc.code)
         error.headers = {**(error.headers or {}), **NO_STORE}
         raise error from exc
+
+
+@router.post("/api/record/call-health", response_model=CallHealthResponse)
+def post_call_health(
+    request: Request,
+    response: Response,
+    body: CallHealthRequest,
+    path: str = Query(..., description="Path to episode.sharecut"),
+) -> CallHealthResponse:
+    """The host page's live call, which guest video gives way to during a take (#6521)."""
+    workspace = resolve_project_path(resolve_project(path, request)).parent
+    with _boundary(response):
+        call_governor(workspace).report(
+            [LinkHealth(link.id, link.delay_ms, link.lost, link.concealed) for link in body.links]
+        )
+    return CallHealthResponse()
 
 
 @router.get(_VIDEO, response_model=HostVideoStatusResponse)

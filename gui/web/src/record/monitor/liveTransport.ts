@@ -10,6 +10,7 @@ import {
   resolveEffectiveIceServers,
   shouldRefreshIceServers,
 } from "../../utils/icePolicy";
+import type { LinkStats } from "../callHealth";
 import { alsoForVideo, directVideoKeys } from "../e2ee/directVideoKeys";
 import { LiveE2ee } from "../e2ee/liveE2ee";
 import { MESH_E2EE_ON } from "../e2ee/liveSetup";
@@ -64,6 +65,8 @@ export type LiveTransport = {
   getDiagnostics(): MeshIceDiagnostics | undefined;
   /** Mesh only: refreshes candidate-pair RTT/jitter/bitrate stats for active peers. */
   refreshDiagnostics?(): void;
+  /** The statistics of each connection this page receives on. */
+  linkStats(): Promise<LinkStats[]>;
   dispose(): void;
 };
 
@@ -184,6 +187,7 @@ function meshTransport(opts: LiveTransportOpts): LiveTransport {
     },
     getDiagnostics: () => mesh.getDiagnostics?.(),
     refreshDiagnostics: () => mesh.refreshDiagnostics?.(),
+    linkStats: () => mesh.linkStats(),
     dispose: () => {
       unsubscribe();
       sealed?.stopKeys();
@@ -389,6 +393,7 @@ function sfuTransport(
       return true;
     },
     getDiagnostics: () => undefined,
+    linkStats: () => media.sfu.linkStats(),
     dispose: () => {
       disposed = true;
       watch.forget(WATCHED);

@@ -339,6 +339,11 @@ Presign answers `mode: "peer"` with a signed, short-lived ticket per part instea
 - **What people see.** The guest's camera panel has a line for each reason. The host's Record stage has one line for video on its way and one for each guest whose video broke off and did not come back within 15 s; a part left for audio broke nothing off.
 - **End room** closes the guests' links, so nothing more can be sent. If a guest who wasn't removed still has video left of a take that isn't discarded, their page gets up to 5 s to send the end of it; then End room asks once about everyone whose video is left. A guest whose page is older than `VideoReport` isn't asked about.
 
+### Video during a take (#6521)
+
+- **Call health.** While a take with camera video runs, the host's Record page sends `POST /api/record/call-health?path=<project>` (host gate) every 2 s: for each connection it receives live audio on, the delay (round trip plus jitter buffer) and the shares of audio packets lost and samples concealed since the last report (`record/useCallHealthReport.ts`). A mesh room has a connection for each pair, a media server room one.
+- **The rate** (`services/record/video_call_health.py`) starts at 8 Mbit/s, which is also the rate while no report has come for 6 s. Each report of a well call adds 8 Mbit/s. A call is strained when a connection's delay is more than 100 ms above its least of the last 30 reports, or more than 2% of packets were lost or 1% of samples concealed. That halves the rate, counted from what came in when that was less, and twice in a row stops it for 10 s.
+
 ### A computer that can't keep up (#6040, #6043)
 
 While a camera records (guest or host), the page takes load off the computer before the audio suffers. The audio path is never touched, and nothing runs without a camera, between takes or in an audio-only room.

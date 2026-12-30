@@ -9,6 +9,7 @@ import { useRecordHostStore } from "./hostStore";
 import { sendRecordHostCommand } from "./hostWire";
 import { exposeE2eLinkKeys } from "./monitor/e2eHook";
 import { useRecordMonitor } from "./monitor/useRecordMonitor";
+import { useCallHealthReport } from "./useCallHealthReport";
 import { useHostCloseGuard } from "./useHostCloseGuard";
 import { useHostKeeperCapture } from "./useHostKeeperCapture";
 import { useHostRecordRecovery } from "./useHostRecordRecovery";
@@ -56,6 +57,14 @@ export function HostRecorder({
     projectPath,
     enabled && hostIce.ready ? hostKeeper.snapshot : null,
     hostIce.iceServers,
+  );
+  const takeState = hostKeeper.snapshot?.state;
+  useCallHealthReport(
+    projectPath,
+    enabled &&
+      Boolean(hostKeeper.snapshot?.video_enabled) &&
+      (takeState === "recording" || takeState === "paused"),
+    hostMonitor.linkStats,
   );
   const hostOutput = useOutputDevice(hostMonitor);
   const setHostPeerLevels = useRecordHostStore((s) => s.setPeerLevels);
