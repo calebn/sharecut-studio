@@ -98,7 +98,7 @@ def _digest_of(plans: list[Any]) -> str:
 
 
 def _plan_digest(payload: dict[str, Any]) -> str:
-    """Identity of the candidate set accepted by a person, independent of clip edits and prose."""
+    """Identity of the accepted candidate set, independent of clip edits and prose."""
     plans = payload.get("plans") or []
     return _digest_of([{k: v for k, v in p.items() if k not in _PROSE_FIELDS} for p in plans])
 
@@ -139,24 +139,22 @@ def _report_extras(project: EpisodeProject, defaults: EffectiveConfig) -> dict[s
 
 @dataclass(frozen=True)
 class _AcceptState:
-    """Whether a person accepted the current alignment (export QC)."""
+    """Whether the current alignment was accepted (export QC); a run's own waiver does not count."""
 
-    accepted: bool  # a person's accept matches the current fingerprint
+    accepted: bool  # an accept matches the current fingerprint
     reason: str  # completes "and the alignment ..." when not accepted
-    person_rows: list[dict[str, Any]] | None  # clip drift a person accepted (even stale)
+    person_rows: list[dict[str, Any]] | None  # accepted clip drift (even stale)
 
 
 def _accept_state(project: EpisodeProject) -> _AcceptState:
     data = ALIGN_GATE.load(project)
     if data is None:
-        return _AcceptState(False, "was not accepted by a person (align status: missing)", None)
+        return _AcceptState(False, "was not accepted (align status: missing)", None)
     status = data.get("status")
     if status == "waived" and data.get("source") == "unattended":
-        return _AcceptState(
-            False, "was not accepted by a person (align status: waived by unattended)", None
-        )
+        return _AcceptState(False, "was not accepted (align status: waived by unattended)", None)
     if status not in ("done", "waived"):
-        return _AcceptState(False, f"was not accepted by a person (align status: {status})", None)
+        return _AcceptState(False, f"was not accepted (align status: {status})", None)
     rows = list(data.get("accepted_drift") or [])
     if ALIGN_GATE.data_is_clear(project, data):
         return _AcceptState(True, "", rows)
@@ -182,7 +180,7 @@ def _drift_checkable(payload: dict[str, Any] | None) -> bool:
 
 
 def _current_drift_rows(project: EpisodeProject) -> list[dict[str, Any]]:
-    """Per-clip relative drift now, recorded when a person accepts (empty when uncheckable)."""
+    """Per-clip relative drift now, recorded on an accept (empty when uncheckable)."""
     payload = load_align_artifact(project)
     if payload is None or not _drift_checkable(payload):
         return []
@@ -266,7 +264,7 @@ def _unexplained_drift(
     """(max |relative drift| per non-reference dialogue track, tracks whose drift needs a person).
 
     A clip is exempt while it, or the clip it was split from, still sits where align
-    locked it (hold/manual, or near where the room put it) or where a person accepted it (``accepted_rows``): its
+    locked it (hold/manual, or near where the room put it) or where it was accepted (``accepted_rows``): its
     relative drift within ``threshold`` of the recorded one. Moved since, it counts.
     An accepted take or inserted segment has a clock of its own, so it neither drifts nor says who does.
     """
@@ -335,11 +333,11 @@ def alignment_drift_report(
     """Per-clip relative drift vs the reference for export QC.
 
     Ripple cuts shift every track alike and cancel out. A clip sitting more than
-    the align threshold off the reference clock is an issue when no person accepted
-    the alignment (missing, pending, waived by unattended), or when it moved more than
-    the threshold since a person's now-stale accept. A locked clip, and each split piece
+    the align threshold off the reference clock is an issue when the alignment was not
+    accepted (missing, pending, waived by unattended: a run's own waiver does not count),
+    or when it moved more than the threshold since a now-stale accept. A locked clip, and each split piece
     of it, is exempt only while it still sits where align locked it. An
-    ``unconfirmed_hold`` candidate above the threshold that no person accepted and an
+    ``unconfirmed_hold`` candidate above the threshold that was not accepted and an
     unreadable align artifact are issues too. All are warnings when
     ``align.accept.mode`` is ``off``.
     """
@@ -443,7 +441,7 @@ def current_plan_digest(project: EpisodeProject) -> str | None:
 def _payload_extras(
     project: EpisodeProject, status: ReviewStatus, source: ReviewSource
 ) -> dict[str, Any]:
-    """What a person's accept records: current clip drift, and the plan set they accepted."""
+    """What an accept records: current clip drift, and the plan set accepted."""
     extras: dict[str, Any] = {}
     if status == "done" or (status == "waived" and source != "unattended"):
         extras["accepted_drift"] = _current_drift_rows(project)
