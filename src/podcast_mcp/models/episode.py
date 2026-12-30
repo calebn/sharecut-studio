@@ -106,6 +106,15 @@ class ProjectMeta(BaseModel):
     )
 
 
+def _without_absent_sections(
+    project: EpisodeProject, handler: SerializerFunctionWrapHandler
+) -> dict[str, Any]:
+    data = omit_absent_storage(project, handler)
+    if project.setup.is_empty():
+        data.pop("setup", None)
+    return data
+
+
 class EpisodeProject(BaseModel):
     """Episode Project Format v2 - canonical on-disk representation."""
 
@@ -138,12 +147,10 @@ class EpisodeProject(BaseModel):
     storage: ProjectStorage | None = None
     setup: EpisodeSetup = Field(default_factory=EpisodeSetup)
 
-    @model_serializer(mode="wrap")
-    def _omit_absent_sections(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        data = omit_absent_storage(self, handler)
-        if self.setup.is_empty():
-            data.pop("setup", None)
-        return data
+    # A lambda has no return annotation; one would reduce the saved shape to a bare object.
+    _omit_absent = model_serializer(mode="wrap")(
+        lambda self, handler: _without_absent_sections(self, handler)
+    )
 
     @model_validator(mode="before")
     @classmethod

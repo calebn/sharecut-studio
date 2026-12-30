@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.models import EpisodeProject, Track, TrackRole, load_project, save_project
+from podcast_mcp.models.episode_setup import SignOff
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -169,3 +170,12 @@ def test_agent_review_with_an_unknown_value_is_refused_not_read_as_off(tmp_path:
     path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(ValueError, match="agent_review"):
         load_project(path)
+
+
+@pytest.mark.parametrize("model", [EpisodeProject, SignOff])
+def test_the_saved_shape_of_a_model_names_its_fields(model: type[EpisodeProject | SignOff]):
+    """The shape lock reads this schema, so a bare object would hide a saved field."""
+    schema = model.model_json_schema(mode="serialization")
+
+    saved = {field.serialization_alias or name for name, field in model.model_fields.items()}
+    assert saved <= set(schema.get("properties", {}))

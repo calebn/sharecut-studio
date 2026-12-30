@@ -20,13 +20,20 @@ class SignOff(BaseModel):
     accepted_drift: list[dict[str, Any]] | None = None
     accepted_plan_digest: str | None = None
 
-    @model_serializer(mode="wrap")
-    def _omit_align_only(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        data: dict[str, Any] = handler(self)
-        for name in ("accepted_drift", "accepted_plan_digest"):
-            if data.get(name) is None:
-                data.pop(name, None)
-        return data
+    # A lambda has no return annotation; one would reduce the saved shape to a bare object.
+    _omit_unset = model_serializer(mode="wrap")(
+        lambda self, handler: _without_unset_align_fields(self, handler)
+    )
+
+
+def _without_unset_align_fields(
+    sign_off: SignOff, handler: SerializerFunctionWrapHandler
+) -> dict[str, Any]:
+    data: dict[str, Any] = handler(sign_off)
+    for name in ("accepted_drift", "accepted_plan_digest"):
+        if data.get(name) is None:
+            data.pop(name, None)
+    return data
 
 
 class EpisodeSetup(BaseModel):

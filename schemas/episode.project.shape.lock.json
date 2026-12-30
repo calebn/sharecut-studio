@@ -357,6 +357,22 @@
           ],
           "type": "object"
         },
+        "ArchivedTranscriptWord": {
+          "properties": {
+            "ordinal": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "word": {
+              "$ref": "#/$defs/TranscriptWord"
+            }
+          },
+          "required": [
+            "ordinal",
+            "word"
+          ],
+          "type": "object"
+        },
         "AutomationEnvelope": {
           "properties": {
             "parameter": {
@@ -1049,6 +1065,55 @@
           },
           "required": [
             "steps"
+          ],
+          "type": "object"
+        },
+        "CombinedTranscript": {
+          "properties": {
+            "utterances": {
+              "items": {
+                "$ref": "#/$defs/CombinedUtterance"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "CombinedUtterance": {
+          "properties": {
+            "end": {
+              "type": "number"
+            },
+            "source_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "speaker": {
+              "type": "string"
+            },
+            "start": {
+              "type": "number"
+            },
+            "text": {
+              "type": "string"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "speaker",
+            "start",
+            "end",
+            "text"
           ],
           "type": "object"
         },
@@ -2127,7 +2192,68 @@
           "type": "object"
         },
         "EpisodeProject": {
-          "additionalProperties": true,
+          "properties": {
+            "document_sync": {
+              "$ref": "#/$defs/DocumentSyncSection"
+            },
+            "editorial": {
+              "$ref": "#/$defs/EditorialSection"
+            },
+            "feed": {
+              "$ref": "#/$defs/FeedSection"
+            },
+            "history": {
+              "$ref": "#/$defs/ProjectHistory"
+            },
+            "meta": {
+              "$ref": "#/$defs/ProjectMeta"
+            },
+            "mix": {
+              "$ref": "#/$defs/MixSection"
+            },
+            "render": {
+              "$ref": "#/$defs/RenderSection"
+            },
+            "review": {
+              "$ref": "#/$defs/ReviewSection"
+            },
+            "setup": {
+              "$ref": "#/$defs/EpisodeSetup"
+            },
+            "social": {
+              "$ref": "#/$defs/SocialSection"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/SourceRecording"
+              },
+              "type": "array"
+            },
+            "storage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ProjectStorage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "timeline": {
+              "$ref": "#/$defs/TimelineSection"
+            },
+            "transcripts": {
+              "$ref": "#/$defs/TranscriptsSection"
+            },
+            "version": {
+              "default": "2.41",
+              "type": "string"
+            }
+          },
+          "required": [
+            "meta"
+          ],
           "type": "object"
         },
         "EpisodeSetup": {
@@ -4443,7 +4569,61 @@
           "type": "object"
         },
         "SignOff": {
-          "additionalProperties": true,
+          "properties": {
+            "accepted_drift": {
+              "anyOf": [
+                {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "accepted_plan_digest": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "fingerprint": {
+              "type": "string"
+            },
+            "notes": {
+              "default": "",
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "done",
+                "waived"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "updated_at",
+            "source",
+            "fingerprint"
+          ],
           "type": "object"
         },
         "SnapshotMeta": {
@@ -5875,6 +6055,343 @@
           "required": [
             "track_id"
           ],
+          "type": "object"
+        },
+        "Transcript": {
+          "properties": {
+            "alignment_score_method": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "archived_words": {
+              "items": {
+                "$ref": "#/$defs/ArchivedTranscriptWord"
+              },
+              "type": "array"
+            },
+            "asr_language": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_mtime_ns": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_sha256": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_size": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "language": {
+              "default": "en",
+              "type": "string"
+            },
+            "silence_filter_fingerprint": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "track_id": {
+              "type": "string"
+            },
+            "user_edited": {
+              "default": false,
+              "type": "boolean"
+            },
+            "vocabulary_revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "word_aligner": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "words": {
+              "items": {
+                "$ref": "#/$defs/TranscriptWord"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "track_id"
+          ],
+          "type": "object"
+        },
+        "TranscriptWord": {
+          "properties": {
+            "alignment_score": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audibility_locked": {
+              "default": false,
+              "type": "boolean"
+            },
+            "audibility_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "confidence": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "dominant_track": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "end": {
+              "type": "number"
+            },
+            "ignored": {
+              "default": false,
+              "type": "boolean"
+            },
+            "overlong": {
+              "default": false,
+              "type": "boolean"
+            },
+            "segment_avg_logprob": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "segment_compression_ratio": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "segment_no_speech_prob": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "snapped_from": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "speaker_match_score": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "speaker_match_track": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "start": {
+              "type": "number"
+            },
+            "suppressed": {
+              "default": false,
+              "type": "boolean"
+            },
+            "suspect_hallucination": {
+              "default": false,
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string"
+            },
+            "text_source": {
+              "default": "asr",
+              "enum": [
+                "asr",
+                "person",
+                "agent",
+                "auto",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            "timing_edited": {
+              "default": false,
+              "type": "boolean"
+            },
+            "trimmed_from": {
+              "anyOf": [
+                {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "text",
+            "start",
+            "end"
+          ],
+          "type": "object"
+        },
+        "TranscriptsSection": {
+          "properties": {
+            "combined": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CombinedTranscript"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "per_track": {
+              "items": {
+                "$ref": "#/$defs/Transcript"
+              },
+              "type": "array"
+            }
+          },
           "type": "object"
         },
         "UnmuteSource": {
