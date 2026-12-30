@@ -114,124 +114,145 @@ def _owner_reason(*, private: bool, directory: bool) -> RegistryPrivacyReason:
     return RegistryPrivacyReason.DIRECTORY_OWNER if directory else RegistryPrivacyReason.FILE_OWNER
 
 
+def _kernel_signatures(kernel: Any) -> list[tuple[Any, list[Any], Any]]:
+    return [
+        (
+            kernel.GetVolumeInformationByHandleW,
+            [
+                wintypes.HANDLE,
+                wintypes.LPWSTR,
+                wintypes.DWORD,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                wintypes.LPWSTR,
+                wintypes.DWORD,
+            ],
+            wintypes.BOOL,
+        ),
+        (
+            kernel.CreateFileW,
+            [
+                wintypes.LPCWSTR,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                ctypes.c_void_p,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                wintypes.HANDLE,
+            ],
+            wintypes.HANDLE,
+        ),
+        (kernel.CloseHandle, [wintypes.HANDLE], wintypes.BOOL),
+        (kernel.LocalFree, [ctypes.c_void_p], ctypes.c_void_p),
+        (
+            kernel.GetFileInformationByHandle,
+            [wintypes.HANDLE, ctypes.POINTER(_FileInformation)],
+            wintypes.BOOL,
+        ),
+        (
+            kernel.SetFileInformationByHandle,
+            [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD],
+            wintypes.BOOL,
+        ),
+        (
+            kernel.CreateDirectoryW,
+            [wintypes.LPCWSTR, ctypes.POINTER(_SecurityAttributes)],
+            wintypes.BOOL,
+        ),
+        (kernel.GetCurrentProcess, [], wintypes.HANDLE),
+    ]
+
+
+def _security_signatures(security: Any) -> list[tuple[Any, list[Any], Any]]:
+    return [
+        (
+            security.LookupAccountNameW,
+            [
+                wintypes.LPCWSTR,
+                wintypes.LPCWSTR,
+                ctypes.c_void_p,
+                ctypes.POINTER(wintypes.DWORD),
+                wintypes.LPWSTR,
+                ctypes.POINTER(wintypes.DWORD),
+                ctypes.c_void_p,
+            ],
+            wintypes.BOOL,
+        ),
+        (
+            security.OpenProcessToken,
+            [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)],
+            wintypes.BOOL,
+        ),
+        (
+            security.GetTokenInformation,
+            [
+                wintypes.HANDLE,
+                ctypes.c_int,
+                ctypes.c_void_p,
+                wintypes.DWORD,
+                ctypes.POINTER(wintypes.DWORD),
+            ],
+            wintypes.BOOL,
+        ),
+        (
+            security.ConvertSidToStringSidW,
+            [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+            wintypes.BOOL,
+        ),
+        (
+            security.ConvertStringSecurityDescriptorToSecurityDescriptorW,
+            [
+                wintypes.LPCWSTR,
+                wintypes.DWORD,
+                ctypes.POINTER(ctypes.c_void_p),
+                ctypes.c_void_p,
+            ],
+            wintypes.BOOL,
+        ),
+        (
+            security.GetSecurityInfo,
+            [
+                wintypes.HANDLE,
+                ctypes.c_int,
+                wintypes.DWORD,
+                ctypes.POINTER(ctypes.c_void_p),
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_void_p),
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_void_p),
+            ],
+            wintypes.DWORD,
+        ),
+        (
+            security.GetAce,
+            [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)],
+            wintypes.BOOL,
+        ),
+    ]
+
+
 class _WindowsAPI:
     def __init__(self) -> None:
         loader = _native_ctypes.WinDLL
         self.kernel: Any = loader("kernel32", use_last_error=True)
         self.security: Any = loader("advapi32", use_last_error=True)
         self.crt: Any = importlib.import_module("msvcrt")
+        self._configure_signatures()
+        self.user_sid = self._current_user_sid()
+        self.trusted = {self.user_sid, "S-1-5-18", "S-1-5-32-544"}
+        trusted_installer_sid = self._account_sid("NT SERVICE\\TrustedInstaller")
+        self.ancestry_trusted = self.trusted | {trusted_installer_sid}
+
+    def _configure_signatures(self) -> None:
         definitions = [
-            (
-                self.kernel.GetVolumeInformationByHandleW,
-                [
-                    wintypes.HANDLE,
-                    wintypes.LPWSTR,
-                    wintypes.DWORD,
-                    ctypes.c_void_p,
-                    ctypes.c_void_p,
-                    ctypes.c_void_p,
-                    wintypes.LPWSTR,
-                    wintypes.DWORD,
-                ],
-                wintypes.BOOL,
-            ),
-            (
-                self.security.LookupAccountNameW,
-                [
-                    wintypes.LPCWSTR,
-                    wintypes.LPCWSTR,
-                    ctypes.c_void_p,
-                    ctypes.POINTER(wintypes.DWORD),
-                    wintypes.LPWSTR,
-                    ctypes.POINTER(wintypes.DWORD),
-                    ctypes.c_void_p,
-                ],
-                wintypes.BOOL,
-            ),
-            (
-                self.kernel.CreateFileW,
-                [
-                    wintypes.LPCWSTR,
-                    wintypes.DWORD,
-                    wintypes.DWORD,
-                    ctypes.c_void_p,
-                    wintypes.DWORD,
-                    wintypes.DWORD,
-                    wintypes.HANDLE,
-                ],
-                wintypes.HANDLE,
-            ),
-            (self.kernel.CloseHandle, [wintypes.HANDLE], wintypes.BOOL),
-            (self.kernel.LocalFree, [ctypes.c_void_p], ctypes.c_void_p),
-            (
-                self.kernel.GetFileInformationByHandle,
-                [wintypes.HANDLE, ctypes.POINTER(_FileInformation)],
-                wintypes.BOOL,
-            ),
-            (
-                self.kernel.SetFileInformationByHandle,
-                [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD],
-                wintypes.BOOL,
-            ),
-            (
-                self.kernel.CreateDirectoryW,
-                [wintypes.LPCWSTR, ctypes.POINTER(_SecurityAttributes)],
-                wintypes.BOOL,
-            ),
-            (self.kernel.GetCurrentProcess, [], wintypes.HANDLE),
-            (
-                self.security.OpenProcessToken,
-                [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)],
-                wintypes.BOOL,
-            ),
-            (
-                self.security.GetTokenInformation,
-                [
-                    wintypes.HANDLE,
-                    ctypes.c_int,
-                    ctypes.c_void_p,
-                    wintypes.DWORD,
-                    ctypes.POINTER(wintypes.DWORD),
-                ],
-                wintypes.BOOL,
-            ),
-            (
-                self.security.ConvertSidToStringSidW,
-                [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
-                wintypes.BOOL,
-            ),
-            (
-                self.security.ConvertStringSecurityDescriptorToSecurityDescriptorW,
-                [
-                    wintypes.LPCWSTR,
-                    wintypes.DWORD,
-                    ctypes.POINTER(ctypes.c_void_p),
-                    ctypes.c_void_p,
-                ],
-                wintypes.BOOL,
-            ),
-            (
-                self.security.GetSecurityInfo,
-                [
-                    wintypes.HANDLE,
-                    ctypes.c_int,
-                    wintypes.DWORD,
-                    ctypes.POINTER(ctypes.c_void_p),
-                    ctypes.c_void_p,
-                    ctypes.POINTER(ctypes.c_void_p),
-                    ctypes.c_void_p,
-                    ctypes.POINTER(ctypes.c_void_p),
-                ],
-                wintypes.DWORD,
-            ),
-            (
-                self.security.GetAce,
-                [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)],
-                wintypes.BOOL,
-            ),
+            *_kernel_signatures(self.kernel),
+            *_security_signatures(self.security),
         ]
         for function, arguments, result in definitions:
             function.argtypes, function.restype = arguments, result
+
+    def _current_user_sid(self) -> str:
         token = wintypes.HANDLE()
         self.check(
             self.security.OpenProcessToken(self.kernel.GetCurrentProcess(), 8, ctypes.byref(token))
@@ -243,14 +264,15 @@ class _WindowsAPI:
             self.check(
                 self.security.GetTokenInformation(token, 1, buffer, size, ctypes.byref(size))
             )
-            self.user_sid = self.sid_string(ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0])
+            return self.sid_string(ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0])
         finally:
             cleanup([partial(self.close, token)])
-        self.trusted = {self.user_sid, "S-1-5-18", "S-1-5-32-544"}
+
+    def _account_sid(self, account: str) -> str:
         sid_size, domain_size, kind = wintypes.DWORD(), wintypes.DWORD(), wintypes.DWORD()
         self.security.LookupAccountNameW(
             None,
-            "NT SERVICE\\TrustedInstaller",
+            account,
             None,
             ctypes.byref(sid_size),
             None,
@@ -262,7 +284,7 @@ class _WindowsAPI:
         self.check(
             self.security.LookupAccountNameW(
                 None,
-                "NT SERVICE\\TrustedInstaller",
+                account,
                 sid_buffer,
                 ctypes.byref(sid_size),
                 domain,
@@ -270,8 +292,7 @@ class _WindowsAPI:
                 ctypes.byref(kind),
             )
         )
-        trusted_installer_sid = self.sid_string(sid_buffer)
-        self.ancestry_trusted = self.trusted | {trusted_installer_sid}
+        return self.sid_string(sid_buffer)
 
     @staticmethod
     def check(result: Any) -> None:
