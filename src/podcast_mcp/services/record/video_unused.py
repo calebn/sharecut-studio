@@ -94,6 +94,9 @@ def unused_segments(
     judge_gone = (root / "media").is_dir()
     found = UnusedSegments([], [])
     for row in rows:
+        if not row.sha256:
+            # Never sealed, also if refused or discarded since: there is no saved file to name.
+            continue
         discarded = row.take_index in tombstoned
         file = video_segment_relpath(
             row.session_id, row.participant_id, row.take_index, row.segment_index, row.sha256

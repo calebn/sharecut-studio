@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from tests.test_record_landing import _cmd
+from tests.test_record_video_guest_upload import presign
 from tests.video_guest_fixtures import consent, video_room
 
 from podcast_mcp.gui.response_schemas_record import RecordSessionsListResponse
@@ -97,6 +98,29 @@ def test_a_discarded_take_does_not_take_another_takes_video_along(
         video = session_videos(project, built.sid, None, ended=False, tombstoned={0})
         assert video.status == "ok"
         assert video.by_person[built.guests[0].pid]["arriving_sec"] == 3.0
+
+
+def test_a_segment_with_no_digest_yet_does_not_make_the_video_unreadable(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An open segment has no digest, so no saved file to look for; nor has it once discarded."""
+    with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
+        presign(built, built.client, sha256=None, parts=False)
+        assert (built.row().state, built.row().sha256) == (_S.OPEN, "")
+        project = ProjectWorkspace.open(built.ws.path).project
+        [item] = list_record_sessions(project)
+        assert item["video_status"] == "ok"
+        [video] = [p["video"] for p in item["participants"] if p["video"]]
+        assert video["sending_sec"] == built.row().duration_sec
+
+        RecordUploadService(project).tombstone_take(built.sid, 0)
+        built.store().mark_take_discarded(built.sid, 0)
+        assert (built.row().state, built.row().sha256) == (_S.DISCARDED, "")
+        [discarded] = list_record_sessions(project)
+        assert discarded["video_status"] == "ok"
 
 
 @pytest.mark.parametrize(
