@@ -19,6 +19,8 @@ from podcast_mcp.models import (
     SpeakerSplit,
     Track,
     TrackRole,
+    Transcript,
+    TranscriptWord,
 )
 
 
@@ -258,6 +260,12 @@ def test_shell_copy_clip_isolation_and_exclude_unset_parity() -> None:
     assert updated.segment_ref is not clip.segment_ref
     assert shared_objects(clip, updated) == []
 
+    replaced_restore = clip.bleed_restore.model_copy(deep=True)
+    updated_restore = shell_copy_clip(clip, {"bleed_restore": replaced_restore})
+    assert updated_restore.bleed_restore is replaced_restore
+    assert updated_restore.timing is not clip.timing
+    assert updated_restore.segment_ref is not clip.segment_ref
+
     bare = Clip(id="bare", track_id="host", source_start=0.0, source_end=2.0, timeline_start=0.0)
     bare_copy = shell_copy_clip(bare)
     bare_updated = shell_copy_clip(bare, {"timeline_start": 5.0})
@@ -267,3 +275,108 @@ def test_shell_copy_clip_isolation_and_exclude_unset_parity() -> None:
     ).model_dump(exclude_unset=True)
     bare_copy.mute_regions.append(clip.mute_regions[0])
     assert bare.mute_regions == []
+
+
+def test_frozen_lane_clips_single_pass_parity_and_multi_track_eligibility(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _touch_wav(tmp_path / "host.wav")
+    _touch_wav(tmp_path / "guest.wav")
+    _touch_wav(tmp_path / "alt.wav")
+    project = EpisodeProject.create("lane-clips", str(tmp_path))
+    project.sources = [
+        SourceRecording(id="host_src", path="host.wav"),
+        SourceRecording(id="guest_src", path="guest.wav"),
+        SourceRecording(id="take_src", path="alt.wav"),
+    ]
+    project.tracks = [
+        Track(id="host", label="Host", role=TrackRole.DIALOGUE, media=MediaAsset(path="host.wav")),
+        Track(
+            id="guest", label="Guest", role=TrackRole.DIALOGUE, media=MediaAsset(path="guest.wav")
+        ),
+        Track(
+            id="extra",
+            label="Extra",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="alt.wav"),
+        ),
+        Track(id="empty", label="Empty", role=TrackRole.DIALOGUE, timeline_empty=True),
+    ]
+    # Include: source_id=None, take transcript match, dragged clip with own words on origin,
+    # and dragged clip where origin lacks words so fallback first.get(source_id) also receives it.
+    project.clips = [
+        Clip(id="c_none", track_id="host", source_start=0.0, source_end=1.0, timeline_start=0.0),
+        Clip(
+            id="c_take",
+            track_id="extra",
+            source_id="take_src",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=1.0,
+        ),
+        Clip(
+            id="c_drag_owned",
+            track_id="extra",
+            source_id="host_src",
+            source_start=1.0,
+            source_end=2.0,
+            timeline_start=2.0,
+        ),
+        Clip(
+            id="c_drag_fallback",
+            track_id="extra",
+            source_id="guest_src",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=3.0,
+        ),
+        Clip(
+            id="c_guest",
+            track_id="guest",
+            source_id="guest_src",
+            source_start=1.0,
+            source_end=2.0,
+            timeline_start=4.0,
+        ),
+    ]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            source_id="host_src",
+            words=[TranscriptWord(text="hw", start=1.2, end=1.5)],
+        ),
+        Transcript(
+            track_id="extra",
+            source_id="take_src",
+            words=[TranscriptWord(text="tw", start=0.2, end=0.5)],
+        ),
+        Transcript(
+            track_id="empty",
+            source_id="guest_src",
+            words=[TranscriptWord(text="gw", start=0.2, end=0.5)],
+        ),
+    ]
+
+    unfrozen = SessionTimeline(project, frozen=False)
+    frozen = SessionTimeline(project, frozen=True)
+    expected_unfrozen = {
+        tid: unfrozen.lane_clips(tid) for tid in ("host", "guest", "extra", "empty")
+    }
+    origin_calls = 0
+    orig_resolver = SessionTimeline.clip_origin
+
+    def counted_origin(self: SessionTimeline):
+        nonlocal origin_calls
+        origin_calls += 1
+        return orig_resolver(self)
+
+    monkeypatch.setattr(SessionTimeline, "clip_origin", counted_origin)
+
+    for tid in ("host", "guest", "extra", "empty"):
+        assert frozen.lane_clips(tid) == expected_unfrozen[tid]
+    # _lane_clips_by_track builds clip_origin() once for all 4 tracks when frozen.
+    assert origin_calls == 1
+    assert [c.id for c in frozen.lane_clips("host")] == ["c_none", "c_drag_owned"]
+    assert [c.id for c in frozen.lane_clips("guest")] == ["c_drag_fallback", "c_guest"]
+    assert [c.id for c in frozen.lane_clips("empty")] == ["c_drag_fallback", "c_guest"]
+    assert [c.id for c in frozen.lane_clips("extra")] == ["c_take"]
