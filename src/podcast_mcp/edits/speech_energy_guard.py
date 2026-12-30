@@ -223,6 +223,43 @@ def _audible_floor_db(
     return audible if math.isfinite(audible) else -math.inf
 
 
+@dataclass(frozen=True, slots=True)
+class _PeerTrackState:
+    """Per-peer-track geometry, floor, and frame reader reused across spans."""
+
+    gain: float
+    extent: float | None
+    audible: float
+    reader: _PeerSpanReader
+
+
+def _build_peer_track_state(
+    project: EpisodeProject,
+    peer_track_id: str,
+    *,
+    owner_track_ids: Collection[str],
+    dominance_db: float,
+    caches: TrackRmsCacheSet | None,
+    defaults: EffectiveConfig,
+) -> _PeerTrackState:
+    track = project.track_by_id(peer_track_id)
+    gain = track.gain_db if track else 0.0
+    extent = track_timeline_extent(project, peer_track_id)
+    coverage = lane_coverage_spans(project, track) if track else []
+    audible = _audible_floor_db(project, peer_track_id, caches, gain)
+    reader = _PeerSpanReader(
+        project=project,
+        peer_track_id=peer_track_id,
+        owner_track_ids=owner_track_ids,
+        dominance_db=dominance_db,
+        caches=caches,
+        coverage=coverage,
+        defaults=defaults,
+        owned_frames_fn=_owned_peer_frames,
+    )
+    return _PeerTrackState(gain=gain, extent=extent, audible=audible, reader=reader)
+
+
 def _peer_speaks_near_span(
     project: EpisodeProject,
     peer_track_id: str,
@@ -234,6 +271,7 @@ def _peer_speaks_near_span(
     admissible_span: tuple[float, float] | None = None,
     removal_span: tuple[float, float] | None = None,
     defaults: EffectiveConfig,
+    track_state: _PeerTrackState | None = None,
 ) -> bool | None:
     config = JoinSpeechConfig()
     start, end = (
@@ -243,24 +281,20 @@ def _peer_speaks_near_span(
     )
     if admissible_span is None and start > 0.0:
         start = float(np.nextafter(start, np.inf))
-    track = project.track_by_id(peer_track_id)
-    gain = track.gain_db if track else 0.0
-    extent = track_timeline_extent(project, peer_track_id)
-    if extent is not None:
-        end = min(end, extent)
-    coverage = lane_coverage_spans(project, track) if track else []
-    reader = _PeerSpanReader(
-        project=project,
-        peer_track_id=peer_track_id,
+    state = track_state or _build_peer_track_state(
+        project,
+        peer_track_id,
         owner_track_ids=owner_track_ids,
         dominance_db=dominance_db,
         caches=caches,
-        coverage=coverage,
         defaults=defaults,
-        owned_frames_fn=_owned_peer_frames,
     )
-    before = reader.read(max(0.0, start - 5.0), start)
-    after = reader.read(end, min(end + 5.0, extent) if extent is not None else end + 5.0)
+    if state.extent is not None:
+        end = min(end, state.extent)
+    before = state.reader.read(max(0.0, start - 5.0), start)
+    after = state.reader.read(
+        end, min(end + 5.0, state.extent) if state.extent is not None else end + 5.0
+    )
     decision_spans, source, unavailable = _resolved_removal_source(
         project,
         peer_track_id,
@@ -271,12 +305,17 @@ def _peer_speaks_near_span(
         removal_span=removal_span,
         defaults=defaults,
     )
-    audible = _audible_floor_db(project, peer_track_id, caches, gain)
     judge_ctx = _BlockJudgeContext(
-        before=before, after=after, start=start, end=end, gain=gain, config=config, audible=audible
+        before=before,
+        after=after,
+        start=start,
+        end=end,
+        gain=state.gain,
+        config=config,
+        audible=state.audible,
     )
     for block_start, block_end in _decision_blocks(decision_spans, admissible_span=admissible_span):
-        evidence = reader.read(
+        evidence = state.reader.read(
             block_start, block_end, sealed=admissible_span is not None, source=source
         )
         if evidence is None:
@@ -595,8 +634,15 @@ def _measure_single_peer_track(
     tid_unread: list[tuple[float, float]] = []
     refs = _voice_refs(ctx.project, [tid, *ctx.owner_track_ids], ctx.caches)
     peer_voice = _gain_db(ctx.project, tid) + refs[tid]
-    span_owner_mean: list[float | None] | None = None
-    span_owner_loudest: list[float | None] | None = None
+    track_state = _build_peer_track_state(
+        ctx.project,
+        tid,
+        owner_track_ids=ctx.owner_track_ids,
+        dominance_db=ctx.dominance,
+        caches=ctx.caches,
+        defaults=ctx.defaults,
+    )
+    span_owner_levels: dict[bool, list[float | None]] = {}
     for index, (tl_start, tl_end) in carried_spans(ctx.project, tid, ctx.checked, ctx.min_overlap):
         rms = measure_timeline_rms_db(
             ctx.project,
@@ -630,35 +676,28 @@ def _measure_single_peer_track(
             admissible_span=(tl_start, tl_end) if ctx.admissible_spans is not None else None,
             removal_span=removal_span,
             defaults=ctx.defaults,
+            track_state=track_state,
         )
         if calibrated is None:
             own_voice = math.isfinite(_voice_reach_db(ctx.project, tid, ctx.caches))
-            if own_voice:
-                if span_owner_loudest is None:
-                    span_owner_loudest = _owner_relative_levels(
-                        ctx.project,
-                        ctx.checked,
-                        ctx.owner_track_ids,
-                        refs,
-                        ctx.caches,
-                        windowed=True,
-                        defaults=ctx.defaults,
-                    )
-                span_owner = span_owner_loudest[index]
-            else:
-                if span_owner_mean is None:
-                    span_owner_mean = _owner_relative_levels(
-                        ctx.project,
-                        ctx.checked,
-                        ctx.owner_track_ids,
-                        refs,
-                        ctx.caches,
-                        windowed=False,
-                        defaults=ctx.defaults,
-                    )
-                span_owner = span_owner_mean[index]
+            if own_voice not in span_owner_levels:
+                span_owner_levels[own_voice] = _owner_relative_levels(
+                    ctx.project,
+                    ctx.checked,
+                    ctx.owner_track_ids,
+                    refs,
+                    ctx.caches,
+                    windowed=own_voice,
+                    defaults=ctx.defaults,
+                )
             calibrated = _fallback_peer_speaks(
-                ctx, tid, (tl_start, tl_end), rms, peer_voice, span_owner, own_voice=own_voice
+                ctx,
+                tid,
+                (tl_start, tl_end),
+                rms,
+                peer_voice,
+                span_owner_levels[own_voice][index],
+                own_voice=own_voice,
             )
         speaks |= calibrated
     return speaks, peer_max_rms, tid_unread
