@@ -484,10 +484,8 @@ def serve_daw_proxy_chunk(
     chunk_idx: int,
     deps: ReviewMediaDeps,
 ) -> Response:
-    # A bucket of its own: every guest of a link fetches several chunks per track at once.
     deps.rate_limit_fn(token, "chunk")
     with guest_boundary(_review_log, "review request"):
-        # A page served from loopback cannot fetch object storage under its CSP.
         if not is_direct_loopback(request):
             url = deps.proxy_chunk_url_fn(token, track_id, chunk_idx, proxy_hash=proxy_hash)
             if url:

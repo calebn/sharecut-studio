@@ -64,8 +64,6 @@ class HostLimiters(LimiterSet):
     TABLE = (
         RateSpec("read", "host_read", "PODCAST_RATE_LIMIT_READ", 300.0, 60.0),
         RateSpec("mutate", "host_mutate", "PODCAST_RATE_LIMIT_MUTATE", 60.0, 20.0),
-        # Audio chunks of a link's tracks: a seek asks for a few per track for every guest at once,
-        # so not from the "read" bucket.
         RateSpec("review_chunk", "host_review_chunk", "PODCAST_REVIEW_CHUNK", 1200.0, 240.0),
         # Video bytes one review link may send: 5 GB, earned back over a day. That slows how fast
         # one link's picture uses the relay's monthly allowance, which carries every link's sound.

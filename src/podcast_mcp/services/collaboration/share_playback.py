@@ -226,14 +226,13 @@ def share_proxy_manifest(
     if restore and not _sp.is_share_paused(row):
         restore_freed(ws, wait=False, guest=True, play_id=play)
     plan = guest_manifest(ws)
-    # Uploads the chunks. The manifest names the share's own routes, which sign per request.
-    urls = guest_bucket_urls(ws, plan, expires_at=row.get("expires_at"))
+    uploaded = guest_bucket_urls(ws, plan, expires_at=row.get("expires_at"))
 
     def chunk_url(tid: str, proxy_hash: str, index: int) -> str:
         return f"/api/review/{token}/daw/proxy/{tid}/{proxy_hash}/{index}"
 
     out: dict[str, Any] = dict(plan.payload(chunk_url))
-    probe_url = next((signed[0] for signed in urls.values() if signed), None)
+    probe_url = next((signed[0] for signed in uploaded.values() if signed), None)
     if loopback_page or probe_url is None:
         return out
     if (blocked := object_store_cors_blocked(probe_url)) is not None:

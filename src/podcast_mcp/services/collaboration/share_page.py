@@ -195,7 +195,6 @@ def render_share_spa_html(
 
         row, ws = open_share_workspace(token)
         if access_required(row):
-            # Restricted leftovers: no audio in OG HTML.
             audio_url = None
             description = "Shared podcast review"
             title = "Podcast review"
