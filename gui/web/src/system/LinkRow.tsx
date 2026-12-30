@@ -41,6 +41,8 @@ export type LinkRowProps = {
   noMix?: { onRefresh: () => void };
   /** Highlights Copy as the follow-up to an export. */
   highlight?: boolean;
+  /** A line of its own above the note, never cut, such as who made the link. */
+  mark?: string;
   /** One short note, such as "Pinned to Rough cut". */
   note?: ReactNode;
   compact?: boolean;
@@ -88,6 +90,7 @@ export function LinkRow({
   share = false,
   noMix,
   highlight = false,
+  mark,
   note,
   compact = false,
   reach,
@@ -188,6 +191,7 @@ export function LinkRow({
             : placeholder}
         </span>
       </div>
+      {mark ? <span className="sys-link-mark">{mark}</span> : null}
       {note ? (
         <span
           className="sys-link-note"

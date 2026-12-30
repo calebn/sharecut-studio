@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { shareOptionsFixture } from "../../../stages/deliver/shareFixture";
 import { expectNoA11yViolations } from "../../../test/a11y";
 import { hostShareRow } from "../../../test/fixtures";
+import { ASSISTANT_LINK_MARK } from "./inviteLogic";
 import { ReviewLinks } from "./ReviewLinks";
 
 describe("ReviewLinks pause sharing", () => {
@@ -98,8 +99,9 @@ describe("ReviewLinks made by an assistant", () => {
       />,
     );
 
-    expect(
-      screen.getAllByText(/Made by your assistant, with its limits/),
-    ).toHaveLength(1);
+    const marks = screen.getAllByText(ASSISTANT_LINK_MARK);
+    expect(marks).toHaveLength(1);
+    // Its own line: the note after it truncates, and the mark must not.
+    expect(marks[0]).not.toHaveClass("sys-link-note");
   });
 });

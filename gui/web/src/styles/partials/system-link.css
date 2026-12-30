@@ -80,6 +80,7 @@
   user-select: all;
 }
 
+.sys-link-mark,
 .sys-link-note {
   flex-basis: 100%;
   min-inline-size: 0;
@@ -91,6 +92,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A marked row shows its whole note too: the mark alone does not say what the link does. */
+.sys-link[data-made="true"]
+  .sys-link-mark
+  ~ .sys-link-note:not(.sys-link-note--reason) {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .sys-link-side .sys-icon-btn[aria-disabled="true"] {

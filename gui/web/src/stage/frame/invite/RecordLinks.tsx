@@ -19,6 +19,7 @@ import type { HostShareRow } from "../../../types/shares";
 import { Button, EmptyState, Pill } from "../../../ui";
 import { BUSY_REASON, useDisabledReasonNote } from "../../../ui/disabledReason";
 import {
+  ASSISTANT_LINK_MARK,
   copyReasonOf,
   localOnlyNoteOf,
   roomIsLocalOnly,
@@ -258,6 +259,9 @@ function RoomLink({
         <span id={labelId} className="inv-room-title">
           {link?.invite_closed ? copy.closed : copy.title}
         </span>
+        {link?.minted_by ? (
+          <span className="inv-note">{ASSISTANT_LINK_MARK}</span>
+        ) : null}
         <span className="inv-address sys-mono">
           {link ? link.token : "Missing. Create new record links."}
         </span>

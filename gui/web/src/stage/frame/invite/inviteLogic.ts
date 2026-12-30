@@ -62,3 +62,7 @@ export function localOnlyNoteOf(tunnel: TunnelStatus | null | undefined) {
     ? "Online sharing is off, so only people on this network can open these links."
     : "Online sharing isn't set up on this computer, so only people on this network can open these links.";
 }
+
+/** Marks a link an assistant made: whoever holds it has the limits the assistant has. */
+export const ASSISTANT_LINK_MARK =
+  "Made by your assistant, with the same limits";
