@@ -418,7 +418,8 @@ VARIABLES: tuple[Variable, ...] = (
         ),
         (
             "PODCAST_RELAY_INSTALL_MONTHLY_BYTES",
-            "Bytes one enrolled install may proxy per calendar month, both directions; 0 is no cap"
+            "Bytes one enrolled install may proxy per calendar month, both directions; recording takes"
+            " are not counted and recording still reaches the host once it is used up; 0 is no cap"
             " (relay process).",
             "20000000000",
         ),
