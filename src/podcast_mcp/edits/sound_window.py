@@ -82,9 +82,12 @@ class WindowLines:
         return self.origin + index * self.step
 
 
-def _window_power(samples: np.ndarray, frame: int, picks: np.ndarray) -> np.ndarray:
-    running = np.concatenate(([0.0], np.cumsum(np.square(samples))))
-    return np.maximum(running[picks + frame] - running[picks], 0.0)
+def _window_power(
+    samples: np.ndarray, frame: int, picks: np.ndarray, buf: np.ndarray
+) -> np.ndarray:
+    np.square(samples, out=buf[1:])
+    np.cumsum(buf[1:], out=buf[1:])
+    return np.maximum(buf[picks + frame] - buf[picks], 0.0)
 
 
 def _dense_levels(
@@ -93,10 +96,12 @@ def _dense_levels(
     if samples.size < frame:
         return tuple(np.empty(0) for _ in bands)
     exact = samples.astype(np.float64)
-    full = _window_power(exact, frame, picks)
+    buf = np.empty(exact.size + 1, dtype=np.float64)
+    buf[0] = 0.0
+    full = _window_power(exact, frame, picks, buf)
     out = []
     for heard in band_filters(exact, rate, bands):
-        rms = np.sqrt(np.minimum(full, _window_power(heard, frame, picks)) / frame)
+        rms = np.sqrt(np.minimum(full, _window_power(heard, frame, picks, buf)) / frame)
         level = np.full(rms.shape, DIGITAL_SILENCE_DB)
         loud = rms >= DIGITAL_SILENCE_RMS
         level[loud] = 20.0 * np.log10(rms[loud])
@@ -211,6 +216,7 @@ class DenseLevels:
     """
 
     _BLOCK_SEC = 4.0
+    _LINE_BLOCK_CACHE_LIMIT = 512
 
     def __init__(self, samples: np.ndarray, rate: int, bands: tuple[BandShape, ...] = ()) -> None:
         self.samples = samples
@@ -221,6 +227,10 @@ class DenseLevels:
         self.step = self._step()
         self._block = max(1, round(self._BLOCK_SEC * rate))
         self._id = next(_SOURCE_IDS)
+        self._line_lock = threading.Lock()
+        self._line_blocks: OrderedDict[
+            tuple[BandShape, int, int, int], tuple[np.ndarray, np.ndarray, np.ndarray]
+        ] = OrderedDict()
         weakref.finalize(self, BLOCKS.drop, self._id)
 
     @classmethod
@@ -260,6 +270,8 @@ class DenseLevels:
 
     def release(self) -> None:
         """Forget this recording's blocks now."""
+        with self._line_lock:
+            self._line_blocks.clear()
         BLOCKS.drop(self._id)
 
     def _step(self) -> int:
@@ -288,21 +300,120 @@ class DenseLevels:
     def read(self, band: BandShape, start: int, points: int) -> np.ndarray:
         """The levels at ``points`` positions ``start``, ``start + step``, ...; positions
         outside the recording are left out."""
-        positions = start + np.arange(points) * self.step
-        positions = positions[(positions >= 0) & (positions < self.count)]
-        out = np.empty(positions.size, dtype=np.float64)
-        indices = positions // self._block
-        phase = start % self.step
-        for index in np.unique(indices):
-            key = (self._id, band, int(index) * self.step + phase)
+        if points <= 0 or self.count <= 0:
+            return np.empty(0, dtype=np.float64)
+        step = self.step
+        k0 = 0 if start >= 0 else (-start + step - 1) // step
+        k1 = min(points, (self.count - start + step - 1) // step)
+        if k1 <= k0:
+            return np.empty(0, dtype=np.float64)
+        n_valid = k1 - k0
+        out = np.empty(n_valid, dtype=np.float64)
+        pos = start + k0 * step
+        phase = start % step
+        idx = pos // self._block
+        write = 0
+        while write < n_valid:
+            block_end = min((idx + 1) * self._block, self.count)
+            in_block = min(n_valid - write, (block_end - 1 - pos) // step + 1)
+            key = (self._id, band, idx * self.step + phase)
             block = BLOCKS.get(key)
             if block is None:
-                block = self._make(band, int(index), phase)
-            chosen = indices == index
-            base = int(index) * self._block
-            rank = (positions[chosen] - base - (phase - base) % self.step) // self.step
-            out[chosen] = block[rank] / LEVEL_UNITS_PER_DB
+                block = self._make(band, idx, phase)
+            base = idx * self._block
+            r0 = (pos - base - (phase - base) % step) // step
+            out[write : write + in_block] = block[r0 : r0 + in_block] / LEVEL_UNITS_PER_DB
+            write += in_block
+            pos += in_block * step
+            idx += 1
         return out
+
+    def _interior_block_lines(
+        self, band: BandShape, block_idx: int, phase: int, anchor: int
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        step = self.step
+        per_frame = self.frame // step
+        context = 2 * per_frame
+        margin = round(LOCAL_ROOM_SEC / LEVEL_FRAME_SEC) * per_frame
+        hop = FLOOR_HOP_FRAMES * per_frame
+        pad = margin + hop
+        b_origin = block_idx * self._block + phase
+        anchor_hop = ((b_origin - anchor) // step) % hop
+        key = (band, phase, anchor_hop, block_idx)
+        with self._line_lock:
+            cached = self._line_blocks.get(key)
+            if cached is not None:
+                self._line_blocks.move_to_end(key)
+                return cached
+        n_b = self._block // step
+        levels_all = self.read(band, b_origin - (context + pad) * step, n_b + 2 * (context + pad))
+        every = _dense_smoothed(levels_all, per_frame)
+        levels_b = levels_all[context + pad : context + pad + n_b]
+        smooth_b = every[context + pad : context + pad + n_b]
+        floor_b = _running_floor(
+            every[context : every.size - context],
+            per_frame,
+            (b_origin - anchor) // step - pad,
+        )[pad : pad + n_b]
+        entry = (levels_b, smooth_b, floor_b)
+        with self._line_lock:
+            existing = self._line_blocks.get(key)
+            if existing is not None:
+                self._line_blocks.move_to_end(key)
+                return existing
+            self._line_blocks[key] = entry
+            while len(self._line_blocks) > self._LINE_BLOCK_CACHE_LIMIT:
+                self._line_blocks.popitem(last=False)
+        return entry
+
+
+def _read_interior_cached_window(
+    source: DenseLevels, origin: int, points: int, stats: BandStats, anchor: int
+) -> WindowLines | None:
+    frame, step = source.frame, source.step
+    if stats.spread is None or frame < 1 or points <= 0 or source._block % step != 0:
+        return None
+    per_frame = frame // step
+    context = 2 * per_frame
+    margin = round(LOCAL_ROOM_SEC / LEVEL_FRAME_SEC) * per_frame
+    hop = FLOOR_HOP_FRAMES * per_frame
+    if margin < hop:
+        return None
+    pad_samples = (context + margin + hop) * step
+    last_pos = origin + (points - 1) * step
+    if origin < pad_samples or last_pos + pad_samples >= source.count:
+        return None
+    first_blk = origin // source._block
+    last_blk = last_pos // source._block
+    phase = origin % step
+    if first_blk * source._block + phase < pad_samples:
+        return None
+    if (last_blk + 1) * source._block - step + phase + pad_samples >= source.count:
+        return None
+    n_b = source._block // step
+    if first_blk == last_blk:
+        lv_b, sm_b, fl_b = source._interior_block_lines(stats.band, first_blk, phase, anchor)
+        off = (origin - first_blk * source._block - phase) // step
+        levels = lv_b[off : off + points]
+        smooth = sm_b[off : off + points]
+        floor = fl_b[off : off + points]
+    else:
+        levels = np.empty(points, dtype=np.float64)
+        smooth = np.empty(points, dtype=np.float64)
+        floor = np.empty(points, dtype=np.float64)
+        write = 0
+        for blk in range(first_blk, last_blk + 1):
+            lv_b, sm_b, fl_b = source._interior_block_lines(stats.band, blk, phase, anchor)
+            lo_idx = (origin - blk * source._block - phase) // step if blk == first_blk else 0
+            take = min(points - write, n_b - lo_idx)
+            levels[write : write + take] = lv_b[lo_idx : lo_idx + take]
+            smooth[write : write + take] = sm_b[lo_idx : lo_idx + take]
+            floor[write : write + take] = fl_b[lo_idx : lo_idx + take]
+            write += take
+    flat = lines_over(floor, stats.spread, stats.room)
+    return WindowLines(
+        origin, frame, step, levels, smooth, flat.line, flat.reach, flat.level, flat.spread
+    )
 
 
 def read_window(
@@ -316,8 +427,10 @@ def read_window(
     the window starts; ``None`` when the window holds no whole frame.
     """
     frame, step = source.frame, source.step
-    per_frame = frame // step
     points = -(-count // step)
+    if (cached := _read_interior_cached_window(source, origin, points, stats, anchor)) is not None:
+        return cached
+    per_frame = frame // step
     context = 2 * per_frame
     margin = round(LOCAL_ROOM_SEC / LEVEL_FRAME_SEC) * per_frame
     lead = min(context + margin, origin // step)
@@ -382,29 +495,36 @@ def window_sounds(window: WindowLines, rate: int, ceiling: float) -> list[Sound]
     dip = max(0, round(SOUND_DIP_SEC / LEVEL_FRAME_SEC) - (round(SMOOTH_SEC / LEVEL_FRAME_SEC) - 1))
     guard = SOUND_GUARD_FRAMES * frame // 2
     smooth = window.smooth
-    reach = bridge_short_dips(smooth > window.reach, dip * per_frame)
-    crossed = np.zeros(smooth.size, dtype=bool)
-    for lo, hi in bool_runs(smooth > window.line):
-        crossed[lo:hi] = hi - lo >= per_frame
-    runs = [
-        _crossings(smooth, window.reach, lo, hi)
-        for lo, hi in bool_runs(reach)
-        if crossed[lo:hi].any()
-    ]
+    crossed_mask = smooth > window.line
+    runs: list[tuple[float, float, int, int]] = []
+    if crossed_mask.any():
+        reach = bridge_short_dips(smooth > window.reach, dip * per_frame)
+        crossed = np.zeros(smooth.size, dtype=bool)
+        for lo, hi in bool_runs(crossed_mask):
+            if hi - lo >= per_frame:
+                crossed[lo:hi] = True
+        if crossed.any():
+            runs = [
+                _crossings(smooth, window.reach, lo, hi)
+                for lo, hi in bool_runs(reach)
+                if crossed[lo:hi].any()
+            ]
     sustain = window.level + SUSTAIN_FLOOR_SPREADS * window.spread
-    elevated = bridge_short_dips(smooth > sustain, dip * per_frame)
-    for lo, hi in bool_runs(elevated):
-        if (hi - lo) * step < round(SUSTAIN_MIN_SEC * rate):
-            continue
-        frames = (hi - lo) / per_frame
-        excess = float(np.mean(smooth[lo:hi] - window.level[lo:hi]))
-        need = (
-            SUSTAIN_SPREADS
-            * float(np.mean(window.spread[lo:hi]))
-            * math.sqrt(SUSTAIN_CORRELATED_FRAMES / frames)
-        )
-        if excess >= need:
-            runs.append(_crossings(smooth, sustain, lo, hi))
+    elevated_mask = smooth > sustain
+    if elevated_mask.any():
+        elevated = bridge_short_dips(elevated_mask, dip * per_frame)
+        for lo, hi in bool_runs(elevated):
+            if (hi - lo) * step < round(SUSTAIN_MIN_SEC * rate):
+                continue
+            frames = (hi - lo) / per_frame
+            excess = float(np.mean(smooth[lo:hi] - window.level[lo:hi]))
+            need = (
+                SUSTAIN_SPREADS
+                * float(np.mean(window.spread[lo:hi]))
+                * math.sqrt(SUSTAIN_CORRELATED_FRAMES / frames)
+            )
+            if excess >= need:
+                runs.append(_crossings(smooth, sustain, lo, hi))
     return merge_sounds(
         Sound(
             window.origin + round(first) * step - guard,

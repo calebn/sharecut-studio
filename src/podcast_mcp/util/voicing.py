@@ -12,11 +12,12 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
 
-from podcast_mcp.util.dsp import DIGITAL_SILENCE_RMS, clamp, clamp01, linear_rms, next_fast_len
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_RMS, clamp, clamp01, next_fast_len
 
 F0_MIN_HZ = 50.0
 F0_MAX_HZ = 500.0
@@ -116,17 +117,36 @@ def speaker_f0_bounds(
     return float(lo), float(hi)
 
 
+@lru_cache(maxsize=64)
+def _hum_basis(n: int, sample_rate: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    hann = np.hanning(n)
+    freqs = np.fft.rfftfreq(n, d=1.0 / sample_rate)
+    hi_lim = min(_HUM_SPEECH_HI_HZ, sample_rate / 2.0)
+    band = (freqs >= _HUM_SPEECH_LO_HZ) & (freqs <= hi_lim)
+    band_freqs = freqs[band]
+    upper = (freqs >= _HUM_UPPER_SPLIT_HZ) & (freqs <= hi_lim)
+    for arr in (hann, band, band_freqs, upper):
+        arr.setflags(write=False)
+    return hann, band, band_freqs, upper
+
+
+@lru_cache(maxsize=64)
+def _yin_lags(tau_max: int) -> np.ndarray:
+    lags = np.arange(1, tau_max + 1, dtype=np.float64)
+    lags.setflags(write=False)
+    return lags
+
+
 def _is_low_tonal_hum(centered: np.ndarray, sample_rate: int, f0_hz: float) -> bool:
     """True when a mains-frequency signal lacks speech-band harmonics above 250 Hz."""
-    if sample_rate < int(2.0 * _HUM_UPPER_SPLIT_HZ):
+    # All _MAINS_HUM_FREQS_HZ <= 120 Hz and tolerances <= 8 Hz, so f0 >= 145 Hz is never mains hum.
+    if f0_hz >= 145.0 or sample_rate < int(2.0 * _HUM_UPPER_SPLIT_HZ):
         return False
     n = centered.size
     if n < 16:
         return False
-    hi_lim = min(_HUM_SPEECH_HI_HZ, sample_rate / 2.0)
-    spec = np.abs(np.fft.rfft(centered * np.hanning(n))) ** 2
-    freqs = np.fft.rfftfreq(n, d=1.0 / sample_rate)
-    band = (freqs >= _HUM_SPEECH_LO_HZ) & (freqs <= hi_lim)
+    hann, band, band_freqs, upper = _hum_basis(n, sample_rate)
+    spec = np.abs(np.fft.rfft(centered * hann)) ** 2
     band_spec = spec[band]
     if band_spec.size == 0:
         return False
@@ -134,7 +154,7 @@ def _is_low_tonal_hum(centered: np.ndarray, sample_rate: int, f0_hz: float) -> b
     if total <= 1e-20:
         return True
     peak_idx = int(np.argmax(band_spec))
-    peak_freq = float(freqs[band][peak_idx])
+    peak_freq = float(band_freqs[peak_idx])
     peak_power = float(band_spec[peak_idx])
     near_mains = any(abs(f0_hz - freq) <= _MAINS_HUM_TOL_HZ for freq in _MAINS_HUM_FREQS_HZ) or (
         f0_hz < 145.0
@@ -142,7 +162,7 @@ def _is_low_tonal_hum(centered: np.ndarray, sample_rate: int, f0_hz: float) -> b
     )
     if not near_mains:
         return False
-    upper_spec = spec[(freqs >= _HUM_UPPER_SPLIT_HZ) & (freqs <= hi_lim)]
+    upper_spec = spec[upper]
     upper_energy = float(np.sum(upper_spec))
     upper_peak = float(np.max(upper_spec)) if upper_spec.size else 0.0
     return (upper_energy / total) < _HUM_MIN_UPPER_ENERGY_FRAC or (
@@ -167,7 +187,7 @@ def _yin_cmndf(centered: np.ndarray, window: int, tau_max: int) -> np.ndarray | 
     )[: tau_max + 1]
     diff = np.maximum(0.0, power_x0 + power_shifted - 2.0 * corr)
     running = np.cumsum(diff[1:])
-    lags = np.arange(1, tau_max + 1, dtype=np.float64)
+    lags = _yin_lags(tau_max)
     cmndf = np.ones(tau_max + 1, dtype=np.float64)
     valid = running > 1e-18
     cmndf[1:] = np.where(valid, diff[1:] * lags / np.where(valid, running, 1.0), 1.0)
@@ -280,6 +300,80 @@ def _iter_probe_frames(
     return np.lib.stride_tricks.sliding_window_view(samples, frame)[::hop]
 
 
+_YIN_BATCH_SIZE = 32
+
+
+def _yin_bounds(n: int, sr: int, fmin: float, fmax: float) -> tuple[int, int, int] | None:
+    if n < 8 or sr <= 0 or fmin <= 0.0 or fmax <= fmin:
+        return None
+    tau_min = max(2, int(sr / fmax))
+    tau_max = min(int(sr / fmin), n // 2 - 1)
+    if tau_max <= tau_min:
+        return None
+    desired_w = max(tau_max, int(_MIN_INTEGRATION_SEC * sr))
+    max_w = max(desired_w, int(_MAX_INTEGRATION_SEC * sr))
+    window = min(n - tau_max, max_w)
+    if window < tau_min:
+        return None
+    return tau_min, tau_max, window
+
+
+def _yin_batch_cmndf(
+    centered: np.ndarray, window: int, tau_max: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Batched YIN CMNDF on ``(m, n)`` zero-mean rows; returns ``(centered, cmndf, active)``."""
+    e_left = np.einsum("ij,ij->i", centered[:, :window], centered[:, :window])
+    e_right = np.einsum("ij,ij->i", centered[:, -window:], centered[:, -window:])
+    flip = e_right > e_left
+    if flip.any():
+        centered[flip] = centered[flip, ::-1]
+    power_x0 = np.where(flip, e_right, e_left)
+    active = power_x0 > 1e-18
+    if not active.any():
+        return centered, np.empty((0, tau_max + 1), dtype=np.float64), active
+    act_c = centered if active.all() else centered[active]
+    px0 = power_x0 if active.all() else power_x0[active]
+    r, n = act_c.shape
+    cs = np.zeros((r, n + 1), dtype=np.float64)
+    np.cumsum(act_c * act_c, axis=1, out=cs[:, 1:])
+    power_shifted = cs[:, window : window + tau_max + 1] - cs[:, : tau_max + 1]
+    nfft = next_fast_len(n)
+    spec_all = np.fft.rfft(act_c, n=nfft, axis=1)
+    spec_x0 = np.fft.rfft(act_c[:, :window], n=nfft, axis=1)
+    corr = np.fft.irfft(spec_all * np.conj(spec_x0), n=nfft, axis=1)[:, : tau_max + 1]
+    diff = np.maximum(0.0, px0[:, None] + power_shifted - 2.0 * corr)
+    running = np.cumsum(diff[:, 1:], axis=1)
+    lags = _yin_lags(tau_max)
+    valid = running > 1e-18
+    cmndf = np.ones((r, tau_max + 1), dtype=np.float64)
+    cmndf[:, 1:] = np.where(valid, diff[:, 1:] * lags / np.where(valid, running, 1.0), 1.0)
+    return centered, cmndf, active
+
+
+def _score_cmndf_row(
+    centered_row: np.ndarray,
+    cmndf: np.ndarray,
+    sr: int,
+    *,
+    bounds: tuple[int, int, float, float],
+    threshold: float,
+    interior: bool,
+    reject_hum: bool,
+) -> tuple[float, float]:
+    tau_min, tau_max, fmin, fmax = bounds
+    if float(np.min(cmndf[tau_min : tau_max + 1])) >= threshold:
+        return (0.0, 0.0)
+    found = _pick_dip(cmndf, tau_min, tau_max, threshold, interior=interior)
+    if found is None:
+        return (0.0, 0.0)
+    f0_hz = float(sr) / _parabolic_refine(cmndf, found, tau_min, tau_max)
+    if not (fmin <= f0_hz <= fmax):
+        return (0.0, 0.0)
+    if reject_hum and _is_low_tonal_hum(centered_row, sr, f0_hz):
+        return (0.0, 0.0)
+    return (clamp01(1.0 - clamp01(float(cmndf[found]))), f0_hz)
+
+
 def _yin_pairs(
     frames: np.ndarray,
     sr: int,
@@ -290,25 +384,82 @@ def _yin_pairs(
     interior: bool,
     min_rms: float,
     reject_hum: bool,
+    first_batch: int = _YIN_BATCH_SIZE,
 ) -> Iterator[tuple[float, float]]:
+    if frames.shape[0] == 0:
+        return
+    bounds = _yin_bounds(frames.shape[1], sr, fmin, fmax)
+    if bounds is None:
+        yield from ((0.0, 0.0) for _ in range(frames.shape[0]))
+        return
+    tau_min, tau_max, window = bounds
     rms_gate = max(0.0, float(min_rms))
-    for row in frames:
-        if rms_gate > 0.0 and linear_rms(row) < rms_gate:
-            yield (0.0, 0.0)
-            continue
-        res = yin_frame(
-            row,
-            sr,
-            fmin=fmin,
-            fmax=fmax,
-            threshold=threshold,
-            reject_hum=reject_hum,
-            interior=interior,
-        )
-        if res.voiced and res.f0_hz is not None:
-            yield (res.confidence, res.f0_hz)
+    rms_gate_sq = rms_gate * rms_gate
+    n = frames.shape[1]
+    score_bounds = (tau_min, tau_max, fmin, fmax)
+    start = 0
+    step = max(1, first_batch)
+    while start < frames.shape[0]:
+        chunk = frames[start : start + step].astype(np.float64, copy=True)
+        start += step
+        step = _YIN_BATCH_SIZE
+        m = chunk.shape[0]
+        if rms_gate > 0.0:
+            mean_sq = np.einsum("ij,ij->i", chunk, chunk) / n
+            loud = mean_sq >= rms_gate_sq
         else:
-            yield (0.0, 0.0)
+            loud = np.ones(m, dtype=bool)
+        if not loud.any():
+            yield from ((0.0, 0.0) for _ in range(m))
+            continue
+        sub = chunk if loud.all() else chunk[loud]
+        sub -= sub.mean(axis=1, keepdims=True)
+        centered_sub, cmndf_sub, active_sub = _yin_batch_cmndf(sub, window, tau_max)
+        sub_idx = 0
+        act_idx = 0
+        for keep in loud:
+            if not keep:
+                yield (0.0, 0.0)
+                continue
+            if not active_sub[sub_idx]:
+                sub_idx += 1
+                yield (0.0, 0.0)
+                continue
+            yield _score_cmndf_row(
+                centered_sub[sub_idx],
+                cmndf_sub[act_idx],
+                sr,
+                bounds=score_bounds,
+                threshold=threshold,
+                interior=interior,
+                reject_hum=reject_hum,
+            )
+            sub_idx += 1
+            act_idx += 1
+
+
+def yin_batch_frames(
+    frames: np.ndarray,
+    sr: int,
+    *,
+    fmin: float = F0_MIN_HZ,
+    fmax: float = F0_MAX_HZ,
+    threshold: float = YIN_THRESHOLD,
+    interior: bool = False,
+    min_rms: float = 0.0,
+    reject_hum: bool = True,
+) -> Iterator[tuple[float, float]]:
+    """Yield ``(confidence, f0_hz)`` per row of a 2D ``frames`` array using batched YIN."""
+    return _yin_pairs(
+        frames,
+        sr,
+        fmin=fmin,
+        fmax=fmax,
+        threshold=threshold,
+        interior=interior,
+        min_rms=min_rms,
+        reject_hum=reject_hum,
+    )
 
 
 def yin_pitch_probes(
@@ -369,6 +520,7 @@ def yin_voiced_enough(
         interior=interior,
         min_rms=DIGITAL_SILENCE_RMS,
         reject_hum=True,
+        first_batch=min(_YIN_BATCH_SIZE, max(8, need * 2)),
     ):
         voiced += conf >= peak
         if voiced >= need:

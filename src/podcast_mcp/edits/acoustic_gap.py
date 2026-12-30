@@ -22,6 +22,7 @@ from podcast_mcp.util.voicing import (
     DEFAULT_PROBE_SEC,
     F0_MAX_HZ,
     F0_MIN_HZ,
+    yin_batch_frames,
     yin_frame,
 )
 
@@ -137,15 +138,36 @@ def _run_is_voiced(samples: np.ndarray, sample_rate: int, i: int, j: int, hop: i
         begin = max(0, mid * hop - window // 2)
         return _voiced(samples[begin : begin + window], sample_rate)
     step = max(1, round(sample_rate * 0.02))
-    total_energy = 0.0
+    frames = np.lib.stride_tricks.sliding_window_view(run_samples, window)[::step]
+    f64 = np.asarray(frames, dtype=np.float64)
+    energies = np.einsum("ij,ij->i", f64, f64)
+    total_energy = float(energies.sum())
+    if total_energy <= 0.0:
+        return False
     voiced_energy = 0.0
-    for offset in range(0, run_samples.size - window + 1, step):
-        frame = run_samples[offset : offset + window]
-        energy = float(np.dot(frame, frame))
-        total_energy += energy
-        if energy > 0.0 and _voiced(frame, sample_rate):
+    unvoiced_energy = 0.0
+    half_total = 0.5 * total_energy
+    for energy, (conf, _f0) in zip(
+        energies.tolist(),
+        yin_batch_frames(
+            frames,
+            sample_rate,
+            fmin=_F0_MIN_HZ,
+            fmax=_F0_MAX_HZ,
+            threshold=_VOICED_YIN_THRESHOLD,
+            reject_hum=True,
+        ),
+        strict=True,
+    ):
+        if energy > 0.0 and conf > 0.0:
             voiced_energy += energy
-    return total_energy > 0.0 and voiced_energy * 2.0 >= total_energy
+            if voiced_energy >= half_total:
+                return True
+        else:
+            unvoiced_energy += energy
+            if total_energy - unvoiced_energy < half_total:
+                return False
+    return voiced_energy * 2.0 >= total_energy
 
 
 @dataclass(frozen=True)
