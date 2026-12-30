@@ -103,15 +103,14 @@ def test_corrupt_status_raises(tmp_path: Path) -> None:
         ALIGN_GATE.load(p)
 
 
-def test_status_report_uses_workspace_relative_paths(tmp_path: Path) -> None:
+def test_status_report_names_no_record_file(tmp_path: Path) -> None:
     from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 
     p = _proj(tmp_path)
     p.ensure_dirs()
     ALIGN_GATE.mark_pending(p)
     report = ALIGN_GATE.report(p, defaults=load_defaults())
-    assert not Path(report["path"]).is_absolute()
-    assert report["path"].replace("\\", "/").startswith("artifacts/")
+    assert "path" not in report
 
 
 def test_align_accept_service_reloads_before_stamp(tmp_path: Path) -> None:
