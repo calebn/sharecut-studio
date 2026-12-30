@@ -238,6 +238,21 @@ def test_studio_yields_to_live_cli_tunnel(relay, project, open_studio) -> None:
         cli.stop()
 
 
+def test_studio_stops_when_a_cli_tunnel_starts_later(relay, project, open_studio) -> None:
+    token = mint_record_link(project)
+    cfg = load_relay_config()
+    with open_studio() as studio:
+        first = wait_for(lambda: _session(relay, token))
+        assert first is not None
+        cli = StandInCli(cfg, project)
+        try:
+            assert wait_for(lambda: _plan(studio) == Idle(IdleReason.ELSEWHERE))
+            session = wait_for(lambda: _session(relay, token) not in (None, first))
+            assert session
+        finally:
+            cli.stop()
+
+
 def _cli_state() -> str:
     return str(read_tunnel_status(relay_configured=True)["state"])
 

@@ -503,7 +503,7 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
     ): "http-only: complete a video segment upload; no MCP",
     ("WEBSOCKET", "/api/rec/{token}/ws"): (
         "http-only: record room / live comments / WebRTC signal; no MCP by design "
-        "(docs/host-online-relay.md § record caps)"
+        "(docs/host-online-relay.md § Cap → tool matrix)"
     ),
 }
 
