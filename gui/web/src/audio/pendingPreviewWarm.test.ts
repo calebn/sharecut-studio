@@ -29,6 +29,24 @@ describe("warmPendingPreview", () => {
     );
   });
 
+  it("remembers what is warm for the newest mix only", () => {
+    const path = "/tmp/newest.json";
+    const project = minimalProject();
+    const show = (mix: typeof project) =>
+      useDawStore.getState().hydrate(path, mix);
+    show(project);
+    void warmPendingPreview(path, "cut");
+    void warmPendingPreview(path, "fade");
+    void warmPendingPreview(path, "cut");
+    expect(hostFetch).toHaveBeenCalledTimes(2);
+
+    show({ ...project, effects_by_track: { t1: [] } });
+    void warmPendingPreview(path, "fade");
+    show(project);
+    void warmPendingPreview(path, "cut");
+    expect(hostFetch).toHaveBeenCalledTimes(4);
+  });
+
   it("asks again after the host refused", async () => {
     open("/tmp/refused.json");
     vi.mocked(hostFetch).mockImplementationOnce(

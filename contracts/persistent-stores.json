@@ -967,7 +967,7 @@
         "peaks.json",
         "review"
       ],
-      "note": "Published review versions: guest timeline snapshot, peaks and mixed audio are immutable and never pruned; deleting one makes pinned Listen links refuse with 409 frozen_review_view_unavailable or review_media_not_found."
+      "note": "Published review versions: guest timeline snapshot, peaks and mixed audio are immutable and never pruned; deleting one makes pinned Listen links refuse with 409 frozen_review_view_unavailable or review_media_not_found. Versions of the same mix share one mix.wav as hard links where the disk allows it, so a write in place would change them all."
     },
     {
       "id": "review-paused",

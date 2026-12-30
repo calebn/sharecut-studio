@@ -127,6 +127,7 @@ def test_build_bundle_contents_and_doctor_reuse(
         "hit /r/fantastic-acoustic-whale and secret=hunter2\n",
         encoding="utf-8",
     )
+    (logs / "sidecar.old.log").write_text("before it was set aside\n", encoding="utf-8")
     project = EpisodeProject.create("ep", str(tmp_path / "ws"))
     report = DiagnosticsService().build_bundle(project, out_dir=out, include_logs=True)
     spy.assert_called_once()
@@ -134,7 +135,7 @@ def test_build_bundle_contents_and_doctor_reuse(
     names = _zip_names(report.path)
     assert "report.json" in names
     assert "README.txt" in names
-    assert "sidecar.log" in names
+    assert {"sidecar.log", "sidecar.old.log"} <= set(names)
     assert "shares.json" not in names
     assert "sync.db" not in names
     assert "relay.yaml" not in names

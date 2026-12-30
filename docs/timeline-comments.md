@@ -189,7 +189,10 @@ and share flows** until a Windows implementation can provide equivalent descript
 cleanup and atomic no-replace promotion. An existing destination is never overwritten.
 The staged WAV is hashed through a pinned descriptor before the commit lock, and its
 file identity is checked after promotion before attach. A failed copy or encode leaves
-no public version. The review root must be owned and not group/world writable before
+no public version. When a listed version already froze the same bytes, the stage gets a hard link
+to its `mix.wav` instead of a second copy (`review_shared_media.py`); the link is hashed again, and
+a damaged file, or a disk that can't link, gets the copy. The MP3 is always encoded.
+The review root must be owned and not group/world writable before
 any media write; staging directories are mode 0700, output files are created with
 no-follow, exclusive descriptor-relative opens, and an active stage holds a directory
 lease until promotion or cleanup.

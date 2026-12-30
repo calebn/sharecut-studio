@@ -126,8 +126,26 @@ export function releasePendingPreview(editId: string): void {
   if (active?.ownerId === pendingPreviewOwnerId(editId)) stopActive();
 }
 
-/** The mix each edit was last warmed (or is being warmed) for. */
-const warmed = new Map<string, string>();
+/**
+ * What was warmed (or is being warmed) for the newest mix. Only that one mix is kept: its key
+ * is the whole timeline as text, too large to hold one per edit.
+ */
+const warmed = { mix: "", keys: new Set<string>() };
+
+/** Whether `key` still has to be warmed for `mix`; it counts as warmed from here on. */
+function claimWarm(key: string, mix: string): boolean {
+  if (warmed.mix !== mix) {
+    warmed.mix = mix;
+    warmed.keys.clear();
+  }
+  if (warmed.keys.has(key)) return false;
+  warmed.keys.add(key);
+  return true;
+}
+
+function unclaimWarm(key: string, mix: string): void {
+  if (warmed.mix === mix) warmed.keys.delete(key);
+}
 
 /**
  * Ask the host to do the slow work behind Play around (mix headroom, track
@@ -149,8 +167,7 @@ export async function warmPendingPreview(
   if (state.projectPath !== projectPath || !state.project) return true;
   const key = `${projectPath}|${editId ?? ""}`;
   const mix = mixKey(state.project);
-  if (warmed.get(key) === mix) return true;
-  warmed.set(key, mix);
+  if (!claimWarm(key, mix)) return true;
   const query = new URLSearchParams({ path: projectPath });
   if (editId === null) query.set("background", "true");
   else query.set("edit_id", editId);
@@ -164,10 +181,10 @@ export async function warmPendingPreview(
         ((await response.json()) as { sides?: Record<string, string> }).sides ??
           {},
       ).includes("failed");
-    if (failed && warmed.get(key) === mix) warmed.delete(key);
+    if (failed) unclaimWarm(key, mix);
     return !failed;
   } catch {
-    if (warmed.get(key) === mix) warmed.delete(key);
+    unclaimWarm(key, mix);
     return false;
   }
 }
@@ -297,8 +314,6 @@ export function releaseSessionPreview(suggestionId: string): void {
   if (active?.ownerId === sessionOwnerId(suggestionId)) stopActive();
 }
 
-const warmedSessions = new Map<string, string>();
-
 /**
  * Render a pending session's Current and Suggested windows before the first Play. Host only; best effort.
  * The server warms the take the session has chosen; `takeIndex` only keeps one warm per take.
@@ -311,10 +326,9 @@ export async function warmSessionPreview(
   const state = useDawStore.getState();
   if (isShareProjectKey(projectPath) || state.guestMode !== null) return true;
   if (state.projectPath !== projectPath || !state.project) return true;
-  const key = `${projectPath}|${suggestionId}|${takeIndex ?? ""}`;
+  const key = `${projectPath}|session|${suggestionId}|${takeIndex ?? ""}`;
   const mix = mixKey(state.project);
-  if (warmedSessions.get(key) === mix) return true;
-  warmedSessions.set(key, mix);
+  if (!claimWarm(key, mix)) return true;
   const query = new URLSearchParams({
     path: projectPath,
     suggestion_id: suggestionId,
@@ -329,10 +343,10 @@ export async function warmSessionPreview(
         ((await response.json()) as { sides?: Record<string, string> }).sides ??
           {},
       ).includes("failed");
-    if (failed && warmedSessions.get(key) === mix) warmedSessions.delete(key);
+    if (failed) unclaimWarm(key, mix);
     return !failed;
   } catch {
-    if (warmedSessions.get(key) === mix) warmedSessions.delete(key);
+    unclaimWarm(key, mix);
     return false;
   }
 }
