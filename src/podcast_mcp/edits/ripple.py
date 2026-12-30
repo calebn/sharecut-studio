@@ -190,8 +190,13 @@ def _without_ranges(
     clip is only touched by the spans it overlaps and moved once, so hundreds of spans on a
     track of hundreds of clips stay quick.
     """
+    if not spans:
+        return list(clips)
     starts = [start for start, _ in spans]
     ends = [end for _, end in spans]
+    first_span_start = starts[0]
+    last_span_end = ends[-1]
+    span_count = len(spans)
     removed_before = list(accumulate((end - start for start, end in spans), initial=0.0))
     out: list[Clip] = []
 
@@ -201,6 +206,12 @@ def _without_ranges(
         out.append(shell_copy_clip(piece, {"timeline_start": moved}) if by else piece)
 
     for clip in clips:
+        if clip.timeline_end < first_span_start - 1e-9:
+            out.append(clip)
+            continue
+        if clip.timeline_start > last_span_end + 1e-9:
+            keep(clip, span_count)
+            continue
         first = bisect_right(ends, clip.timeline_start + 1e-9)
         after = bisect_left(starts, clip.timeline_end - 1e-9)
         head: Clip | None = clip

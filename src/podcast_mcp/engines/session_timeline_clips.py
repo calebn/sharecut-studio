@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Protocol
 
 from podcast_mcp.engines.clip_origin import clip_source_path
@@ -151,29 +152,40 @@ def seam_source_clocks_over_clips(
     the cut (overlap under 1 µs) is neither inside it nor a fallback anchor.
     Returns ``None`` when no clip material lies in the span.
     """
-    ordered = sorted(clips, key=lambda c: c.timeline_start)
-    inside = [
-        c
-        for c in ordered
-        if min(timeline_end, c.timeline_end) - max(timeline_start, c.timeline_start) > _MERGE_EPS
-    ]
-    if not inside:
+    ordered = list(clips)
+    for prev, cur in pairwise(ordered):
+        if prev.timeline_start > cur.timeline_start:
+            ordered.sort(key=lambda c: c.timeline_start)
+            break
+    cutoff = timeline_end + _MERGE_EPS
+    pre_clip: Clip | None = None
+    post_clip: Clip | None = None
+    first_inside: Clip | None = None
+    last_inside: Clip | None = None
+    for clip in ordered:
+        tl_s = clip.timeline_start
+        if tl_s > cutoff:
+            break
+        tl_e = clip.timeline_end
+        if min(timeline_end, tl_e) - max(timeline_start, tl_s) > _MERGE_EPS:
+            if first_inside is None:
+                first_inside = clip
+            last_inside = clip
+        if pre_clip is None and tl_s + _MERGE_EPS < timeline_start <= tl_e + _MERGE_EPS:
+            pre_clip = clip
+        if post_clip is None and tl_s - _MERGE_EPS <= timeline_end < tl_e - _MERGE_EPS:
+            post_clip = clip
+    if first_inside is None or last_inside is None:
         return None
-    pre = next(
-        (
-            clip_source_at_timeline(c, timeline_start)
-            for c in ordered
-            if c.timeline_start + _MERGE_EPS < timeline_start <= c.timeline_end + _MERGE_EPS
-        ),
-        clip_source_at_timeline(inside[0], max(timeline_start, inside[0].timeline_start)),
+    pre = (
+        clip_source_at_timeline(pre_clip, timeline_start)
+        if pre_clip is not None
+        else clip_source_at_timeline(first_inside, max(timeline_start, first_inside.timeline_start))
     )
-    post = next(
-        (
-            clip_source_at_timeline(c, timeline_end)
-            for c in ordered
-            if c.timeline_start - _MERGE_EPS <= timeline_end < c.timeline_end - _MERGE_EPS
-        ),
-        clip_source_at_timeline(inside[-1], min(timeline_end, inside[-1].timeline_end)),
+    post = (
+        clip_source_at_timeline(post_clip, timeline_end)
+        if post_clip is not None
+        else clip_source_at_timeline(last_inside, min(timeline_end, last_inside.timeline_end))
     )
     return SourceSec(pre), SourceSec(post)
 

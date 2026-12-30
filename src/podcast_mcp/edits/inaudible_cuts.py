@@ -595,7 +595,7 @@ def optimize_timeline_cut_range(
             "timeline_end must be after timeline_start. Pick a timeline_end later than timeline_start.",
             code="range_end_before_start",
         )
-    st = timeline or SessionTimeline(project)
+    st = timeline or SessionTimeline(project, frozen=True)
     played = played_range(project, st, track_id, timeline_start, timeline_end)
     if played is None:
         track = project.track_by_id(track_id)
@@ -605,6 +605,11 @@ def optimize_timeline_cut_range(
         )
     cfg = config or InaudibleCutConfig.from_defaults(defaults=defaults)
     enabled = _effective_cut_optimization_enabled(cfg, force_enabled)
+    tr = (
+        project.transcript_for_source(track_id, played.source_id)
+        if played.source_id is not None
+        else project.transcript_for_track(track_id)
+    )
     optimized = optimize_source_cut_range(
         project,
         track_id,
@@ -613,11 +618,7 @@ def optimize_timeline_cut_range(
         config=cfg,
         force_enabled=enabled,
         source_id=played.source_id,
-        word_index=CutWordIndex.from_transcript(
-            project.transcript_for_source(track_id, played.source_id), track_id
-        )
-        if played.source_id is not None
-        else None,
+        word_index=CutWordIndex.from_transcript(tr, track_id) if tr is not None else None,
         defaults=defaults,
     )
 

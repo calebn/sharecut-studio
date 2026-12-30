@@ -167,6 +167,7 @@ def _optimized_ripple_span(
     timeline: SessionTimeline | None = None,
 ) -> tuple[float, float]:
     """The median of each dialogue track's inaudible-optimized bounds for one cut."""
+    st = timeline or SessionTimeline(project, frozen=True)
     opts = [
         optimize_timeline_cut_range(
             project,
@@ -174,7 +175,7 @@ def _optimized_ripple_span(
             timeline_start,
             timeline_end,
             force_enabled=use_inaudible_opt,
-            timeline=timeline,
+            timeline=st,
             defaults=defaults,
         )
         for tid in dialogue_track_ids(project)
@@ -299,7 +300,6 @@ def _write_ripple_delete(
                 },
                 inverse=inverse,
             )
-    update_timeline_duration(project)
     spans = done[::-1]
     first = spans[0]
     if spans_out is not None:

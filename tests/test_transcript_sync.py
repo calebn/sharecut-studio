@@ -177,3 +177,45 @@ def test_drop_words_skips_when_no_source_ranges() -> None:
     ]
     apply_batch_transcript_removes(p, [(20.0, 25.0)], {"host": list(p.timeline.clips)})
     assert len(p.transcripts[0].words) == 1
+
+
+def test_timeline_removes_by_transcript_skips_non_overlapping_clips(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.engines import transcript_sync
+    from podcast_mcp.util.timebase import SourceSec
+
+    p = _project_with_clip_and_words()
+    p.timeline.clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=5.0, timeline_start=0.0),
+        Clip(id="c2", track_id="host", source_start=5.0, source_end=10.0, timeline_start=5.0),
+        Clip(id="c3", track_id="host", source_start=10.0, source_end=15.0, timeline_start=10.0),
+    ]
+    calls = 0
+    real_map = transcript_sync.map_timeline_spans_over_clips
+
+    def counted(
+        clips_arg: list[Clip],
+        spans_arg: list[tuple[float, float]],
+        *,
+        merge_gap: float = 0.0,
+    ) -> list[tuple[SourceSec, SourceSec]]:
+        nonlocal calls
+        calls += 1
+        return real_map(clips_arg, spans_arg, merge_gap=merge_gap)
+
+    monkeypatch.setattr(transcript_sync, "map_timeline_spans_over_clips", counted)
+    got = transcript_sync.timeline_removes_by_transcript(p, list(p.timeline.clips), [(6.0, 7.0)])
+    assert calls == 1
+    assert got == {("host", None): [(6.0, 7.0)]}
+
+
+def test_apply_source_transcript_removes_keeps_words_identity_on_non_overlapping_cut() -> None:
+    from podcast_mcp.engines.transcript_sync import apply_source_transcript_removes
+
+    p = _project_with_clip_and_words()
+    tr = p.transcripts[0]
+    original_words = tr.words
+    apply_source_transcript_removes(p, {"host": [(2.0, 3.0)]})
+    assert tr.words is original_words
+    assert tr.archived_words == []

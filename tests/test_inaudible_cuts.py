@@ -851,3 +851,54 @@ def test_score_all_samples_matches_scoring_each_sample(dtype):
         x = samples.astype(dtype)
         expected = [_score_samples(x, i, cfg) for i in range(x.size)]
         assert _score_all_samples(x, cfg).tolist() == expected
+
+
+def test_cut_word_index_sorted_and_unsorted_paths_match() -> None:
+    sorted_words = [
+        TranscriptWord(text="a", start=1.0, end=1.3),
+        TranscriptWord(text="b", start=1.5, end=1.8, suppressed=True),
+        TranscriptWord(text="c", start=2.0, end=2.4, audibility_status="bleed"),
+        TranscriptWord(text="d", start=3.0, end=3.3),
+        TranscriptWord(text="e", start=3.3, end=3.6),
+    ]
+    unsorted_words = [
+        sorted_words[0],
+        sorted_words[1],
+        sorted_words[4],
+        sorted_words[2],
+        sorted_words[3],
+    ]
+    idx_sorted = CutWordIndex._index_words(sorted_words, "host")
+    idx_unsorted = CutWordIndex._index_words(unsorted_words, "host")
+
+    assert idx_sorted.boundaries == tuple(
+        sorted(
+            (float(b), o)
+            for i, w in enumerate(sorted_words)
+            if not w.suppressed
+            for o, b in ((2 * i, w.start), (2 * i + 1, w.end))
+        )
+    )
+    assert idx_sorted.retained == tuple(
+        sorted(
+            (float(b), float(w.start), float(w.end))
+            for w in sorted_words
+            if not w.suppressed
+            for b in (w.start, w.end)
+        )
+    )
+    assert idx_sorted.live_ends == tuple(sorted(e for _s, e in idx_sorted.live_spans))
+    assert idx_sorted.has_bleed_overlap(2.1, 2.2)
+    assert not idx_sorted.has_bleed_overlap(1.0, 1.4)
+    assert idx_sorted.live_word_spans(0.9, 3.7) == [
+        (1.0, 1.3),
+        (2.0, 2.4),
+        (3.0, 3.3),
+        (3.3, 3.6),
+    ]
+    assert idx_unsorted.starts == idx_sorted.starts
+    assert idx_unsorted.retained == idx_sorted.retained
+    assert idx_unsorted.nearest_boundary(2.35, 0.2) == 2.4
+    assert idx_sorted.nearest_boundary(2.35, 0.2) == 2.4
+    assert idx_sorted.prev_end(2.9) == 2.4
+    assert idx_unsorted.prev_end(2.9) == 2.4

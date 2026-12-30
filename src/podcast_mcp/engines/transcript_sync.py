@@ -214,13 +214,27 @@ def apply_source_transcript_removes(
         if not tr or not ranges:
             continue
         sorted_removes = sorted(ranges, key=lambda r: r[0])
+        min_rs = sorted_removes[0][0] + SPAN_EPS_S
+        max_re = max(re for _, re in sorted_removes) - SPAN_EPS_S
+        if not any(
+            w.end > min_rs
+            and w.start < max_re
+            and overlaps_remove_range(w.start, w.end, sorted_removes)
+            for w in tr.words
+        ):
+            continue
         bystander = edited_track_ids is not None and track_id not in edited_track_ids
         needed = 0.5 + SPAN_EPS_S if bystander else _GRAZED
         heard = _heard_spans(project, tr)
         kept = []
-        for ordinal, word in tr.active_words_with_ordinals():
+        ordinal_words = (
+            enumerate(tr.words) if not tr.archived_words else tr.active_words_with_ordinals()
+        )
+        for ordinal, word in ordinal_words:
             if (
-                overlaps_remove_range(word.start, word.end, sorted_removes)
+                word.end > min_rs
+                and word.start < max_re
+                and overlaps_remove_range(word.start, word.end, sorted_removes)
                 and _heard_share(word, heard) < needed
             ):
                 tr.archived_words.append(ArchivedTranscriptWord(ordinal=ordinal, word=word))
@@ -245,13 +259,27 @@ def timeline_removes_by_transcript(
     timeline_removes: list[tuple[float, float]],
 ) -> dict[TranscriptKey, list[tuple[float, float]]]:
     """Map removed clip material to the transcript for each recording."""
+    if not clips or not timeline_removes:
+        return {}
+    min_tl_start = min(start for start, _ in timeline_removes) + SPAN_EPS_S
+    max_tl_end = max(end for _, end in timeline_removes) - SPAN_EPS_S
+    if max_tl_end <= min_tl_start:
+        return {}
     ranges: dict[TranscriptKey, list[tuple[float, float]]] = {}
     read = RecordingTranscripts(project)
     for clip in clips:
+        if clip.timeline_end <= min_tl_start or clip.timeline_start >= max_tl_end:
+            continue
         transcripts = read.of(clip)
         if not transcripts:
             continue
         for timeline_span in timeline_removes:
+            tl_start, tl_end = timeline_span
+            if (
+                clip.timeline_end <= tl_start + SPAN_EPS_S
+                or clip.timeline_start >= tl_end - SPAN_EPS_S
+            ):
+                continue
             spans = map_timeline_spans_over_clips([clip], [timeline_span], merge_gap=SPAN_EPS_S)
             for transcript in transcripts if spans else ():
                 ranges.setdefault(transcript.key, []).extend(
