@@ -10,24 +10,22 @@ from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
 from podcast_mcp.engines import audio_identity as identity
 from podcast_mcp.engines import premix_record as _premix
 from podcast_mcp.engines.bleed_restore import RESTORE_RENDER_REV
-from podcast_mcp.engines.clips_ops import (
-    MuteIndex,
-    clips_for_track,
-    crossfade_borrow_sec,
-    mute_index,
-)
-from podcast_mcp.engines.debleed_pipeline import debleed_payload
-from podcast_mcp.engines.dragged_clips import carried_debleed
+from podcast_mcp.engines.clips_ops import MuteIndex, clips_for_track
 from podcast_mcp.engines.ffmpeg import MASTER_SEMANTICS_REV, MIX_SEMANTICS_REV
 from podcast_mcp.engines.mastering import MasterTarget
-from podcast_mcp.engines.media_probe import has_several_audio_streams, probe_media
-from podcast_mcp.engines.mute_regions import ignored_word_regions, mute_regions_payload
-from podcast_mcp.engines.ranges import SPAN_EPS_S
-from podcast_mcp.engines.timed_pieces import expand_timed_clips
+from podcast_mcp.engines.media_probe import probe_media
+from podcast_mcp.engines.play_audit_payload import (
+    build_hole_room_tone_identity,
+    build_proxy_render_hash,
+    build_selected_media_identity,
+    build_track_audio_payload,
+    clips_with_hole_blend,
+)
+from podcast_mcp.engines.play_audit_payload import (
+    envelope_audio_payload as envelope_audio_payload,
+)
 from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV
-from podcast_mcp.engines.track_placement import shell_micro_fade_ms
-from podcast_mcp.engines.varispeed import timing_hash_payload
-from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject, FadeCurve, Track, TrackRole
+from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.batch_scope import frozen, frozen_state
@@ -40,17 +38,6 @@ from podcast_mcp.util.wav import rendered_wav_is_complete
 
 # Stems are timeline-clock WAVs; tolerate encoder/container rounding.
 STEM_DURATION_TOLERANCE_SEC = 0.25
-
-
-def envelope_audio_payload(envelope: AutomationEnvelope | None) -> dict[str, Any] | None:
-    """Describe audible envelope state without editorial point identities."""
-    if envelope is None:
-        return None
-    return {
-        "track_id": envelope.track_id,
-        "parameter": envelope.parameter,
-        "points": [{"time": point.time, "value": point.value} for point in envelope.points],
-    }
 
 
 def track_render_hash(project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig) -> str:
@@ -84,131 +71,21 @@ def _media_identity(
     )
 
 
-def _set_clip_audio_fields(clip_payload: dict[str, Any], clip: Clip) -> None:
-    if not clip.auto_reduction:
-        clip_payload["auto_reduction"] = False
-    if clip.gain_db:
-        clip_payload["gain_db"] = clip.gain_db
-    if clip.fade_in_curve is not FadeCurve.LINEAR:
-        clip_payload["fade_in_curve"] = clip.fade_in_curve.value
-    if clip.fade_out_curve is not FadeCurve.LINEAR:
-        clip_payload["fade_out_curve"] = clip.fade_out_curve.value
-
-
 def track_audio_payload(
     project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig, stable: bool = False
 ) -> dict[str, Any]:
     """A track's render inputs; ``stable`` drops revisions, edit ids, file stamps and absolute paths."""
-    track = project.track_by_id(track_id)
-    chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
-    env = project.volume_envelope_for(track_id)
-    edits = [
-        {
-            **({} if stable else {"id": e.id}),
-            "start": e.start,
-            "end": e.end,
-            "type": e.type.value,
-            "applied": e.applied,
-        }
-        for e in project.edit_decisions
-        if e.track_id == track_id and e.applied
-    ]
-    clips = []
-    ignored_lookup = ignored_word_regions(project)
-    mutes = mute_index(project)
-    media_by_source: dict[str | None, dict[str, Any]] = {}
-    previous: Clip | None = None
-    track_clips = clips_for_track(project, track_id)
-    hole_joins = _clips_with_hole_blend(project, track_clips, mutes, defaults)
-    for c in track_clips:
-        if c.source_id not in media_by_source:
-            media_by_source[c.source_id] = _media_identity(project, track, c, stable=stable)
-        clip_payload: dict[str, Any] = {
-            "source_id": c.source_id,
-            "media": media_by_source[c.source_id],
-            "source_start": c.source_start,
-            "source_end": c.source_end,
-            "timeline_start": c.timeline_start,
-            "fade_in_ms": c.fade_in_ms,
-            "fade_out_ms": c.fade_out_ms,
-            "join_in_mode": c.join_in_mode.value,
-            "mute_regions": mute_regions_payload(c.mute_regions),
-        }
-        _set_clip_audio_fields(clip_payload, c)
-        borrow = crossfade_borrow_sec(project, previous, c, mutes) if previous is not None else 0.0
-        if borrow > 0:
-            clip_payload["join_borrow_sec"] = borrow
-            if previous is not None and previous.timeline_end - c.timeline_start > SPAN_EPS_S:
-                clip_payload["join_overlap_clock"] = 1
-        if c.id in hole_joins:
-            clip_payload["join_after_hole"] = 1
-        previous = c
-        if c.timing is not None:
-            # Only while set (drift only when nonzero), so older hashes stay valid. `method`
-            # and `evidence` are provenance; they change no sample.
-            clip_payload.update(timing_hash_payload(c.timing, stable=stable))
-            clip_payload["micro_fade_ms"] = shell_micro_fade_ms([c], defaults)
-        if c.bleed_restore is not None:
-            clip_payload["bleed_restore"] = c.bleed_restore.model_dump(mode="json")
-        if ignored_lookup.raw_for_source(c.track_id, c.source_id) and (
-            ignored_regions := mute_regions_payload(ignored_lookup.for_clip(c))
-        ):
-            clip_payload["ignored_words"] = ignored_regions
-        clips.append(clip_payload)
-    payload: dict[str, Any] = {
-        **({} if stable else {"render_rev": RENDER_SEMANTICS_REV}),
-        "track_id": track_id,
-        "timeline_empty": bool(track and track.timeline_empty),
-        "gain_db": track.gain_db if track else 0.0,
-        # Stems never bake the mix mute (the mix step skips muted tracks). The
-        # key stays, always false, so stem hashes written before it stay valid.
-        "muted": False,
-        "edits": edits,
-        "clips": clips,
-        "media": _media_identity(project, track, stable=stable) if not clips else None,
-        "chain": chain.model_dump() if chain else None,
-        "envelope": envelope_audio_payload(env),
-    }
-    curve = str(defaults.get("render", {}).get("crossfade_curve", "tri"))
-    if curve != "tri" and any(
-        "join_borrow_sec" in clip or "join_after_hole" in clip for clip in clips
-    ):
-        # Only a blending join renders through ``acrossfade``, and only off the default
-        # curve, so stems hashed before the curve was read stay valid (#4922).
-        payload["crossfade_curve"] = curve
-    if any("timing" in clip for clip in clips) and (
-        hole_tone := _hole_room_tone_identity(project, track_id, stable=stable)
-    ):
-        # Only a timing hole reads the pool or the bed, and only while one exists, so
-        # stems hashed before either was a key input stay valid.
-        payload["hole_room_tone"] = hole_tone
-        if any(
-            c.timing and any(step.delta_sec > 0 for step in c.timing.steps) for c in track_clips
-        ):
-            payload["hole_room_tone_clock"] = 1
-    if track is not None and track.gate_fill is not None:
-        from podcast_mcp.engines.gate_fill import gate_fill_payload
-
-        # Only while set, so stems hashed before gate fill existed stay valid.
-        payload["gate_fill"] = (
-            identity.stable_gate_fill_payload(project, track)
-            if stable
-            else gate_fill_payload(project, track)
-        )
-    debleed = identity.stable_debleed_payload if stable else debleed_payload
-    if track is not None and (track.debleed is not None or track.debleed_disabled):
-        payload["debleed"] = debleed(project, track)
-    if track is not None and (carried := carried_debleed(project, track, track_clips, debleed)):
-        payload["carried_debleed"] = carried
-    if any(c.auto_reduction and c.bleed_restore is not None for c in track_clips):
-        paths = identity.restore_media_paths(project, track_id, defaults=defaults)
-        payload["bleed_restore_policy"] = {
-            "revision": RESTORE_RENDER_REV,
-            "media": identity.stable_media_map(project, paths)
-            if stable
-            else {str(path): _media_revision(path) for path in paths},
-        }
-    return payload
+    return build_track_audio_payload(
+        project,
+        track_id,
+        defaults=defaults,
+        stable=stable,
+        render_rev=RENDER_SEMANTICS_REV,
+        restore_rev=RESTORE_RENDER_REV,
+        hole_room_tone_fn=_hole_room_tone_identity,
+        media_identity_fn=_media_identity,
+        media_revision_fn=_media_revision,
+    )
 
 
 def _hole_room_tone_identity(
@@ -216,51 +93,16 @@ def _hole_room_tone_identity(
 ) -> dict[str, Any] | None:
     """The room-tone pool and recorded bed a timing hole of ``track_id`` fills from, None
     when it has neither."""
-    from podcast_mcp.engines.room_tone_pool import room_tone_pool_digest
-    from podcast_mcp.engines.room_tone_recorded_bed import room_tone_source_id
-    from podcast_mcp.util.workspace_paths import resolve_under_workspace
-
-    track = project.track_by_id(track_id)
-    bed: dict[str, Any] | None = None
-    if track is not None and track.room_tone is not None:
-        bed = {"duration_sec": track.room_tone.duration_sec, "path": None, "revision": None}
-        source = project.source_by_id(room_tone_source_id(track_id))
-        if source is not None:
-            try:
-                path = resolve_under_workspace(project, source.path)
-            except ValueError:
-                bed["path"] = source.path
-            else:
-                bed.update(
-                    identity.stable_media_identity(project, path)
-                    if stable
-                    else {"path": str(path), "revision": _media_revision(path)}
-                )
-    pool = room_tone_pool_digest(project, track_id)
-    return {"pool": pool, "bed": bed} if pool or bed else None
+    return build_hole_room_tone_identity(
+        project, track_id, stable=stable, media_revision_fn=_media_revision
+    )
 
 
 def _clips_with_hole_blend(
     project: EpisodeProject, clips: list[Clip], mutes: MuteIndex, defaults: EffectiveConfig
 ) -> set[str]:
-    """Ids of timed clips whose step hole is directly followed by a borrowing blend.
-
-    A render blends that body into the clip before the hole, which the whole-clip
-    ``join_borrow_sec`` cannot see, so these lanes re-render without a global revision bump.
-    """
-    if not any(c.timing is not None for c in clips):
-        return set()
-    try:
-        expanded, holes = expand_timed_clips(
-            clips, micro_fade_ms=shell_micro_fade_ms(clips, defaults)
-        )
-    except CodedValueError:
-        return set()
-    return {
-        expanded[index].id
-        for index in holes
-        if crossfade_borrow_sec(project, expanded[index], expanded[index + 1], mutes) > 0
-    }
+    """Ids of timed clips whose step hole is directly followed by a borrowing blend."""
+    return clips_with_hole_blend(project, clips, mutes, defaults)
 
 
 def _media_revision(path: Path) -> FileRevision | None:
@@ -312,24 +154,9 @@ class RenderDependencies:
 def _selected_media_identity(
     project: EpisodeProject, track: Track | None, clip: Clip | None = None, *, stable: bool = False
 ) -> dict[str, Any]:
-    from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
-    from podcast_mcp.util.tracks import track_audio_path
-
-    if track is None:
-        return {"path": None, "revision": None}
-    try:
-        path = (
-            resolve_clip_audio_path(project, track, clip)
-            if clip is not None
-            else track_audio_path(project, track.id)
-        )
-        extra = {"audio_stream": 0} if has_several_audio_streams(path) else {}
-        if stable:
-            source_id = getattr(clip, "source_id", None)
-            return {**identity.stable_media_identity(project, path, source_id=source_id), **extra}
-        return {"path": str(path), "revision": _media_revision(path), **extra}
-    except (ValueError, OSError) as exc:
-        return {"unresolved": type(exc).__name__, "source_id": getattr(clip, "source_id", None)}
+    return build_selected_media_identity(
+        project, track, clip, stable=stable, media_revision_fn=_media_revision
+    )
 
 
 def dialogue_render_hashes(project: EpisodeProject, *, defaults: EffectiveConfig) -> dict[str, str]:
@@ -353,36 +180,9 @@ def proxy_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effec
     processing chain, and active pre-compression de-bleed artifact.
     Excludes: clips, edit decisions, envelope, gain_db, muted.
     """
-    from podcast_mcp.util.tracks import track_audio_path
-
-    track = project.track_by_id(track_id)
-    chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
-    media_identity: dict[str, Any] | None = None
-    try:
-        src = track_audio_path(project, track_id)
-        if src.is_file():
-            stamp = file_stamp(src)
-            media_identity = {
-                "name": src.name,
-                "size": stamp.size,
-                "mtime_ns": stamp.mtime_ns,
-                **({"audio_stream": 0} if has_several_audio_streams(src) else {}),
-            }
-        else:
-            media_identity = {"name": src.name, "size": None, "mtime_ns": None}
-    except ValueError:
-        media_identity = None
-    payload: dict[str, Any] = {
-        "track_id": track_id,
-        "media": media_identity,
-        "chain": chain.model_dump() if chain else None,
-        "stream": "0:a:0",
-    }
-    if track is not None and (track.debleed is not None or track.debleed_disabled):
-        payload["debleed"] = debleed_payload(project, track)
-    _ = defaults
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return short_digest(raw)
+    return build_proxy_render_hash(
+        project, track_id, defaults=defaults, stamp_fn=file_stamp, digest_fn=short_digest
+    )
 
 
 PREMIX_NAME = "premix.wav"
