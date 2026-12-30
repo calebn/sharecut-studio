@@ -14,8 +14,8 @@ browser suites), `pytest` (`full`, `web`, `docs`, `web-docs`, `changed`, `quick`
 (digit `1` proves a release update), `e2e-matrix` (the browser jobs), and seven
 `skip-native-*` proofs from `ci_native` (digit `1` skips a native family; `0` runs it).
 An ordinary pull request never gets `pytest=full`, so it does not enforce the coverage
-floor: its `changed` scope runs `SMOKE_TESTS` plus the reached files that fit
-`REACHED_BUDGET_SECONDS`. The promotion run (`workflow_dispatch`) runs the full suite and
+floor: its `changed` scope runs `SMOKE_TESTS` (plus `SRC_CATALOG_TESTS` when `src/`
+changes) and the reached files that fit `REACHED_BUDGET_SECONDS`. The promotion run (`workflow_dispatch`) runs the full suite and
 the floor.
 `REQUIRED_CHECKS` is the one list of required status contexts: `required-checks` renders
 it into docs/testing.md and docs/contributing.md, the merge gate reads it, and
@@ -141,6 +141,12 @@ SMOKE_TESTS = (
     "tests/e2e/test_fixture_play.py",
     "tests/e2e/test_fixture_smoke.py",
     "tests/e2e/test_fixture_social.py",
+)
+# Also run whenever the diff touches src/: they read the mounted app and the whole source
+# tree, so no reach rule or budget may drop them.
+SRC_CATALOG_TESTS = (
+    "tests/test_gui_route_inventory.py",
+    "tests/test_persistent_store_catalog.py",
 )
 # Recorded seconds a pull request spends on the other test files its diff reaches.
 REACHED_BUDGET_SECONDS = 500
@@ -990,7 +996,8 @@ def _reach_queues(changed: Sequence[str], root: Path) -> list[list[str]]:
 def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
     """The pytest files the `changed` scope runs, sorted.
 
-    `SMOKE_TESTS` and every changed test file always run. The files the diff reaches
+    `SMOKE_TESTS` and every changed test file always run, as do `SRC_CATALOG_TESTS` when the
+    diff touches `src/`. The files the diff reaches
     (naming a changed path, its dotted module or a script that imports a changed script,
     reading a changed docs or gui/web path, or walking the src tree) share
     `REACHED_BUDGET_SECONDS`, one per group per round, so a broad change cannot crowd out a
@@ -1010,8 +1017,11 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
     def seconds(test: str) -> float:
         return durations.get(test, UNRECORDED_SECONDS)
 
-    selected = {*SMOKE_TESTS, *edited}
-    budget = REACHED_BUDGET_SECONDS - sum(seconds(test) for test in edited - set(SMOKE_TESTS))
+    always = set(SMOKE_TESTS)
+    if any(path.startswith("src/") for path in changed):
+        always.update(SRC_CATALOG_TESTS)
+    selected = always | edited
+    budget = REACHED_BUDGET_SECONDS - sum(seconds(test) for test in edited - always)
     pending = [iter(queue) for queue in _reach_queues(changed, root)]
     while pending:
         for queue in list(pending):
