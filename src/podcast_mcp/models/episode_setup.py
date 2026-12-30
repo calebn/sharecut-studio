@@ -1,0 +1,50 @@
+"""What the app keeps about an episode beside its edits, so History can undo it."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
+
+ReviewGateName = Literal["refine", "align"]
+
+
+class SignOff(BaseModel):
+    """One review gate's record. ``fingerprint`` is of what was reviewed."""
+
+    status: Literal["pending", "done", "waived"]
+    updated_at: str
+    source: str
+    notes: str = ""
+    fingerprint: str
+    accepted_drift: list[dict[str, Any]] | None = None
+    accepted_plan_digest: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_align_only(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        for name in ("accepted_drift", "accepted_plan_digest"):
+            if data.get(name) is None:
+                data.pop(name, None)
+        return data
+
+
+class EpisodeSetup(BaseModel):
+    """Replace this model to change it; never edit it in place (``edits/project_copy.py``)."""
+
+    sign_offs: dict[ReviewGateName, SignOff] = Field(default_factory=dict)
+
+    def is_empty(self) -> bool:
+        return not self.sign_offs
+
+
+def without_align_sign_off(data: dict[str, Any]) -> None:
+    """Drop the alignment sign-off from a raw project document.
+
+    A copy without ``artifacts/`` leaves the align plan behind, so the accept of it cannot
+    come along.
+    """
+    sign_offs = (data.get("setup") or {}).get("sign_offs") or {}
+    sign_offs.pop("align", None)
+    if "setup" in data and not sign_offs:
+        del data["setup"]

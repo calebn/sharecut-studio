@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, Field, PrivateAttr
 
+from podcast_mcp.models.episode_setup import EpisodeSetup
+
 if TYPE_CHECKING:
     from podcast_mcp.project.object_store import ObjectReader
 
@@ -21,7 +23,13 @@ EXPORT_FACTS_OPERATION = "keep_export_facts"
 """On an entry for a state saved without a step: all that changed since the entry under it is what
 an export noted down."""
 
-OWN_STEPS = frozenset({"render_preview", EXPORT_FACTS_OPERATION})
+RUN_REVIEW_OPERATION = "run_review_state"
+"""On an entry where all that changed is a sign-off that a run reset or waived by itself."""
+
+SETUP_OPERATION = "episode_setup"
+"""On an entry where all that changed is ``setup``, by someone's choice."""
+
+OWN_STEPS = frozenset({"render_preview", EXPORT_FACTS_OPERATION, RUN_REVIEW_OPERATION})
 """Steps the app took itself. Undo takes back the edit under them."""
 
 MERGED_HISTORY_LABEL = "after merging concurrent edits"
@@ -35,9 +43,13 @@ _UNEDITED_OPERATIONS = frozenset(
         "set_deliver_skip",
         "reorder_track",
         LISTING_OPERATION,
+        "stamp_review_gate",
+        SETUP_OPERATION,
     }
     | OWN_STEPS
 )
+
+_REDONE_ALONG = frozenset({EXPORT_FACTS_OPERATION, RUN_REVIEW_OPERATION})
 
 _NOT_EXPORTED = re.compile(
     r"after [\w-]+ comment(?: action| reply)?|after comment action done"
@@ -137,8 +149,9 @@ class ProjectHistory(BaseModel):
         running job or a saved snapshot may hold its id.
 
         Undo steps back from the edit under the app's own steps (``OWN_STEPS``, #1675). Redo
-        brings back what an export noted down along with the edit under it, and can land on a preview before reaching the
-        edit that governs guest ownership.
+        brings back what an export noted down, and a sign-off a run reset, along with the edit
+        under it, and can land on a preview before reaching the edit that governs guest
+        ownership.
         """
         if not 0 <= self.cursor < len(self.entries):
             return HistoryNavigation(None, None, None)
@@ -160,10 +173,10 @@ class ProjectHistory(BaseModel):
                 redo_index = self._together(index, 1)
                 while (
                     redo_index + 1 < len(self.entries)
-                    and self.entries[redo_index + 1].operation == EXPORT_FACTS_OPERATION
+                    and self.entries[redo_index + 1].operation in _REDONE_ALONG
                 ):
                     redo_index += 1
-            if operation != "render_preview":
+            if operation not in ("render_preview", RUN_REVIEW_OPERATION):
                 redo_owner = index
                 break
         return HistoryNavigation(origin if origin > 0 else None, redo_index, redo_owner)
@@ -265,6 +278,7 @@ class ProjectStateSnapshot(BaseModel):
     review: dict[str, Any] = Field(default_factory=dict)
     render_last_completed_step: str | None = None
     meta: dict[str, Any] | None = None
+    setup: dict[str, Any] = Field(default_factory=lambda: EpisodeSetup().model_dump(mode="json"))
 
     def attach_objects(self, reader: ObjectReader, blobs: dict[str, bytes]) -> None:
         self._objects = reader

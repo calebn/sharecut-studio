@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     Field,
     PrivateAttr,
+    SerializerFunctionWrapHandler,
     ValidationError,
     field_validator,
     model_serializer,
@@ -26,6 +27,7 @@ from podcast_mcp.models.editorial import (
     SocialSection,
     TimelineComment,
 )
+from podcast_mcp.models.episode_setup import EpisodeSetup
 from podcast_mcp.models.feed import FeedSection
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.models.project_errors import ProjectUnreadableError
@@ -134,10 +136,14 @@ class EpisodeProject(BaseModel):
     history: ProjectHistory = Field(default_factory=ProjectHistory)
     document_sync: DocumentSyncSection = Field(default_factory=DocumentSyncSection)
     storage: ProjectStorage | None = None
+    setup: EpisodeSetup = Field(default_factory=EpisodeSetup)
 
-    _serialize_storage = model_serializer(mode="wrap")(
-        lambda self, handler: omit_absent_storage(self, handler)
-    )
+    @model_serializer(mode="wrap")
+    def _omit_absent_sections(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = omit_absent_storage(self, handler)
+        if self.setup.is_empty():
+            data.pop("setup", None)
+        return data
 
     @model_validator(mode="before")
     @classmethod

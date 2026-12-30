@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
+from podcast_mcp.models.episode_setup import without_align_sign_off
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project.object_sweep import is_same_file, other_project_files
 from podcast_mcp.project.store import ProjectStore, TranscriptVocabularyState
@@ -173,6 +174,8 @@ def rewrite_workspace_dir(
     Reset only the copied project's embedded cursor when the history directory
     is absent. Never discard snapshots from a source or reused workspace.
 
+    A copy without its history also drops the alignment sign-off (``without_align_sign_off``).
+
     A copy with its own *name* is another episode, so it drops the feed identity the source was
     given at its first export, and a hosting address, publish date or number set for the source.
 
@@ -197,6 +200,7 @@ def rewrite_workspace_dir(
                 (feed.get("pins") or {}).pop(pinned, None)
         if reset_excluded_history and not (path.parent / "history").exists():
             history = ProjectHistory.model_validate(data.get("history") or {})
+            without_align_sign_off(data)
             if source is not None:
                 take_held_over(data, source)
             if not history.is_empty() or history.snapshots:

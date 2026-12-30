@@ -14,6 +14,7 @@ from podcast_mcp.models.history import (
     LEFT_OUT_PARAM,
     MERGED_HISTORY_LABEL,
     OWN_STEPS,
+    RUN_REVIEW_OPERATION,
     HistoryEntry,
     HistoryNavigation,
     ProjectHistory,
@@ -24,6 +25,7 @@ from podcast_mcp.models.history import (
 from podcast_mcp.models.project_format import apply_editable_snapshot, history_json_dict
 from podcast_mcp.project.history.author import current_history_author
 from podcast_mcp.project.history.moves import with_moves
+from podcast_mcp.project.history.setup_steps import setup_operation
 from podcast_mcp.project.history.unstepped_facts import (
     keeping_unstepped_facts,
     only_kept_facts,
@@ -382,10 +384,15 @@ class HistoryManager:
         if history.cursor >= 0:
             head = history.entries[history.cursor]
             undone = history.cursor < len(history.entries) - 1
-            if undone and not force and only_kept_facts(project, head, snap):
-                return head  # so what was undone can still be redone
             if operation is None and found:
                 operation = operation_of_unrecorded_state(project, head, snap)
+            operation = setup_operation(project, head, snap, operation)
+            if (
+                undone
+                and not force
+                and (operation == RUN_REVIEW_OPERATION or only_kept_facts(project, head, snap))
+            ):
+                return head  # so what was undone can still be redone
 
         entry_id = uuid.uuid4().hex[:12]
         rel = write_snapshot(project, snap, entry_id)

@@ -26,6 +26,16 @@ def record_land_title(
     return f"Added Session {number} at the start" if at_start else f"Added Session {number}"
 
 
+_CHECK_NAMES = {"align": "Alignment check", "refine": "Transcript check"}
+_CHECK_STATES = {"pending": "waiting", "done": "done", "waived": "waived"}
+
+
+def _check_line(change: dict[str, Any]) -> str:
+    name = _CHECK_NAMES[change["gate"]]
+    old, new = _CHECK_STATES[change["old"]], _CHECK_STATES[change["new"]]
+    return f"{name}: {old} to {new}" if old != new else f"{name} updated"
+
+
 def _track_list(ids: list[Any] | None) -> str | None:
     if not ids:
         return None
@@ -211,6 +221,7 @@ def summarize_diff(
         lines.append("overlays, captions or outputs changed")
     if video.get("sources_video_changed"):
         lines.append("camera files changed")
+    lines.extend(_check_line(change) for change in diff.get("sign_offs") or [])
 
     if not lines:
         # Fall back to operation/params when the structural diff is empty-ish.

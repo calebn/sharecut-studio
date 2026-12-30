@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.40" },
+    "version": { "const": "2.41" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -18,9 +18,34 @@
     "review": { "$ref": "#/$defs/ReviewSection" },
     "history": { "$ref": "#/$defs/ProjectHistory" },
     "document_sync": { "$ref": "#/$defs/DocumentSyncSection" },
-    "storage": { "anyOf": [{ "$ref": "#/$defs/ProjectStorage" }, { "type": "null" }] }
+    "storage": { "anyOf": [{ "$ref": "#/$defs/ProjectStorage" }, { "type": "null" }] },
+    "setup": { "$ref": "#/$defs/EpisodeSetup" }
   },
   "$defs": {
+    "EpisodeSetup": {
+      "type": "object",
+      "description": "What the app keeps about the episode beside its edits, so History can undo it (format 2.41). Left out when empty.",
+      "properties": {
+        "sign_offs": {
+          "type": "object",
+          "propertyNames": { "enum": ["refine", "align"] },
+          "additionalProperties": { "$ref": "#/$defs/SignOff" }
+        }
+      }
+    },
+    "SignOff": {
+      "type": "object",
+      "required": ["status", "updated_at", "source", "fingerprint"],
+      "properties": {
+        "status": { "enum": ["pending", "done", "waived"] },
+        "updated_at": { "type": "string" },
+        "source": { "type": "string" },
+        "notes": { "type": "string" },
+        "fingerprint": { "type": "string" },
+        "accepted_drift": { "type": ["array", "null"], "items": { "type": "object" } },
+        "accepted_plan_digest": { "type": ["string", "null"] }
+      }
+    },
     "ProjectStorage": {
       "type": "object",
       "additionalProperties": false,

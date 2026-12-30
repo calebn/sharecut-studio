@@ -17,6 +17,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from podcast_mcp.models import EpisodeProject, Program
+from podcast_mcp.models.episode_setup import EpisodeSetup
 from podcast_mcp.models.video import WHOLE
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.project_state import project_state_lock
@@ -118,6 +119,7 @@ class ProjectMergeConflict(CodedError, RuntimeError):
 def project_merge_data(project: EpisodeProject) -> dict[str, Any]:
     """The project as merge input: the JSON shape it is saved in, with what is empty written out."""
     data = project.model_dump(mode="json", by_alias=True, context=WHOLE)
+    data.setdefault("setup", EpisodeSetup().model_dump(mode="json"))
     timeline = data["timeline"]
     timeline.setdefault("cameras", [])
     timeline.setdefault("program", Program().model_dump(mode="json", context=WHOLE))
@@ -170,6 +172,10 @@ def _merge(base: Any, ours: Any, theirs: Any, path: str, conflicts: list[str]) -
     if ours == theirs or theirs == base:
         return ours
     if ours == base:
+        return theirs
+    if path.startswith("setup.sign_offs."):
+        # The saved sign-off wins whole. One of other words or another plan no longer
+        # matches, so this can't clear a review that nobody made.
         return theirs
     if isinstance(base, dict) and isinstance(ours, dict) and isinstance(theirs, dict):
         return _merge_dicts(base, ours, theirs, path, conflicts)

@@ -37,6 +37,23 @@ def _diff_dicts(
     return changed
 
 
+def _sign_off_changes(
+    before: ProjectStateSnapshot, after: ProjectStateSnapshot
+) -> list[dict[str, Any]]:
+    """Each gate whose record differs, by status alone: notes and fingerprints stay out."""
+    old = before.setup.get("sign_offs") or {}
+    new = after.setup.get("sign_offs") or {}
+    return [
+        {
+            "gate": gate,
+            "old": (old.get(gate) or {}).get("status", "pending"),
+            "new": (new.get(gate) or {}).get("status", "pending"),
+        }
+        for gate in sorted(set(old) | set(new))
+        if old.get(gate) != new.get(gate)
+    ]
+
+
 def diff_snapshots(
     before: ProjectStateSnapshot,
     after: ProjectStateSnapshot,
@@ -113,4 +130,6 @@ def diff_snapshots(
     }
     if any(video.values()):
         result["video"] = video
+    if sign_offs := _sign_off_changes(before, after):
+        result["sign_offs"] = sign_offs
     return result

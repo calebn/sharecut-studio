@@ -54,7 +54,7 @@ from podcast_mcp.util.project_state import (
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 # ``document_sync.last_command`` is written by every web command.
-_NON_AUDIBLE_SECTIONS = ("review", "history", "document_sync")
+_NON_AUDIBLE_SECTIONS = ("review", "history", "document_sync", "setup")
 
 
 def _audible_state(project_json: str) -> dict[str, Any]:

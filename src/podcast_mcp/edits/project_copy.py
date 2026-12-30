@@ -102,6 +102,7 @@ SECTION_COPIES: Mapping[str, Callable[[Any], Any]] = {
     "history": _shared,
     "document_sync": _shared,
     "storage": _shared,
+    "setup": _shared,  # writers replace it
 }
 
 

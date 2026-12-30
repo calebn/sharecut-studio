@@ -106,6 +106,7 @@ TOP: dict[str, str] = {
     "history": "shared",
     "document_sync": "shared",
     "storage": "shared",
+    "setup": "shared",
 }
 NESTED: dict[str, dict[str, str]] = {
     "meta": {

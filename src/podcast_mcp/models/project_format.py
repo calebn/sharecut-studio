@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.timeline import TimelineSection, Track
     from podcast_mcp.models.transcript import TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.40"
+SUPPORTED_PROJECT_VERSION = "2.41"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -190,6 +190,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.37": ("2.38", _additive_only),
     "2.38": ("2.39", _additive_only),
     "2.39": ("2.40", _additive_only),
+    "2.40": ("2.41", _additive_only),
 }
 
 
@@ -623,7 +624,9 @@ def pack_project(project: Any) -> PackedProject:
             payload[key] = packed.stored
         elif name == "history":
             payload[key] = history_json_dict(project.history)
-        elif name == "storage" and project.storage is None:
+        elif (name == "storage" and project.storage is None) or (
+            name == "setup" and project.setup.is_empty()
+        ):
             continue
         else:
             payload[key] = getattr(project, name)
@@ -679,6 +682,8 @@ def snapshot_editable_state(project: Any) -> tuple[dict[str, Any], dict[str, byt
         "review": project.review.model_dump(mode="json"),
         "render_last_completed_step": project.render.last_completed_step,
         "meta": meta,
+        # Always present, so that "no sign-off" is a state History can go back to.
+        "setup": project.setup.model_dump(mode="json"),
     }
     return state, packed.objects
 
@@ -731,6 +736,7 @@ def apply_editable_snapshot(
         }
     project.review = ReviewSection.model_validate(restored_review)
     project.render.last_completed_step = snap.get("render_last_completed_step")
+    project.setup = type(project.setup).model_validate(snap.get("setup") or {})
     meta = snap.get("meta")
     if meta and "name" in meta:
         project.meta.name = meta["name"]
