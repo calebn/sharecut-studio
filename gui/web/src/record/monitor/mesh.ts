@@ -14,8 +14,9 @@ import { EarlySignals, flushPendingIce } from "./earlySignals";
 import { watchIceTransports } from "./iceTransports";
 import { carry, MeshSeal, meshSeal, opens, setLocal } from "./meshE2ee";
 import * as video from "./meshVideo";
-import { type EventListenerTarget, watchNetworkChange } from "./networkChange";
+import { watchNetworkChange } from "./networkChange";
 import { isFromReplacedPc, isPairUp, PairWatch } from "./pairRecovery";
+import type { PeerSlot } from "./peerSlot";
 import type { RecordSignal, SignalPayload } from "./signalBus";
 
 export { DEFAULT_ICE_SERVERS, type MeshIceDiagnostics, type PeerCandidatePath };
@@ -59,20 +60,6 @@ export type RecordMeshOpts = {
   /** Encrypts each pair's frames end to end (`meshE2ee.ts`). */
   e2ee?: FrameE2ee;
 };
-
-type PeerSlot = {
-  pc: RTCPeerConnection;
-  polite: boolean;
-  makingOffer: boolean;
-  ignoreOffer: boolean;
-  pendingIce: RTCIceCandidateInit[];
-  chain: Promise<void>;
-  dead: boolean;
-  relayAttempts: number;
-  relayTimer: ReturnType<typeof setTimeout> | null;
-  iceTransports: Set<EventListenerTarget>;
-  onPairChange: () => void;
-} & video.VideoSlot;
 
 export class RecordMesh {
   private readonly localId: string;

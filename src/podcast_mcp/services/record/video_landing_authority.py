@@ -269,7 +269,7 @@ def hold_agreed(
 
     *start_session_sec* is what the page said. The answer is for every place the segment can
     be put. The row must be ``HOLD_MARGIN_MS`` old, and while the take runs all of the
-    segment must have been over for as long.
+    segment must have been over for as long, as must its last Resume.
 
     *now_wall_ms* and *reserved_ns* are this computer's time. Takes are stamped with the room's,
     *ahead_ms* later (``room_clock.py``).
@@ -280,7 +280,11 @@ def hold_agreed(
         return False
     starts = possible_starts(take, start_session_sec)
     if take.stopped_wall_ms is None:
-        clock_ms = recording_ms_at(take, wall_ms=settled_ms + ahead_ms)
+        room_ms = settled_ms + ahead_ms
+        # A Stop stamped with a Resume makes that pause the take's last one.
+        if any((pause.resume_wall_ms or 0) >= room_ms for pause in take.pauses):
+            return False
+        clock_ms = recording_ms_at(take, wall_ms=room_ms)
         if (
             not beyond_a_new_pause(start_session_sec, clock_ms)
             or clock_sec(take, starts[-1] + duration_sec) * 1000 > clock_ms
