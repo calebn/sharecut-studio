@@ -695,7 +695,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # stop the evaluation, so recorded samples and keys are unchanged.
 # #6033: ffmpeg/probe tells a packet scan that ran out of time from a file that can't be read; the
 # length it gives is the same, so recorded samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "37edcfaebdfce703"
+# #6492: RetainedEvidence moved from track_evidence.py into strictly acyclic retained_evidence.py
+# (pinned alongside it in EVIDENCE_MODULES); evaluated samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "bb9c3f723d8da743"
 EVIDENCE_RECORD_REV_PIN = 5
 
 
@@ -715,6 +717,7 @@ EVIDENCE_MODULES = (
     "media_probe.py",
     "media_seek.py",
     "mono_downmix.py",
+    "retained_evidence.py",
     "track_evidence.py",
     "ungated_audio.py",
     "windowed_rms.py",
