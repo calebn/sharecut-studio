@@ -30,7 +30,12 @@ from podcast_mcp.engines.play_audit import (
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineClipSpan
 from podcast_mcp.engines.ungated_audio import held_mono_full
-from podcast_mcp.engines.windowed_raw_rms import wav_non_native_info, windowed_raw_track_cache
+from podcast_mcp.engines.windowed_raw_rms import (
+    untouched_recording_spans,
+    wav_non_native_info,
+    windowed_raw_track_cache,
+    windowed_wav_cache,
+)
 from podcast_mcp.engines.windowed_rms import (
     TimelineWindow,
     WindowedTrackRmsCache,
@@ -160,9 +165,6 @@ def _stem_window(
         return None
 
 
-_MIN_RAW_WINDOW_PLAYED_FRACTION = 0.85
-
-
 def _resolve_span_paths(
     project: EpisodeProject, track: Track, spans: Sequence[TimelineClipSpan]
 ) -> list[Path]:
@@ -175,43 +177,6 @@ def _resolve_span_paths(
             path = by_source[source_id] = resolve_clip_audio_path(project, track, span.clip)
         paths.append(path)
     return paths
-
-
-def _recording_duration_sec(path: Path) -> float | None:
-    held = held_mono_full(path, sample_rate=RMS_SAMPLE_RATE)
-    if held is not None:
-        return held.shape[0] / RMS_SAMPLE_RATE if held.shape[0] > 0 else None
-    info = wav_non_native_info(path, RMS_SAMPLE_RATE)
-    if info is None:
-        return None
-    in_rate, nframes = info
-    return nframes / in_rate
-
-
-def _spans_match_recording_profile(spans: Sequence[TimelineClipSpan], rec_dur: float) -> bool:
-    """True when ``spans`` play a single un-stretched recording densely enough for its profile."""
-    if rec_dur <= 0.0:
-        return False
-    ordered = sorted(spans, key=lambda span: float(span.timeline_start))
-    prev_end = 0.0
-    played_sec = 0.0
-    for span in ordered:
-        tl_start = float(span.timeline_start)
-        tl_end = float(span.timeline_end)
-        src_start = float(span.source_start)
-        src_end = float(span.source_end)
-        if span.clip.time_scale != 1.0 or tl_start < 0.0 or src_start < 0.0:
-            return False
-        if tl_start < prev_end - 1e-6:
-            return False
-        played_sec += max(0.0, src_end - src_start)
-        prev_end = max(prev_end, tl_end)
-    if prev_end <= 0.0:
-        return False
-    return (
-        played_sec >= _MIN_RAW_WINDOW_PLAYED_FRACTION * rec_dur
-        and played_sec >= _MIN_RAW_WINDOW_PLAYED_FRACTION * prev_end
-    )
 
 
 def _raw_recording_window(
@@ -238,12 +203,32 @@ def _raw_recording_window(
         profile = recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir)
         if profile is None:
             return None
-        rec_dur = _recording_duration_sec(path)
-        if rec_dur is None or not _spans_match_recording_profile(spans, rec_dur):
+        held = held_mono_full(path, sample_rate=RMS_SAMPLE_RATE)
+        if held is not None:
+            ok, _ = untouched_recording_spans(
+                spans, held.shape[0], sample_rate=RMS_SAMPLE_RATE, require_plain_clips=False
+            )
+            if not ok:
+                return None
+            return windowed_raw_track_cache(
+                (), [path], TimelineWindow(lo, hi, {track_id: profile}), profile
+            )
+        info = wav_non_native_info(path, RMS_SAMPLE_RATE)
+        if info is None:
             return None
-        return windowed_raw_track_cache(
-            spans, paths, TimelineWindow(lo, hi, {track_id: profile}), profile
+        in_rate, nframes = info
+        ok_native, _ = untouched_recording_spans(
+            spans, nframes, sample_rate=in_rate, require_plain_clips=False
         )
+        if not ok_native:
+            return None
+        window = windowed_wav_cache(path, lo, hi, profile)
+        if window is None:
+            return None
+        ok_rms, _ = untouched_recording_spans(
+            spans, window.total_size, sample_rate=RMS_SAMPLE_RATE, require_plain_clips=False
+        )
+        return window if ok_rms else None
     except (OSError, EOFError, wave.Error, ValueError):
         return None
 
@@ -271,25 +256,31 @@ def _known_chained_profiles(
                 path = track_audio_path(project, tid).resolve()
                 source_id: str | None = None
             else:
-                if any(
-                    span.clip.time_scale != 1.0
-                    or span.clip.gain_db != 0.0
-                    or span.clip.fade_in_ms != 0
-                    or span.clip.fade_out_ms != 0
-                    or span.clip.mute_regions
-                    or span.clip.bleed_restore is not None
-                    for span in spans
-                ):
-                    continue
                 paths = _resolve_span_paths(project, track, spans)
-                source_ids = {span.clip.source_id for span in spans}
-                if len(set(paths)) != 1 or len(source_ids) != 1:
+                if len(set(paths)) != 1:
                     continue
                 path = paths[0]
-                rec_dur = _recording_duration_sec(path)
-                if rec_dur is None or not _spans_match_recording_profile(spans, rec_dur):
+                held = held_mono_full(path, sample_rate=RMS_SAMPLE_RATE)
+                if held is not None:
+                    ok, source_id = untouched_recording_spans(
+                        spans,
+                        held.shape[0],
+                        sample_rate=RMS_SAMPLE_RATE,
+                        require_plain_clips=True,
+                    )
+                else:
+                    info = wav_non_native_info(path, RMS_SAMPLE_RATE)
+                    if info is None:
+                        continue
+                    in_rate, nframes = info
+                    ok, source_id = untouched_recording_spans(
+                        spans,
+                        nframes,
+                        sample_rate=in_rate,
+                        require_plain_clips=True,
+                    )
+                if not ok:
                     continue
-                source_id = next(iter(source_ids))
             if ignored_words.raw_for_source(tid, source_id):
                 continue
             profile = recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir)

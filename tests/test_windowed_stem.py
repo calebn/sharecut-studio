@@ -823,3 +823,53 @@ def test_first_window_windows_chained_tracks_when_recorded_profiles_exist(
     assert "host" not in cut_proof._known_chained_profiles(
         faded, ("host",), faded.artifacts_dir() / "level_profiles"
     )
+
+
+@pytest.mark.parametrize("chained_tracks", [("guest",), ("host", "guest")], ids=["mixed", "all"])
+def test_cut_tail_loud_recording_does_not_drop_peer_speech_hold_chained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chained_tracks: tuple[str, ...]
+) -> None:
+    from podcast_mcp.edits.audio_cache import record_track_level_profiles
+    from podcast_mcp.edits.cut_source_remove import precompute_verdicts
+    from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
+    from podcast_mcp.engines import track_evidence
+    from test_windowed_raw_approve import _adversarial_tail_cut_project
+
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "1")
+    monkeypatch.setenv(verdict_cache.VERIFY_ENV, "1")
+    verdict_cache._STORE.clear()
+    defaults = load_defaults()
+
+    proj = _adversarial_tail_cut_project(tmp_path)
+    proj.mix.processing_chains = [
+        ProcessingChain(
+            track_id=tid,
+            effects=[ProcessingEffect(effect="acompressor", params={"threshold": -18.0})],
+        )
+        for tid in chained_tracks
+    ]
+    record_track_level_profiles(proj)
+    assert "guest" not in cut_proof._known_chained_profiles(
+        proj, chained_tracks, proj.artifacts_dir() / "level_profiles"
+    )
+    whole_proj = proj.model_copy(deep=True)
+    strict_proj = proj.model_copy(deep=True)
+    _restart()
+    track_evidence._store().clear() if hasattr(track_evidence._store(), "clear") else None
+
+    assert precompute_verdicts(proj, ["c0"], defaults=defaults) == 1
+    held_win: list = []
+    assert approve_edits(proj, ["c0"], defaults=defaults, held_out=held_win) == 0
+    assert len(held_win) == 1
+    assert held_win[0].code == "peer_speech"
+    assert "guest is speaking" in held_win[0].reason.lower()
+
+    with pytest.raises(ScopeChangedAtApproval):
+        approve_edits(strict_proj, ["c0"], defaults=defaults)
+
+    verdict_cache._STORE.clear()
+    monkeypatch.setattr(cut_proof.CarriedTimelineRms, "_first_window", lambda *_a: None)
+    _restart()
+    held_whole: list = []
+    assert approve_edits(whole_proj, ["c0"], defaults=defaults, held_out=held_whole) == 0
+    assert [(h.code, h.reason) for h in held_whole] == [(h.code, h.reason) for h in held_win]
