@@ -44,7 +44,6 @@ type Trace = {
 
 const { traces } = fixture<{ traces: Trace[] }>("broker_traces.json");
 
-/** What the traces record: a guest's view, and the reason only the host sees. */
 function recorded(state: Envelope) {
   return state.kind === "needs_review"
     ? { ...stateView(state), reason: state.reason }
