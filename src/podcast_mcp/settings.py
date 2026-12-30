@@ -143,7 +143,10 @@ VARIABLES: tuple[Variable, ...] = (
             "Default MCP tool profile (edit, transcript, review, pipeline, full).",
             "full",
         ),
-        ("PODCAST_MCP_PIPELINE_DEFAULTS", "Pipeline defaults YAML replacing the shipped one."),
+        (
+            "PODCAST_MCP_PIPELINE_DEFAULTS",
+            "Pipeline defaults YAML replacing the shipped one. A file that is missing or can't be read stops the command, with the line of the mistake.",
+        ),
         (
             "PODCAST_SHARE_REGISTRY",
             "Share registry database file.",
