@@ -1,7 +1,15 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { QUEUE_ITEMS } from "../storybook/reviewFixtures";
 import { planDecision, stepUndecided } from "./advance";
-import type { ReviewItem } from "./reviewQueueModel";
+import {
+  decisionMessage,
+  fullOrder,
+  type ReviewFilter,
+  type ReviewItem,
+  type ReviewResult,
+  type ReviewSort,
+} from "./reviewQueueModel";
 
 const make = (id: string, at: number, result?: "applied"): ReviewItem => ({
   id,
@@ -128,5 +136,128 @@ describe("planDecision", () => {
     const start = performance.now();
     planDecision(QUEUE_ITEMS, ["f1"], "applied");
     expect(performance.now() - start).toBeLessThan(100);
+  });
+
+  it("matches brute-force planDecision and decisionMessage parity on randomized queues, duplicate ids, checks, and waive", async () => {
+    function refPlanDecision(
+      rows: readonly ReviewItem[],
+      ids: readonly string[],
+      result: ReviewResult,
+      {
+        filter = "all" as ReviewFilter,
+        speaker = null as string | null,
+        sort = "kind" as ReviewSort,
+        waive = false,
+      } = {},
+    ) {
+      const settled = new Set(ids);
+      const openOf = (kind: ReviewItem["kind"]) =>
+        rows.filter((item) => item.kind === kind && item.result === undefined);
+      const wordsLeft = openOf("unsure-word").some(
+        (item) => !settled.has(item.id),
+      );
+      const closesWords =
+        ids.some(
+          (id) => rows.find((i) => i.id === id)?.kind === "unsure-word",
+        ) && !wordsLeft;
+      const checks =
+        waive || closesWords
+          ? openOf("check")
+              .filter((item) => item.transcript)
+              .map((item) => item.id)
+          : [];
+      const decidedIds = [...ids, ...checks.filter((id) => !settled.has(id))];
+      const next = rows.map((item) =>
+        !decidedIds.includes(item.id)
+          ? item
+          : {
+              ...item,
+              result:
+                checks.includes(item.id) && !settled.has(item.id)
+                  ? waive
+                    ? ("kept" as const)
+                    : ("applied" as const)
+                  : result,
+            },
+      );
+      const last = fullOrder(rows, sort)
+        .reverse()
+        .find((item) => ids.includes(item.id));
+      return {
+        items: next,
+        selectedId: stepUndecided(
+          next,
+          last?.id ?? null,
+          "forward",
+          filter,
+          speaker,
+          sort,
+        ),
+        decidedIds,
+        message: decisionMessage(rows, ids, result),
+      };
+    }
+
+    const itemArb = fc.record({
+      kind: fc.constantFrom<ReviewItem["kind"]>(
+        "filler",
+        "pause",
+        "comment",
+        "unsure-word",
+        "check",
+      ),
+      at: fc.double({ min: 0, max: 300, noNaN: true, noDefaultInfinity: true }),
+      decided: fc.boolean(),
+      transcript: fc.boolean(),
+      speaker: fc.constantFrom<ReviewItem["speaker"]>(
+        undefined,
+        { id: "s1", label: "Host" },
+        { id: "s2", label: "Guest" },
+      ),
+    });
+
+    await fc.assert(
+      fc.property(
+        fc.array(itemArb, { minLength: 1, maxLength: 30 }),
+        fc.array(fc.integer({ min: 0, max: 29 }), { maxLength: 15 }),
+        fc.constantFrom<ReviewResult>("applied", "kept"),
+        fc.constantFrom<ReviewFilter>(
+          "all",
+          "suggestions",
+          "comments",
+          "checks",
+        ),
+        fc.constantFrom<string | null>(null, "s1"),
+        fc.constantFrom<ReviewSort>("kind", "time"),
+        fc.boolean(),
+        (rawItems, pickIdx, result, filter, speaker, sort, waive) => {
+          const rows: ReviewItem[] = rawItems.map((r, i) => ({
+            id: `r-${i}`,
+            kind: r.kind,
+            at: r.at,
+            savedSeconds: r.kind === "check" || r.kind === "comment" ? 0 : 0.4,
+            result: r.decided ? "applied" : undefined,
+            transcript: r.kind === "check" ? r.transcript : undefined,
+            speaker: r.speaker,
+          }));
+          // Intentionally include potential duplicate IDs in `ids`.
+          const ids = pickIdx.map((idx) => rows[idx % rows.length]!.id);
+          const got = planDecision(rows, ids, result, {
+            filter,
+            speaker,
+            sort,
+            waive,
+          });
+          const expected = refPlanDecision(rows, ids, result, {
+            filter,
+            speaker,
+            sort,
+            waive,
+          });
+          expect(got).toEqual(expected);
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 });

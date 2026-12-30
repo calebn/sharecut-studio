@@ -58,9 +58,6 @@ type PlanOptions = {
   waive?: boolean;
 };
 
-const openOf = (items: readonly ReviewItem[], kind: ReviewItem["kind"]) =>
-  items.filter((item) => item.kind === kind && item.result === undefined);
-
 /**
  * Decides `ids` and picks the next item in one synchronous step, before any
  * request is sent, so the card can change within 100 ms. The transcript check
@@ -78,45 +75,66 @@ export function planDecision(
   }: PlanOptions = {},
 ): DecisionPlan {
   const settled = new Set(ids);
-  const wordsLeft = openOf(items, "unsure-word").some(
-    (item) => !settled.has(item.id),
-  );
-  const closesWords =
-    ids.some((id) => items.find((i) => i.id === id)?.kind === "unsure-word") &&
-    !wordsLeft;
+  let wordsLeft = false;
+  let closesUnsureWord = false;
+  const transcriptCheckIds: string[] = [];
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]!;
+    if (item.kind === "unsure-word") {
+      if (item.result === undefined && !settled.has(item.id)) {
+        wordsLeft = true;
+      }
+      if (settled.has(item.id)) {
+        closesUnsureWord = true;
+      }
+    } else if (
+      item.kind === "check" &&
+      item.result === undefined &&
+      item.transcript
+    ) {
+      transcriptCheckIds.push(item.id);
+    }
+  }
+
   const checks =
-    waive || closesWords
-      ? openOf(items, "check")
-          .filter((item) => item.transcript)
-          .map((item) => item.id)
-      : [];
-  const decidedIds = [...ids, ...checks.filter((id) => !settled.has(id))];
-  const next = items.map((item) =>
-    !decidedIds.includes(item.id)
-      ? item
-      : {
-          ...item,
-          result:
-            checks.includes(item.id) && !settled.has(item.id)
-              ? waive
-                ? ("kept" as const)
-                : ("applied" as const)
-              : result,
-        },
-  );
-  const last = fullOrder(items, sort)
-    .reverse()
-    .find((item) => ids.includes(item.id));
+    waive || (closesUnsureWord && !wordsLeft) ? transcriptCheckIds : [];
+  const checkSet = new Set<string>();
+  const decidedIds = [...ids];
+  for (let i = 0; i < checks.length; i += 1) {
+    const id = checks[i]!;
+    if (!settled.has(id)) {
+      decidedIds.push(id);
+      checkSet.add(id);
+    }
+  }
+
+  const next = items.map((item) => {
+    if (settled.has(item.id)) {
+      return { ...item, result };
+    }
+    if (checkSet.has(item.id)) {
+      return {
+        ...item,
+        result: waive ? ("kept" as const) : ("applied" as const),
+      };
+    }
+    return item;
+  });
+
+  const order = fullOrder(items, sort);
+  let lastId: string | null = null;
+  for (let i = order.length - 1; i >= 0; i -= 1) {
+    const item = order[i]!;
+    if (settled.has(item.id)) {
+      lastId = item.id;
+      break;
+    }
+  }
+
   return {
     items: next,
-    selectedId: stepUndecided(
-      next,
-      last?.id ?? null,
-      "forward",
-      filter,
-      speaker,
-      sort,
-    ),
+    selectedId: stepUndecided(next, lastId, "forward", filter, speaker, sort),
     decidedIds,
     message: decisionMessage(items, ids, result),
   };

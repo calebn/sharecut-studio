@@ -418,7 +418,8 @@ export function decisionMessage(
   ids: readonly string[],
   result: ReviewResult,
 ): string {
-  const picked = items.filter((item) => ids.includes(item.id));
+  const pickedSet = new Set(ids);
+  const picked = items.filter((item) => pickedSet.has(item.id));
   const first = picked[0];
   if (!first) return "Done";
   if (picked.length === 1) return resultText({ ...first, result });

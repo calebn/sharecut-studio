@@ -1,11 +1,39 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useSeekFraction } from "../stage/frame/useSeekFraction";
 import { useDawStore } from "../state/dawStore";
 import { OverviewStrip, type OverviewTick } from "../system/OverviewStrip";
 import type { ReviewItem } from "./reviewQueueModel";
 
+const ContextStripPlayhead = memo(function ContextStripPlayhead({
+  duration,
+  peaks,
+  ticks,
+  onSeek,
+  onScrub,
+}: {
+  duration: number;
+  peaks?: readonly number[];
+  ticks: readonly OverviewTick[];
+  onSeek: (fraction: number) => void;
+  onScrub: (phase: "start" | "cancel") => void;
+}) {
+  const playheadSec = useDawStore((s) => s.playheadSec);
+  return (
+    <OverviewStrip
+      height={32}
+      label="Episode overview, queue markers"
+      peaks={peaks}
+      ticks={ticks}
+      playhead={duration > 0 ? playheadSec / duration : 0}
+      duration={duration}
+      onSeek={onSeek}
+      onScrub={onScrub}
+    />
+  );
+});
+
 /** 32 px Overview strip above the Player. */
-export function ContextStrip({
+export const ContextStrip = memo(function ContextStrip({
   items,
   duration,
   selectedId,
@@ -17,7 +45,6 @@ export function ContextStrip({
   selectedId: string | null;
   peaks?: readonly number[];
 }) {
-  const playheadSec = useDawStore((s) => s.playheadSec);
   const { onSeek, onScrub } = useSeekFraction(duration);
   const ticks = useMemo<OverviewTick[]>(
     () =>
@@ -31,15 +58,12 @@ export function ContextStrip({
     [items, duration, selectedId],
   );
   return (
-    <OverviewStrip
-      height={32}
-      label="Episode overview, queue markers"
+    <ContextStripPlayhead
+      duration={duration}
       peaks={peaks}
       ticks={ticks}
-      playhead={duration > 0 ? playheadSec / duration : 0}
-      duration={duration}
       onSeek={onSeek}
       onScrub={onScrub}
     />
   );
-}
+});

@@ -11,7 +11,9 @@ import {
 } from "../utils/appliedRecords";
 import { clipIndex, type IndexedClip } from "../utils/clipIndex";
 import { clipTimelineEnd } from "../utils/clipTiming";
+import { lowerBound, upperBound } from "../utils/math";
 import { sourceSecInClipToTimeline } from "../utils/timebase";
+import type { LaneViewportWindow } from "./useLaneViewportWindow";
 
 export { appliedEditTitle, sourcePairFor };
 
@@ -351,3 +353,41 @@ export function appliedEditTicks(
 }
 
 export const SEAM_MATCH_SEC = 0.02;
+
+/** Binary-search visible slice of timeline-sorted `ticks` inside `viewWindow`. */
+export function visibleAppliedTicks(
+  ticks: readonly AppliedTick[],
+  secs: readonly number[],
+  zoomPxPerSec: number,
+  viewWindow: LaneViewportWindow | null,
+): readonly AppliedTick[] {
+  if (!viewWindow || zoomPxPerSec <= 0 || ticks.length === 0) {
+    return ticks;
+  }
+  if (
+    !Number.isFinite(zoomPxPerSec) ||
+    !Number.isFinite(viewWindow.leftPx) ||
+    !Number.isFinite(viewWindow.rightPx)
+  ) {
+    return ticks.filter((tick) => {
+      const xPx = tick.sec * zoomPxPerSec;
+      return xPx >= viewWindow.leftPx && xPx <= viewWindow.rightPx;
+    });
+  }
+  const leftSec = viewWindow.leftPx / zoomPxPerSec;
+  const rightSec = viewWindow.rightPx / zoomPxPerSec;
+  const leftEps = Math.max(1e-9, Math.abs(leftSec) * 1e-12);
+  const rightEps = Math.max(1e-9, Math.abs(rightSec) * 1e-12);
+  let start = lowerBound(secs, leftSec - leftEps);
+  let end = upperBound(secs, rightSec + rightEps);
+  while (start < end && ticks[start]!.sec * zoomPxPerSec < viewWindow.leftPx) {
+    start += 1;
+  }
+  while (
+    end > start &&
+    ticks[end - 1]!.sec * zoomPxPerSec > viewWindow.rightPx
+  ) {
+    end -= 1;
+  }
+  return ticks.slice(start, end);
+}
