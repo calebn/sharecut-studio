@@ -27,7 +27,7 @@ from podcast_mcp.engines.debleed_pipeline import (
     debleed_payload,
     resolve_effective_source_path,
 )
-from podcast_mcp.engines.effect_filters import require_rnnoise_model
+from podcast_mcp.engines.effect_filters import MODEL_DIGEST, require_rnnoise_model
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.mono_downmix import track_channels
 from podcast_mcp.engines.mute_regions import (
@@ -394,7 +394,7 @@ def _build_sealed_payload(
 ) -> dict[str, Any]:
     digests = {path: digest for path, _, digest in dependencies.media}
     for semantic_effect, model in chain_info.models:
-        semantic_effect.params["model"] = "sha256_" + str(digests[model])
+        semantic_effect.params["model"] = MODEL_DIGEST + str(digests[model])
     if (
         media.regions
         and tracks.clip is not None

@@ -164,10 +164,14 @@ def _afftdn(params: Mapping[str, Any]) -> str:
     return _in_time("", late, _AFFTDN_DELAY_SEC)
 
 
+#: In place of a noise model's path, its content: what a recipe that is only compared names.
+MODEL_DIGEST = "sha256_"
+
+
 def check_noise_model(effect: str, params: Mapping[str, Any]) -> None:
     """Refuse a noise model file that isn't there, which FFmpeg only says by failing."""
     model = params.get("model") if effect == "arnndn" else None
-    if not model:
+    if not model or str(model).startswith(MODEL_DIGEST):
         return
     try:
         found = Path(model).is_file()
