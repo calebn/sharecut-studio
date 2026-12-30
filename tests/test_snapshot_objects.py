@@ -659,3 +659,27 @@ def test_hydrate_section_duplicate_blob_never_aliases_mutable_words(tmp_path: Pa
     original_text = second.words[0].text
     first.words[0].text = "MUTATED"
     assert second.words[0].text == original_text
+
+
+def test_encode_snapshot_round_trip_with_decoders_and_read_snapshot_file(tmp_path: Path) -> None:
+    from podcast_mcp.project.snapshot_objects import (
+        decode_snapshot,
+        decode_whole_snapshot,
+        encode_snapshot,
+    )
+
+    ws = _workspace(tmp_path)
+    snapshot = snapshot_from_project(ws.project)
+    raw = b"".join(snapshot_json_chunks(snapshot))
+    encoded = encode_snapshot(raw)
+
+    assert not encoded.startswith(b"{")
+    assert decode_snapshot(encoded) == raw
+    assert decode_whole_snapshot(encoded) == raw
+
+    target = ws.path.parent / "history" / "snapshots" / "roundtrip.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    publish_snapshot(ws.path.parent, target, snapshot)
+    loaded = read_snapshot_file(target, ws.path.parent, target.name)
+    assert snapshots_equal(loaded, snapshot)
+    assert _snapshot_texts(loaded) == _snapshot_texts(snapshot)

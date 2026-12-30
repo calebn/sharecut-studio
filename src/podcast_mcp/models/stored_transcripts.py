@@ -303,15 +303,32 @@ def _dump(value: Any) -> Any:
 
 def _coerce_dense_values(values: list[Any], coerce: Coerce) -> list[Any]:
     if coerce is _text:
+        try:
+            if "".join(values).isascii():
+                return values
+        except TypeError:
+            pass
         return [v if type(v) is str and v.isascii() else _text(v) for v in values]
     if coerce is _time:
+        if set(map(type, values)) <= {float} and _isfinite(sum(values)):
+            return values
         return [v if type(v) is float and _isfinite(v) else _time(v) for v in values]
     if coerce is _optional_float:
+        types = set(map(type, values))
+        if types <= {type(None)} or (
+            types <= {float, type(None)} and _isfinite(sum(filter(None, values)))
+        ):
+            return values
         return [
             None if v is None else (v if type(v) is float and _isfinite(v) else _optional_float(v))
             for v in values
         ]
     if coerce is _optional_text:
+        types = set(map(type, values))
+        if types <= {type(None)} or (
+            types <= {str, type(None)} and "".join(filter(None, values)).isascii()
+        ):
+            return values
         return [
             None if v is None else (v if type(v) is str and v.isascii() else _text(v))
             for v in values

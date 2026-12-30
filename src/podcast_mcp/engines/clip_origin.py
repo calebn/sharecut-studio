@@ -30,8 +30,9 @@ def origin_resolver(project: EpisodeProject) -> ClipOrigin:
     The lanes of a speaker split share a file. There it is the lane of who talks in the clip.
     """
     by_source: dict[str, str | None] = {}
+    by_pair: dict[tuple[str, str], str] = {}
     track_media: dict[str, Path] = {}
-    speakers: dict[str, Callable[[Clip], str | None]] = {}
+    speakers: dict[str, Callable[[Clip], str | None] | None] = {}
 
     def media_of(track_id: str, stored: str) -> Path:
         if track_id not in track_media:
@@ -59,15 +60,25 @@ def origin_resolver(project: EpisodeProject) -> ClipOrigin:
         return by_source[source_id]
 
     def origin(clip: Clip) -> str:
-        if clip.source_id is None:
+        source_id = clip.source_id
+        if source_id is None:
             return clip.track_id
-        first = origin_of_source(clip, clip.source_id)
+        pair = (source_id, clip.track_id)
+        cached = by_pair.get(pair)
+        if cached is not None:
+            return cached
+        first = origin_of_source(clip, source_id)
         if first is None:  # a take, a pickup, room tone or a saved segment
+            by_pair[pair] = clip.track_id
             return clip.track_id
         if first not in speakers:
             split = split_for_track(project, first)
-            speakers[first] = clip_speaker(project, split) if split else lambda _clip: None
-        return speakers[first](clip) or first
+            speakers[first] = clip_speaker(project, split) if split else None
+        speaker = speakers[first]
+        if speaker is None:
+            by_pair[pair] = first
+            return first
+        return speaker(clip) or first
 
     return origin
 

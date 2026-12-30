@@ -2108,3 +2108,201 @@ def test_proxy_render_hashes_matches_project_basis(workspace, gentle_wav):
         pv.proxy_render_hashes(project, defaults)
         == pv.project_basis(project, defaults).render_hashes
     )
+
+
+def test_origin_resolver_split_vs_non_split_and_none_source(workspace):
+    from podcast_mcp.engines.clip_origin import origin_resolver
+    from podcast_mcp.models import SpeakerSplit, SpeakerTurnRecord
+
+    project = workspace.project
+    raw = project.workspace_path() / "raw"
+    (raw / "room.wav").write_bytes((raw / "host.wav").read_bytes())
+    project.tracks = [
+        Track(id="host", label="Host", media=MediaAsset(path="raw/host.wav")),
+        Track(id="room", label="Room", media=MediaAsset(path="raw/room.wav")),
+        Track(id="room_b", label="Room B", media=MediaAsset(path="raw/room.wav")),
+        Track(id="other", label="Other"),
+    ]
+    project.sources = [
+        SourceRecording(id="src_host", path="raw/host.wav"),
+        SourceRecording(id="src_room", path="raw/room.wav"),
+        SourceRecording(id="src_take", path="raw/take.wav"),
+    ]
+    project.editorial.speaker_splits = [
+        SpeakerSplit(
+            id="split1",
+            media_path="raw/room.wav",
+            lanes=["room", "room_b"],
+            crosstalk_mode="owner",
+            turns=[
+                SpeakerTurnRecord(start_s=0.0, end_s=2.0, speakers=["room"], confidence=0.9),
+                SpeakerTurnRecord(start_s=2.0, end_s=4.0, speakers=["room_b"], confidence=0.9),
+            ],
+            backend="stub",
+            method="cluster",
+        )
+    ]
+
+    host_c1 = Clip(
+        id="h1",
+        track_id="other",
+        source_id="src_host",
+        source_start=0.0,
+        source_end=1.0,
+        timeline_start=0.0,
+    )
+    host_c2 = Clip(
+        id="h2",
+        track_id="other",
+        source_id="src_host",
+        source_start=1.0,
+        source_end=2.0,
+        timeline_start=1.0,
+    )
+    host_diff_lane = Clip(
+        id="h3",
+        track_id="room",
+        source_id="src_host",
+        source_start=2.0,
+        source_end=3.0,
+        timeline_start=2.0,
+    )
+    none_src = Clip(
+        id="n1",
+        track_id="other",
+        source_id=None,
+        source_start=0.0,
+        source_end=1.0,
+        timeline_start=0.0,
+    )
+    take_c1 = Clip(
+        id="t1",
+        track_id="other",
+        source_id="src_take",
+        source_start=0.0,
+        source_end=1.0,
+        timeline_start=0.0,
+    )
+    take_c2 = Clip(
+        id="t2",
+        track_id="other",
+        source_id="src_take",
+        source_start=1.0,
+        source_end=2.0,
+        timeline_start=1.0,
+    )
+    split_c1 = Clip(
+        id="s1",
+        track_id="room",
+        source_id="src_room",
+        source_start=0.1,
+        source_end=1.9,
+        timeline_start=0.0,
+    )
+    split_c2 = Clip(
+        id="s2",
+        track_id="room",
+        source_id="src_room",
+        source_start=2.1,
+        source_end=3.9,
+        timeline_start=2.0,
+    )
+
+    origin = origin_resolver(project)
+    # Non-split multi-clip resolution hits by_pair cache on second clip and handles other lanes.
+    assert origin(host_c1) == "host"
+    assert origin(host_c2) == "host"
+    assert origin(host_diff_lane) == "host"
+    # None source_id and unmapped source_id preserve clip.track_id.
+    assert origin(none_src) == "other"
+    assert origin(take_c1) == "other"
+    assert origin(take_c2) == "other"
+    # Split track resolves each clip by its turn span rather than caching (source_id, track_id).
+    assert origin(split_c1) == "room"
+    assert origin(split_c2) == "room_b"
+
+
+def test_project_basis_parity_with_model_validate_and_frozen_state_isolation(
+    workspace, monkeypatch
+):
+    from pydantic import ValidationError
+
+    from podcast_mcp.models.proxy_basis import ProxyProjectBasis
+
+    project = workspace.project
+    project.sources = [SourceRecording(id="take", path="raw/take.wav")]
+    clip = Clip(
+        id="c1",
+        track_id="host",
+        source_id="take",
+        source_start=0.0,
+        source_end=1.0,
+        timeline_start=0.0,
+    )
+    project.clips = [clip]
+    defaults = load_defaults()
+
+    basis = pv.project_basis(project, defaults)
+    revalidated = ProxyProjectBasis.model_validate(basis.model_dump(mode="json"))
+    assert basis == revalidated
+    assert basis.model_fields_set == revalidated.model_fields_set
+    assert basis.model_dump(mode="json") == revalidated.model_dump(mode="json")
+
+    # Mutations between project_basis calls must not see stale frozen_state entries.
+    clip.source_end = 0.5
+    updated = pv.project_basis(project, defaults)
+    assert updated.clips["c1"].source_end == 0.5
+    assert updated != basis
+
+    # Invalid history_head_id still raises Pydantic ValidationError cleanly.
+    monkeypatch.setattr(type(project.history), "head_id", lambda _self: "")
+    with pytest.raises(ValidationError):
+        pv.project_basis(project, defaults)
+
+
+def test_track_artifact_hash_builds_ignored_word_regions_lazily(workspace, monkeypatch):
+    from podcast_mcp.engines import proxy_artifact_hash as pah
+    from podcast_mcp.engines.mute_regions import IgnoredWordRegions
+    from podcast_mcp.engines.proxy_artifact_hash import track_artifact_hash
+    from podcast_mcp.models.transcript import Transcript, TranscriptWord
+
+    project = workspace.project
+    project.transcript_data.per_track = [
+        Transcript(
+            track_id="host",
+            words=[TranscriptWord(text="um", start=0.3, end=0.7, ignored=True)],
+        )
+    ]
+    defaults = load_defaults()
+    inits = 0
+    real_init = IgnoredWordRegions.__init__
+
+    def count_init(self, proj):
+        nonlocal inits
+        inits += 1
+        real_init(self, proj)
+
+    monkeypatch.setattr(pah.IgnoredWordRegions, "__init__", count_init)
+
+    project.clips = [
+        Clip(
+            id="plain",
+            track_id="host",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=0.0,
+            auto_reduction=True,
+            bleed_restore=None,
+        )
+    ]
+    track_artifact_hash(project, "host", defaults=defaults)
+    assert inits == 0
+
+    _choice(workspace, clip_id="restored", valid=True)
+    with_ignored = track_artifact_hash(project, "host", defaults=defaults)
+    assert inits == 1
+
+    project.transcript_data.per_track[0].words[0].ignored = False
+    without_ignored = track_artifact_hash(project, "host", defaults=defaults)
+    assert inits == 2
+    assert with_ignored != without_ignored
