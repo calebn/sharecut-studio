@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, TypeVar
 
 import numpy as np
 
@@ -18,7 +18,11 @@ from podcast_mcp.edits.voiced_runs import (
     carries_quiet_speech_pitch,
     carries_speech_pitch,
 )
-from podcast_mcp.engines.clips_ops import clip_clear_of_range, remove_timeline_range_from_clips
+from podcast_mcp.engines.clips_ops import (
+    clip_clear_of_range,
+    clips_for_track,
+    remove_timeline_range_from_clips,
+)
 from podcast_mcp.engines.lane_window import (
     Placement,
     SampleRun,
@@ -33,11 +37,16 @@ from podcast_mcp.engines.level_profile import (
 )
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.sample_grid import Piece, PieceCells, lay_out
-from podcast_mcp.models import Clip, EpisodeProject
+from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, bool_runs
-from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
+from podcast_mcp.util.intervals import (
+    HalfOpenIntervalIndex,
+    intersect_intervals,
+    merge_intervals,
+    subtract_intervals,
+)
 
 # The lower quartile of the peer's own windows is its room: a quiet room dips now and then, and
 # a sound that fills a minority of its own frames does not move the reference up with it.
@@ -50,6 +59,40 @@ _TAIL_DECAY_PER_FRAME = 10 ** (-0.03)
 # Three pitch probes (``PROBE_SEC`` long, a ``HOP_SEC`` apart) need this many level frames; a run
 # under it holds no pitch for the pitch test to read.
 _PITCH_READABLE_FRAMES = round((PROBE_SEC + 2 * HOP_SEC) / LEVEL_FRAME_SEC)
+
+# 1 us safety pad around ``clip_clear_of_range``'s 1e-9 edge tolerance so float64
+# piece-vs-clip rounding never misses a boundary piece in the HalfOpenIntervalIndex.
+_CLEAR_INDEX_PAD_SEC = 1e-6
+
+_T = TypeVar("_T")
+
+
+def peer_cache_entry(
+    kind: str,
+    project: EpisodeProject,
+    caches: TrackRmsCacheSet | None,
+    extra: Hashable,
+    make: Callable[[], _T],
+) -> _T:
+    """Memoize a read-only peer voice lookup within the active ``frozen_state``."""
+    return frozen(
+        ("speech_energy", kind, id(project), id(caches), extra),
+        make,
+        keep=(project, caches),
+    )
+
+
+def track_timeline_extent(project: EpisodeProject, track_id: str) -> float | None:
+    """Latest timeline end of ``track_id``'s clips, or its media duration when unclipped."""
+
+    def _build() -> float | None:
+        track = project.track_by_id(track_id)
+        return max(
+            (clip.timeline_end for clip in clips_for_track(project, track_id)),
+            default=track.media.duration_sec if track and track.media else None,
+        )
+
+    return frozen(("speech_energy", "extent", id(project), track_id), _build, keep=project)
 
 
 @dataclass(frozen=True)
@@ -115,6 +158,102 @@ def _piece_clip(clip: Clip, placement: Placement) -> Clip:
     )
 
 
+def _removal_pieces_and_cells(
+    project: EpisodeProject,
+    track: Track | None,
+    pairs: Sequence[tuple[Clip, Placement]],
+    rate: int,
+    end: float,
+    limit: float | None,
+    all_finite: bool,
+) -> tuple[
+    list[Piece],
+    list[PieceCells],
+    HalfOpenIntervalIndex | None,
+    HalfOpenIntervalIndex | None,
+]:
+    def _build() -> tuple[
+        list[Piece],
+        list[PieceCells],
+        HalfOpenIntervalIndex | None,
+        HalfOpenIntervalIndex | None,
+    ]:
+        built_pieces: list[Piece] = []
+        for clip, placement in pairs:
+            if math.isfinite(placement.tl_end):
+                built_pieces.append(
+                    Piece(
+                        placement.src_start,
+                        placement.src_end,
+                        placement.tl_start,
+                        placement.tl_end,
+                        placement.scale,
+                    )
+                )
+            else:
+                src_end = clip.source_start + max(
+                    0.0, (end if limit is None else limit) - clip.timeline_start
+                )
+                built_pieces.append(Piece.of(clip.model_copy(update={"source_end": src_end})))
+        built_cells = lay_out(built_pieces, rate)
+        if track is not None and all_finite:
+            piece_idx = HalfOpenIntervalIndex.build(
+                (p.timeline_start, p.timeline_end) for p in built_pieces
+            )
+            cell_idx = HalfOpenIntervalIndex.build(
+                (float(c.dest), float(c.stop)) for c in built_cells
+            )
+            return built_pieces, built_cells, piece_idx, cell_idx
+        return built_pieces, built_cells, None, None
+
+    if track is not None and all_finite:
+        return frozen(
+            ("lane_removal_pieces_cells", id(project), track.id, rate),
+            _build,
+            keep=project,
+        )
+    return _build()
+
+
+def _collect_kept_cells(
+    pieces: Sequence[Piece],
+    cells: Sequence[PieceCells],
+    clipped_kept: Mapping[int, list[tuple[int, int]]],
+    cell_index: HalfOpenIntervalIndex | None,
+    rate: int,
+    in_lo: float,
+    in_hi: float,
+) -> list[tuple[float, float]]:
+    kept_cells: list[tuple[float, float]] = []
+    if cell_index is not None:
+        for index, kept_list in clipped_kept.items():
+            cell = cells[index]
+            kept_cells.extend((cell.timeline_of(a), cell.timeline_of(b)) for a, b in kept_list)
+        for index in cell_index.overlapping_ordinals(in_lo, in_hi):
+            if index not in clipped_kept:
+                piece, cell = pieces[index], cells[index]
+                kept_cells.append(
+                    (
+                        cell.timeline_of(round(piece.source_start * rate)),
+                        cell.timeline_of(round(piece.source_end * rate)),
+                    )
+                )
+        return kept_cells
+    for index, (piece, cell) in enumerate(zip(pieces, cells, strict=True)):
+        if index in clipped_kept:
+            kept_cells.extend(
+                (cell.timeline_of(a), cell.timeline_of(b)) for a, b in clipped_kept[index]
+            )
+        elif cell.stop > in_lo and cell.dest < in_hi:
+            kept_cells.append(
+                (
+                    cell.timeline_of(round(piece.source_start * rate)),
+                    cell.timeline_of(round(piece.source_end * rate)),
+                )
+            )
+    return kept_cells
+
+
 def _removal_cells(
     project: EpisodeProject,
     peer_track_id: str,
@@ -144,41 +283,25 @@ def _removal_cells(
     pairs = lane_clip_placements(project, track) if track else []
     limit = track.media.duration_sec if track and track.media else None
     all_finite = all(math.isfinite(placement.tl_end) for _, placement in pairs)
-
-    def _build_pieces_and_cells() -> tuple[list[Piece], list[PieceCells]]:
-        built_pieces: list[Piece] = []
-        for clip, placement in pairs:
-            if math.isfinite(placement.tl_end):
-                built_pieces.append(
-                    Piece(
-                        placement.src_start,
-                        placement.src_end,
-                        placement.tl_start,
-                        placement.tl_end,
-                        placement.scale,
-                    )
-                )
-            else:
-                src_end = clip.source_start + max(
-                    0.0, (end if limit is None else limit) - clip.timeline_start
-                )
-                built_pieces.append(Piece.of(clip.model_copy(update={"source_end": src_end})))
-        return built_pieces, lay_out(built_pieces, rate)
-
-    if track is not None and all_finite:
-        pieces, cells = frozen(
-            ("lane_removal_pieces_cells", id(project), track.id, rate),
-            _build_pieces_and_cells,
-            keep=project,
-        )
-    else:
-        pieces, cells = _build_pieces_and_cells()
+    pieces, cells, piece_index, cell_index = _removal_pieces_and_cells(
+        project, track, pairs, rate, end, limit, all_finite
+    )
     gone_cells: list[tuple[float, float]] = []
     runs: list[SampleRun] = []
     clipped_kept: dict[int, list[tuple[int, int]]] = {}
-    for index, ((clip, placement), piece, cell) in enumerate(
-        zip(pairs, pieces, cells, strict=True)
-    ):
+    candidate_indices: Iterable[int] = (
+        sorted(
+            piece_index.overlapping_ordinals(
+                removal_start - _CLEAR_INDEX_PAD_SEC,
+                removal_end + _CLEAR_INDEX_PAD_SEC,
+            )
+        )
+        if clip_clear_of_range_fn is clip_clear_of_range and piece_index is not None
+        else range(len(pairs))
+    )
+    for index in candidate_indices:
+        clip, placement = pairs[index]
+        piece, cell = pieces[index], cells[index]
         if clip_clear_of_range_fn is clip_clear_of_range and (
             clip.timeline_end <= removal_start or clip.timeline_start >= removal_end
         ):
@@ -210,21 +333,9 @@ def _removal_cells(
     inside = intersect_intervals(merge_intervals(gone_cells), [window])
     if not inside:
         return _RemovedCells(rate, offset, origin, [], [], runs)
-    in_lo = inside[0][0]
-    in_hi = inside[-1][1]
-    kept_cells: list[tuple[float, float]] = []
-    for index, (piece, cell) in enumerate(zip(pieces, cells, strict=True)):
-        if index in clipped_kept:
-            kept_cells.extend(
-                (cell.timeline_of(a), cell.timeline_of(b)) for a, b in clipped_kept[index]
-            )
-        elif cell.stop > in_lo and cell.dest < in_hi:
-            kept_cells.append(
-                (
-                    cell.timeline_of(round(piece.source_start * rate)),
-                    cell.timeline_of(round(piece.source_end * rate)),
-                )
-            )
+    kept_cells = _collect_kept_cells(
+        pieces, cells, clipped_kept, cell_index, rate, inside[0][0], inside[-1][1]
+    )
     shared = intersect_intervals(inside, kept_cells)
     sole = subtract_intervals(inside, shared)
     return _RemovedCells(rate, offset, origin, _as_cells(sole), _as_cells(shared), runs)
@@ -292,6 +403,70 @@ def _without_bleed_tails(levels: np.ndarray, own: np.ndarray, dominated: np.ndar
                 break
             kept[frame] = False
     return kept
+
+
+@dataclass(frozen=True, slots=True)
+class _PeerSpanReader:
+    """Reads owned peer frames and lane coverage masks across sibling spans."""
+
+    project: EpisodeProject
+    peer_track_id: str
+    owner_track_ids: Collection[str]
+    dominance_db: float
+    caches: TrackRmsCacheSet | None
+    coverage: list[tuple[float, float]]
+    defaults: EffectiveConfig
+    owned_frames_fn: Callable[..., _PeerFrames | None]
+
+    def read(
+        self,
+        lo: float,
+        hi: float,
+        *,
+        sealed: bool = False,
+        source: TrackRmsCacheSet | None = None,
+    ) -> _PeerSpan | None:
+        if hi - lo < LEVEL_FRAME_SEC - 1e-9:
+            return None
+        active_source = self.caches if source is None else source
+        evidence = self.owned_frames_fn(
+            self.project,
+            self.peer_track_id,
+            lo,
+            hi,
+            owner_track_ids=self.owner_track_ids,
+            dominance_db=self.dominance_db,
+            caches=active_source,
+            half_open=sealed,
+            defaults=self.defaults,
+        )
+        if evidence is None:
+            return None
+        levels, own, pitchless = evidence
+        cache = active_source.get(self.peer_track_id) if active_source else None
+        reference = _frame_coverage_mask(self.coverage, lo, levels.size, cache, sealed=sealed)
+        if lo + levels.size * LEVEL_FRAME_SEC < hi - 1e-9:
+            tail = self.owned_frames_fn(
+                self.project,
+                self.peer_track_id,
+                hi - LEVEL_FRAME_SEC,
+                hi,
+                owner_track_ids=self.owner_track_ids,
+                dominance_db=self.dominance_db,
+                caches=active_source,
+                half_open=sealed,
+                defaults=self.defaults,
+            )
+            if tail is None:
+                return None
+            levels = np.concatenate((levels, tail.levels))
+            own = np.concatenate((own, tail.own))
+            tail_mask = _frame_coverage_mask(
+                self.coverage, hi - LEVEL_FRAME_SEC, tail.levels.size, cache, sealed=sealed
+            )
+            reference = np.concatenate((reference, tail_mask))
+            pitchless = _chained(pitchless, tail.pitchless)
+        return _PeerSpan(levels, own, reference, pitchless)
 
 
 class _PeerSpan(NamedTuple):

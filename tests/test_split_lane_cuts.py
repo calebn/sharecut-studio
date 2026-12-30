@@ -514,3 +514,55 @@ def test_the_part_of_a_deleted_lane_does_not_go_to_the_lane_that_is_left(
     recording.tracks = [t for t in recording.tracks if t.id != BEN]
     recording.clips = [c for c in recording.clips if c.track_id != BEN]
     assert given_spans(recording, ANA) == given
+
+
+def test_carried_spans_matches_intersect_intervals_and_caches_under_frozen_state(
+    recording: EpisodeProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.engines import lane_window
+    from podcast_mcp.util.batch_scope import frozen_state
+    from podcast_mcp.util.intervals import intersect_intervals, merge_intervals
+
+    _split(recording)
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 11.0, 12.5))
+    ana = recording.track_by_id(ANA)
+    assert ana is not None
+    carried = merge_intervals((p.tl_start, p.tl_end) for p in carried_placements(recording, ana))
+    spans = [
+        (-1.0, 0.0),  # touching left outside
+        (0.0, 0.0),  # empty
+        (5.0, 3.0),  # inverted
+        (8.98, 9.02),  # short fragment at split edge
+        (0.0, 13.0),  # multiple carried fragments in one span
+        (9.0, 11.0),  # wholly given away
+        (10.5, 19.5),  # straddles moved span and boundary
+        (19.0, 24.0),  # exact carried span
+        (24.0, 25.0),  # past end
+    ]
+    for least in (0.0, 0.03, 1.5):
+        expected = [
+            (index, (lo, hi))
+            for index, span in enumerate(spans)
+            for lo, hi in intersect_intervals([span], carried)
+            if hi - lo >= least
+        ]
+        assert carried_spans(recording, ANA, spans, least) == expected
+        with frozen_state():
+            assert carried_spans(recording, ANA, spans, least) == expected
+
+    calls = 0
+    real_carried_placements = lane_window.carried_placements
+
+    def counted_placements(project: EpisodeProject, track: Track) -> list[Any]:
+        nonlocal calls
+        calls += 1
+        return real_carried_placements(project, track)
+
+    monkeypatch.setattr(lane_window, "carried_placements", counted_placements)
+    with frozen_state():
+        carried_spans(recording, ANA, [(0.0, 5.0)], 0.03)
+        carried_spans(recording, ANA, [(19.0, 22.0)], 0.03)
+    assert calls == 1
+    carried_spans(recording, ANA, [(0.0, 5.0)], 0.03)
+    carried_spans(recording, ANA, [(19.0, 22.0)], 0.03)
+    assert calls == 3

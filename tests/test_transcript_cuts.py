@@ -1260,3 +1260,146 @@ def test_coalesce_refusal_in_a_later_group_checks_the_earlier_group_once(tmp_pat
     assert raised.value.ids == ("2",)
     assert raised.value.cuts == {"2": "label"}
     assert calls == ["1", "2"]
+
+
+def test_coalesce_assess_offer_and_analyze_candidates_parity_under_frozen_state(
+    tmp_path, monkeypatch
+):
+    from podcast_mcp.edits import cut_inspect, cut_offers
+    from podcast_mcp.edits.audio_cache import TrackAudioCache
+    from podcast_mcp.edits.session_air import SessionAir
+    from podcast_mcp.edits.tighten.candidate import _CutCandidate
+    from podcast_mcp.edits.tighten.prepare import analyze_candidates
+    from podcast_mcp.edits.tighten.propose import _word_indexes
+    from podcast_mcp.engines.level_profile import LevelProfile
+    from podcast_mcp.engines.pcm_cache import TrackRmsCache, TrackRmsCacheSet
+    from podcast_mcp.engines.session_timeline import SessionTimeline
+    from podcast_mcp.models.editorial import RangeInterval
+
+    defaults = load_defaults()
+    proj = _project_with_media(tmp_path)
+    proj.edit_decisions = [
+        EditDecision(
+            id="1",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=0.5,
+            end=0.8,
+            reason="filler:um",
+            applied=False,
+            source_timeline_span=RangeInterval(start=0.5, end=0.8),
+        ),
+        EditDecision(
+            id="2",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=0.82,
+            end=1.1,
+            reason="filler:um",
+            applied=False,
+            source_timeline_span=RangeInterval(start=0.82, end=1.1),
+        ),
+        EditDecision(
+            id="3",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=2.0,
+            end=2.3,
+            reason="filler:uh",
+            applied=False,
+            source_timeline_span=RangeInterval(start=2.0, end=2.3),
+        ),
+    ]
+    seen_timelines: list[SessionTimeline | None] = []
+    real_inspect = cut_inspect.inspect_source_remove
+
+    def spy_inspect(project, edit, **kwargs):
+        seen_timelines.append(kwargs.get("timeline"))
+        return real_inspect(project, edit, **kwargs)
+
+    monkeypatch.setattr(cut_inspect, "inspect_source_remove", spy_inspect)
+
+    assert coalesce_edits(proj, defaults=defaults) == 1
+    assert len(proj.edit_decisions) == 2
+    assert len(seen_timelines) == 4  # 3 rows + 1 merged survivor
+    assert seen_timelines[0] is not None and all(st is seen_timelines[0] for st in seen_timelines)
+
+    # Standalone assess_offer produces the same result with or without an explicit timeline.
+    merged_edit = proj.edit_decisions[0]
+    holds_auto = cut_offers.assess_offer(proj, merged_edit, defaults=defaults)
+    holds_explicit = cut_offers.assess_offer(
+        proj,
+        merged_edit,
+        defaults=defaults,
+        session_timeline=SessionTimeline(proj, frozen=True),
+    )
+    assert holds_auto == holds_explicit
+
+    # analyze_candidates serial vs multi-worker parity under frozen_state().
+    import numpy as np
+
+    samples = np.full(8000 * 4, 1e-4, dtype=np.float32)
+    profile = LevelProfile(room_db=-60.0, speech_db=-24.0, loud_db=-18.0)
+    rms = TrackRmsCacheSet(
+        caches={
+            "host": TrackRmsCache(
+                samples=samples,
+                sample_rate=8000,
+                timeline_offset_sec=0.0,
+                recording_profile=profile,
+            )
+        }
+    )
+    audio = {
+        "host": TrackAudioCache(
+            waveform=rms.caches["host"],
+            jump=rms.caches["host"],
+        )
+    }
+    candidates = [
+        _CutCandidate(
+            track_id="host",
+            start=0.5,
+            end=0.8,
+            reason="filler:um",
+            cut_kind="filler",
+            filler_confidence=0.9,
+            decision_id="c1",
+        ),
+        _CutCandidate(
+            track_id="host",
+            start=2.0,
+            end=2.3,
+            reason="filler:uh",
+            cut_kind="filler",
+            filler_confidence=0.9,
+            decision_id="c2",
+        ),
+    ]
+    word_indexes = _word_indexes(proj, candidates)
+    air = SessionAir(proj, audio_caches=audio, word_indexes=word_indexes)
+    serial = analyze_candidates(
+        proj,
+        candidates,
+        defaults,
+        audio_caches=audio,
+        speaker_context=None,
+        peer_indexes=None,
+        word_indexes=word_indexes,
+        timeline_caches=rms,
+        session_air=air,
+        max_workers=1,
+    )
+    parallel = analyze_candidates(
+        proj,
+        candidates,
+        defaults,
+        audio_caches=audio,
+        speaker_context=None,
+        peer_indexes=None,
+        word_indexes=word_indexes,
+        timeline_caches=rms,
+        session_air=air,
+        max_workers=2,
+    )
+    assert serial == parallel

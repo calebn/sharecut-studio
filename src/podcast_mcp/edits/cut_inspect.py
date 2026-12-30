@@ -177,10 +177,19 @@ def require_requested_source_span(project: EpisodeProject, edit: EditDecision) -
 
 
 def require_source_remove(
-    project: EpisodeProject, edit: EditDecision, *, heard_pause_sec: float | None = None
+    project: EpisodeProject,
+    edit: EditDecision,
+    *,
+    heard_pause_sec: float | None = None,
+    timeline: SessionTimeline | None = None,
 ) -> None:
     if edit.type != EditDecisionType.REMOVE or edit.exact_range is not None or edit.applied:
         return
-    assessment = inspect_source_remove(project, edit, heard_pause_sec=heard_pause_sec)
+    assessment = inspect_source_remove(
+        project,
+        edit,
+        heard_pause_sec=heard_pause_sec,
+        timeline=timeline or _ACTIVE_SESSION_TIMELINE.get(),
+    )
     if isinstance(assessment, CutScopeHold):
         raise ScopeChangedAtApproval([assessment], {}, {edit.id: cut_label(project, edit)})
