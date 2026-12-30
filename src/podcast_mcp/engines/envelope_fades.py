@@ -1,4 +1,4 @@
-"""The whole-stem fade of a music, intro or outro track, merged into its volume envelope.
+"""The fade of a music, intro or outro track, from its first clip to its end, in its envelope.
 
 ``mix_with_music`` writes the fade as four points with content-addressed ids
 (``mix:fade:<slot>:<hash of time and value>``) and keeps every other point: the user's own
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import math
 import uuid
-from collections.abc import Iterable
-from typing import NamedTuple
+from collections.abc import Iterable, Mapping
+from typing import Any, NamedTuple
 
 from podcast_mcp.engines.ducking import (
     BASE_PREFIX,
@@ -61,21 +61,32 @@ def fade_point_id(slot: str, time: float, value: float) -> str:
     return f"{FADE_PREFIX}{slot}:{content_hash(time, value)}"
 
 
-def fade_targets(dur: float, fade_in: float, fade_out: float) -> list[tuple[str, float, float]]:
-    """The four fade vertices in slot order; none for a stem with no usable duration."""
-    if not math.isfinite(dur + fade_in + fade_out) or dur <= 0:
+def fade_lengths(mix_cfg: Mapping[str, Any]) -> tuple[float, float]:
+    """How long the mix fades a music track in and out, from the ``mix`` settings."""
+    return float(mix_cfg.get("fade_in_sec", 2.0)), float(mix_cfg.get("fade_out_sec", 3.0))
+
+
+def fade_targets(
+    dur: float, fade_in: float, fade_out: float, start: float = 0.0
+) -> list[tuple[str, float, float]]:
+    """The four fade vertices in slot order; none for a stem with no usable duration.
+
+    The stem is silent up to ``start``, where its first clip begins.
+    """
+    length = dur - start
+    if not math.isfinite(length + fade_in + fade_out) or length <= 0:
         return []
     fi = max(0.0, fade_in)
     fo = max(0.0, fade_out)
     total = fi + fo
-    if total > dur:
-        scale = dur / total
-        fi = min(dur, fi * scale)
-        fo = min(dur, fo * scale)
+    if total > length:
+        scale = length / total
+        fi = min(length, fi * scale)
+        fo = min(length, fo * scale)
     return [
-        ("in0", 0.0, 0.0),
-        ("in1", fi, 1.0),
-        ("out0", max(fi, dur - fo), 1.0),
+        ("in0", start, 0.0),
+        ("in1", start + fi, 1.0),
+        ("out0", max(start + fi, dur - fo), 1.0),
         ("out1", dur, 0.0),
     ]
 
@@ -208,6 +219,11 @@ def _pristine(point: EnvPoint, view: tuple[str, str, float]) -> bool:
     return view[1] == fade_point_id(view[0], point.time, view[2]) and not _retyped(point)
 
 
+def without_fades(points: Iterable[EnvPoint]) -> list[EnvPoint]:
+    """*points* without the fade points that are the step's to place."""
+    return [p for p in points if (view := _fade_view(p)) is None or not _pristine(p, view)]
+
+
 def _on_the_line(
     current: list[EnvPoint], wanted: dict[str, tuple[float, float]], dur: float
 ) -> dict[str, tuple[float, float]]:
@@ -244,15 +260,20 @@ def _on_the_line(
 
 
 def merge_fades(
-    points: Iterable[EnvPoint], dur: float, fade_in: float, fade_out: float
+    points: Iterable[EnvPoint],
+    dur: float,
+    fade_in: float,
+    fade_out: float,
+    *,
+    start: float = 0.0,
 ) -> FadeMerge:
-    """The envelope with its whole-stem fade placed for a stem of ``dur`` seconds.
+    """The envelope with its fade placed for a stem of ``dur`` seconds that sounds from ``start``.
 
     Unchanged fade points keep their (possibly lowered) form, changed ones are replaced by
     nominal points, and every other point stays as it is. Running it again changes nothing.
     """
     current = [p for p in points if not _holds_a_fade(p)]
-    targets = fade_targets(dur, fade_in, fade_out)
+    targets = fade_targets(dur, fade_in, fade_out, start)
     if not targets:
         return FadeMerge(current, 0)
     wanted = {slot: (time, value) for slot, time, value in targets}
@@ -260,7 +281,9 @@ def merge_fades(
 
     def span(slot: str, old_time: float | None = None) -> tuple[float, float]:
         if slot.startswith("in"):
-            return 0.0, ramp_in if old_time is None else max(old_time, ramp_in)
+            if old_time is None:
+                return start, ramp_in
+            return min(old_time, start), max(old_time, ramp_in)
         return ramp_out if old_time is None else min(old_time, ramp_out), dur
 
     legacy: set[int] = set()
@@ -331,14 +354,14 @@ def merge_fades(
     held = {p.id: (p.time, p.value) for p in kept}
     fresh = [p for p in fresh if held.get(p.id) != (p.time, p.value)]
 
-    cut_start = any(p.id.startswith("seam:") and p.time <= _FLAT_EPS for p in kept)
+    cut_start = any(p.id.startswith("seam:") and abs(p.time - start) <= _FLAT_EPS for p in kept)
 
     def order(point: EnvPoint) -> tuple[float, int, int]:
         view = _fade_view(point)
         if view is None:
             return point.time, 1, 0
         rank = 0
-        if view[0] == "in0" and ramp_in > 0:
+        if view[0] == "in0" and ramp_in > start:
             # A new fade in starts from silence, also where the user's line or a cut left a point
             # at the start. One that is there already keeps its place beside a point of theirs.
             rank = 1 if "in0" in satisfied and not cut_start else 2

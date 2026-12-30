@@ -6,8 +6,9 @@ Keeps ``pipeline/steps.py::mix_with_music`` thin and isolates the pure/audio mat
 - Idempotent source-media loudness staging of music/intro/outro tracks to ``mix.music_under_vo_db``
   and ``mix.duck_db`` (preserving ``track.fader_db`` for user trim).
 - Envelope composition combining proportional whole-stem fades (``mix:fade:``) with automatic
-  speech ducking (``mix:duck:g:`` / ``mix:duck:b:``), while leaving explicit ``ApplyDucking``
-  dips (``duck:g:`` / ``duck:b:``) and user-authored points untouched.
+  speech ducking (``mix:duck:g:`` / ``mix:duck:b:``). Explicit ``ApplyDucking`` dips
+  (``duck:g:`` / ``duck:b:``) follow the speech unless somebody edited one, and user-authored
+  points stay untouched.
 """
 
 from __future__ import annotations
@@ -21,9 +22,15 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from podcast_mcp.engines.duck_dips import (
+    Talk,
+    as_mix_dips,
+    follow_speech,
+    has_own_dips,
+    talk_in,
+    without_settings,
+)
 from podcast_mcp.engines.ducking import (
-    BASE_PREFIX,
-    GENERATED_PREFIX,
     MIX_DUCK_BASE_PREFIX,
     MIX_DUCK_GENERATED_PREFIX,
     DuckingParams,
@@ -32,10 +39,11 @@ from podcast_mcp.engines.ducking import (
     dialogue_activity,
     parse_lowered,
     plan_envelope,
+    restore_base,
     unread_ranges,
     without_lone_dips,
 )
-from podcast_mcp.engines.envelope_fades import merge_fades
+from podcast_mcp.engines.envelope_fades import fade_lengths, merge_fades, without_fades
 from podcast_mcp.engines.envelope_ids import DIP_SEAM_PREFIX, is_pristine
 from podcast_mcp.engines.level_profile import (
     LEVEL_FRAME_SEC,
@@ -77,6 +85,7 @@ _LOUD_PERCENTILE = 99.0
 _QUIET_PERCENTILE = 2.0
 _MIN_LIVE_SEC = 0.05
 _FLAT_EPS = 1e-9
+_NOBODY = Talk((), 0.0)
 
 
 class DialogueLoudness(NamedTuple):
@@ -284,10 +293,6 @@ def detect_dialogue_speech_spans(
     return DialogueActivity([], continuous)
 
 
-def _has_explicit_ducking(points: Sequence[EnvPoint]) -> bool:
-    return any(point.id.startswith((GENERATED_PREFIX, BASE_PREFIX)) for point in points)
-
-
 def _has_overlapping_speech(spans: Sequence[tuple[float, float]], dur: float) -> bool:
     return dur > 0.0 and any(
         math.isfinite(start) and math.isfinite(end) and min(end, dur) > max(start, 0.0)
@@ -316,30 +321,6 @@ def _restore_mix_duck(points: Sequence[EnvPoint]) -> list[EnvPoint]:
     return out
 
 
-def _tag_mix_duck(points: Sequence[EnvPoint]) -> list[EnvPoint]:
-    out: list[EnvPoint] = []
-    for point in points:
-        if point.id.startswith(GENERATED_PREFIX):
-            out.append(
-                EnvPoint(
-                    MIX_DUCK_GENERATED_PREFIX + point.id[len(GENERATED_PREFIX) :],
-                    point.time,
-                    point.value,
-                )
-            )
-        elif point.id.startswith(BASE_PREFIX):
-            out.append(
-                EnvPoint(
-                    MIX_DUCK_BASE_PREFIX + point.id[len(BASE_PREFIX) :],
-                    point.time,
-                    point.value,
-                )
-            )
-        else:
-            out.append(point)
-    return out
-
-
 def compose_music_envelope(
     current_points: Sequence[EnvPoint],
     dur: float,
@@ -350,16 +331,26 @@ def compose_music_envelope(
     duck_db: float,
     has_dialogue: bool,
     keep_lost: bool = False,
+    start: float = 0.0,
+    talk: Talk = _NOBODY,
 ) -> tuple[list[EnvPoint], int, int, bool]:
-    """Merge whole-stem fades and (when no explicit ``ApplyDucking`` exists) automatic ducking.
+    """Merge the fades and (when no explicit ``ApplyDucking`` exists) automatic ducking.
 
+    ``start`` is where the track's first clip begins. The dips of an explicit run go where
+    ``talk`` is heard now, unless somebody edited one.
     Returns ``(points, replaced_under_duck, replaced_legacy, auto_duck_applied)``.
     """
-    if _has_explicit_ducking(current_points):
-        merged = merge_fades(current_points, dur, fade_in, fade_out)
+    if has_own_dips(current_points):
+        merged = merge_fades(restore_base(current_points)[0], dur, fade_in, fade_out, start=start)
+        for saved in (current_points, without_fades(current_points)):
+            # An earlier version laid its fades beside the dips and not under them.
+            followed = follow_speech(saved, merged.points, talk)
+            if followed is not None:
+                return followed, 0, merged.replaced_legacy, False
+        merged = merge_fades(without_settings(current_points), dur, fade_in, fade_out, start=start)
         return merged.points, merged.replaced_under_duck, merged.replaced_legacy, False
     restored = _restore_mix_duck(current_points)
-    merged = merge_fades(restored, dur, fade_in, fade_out)
+    merged = merge_fades(restored, dur, fade_in, fade_out, start=start)
     points = merged.points
     auto_duck_applied = False
     params = DuckingParams(depth_db=duck_db)
@@ -371,7 +362,7 @@ def compose_music_envelope(
         except CodedValueError:
             log.warning("Automatic music ducking skipped: envelope point cap exceeded")
         else:
-            points = _tag_mix_duck(plan.points)
+            points = as_mix_dips(plan.points)
             auto_duck_applied = bool(plan.regions)
     elif duck_db == 0.0 or not keep_lost:
         points = without_lone_dips(points)
@@ -455,8 +446,7 @@ def prepare_music_tracks(
     if not music_tracks:
         return MusicMixReport(0, 0, 0, 0)
     mix_cfg = defaults.get("mix", {})
-    fade_in = float(mix_cfg.get("fade_in_sec", 2.0))
-    fade_out = float(mix_cfg.get("fade_out_sec", 3.0))
+    fade_in, fade_out = fade_lengths(mix_cfg)
     duck_db = min(0.0, _finite_float(mix_cfg.get("duck_db"), DEFAULT_DUCK_DEPTH_DB))
     dialogue = measure_dialogue_lufs(project, rendered, eng, defaults)
     activity = (
@@ -465,6 +455,7 @@ def prepare_music_tracks(
         else DialogueActivity([], False)
     )
 
+    talk = talk_in(project)
     music_envelopes = 0
     duck_stale = 0
     legacy_replaced = 0
@@ -485,13 +476,17 @@ def prepare_music_tracks(
             duck_db=duck_db,
             has_dialogue=dialogue.lufs is not None,
             keep_lost=a_voice_is_muted(project),
+            start=min(
+                (c.timeline_start for c in project.clips if c.track_id == track.id), default=0.0
+            ),
+            talk=talk,
         )
         duck_stale += replaced_under
         legacy_replaced += replaced_legacy
         points = [AutomationPoint(id=pt.id, time=pt.time, value=pt.value) for pt in composed]
         _write_volume_envelope(project, track.id, points)
         if dialogue.lufs is not None:
-            explicit_ducking = _has_explicit_ducking(composed)
+            explicit_ducking = has_own_dips(composed)
             apply_unducked_headroom = auto_duck or (
                 not _has_overlapping_speech(activity.spans, dur) and not activity.continuous_speech
             )

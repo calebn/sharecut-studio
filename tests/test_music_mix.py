@@ -922,3 +922,63 @@ def test_plan_envelope_overflow_stages_flat_at_music_under_vo_without_unducked_h
     env = project.volume_envelope_for("music")
     assert env is not None
     assert not any(p.id.startswith(MIX_DUCK_GENERATED_PREFIX) for p in env.points)
+
+
+def test_music_that_starts_later_fades_in_at_its_first_clip(
+    tmp_path: Path, engine_ready: FFmpegEngine
+) -> None:
+    dialogue_wav, music_wav, words = _make_calibrated_dialogue_and_music(tmp_path, engine_ready)
+    project = _create_project(
+        tmp_path, dialogue_wav=dialogue_wav, music_wav=music_wav, transcript_words=words
+    )
+    project.timeline.clips[1].timeline_start = 9.0
+    defaults = load_defaults()
+    steps.assemble_timeline(project, defaults)
+    steps.mix_with_music(project, defaults)
+    env = project.volume_envelope_for("music")
+    assert env is not None
+    fades = [(p.time, p.value) for p in env.points if p.id.startswith("mix:fade:")]
+    assert fades == [(9.0, 0.0), (11.0, 1.0), (17.0, 1.0), (20.0, 0.0)]
+    stem = Path(json.loads((project.artifacts_dir() / "track_outputs.json").read_text())["music"])
+    samples, rate = _read_wav_float(stem)
+    onset = _window_rms(samples, rate, 9.0, 9.1)
+    assert onset < 0.1 * _window_rms(samples, rate, 12.0, 16.0)
+
+
+def test_music_ducked_before_a_cut_is_low_under_the_speech_after_the_next_mix(
+    tmp_path: Path, engine_ready: FFmpegEngine
+) -> None:
+    from podcast_mcp.edits.envelopes import apply_envelopes
+    from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
+    from podcast_mcp.edits.timeline_ops import ripple_delete_range
+
+    dialogue_wav, music_wav, words = _make_calibrated_dialogue_and_music(tmp_path, engine_ready)
+    project = _create_project(
+        tmp_path, dialogue_wav=dialogue_wav, music_wav=music_wav, transcript_words=words
+    )
+    defaults = load_defaults()
+    defaults["mix"]["fade_in_sec"] = 0.0
+    defaults["mix"]["fade_out_sec"] = 0.5
+    steps.assemble_timeline(project, defaults)
+    steps.mix_with_music(project, defaults)
+    apply_envelopes(project, plan_ducking(project, {}, defaults).envelopes())
+    removal = RippleRemoval.of([TrackExtent("host", 0.0, 2.5)])
+    ripple_delete_range(project, removal, record_log=False, defaults=defaults)
+    steps.assemble_timeline(project, defaults)
+    steps.mix_with_music(project, defaults)
+
+    music = project.track_by_id("music")
+    assert music is not None
+    stem = Path(json.loads((project.artifacts_dir() / "track_outputs.json").read_text())["music"])
+
+    def lufs(start: float, end: float) -> float:
+        return _window_lufs(engine_ready, stem, start, end, tmp_path) + music.output_gain_db
+
+    # The speech is at 0.5 to 5.5 s now.
+    assert lufs(0.8, 5.2) == pytest.approx(-38.0, abs=2.0)
+    assert lufs(6.9, 8.4) == pytest.approx(-20.0, abs=2.0)
+    env = project.volume_envelope_for("music")
+    assert env is not None
+    assert plan_ducking(project, {}, defaults).changed is False
+    steps.mix_with_music(project, defaults)
+    assert project.volume_envelope_for("music") == env

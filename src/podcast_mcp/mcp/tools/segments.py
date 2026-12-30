@@ -87,6 +87,7 @@ def segment_insert_tool(
     ``apply_ducking_tool`` (``podcast edit duck``): it ducks a music lane, and a
     segment of another role saved with ``duck_under_dialogue``; any other own-lane track only when
     you name it in ``track_ids``.
+    A rippling segment joins a track of its role only where that plays it at its saved level.
     A dialogue segment cannot be placed ``own_lane``. The edit goes through the document plane
     as ``InsertSegment``:
     it is journaled, shows in Studio at once and is one undo step the host can undo. When you are

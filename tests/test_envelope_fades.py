@@ -754,3 +754,22 @@ def test_mix_duck_prefixes_are_recognized_in_legacy_adoption_and_lowered_fade_tr
     assert legacy_with_mix_b.replaced_legacy == 4
     assert legacy_with_mix_b.replaced_under_duck == 1
     assert mix_duck_g_point in legacy_with_mix_b.points
+
+
+def test_a_track_that_starts_later_fades_in_from_its_first_clip() -> None:
+    from_the_top = merge_fades([], 65.0, 2.0, 3.0).points
+    later = merge_fades(from_the_top, 65.0, 2.0, 3.0, start=45.0)
+    assert tv(later.points) == [(45.0, 0.0), (47.0, 1.0), (62.0, 1.0), (65.0, 0.0)]
+    assert later == merge_fades([], 65.0, 2.0, 3.0, start=45.0)
+    assert merge_fades(later.points, 65.0, 2.0, 3.0, start=45.0) == later
+
+
+def test_a_short_clip_late_in_the_show_scales_its_fades_to_its_own_length() -> None:
+    result = merge_fades([], 46.0, 2.0, 3.0, start=45.0).points
+    assert tv(result) == [(45.0, 0.0), (45.4, 1.0), (45.4, 1.0), (46.0, 0.0)]
+
+
+def test_music_still_starts_from_silence_where_a_point_marks_its_first_clip() -> None:
+    mine = [EnvPoint("a", 0.0, 0.5), EnvPoint("b", 45.0, 0.5)]
+    result = merge_fades(mine, 65.0, 2.0, 3.0, start=45.0).points
+    assert tv(result)[:4] == [(0.0, 0.5), (45.0, 0.5), (45.0, 0.0), (47.0, 0.5)]

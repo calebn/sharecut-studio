@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
+from podcast_mcp.engines.duck_dips import has_own_dips, read_dips, with_settings
 from podcast_mcp.engines.ducking import (
     DEFAULT_ATTACK_SEC,
     DEFAULT_HOLD_SEC,
@@ -239,5 +240,9 @@ def plan_ducking(
         plan = plan_envelope(
             spans, current, params, duration, ENVELOPE_POINTS_MAX, keep_lost=keep_lost
         )
+        # A ducked bed that is away from the speech for now is still to be ducked when it is back.
+        away = bool(spans) and has_own_dips(current) and not has_own_dips(plan.points)
+        if params.depth_db < 0 and (away or read_dips(plan.points) is not None):
+            plan = replace(plan, points=with_settings(plan.points, params))
         tracks.append(DuckingTrackPlan(track_id, plan, current))
     return DuckingPlans(params.depth_db, sources, tracks, warnings)

@@ -285,7 +285,8 @@ def apply_ducking_tool(
     project's ``mix.music_under_vo_db`` (-18 dB by default). Preview with ``dry_run=true``
     (no write, no history entry; the reply carries each track's envelope and speech regions),
     then pass the reply's ``plan_token`` as ``expected_plan_token``; a changed project is a
-    conflict. Speech that has no transcript does not duck.
+    conflict. Speech that has no transcript does not duck. After a cut the next mix lays the
+    dips where the speech is now, unless someone edited them.
     """
     from podcast_mcp.services.document_sync import (
         submit_host_command_result,
