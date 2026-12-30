@@ -1497,15 +1497,17 @@ def test_manifest_final_validation_reuses_only_unchanged_source_digests(
             modified = True
 
     monkeypatch.setattr(SourceProxyInputs, "validate", observe_validation)
+    reads_again = windows_fallback or host_platform.current().is_nt
     if mutate_between_captures:
         with pytest.raises(CodedValueError) as error:
             pv.ensure_proxy_manifest(ws)
         assert error.value.code == "bleed_restore_inputs_changed"
         assert modified
-        assert source_reads == 2
+        assert source_reads == (2 if reads_again else 1)
     else:
         assert pv.ensure_proxy_manifest(ws) == original
-        assert source_reads == (2 if windows_fallback or host_platform.current().is_nt else 1)
+        # Read before the lock was taken, and its stamp is still the same.
+        assert source_reads == (2 if reads_again else 0)
     assert ProjectWorkspace.open(ws.path).project.render.proxy_manifests == [original]
     for artifact in [*original.tracks.values(), *original.artifacts.values()]:
         assert _chunk(ws, artifact).read_bytes() == original_chunks[artifact.hash]
@@ -1759,7 +1761,7 @@ def test_live_share_manifest_hands_loopback_pages_local_chunk_urls(
     patch_share(
         monkeypatch,
         "require_share_cap",
-        lambda *_: ({"capabilities": ["play", "view"], "follow_latest": True}, ws),
+        lambda *_, **_kwargs: ({"capabilities": ["play", "view"], "follow_latest": True}, ws),
     )
     monkeypatch.setattr(
         "podcast_mcp.services.media.guest_bucket_urls",
@@ -1807,7 +1809,7 @@ def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
     patch_share(
         monkeypatch,
         "require_share_cap",
-        lambda *_: ({"capabilities": ["play", "view"], "follow_latest": True}, ws),
+        lambda *_, **_kwargs: ({"capabilities": ["play", "view"], "follow_latest": True}, ws),
     )
     monkeypatch.setattr(
         "podcast_mcp.services.media.guest_bucket_urls",
