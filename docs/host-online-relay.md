@@ -1128,8 +1128,8 @@ with private paths and path-free diagnostic secrets.
   known shape: one of the tokenless paths, or a link root, then a segment shaped like a token (logged as
   `<share-token>` or `<report-id>`), then only known route words, with an id after one of them shown as `<id>`. Any
   other path is logged as `/<redacted>`, and a query string as `?<redacted>`. Its guest WebSocket close lines keep
-  the first and last four characters of a token. Tracebacks are not filtered, and neither is a relay served by
-  another uvicorn command.
+  the first and last four characters of a token. A response ended by the byte cap is logged as one warning line; other
+  tracebacks are not filtered, and neither is a relay served by another uvicorn command.
 - **TLS**: Caddy handles HTTPS on the public edge.  The relay never sees plaintext from
   the public internet in production. Caddy's access logs replace the share token with
   `-REDACTED` in the request path (`/r/{token}`, `/rec/{token}`, `/mcp/{token}`,
