@@ -178,23 +178,25 @@ def _removal_pieces_and_cells(
         HalfOpenIntervalIndex | None,
         HalfOpenIntervalIndex | None,
     ]:
-        built_pieces: list[Piece] = []
-        for clip, placement in pairs:
-            if math.isfinite(placement.tl_end):
-                built_pieces.append(
-                    Piece(
-                        placement.src_start,
-                        placement.src_end,
-                        placement.tl_start,
-                        placement.tl_end,
-                        placement.scale,
+        if all_finite:
+            built_pieces = [
+                Piece(p.src_start, p.src_end, p.tl_start, p.tl_end, p.scale) for _, p in pairs
+            ]
+        else:
+            fallback_end = end if limit is None else limit
+            built_pieces = [
+                Piece(p.src_start, p.src_end, p.tl_start, p.tl_end, p.scale)
+                if math.isfinite(p.tl_end)
+                else Piece.of(
+                    clip.model_copy(
+                        update={
+                            "source_end": clip.source_start
+                            + max(0.0, fallback_end - clip.timeline_start)
+                        }
                     )
                 )
-            else:
-                src_end = clip.source_start + max(
-                    0.0, (end if limit is None else limit) - clip.timeline_start
-                )
-                built_pieces.append(Piece.of(clip.model_copy(update={"source_end": src_end})))
+                for clip, p in pairs
+            ]
         built_cells = lay_out(built_pieces, rate)
         if track is not None and all_finite:
             piece_idx = HalfOpenIntervalIndex.build(
