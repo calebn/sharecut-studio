@@ -185,7 +185,6 @@ def test_report_without_sidecar(ops: Ops, tmp_path: Path) -> None:
         "source",
         "notes",
         "updated_at",
-        "path",
     ]
     if ops is ALIGN:
         keys += ["align_artifact", "plans", "large_move_sec", "large_moves"]
@@ -201,7 +200,6 @@ def test_report_without_sidecar(ops: Ops, tmp_path: Path) -> None:
     assert report["source"] is None
     assert report["notes"] == ""
     assert report["updated_at"] is None
-    assert report["path"] == f"artifacts/{ops.filename}"
     assert isinstance(report["hint"], str)
     assert report["hint"].startswith(
         "Conversation alignment needs review" if ops is ALIGN else "Transcript refine is required"

@@ -25,7 +25,6 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.episode_setup import ReviewGateName, SignOff
 from podcast_mcp.util.atomic_json import load_json_object
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
-from podcast_mcp.util.workspace_paths import workspace_relpath
 
 ReviewStatus = Literal["pending", "done", "waived"]
 ReviewMode = Literal["require", "waive_unattended", "off"]
@@ -262,7 +261,6 @@ class ReviewGate:
             "source": (data or {}).get("source"),
             "notes": (data or {}).get("notes") or "",
             "updated_at": (data or {}).get("updated_at"),
-            "path": workspace_relpath(project, self.path(project)),
             **self.report_extras(project, defaults),
             "hint": None if clear or mode == "off" else self.hint,
         }

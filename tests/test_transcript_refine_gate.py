@@ -64,7 +64,7 @@ def test_precorrect_apply_resets_refine_pending(minimal_project):
     report = REFINE_GATE.report(proj, defaults=load_defaults())
     assert report["status"] == "pending"
     assert not report["clear"]
-    assert not Path(report["path"]).is_absolute()
+    assert "path" not in report
 
 
 @pytest.mark.refine_gate
