@@ -5,8 +5,13 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.record import room_clock
 from podcast_mcp.services.record.landing_math import OVERRUN_TOLERANCE_SEC
-from podcast_mcp.services.record.service import RecordSessionService, _store_for
+from podcast_mcp.services.record.service import (
+    RecordSessionService,
+    _store_for,
+    record_hub_key,
+)
 from podcast_mcp.services.record.sessions import load_session_recovery_state
 from podcast_mcp.services.record.state import (
     RECORDED_ROLES,
@@ -36,6 +41,7 @@ from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentKey,
     VideoSegmentReason,
     VideoSegmentRow,
+    VideoSegmentState,
     cached_video_segment_store,
 )
 from podcast_mcp.services.session_sync import sync_db_path
@@ -257,12 +263,16 @@ def hold_agreed(
     *,
     reserved_ns: int | None,
     now_wall_ms: int,
+    ahead_ms: int = 0,
 ) -> bool:
     """Whether a segment is agreed time, in a way no later command of the room can undo.
 
     *start_session_sec* is what the page said. The answer is for every place the segment can
     be put. The row must be ``HOLD_MARGIN_MS`` old, and while the take runs all of the
     segment must have been over for as long.
+
+    *now_wall_ms* and *reserved_ns* are this computer's time. Takes are stamped with the room's,
+    *ahead_ms* later (``room_clock.py``).
     """
     settled_ms = now_wall_ms - HOLD_MARGIN_MS
     # A removal saved late can be stamped before the row was made, which then counts as after it.
@@ -270,7 +280,7 @@ def hold_agreed(
         return False
     starts = possible_starts(take, start_session_sec)
     if take.stopped_wall_ms is None:
-        clock_ms = recording_ms_at(take, wall_ms=settled_ms)
+        clock_ms = recording_ms_at(take, wall_ms=settled_ms + ahead_ms)
         if (
             not beyond_a_new_pause(start_session_sec, clock_ms)
             or clock_sec(take, starts[-1] + duration_sec) * 1000 > clock_ms
@@ -337,6 +347,8 @@ def may_hold(project: EpisodeProject, row: VideoSegmentRow, *, now_wall_ms: int)
         row.duration_sec if length is None else length,
         reserved_ns=row.resumed_ns,
         now_wall_ms=now_wall_ms,
+        # Reading the room above has set its clock.
+        ahead_ms=room_clock.ahead_ms(record_hub_key(project)),
     )
     return Verdict(VerdictKind.GO if agreed else VerdictKind.WAIT)
 
@@ -357,7 +369,10 @@ def may_land(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.NOT_RECORDED_ROLE)
     length = _probed_length(row)
     start_sec = segment_start_sec(project, take, row.key, row.start_session_sec)
-    if not segment_agreed(snap, person, take, start_sec, length, reserved_ns=row.resumed_ns):
+    # A saved file was allowed while it could be: a clock set back since then must not date
+    # it after a removal.
+    reserved_ns = 0 if row.state is VideoSegmentState.STAGED else row.resumed_ns
+    if not segment_agreed(snap, person, take, start_sec, length, reserved_ns=reserved_ns):
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.CONSENT_WITHDRAWN)
     until = None
     cut = removed_cut(snap, person, take.take_index)

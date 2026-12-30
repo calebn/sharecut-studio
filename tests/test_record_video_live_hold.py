@@ -2,19 +2,31 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.test_record_video_landing_worker import World, _consent_at, world
+from tests.fake_s3_server import put_url
+from tests.test_record_video_landing_worker import World, _cmd, _consent_at, world
+from tests.video_guest_fixtures import MIB, padded_mp4, pieces, sha, video_room
 
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService
+from podcast_mcp.services.record import (
+    GuestVideoPresign,
+    VideoLandingWorker,
+    presign_guest_video,
+    room_clock,
+    video_live_pace,
+)
 from podcast_mcp.services.record import video_landing_cycle as cycle_mod
-from podcast_mcp.services.record import video_live_pace
 from podcast_mcp.services.record.video_call_health import CallGovernor
+from podcast_mcp.services.record.video_peer_part import open_peer_part
 from podcast_mcp.services.record.video_segment_store import VideoSegmentKey, VideoSegmentState
+from podcast_mcp.services.record.video_upload_caps import VIDEO_PART_BYTES
+from podcast_mcp.util.object_store import part_checksum_b64
 
 __all__ = ["world"]
 
@@ -114,6 +126,28 @@ def test_time_not_agreed_to_waits_mid_take_and_is_refused_only_after_stop(world:
     world.stop_take()
     world.drain(worker)
     assert held(world, declined) == (_S.REFUSED, "consent_withdrawn")
+
+
+def test_a_saved_file_lands_though_the_clock_was_set_back_before_a_removal(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.wall = world.clock() // 1_000_000 - 90_000
+    live(world)
+    world.ack_audio(0, ((0, 0, 4.0),))
+    key = world.row(0, 0, world.mp4(2.0))
+    settle(world)
+    worker = world.worker()
+    world.drain(worker)
+    assert held(world, key)[0] is _S.STAGED
+    monkeypatch.setattr(room_clock, "_wall_ns", lambda: time.time_ns() - 3600 * 10**9)
+    _consent_at(world, False, -5_000)
+    removal = _cmd("RemoveParticipant", payload={"participant_id": world.guest})
+    world.svc.submit(removal, now_wall_ms=world.wall)
+    world.stop_take()
+    world.land_audio()
+    settle(world)
+    world.drain(worker)
+    assert held(world, key) == (_S.LANDED, None)
 
 
 def test_a_segment_longer_than_it_said_waits_without_being_fetched_again(world: World) -> None:
@@ -216,3 +250,69 @@ def test_a_download_that_would_eat_the_takes_room_is_dropped_and_waits(
     assert held(world, key) == (_S.UPLOADED, "disk_full")
     staging = Path(world.project().workspace_dir) / "artifacts/record/video_direct_staging"
     assert [p.name for p in staging.iterdir()] == []
+
+
+@pytest.mark.parametrize("mode", ["direct", "peer"])
+def test_mid_take_an_upload_of_an_open_segment_is_left_to_grow(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    full = padded_mp4(tmp_workspace, 20 * MIB)
+    first, _last = pieces(full)
+    with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as room:
+        bucket = Counting(room.client) if mode == "direct" else None
+
+        def presign(declared: int, sha256: str | None, parts: list[bytes]) -> Any:
+            digests = tuple((n, part_checksum_b64("sha256", p)) for n, p in enumerate(parts, 1))
+            request = GuestVideoPresign(0, 0, sha256, declared, 0.0, 2.0, "720p30", digests)
+            return presign_guest_video(
+                ProjectWorkspace.open(room.ws.path),
+                room.client if bucket else None,
+                session_id=room.sid,
+                participant_id=room.guests[0].pid,
+                request=request,
+                put_allowed=lambda _url, _header: "ok",
+                host_takes_it=bucket is None,
+            )
+
+        def send(target: Any) -> None:
+            for part in target.parts:
+                start = (part.n - 1) * VIDEO_PART_BYTES
+                piece = full[start : start + part.content_length]
+                if bucket:
+                    assert put_url(part.url, piece, part.headers) == 200
+                    continue
+                ws = ProjectWorkspace.open(room.ws.path)
+                with open_peer_part(ws, part.ticket, body_bytes=len(piece)) as writer:
+                    writer.write(piece)
+                    writer.finish()
+
+        def drain() -> None:
+            # A new worker each time: its first pass also sweeps what no row names.
+            days = 4 * 86_400 * 10**9
+            worker = VideoLandingWorker(
+                lambda: room.ws.path,
+                client_factory=lambda: bucket,
+                clock=lambda: time.time_ns() + days,
+            )
+            while worker.process_once():
+                pass
+
+        send(presign(VIDEO_PART_BYTES, None, [first]))
+        drain()
+        row = room.row()
+        assert (row.state, row.sha256, row.purge_owed) == (_S.OPEN, "", False)
+        assert bucket is None or bucket.reads == []
+        staging = Path(room.ws.project.workspace_dir) / "artifacts/record/video_direct_staging"
+        assert not staging.exists() or not list(staging.iterdir())
+        sealed = presign(len(full), sha(full), pieces(full))
+        assert sealed.uploaded == (1,)
+        send(sealed)
+        drain()
+        row = room.row()
+        assert (row.state, row.reason) == (_S.STAGED, None)
+        assert row.object_key.endswith("-open.mp4")
+        assert (Path(room.ws.project.workspace_dir) / row.relpath).read_bytes() == full
