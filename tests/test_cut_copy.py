@@ -353,3 +353,24 @@ def test_an_unchanged_copy_replaces_no_section():
     sections = {name: getattr(project, name) for name in EpisodeProject.model_fields}
     adopt_cut_copy(project, _cut_copy(project))
     assert all(getattr(project, name) is section for name, section in sections.items())
+
+
+def test_adopt_cut_copy_share_made_moves_changed_sections_without_recopying():
+    p_copy = populated()
+    p_share = p_copy.model_copy(deep=True)
+    expected_unset_transcripts = p_share.transcript_data
+    made_copy = _cut_copy(p_copy)
+    made_share = _cut_copy(p_share)
+    made_copy.clips[0].source_end = 4
+    made_share.clips[0].source_end = 4
+    expected_timeline = made_share.timeline
+
+    adopt_cut_copy(p_copy, made_copy)
+    adopt_cut_copy(p_share, made_share, share_made=True)
+
+    assert p_share.timeline is expected_timeline
+    assert p_share.transcript_data is expected_unset_transcripts
+    assert p_share.model_dump(mode="json") == p_copy.model_dump(mode="json")
+    assert p_share.model_dump(mode="json", exclude_unset=True) == p_copy.model_dump(
+        mode="json", exclude_unset=True
+    )

@@ -153,12 +153,20 @@ def _speech_words_with_reader(
     frame_levels_fn: Callable[..., np.ndarray | None],
 ) -> list[CutSpeechWord]:
     """``track_id``'s unsuppressed, unignored words overlapping timeline ``parts``."""
+    if not parts:
+        return []
+    min_start = min(start for start, _ in parts)
+    max_end = max(end for _, end in parts)
     words: list[CutSpeechWord] = []
     for clip in clips_for_track(project, track_id):
+        if clip.timeline_end <= min_start or clip.timeline_start >= max_end:
+            continue
         sources_by_part = [
             sources
             for start, end in parts
-            if (sources := map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0))
+            if clip.timeline_end > start
+            and clip.timeline_start < end
+            and (sources := map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0))
         ]
         if not sources_by_part:
             continue

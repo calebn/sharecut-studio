@@ -1975,3 +1975,147 @@ def test_remark_that_starts_as_the_owner_word_ends_under_its_bleed_still_warns(
     )
     assert levels is not None
     assert levels.speaking == ("guest",)
+
+
+def test_speech_words_in_skips_non_overlapping_clips(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from collections.abc import Sequence
+
+    from podcast_mcp.edits import speech_energy_policy
+
+    p = EpisodeProject.create("ep", "/tmp/unused")
+    p.tracks = [Track(id="guest", label="Guest", role=TrackRole.DIALOGUE)]
+    p.clips = [
+        Clip(id="g0", track_id="guest", source_start=0.0, source_end=5.0, timeline_start=0.0),
+        Clip(id="g1", track_id="guest", source_start=10.0, source_end=15.0, timeline_start=10.0),
+        Clip(id="g2", track_id="guest", source_start=20.0, source_end=25.0, timeline_start=20.0),
+    ]
+    p.transcripts = [
+        Transcript(
+            track_id="guest",
+            words=[
+                TranscriptWord(text="early", start=1.0, end=1.5),
+                TranscriptWord(text="hit", start=11.0, end=11.5),
+                TranscriptWord(text="late", start=22.0, end=22.5),
+            ],
+        )
+    ]
+    calls = 0
+    real_map = speech_energy_policy.map_timeline_spans_over_clips
+
+    def counted_map(
+        clips_arg: Sequence[Clip],
+        spans_arg: Sequence[tuple[float, float]],
+        *,
+        merge_gap: float = 0.0,
+    ) -> list[tuple[float, float]]:
+        nonlocal calls
+        calls += 1
+        return list(real_map(clips_arg, spans_arg, merge_gap=merge_gap))
+
+    monkeypatch.setattr(speech_energy_policy, "map_timeline_spans_over_clips", counted_map)
+    words = speech_energy_policy._speech_words_with_reader(
+        p,
+        "guest",
+        [(10.8, 12.0)],
+        0.03,
+        voiced=False,
+        defaults=load_defaults(),
+        frame_levels_fn=lambda *args, **kwargs: None,
+    )
+    assert calls == 1
+    assert [w.text for w in words] == ["hit"]
+    assert (
+        speech_energy_policy._speech_words_with_reader(
+            p,
+            "guest",
+            [],
+            0.03,
+            voiced=False,
+            defaults=load_defaults(),
+            frame_levels_fn=lambda *args, **kwargs: None,
+        )
+        == []
+    )
+
+
+def test_frame_coverage_mask_filters_far_intervals_identically() -> None:
+    from podcast_mcp.edits.speech_energy_frames import _frame_coverage_mask
+    from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC
+
+    coverage = [(0.0, 2.0), (500.0, 505.0), (5000.0, 5010.0), (10000.0, 10005.0)]
+    got = _frame_coverage_mask(coverage, 500.5, 40, None, sealed=False)
+    starts = 500.5 + np.arange(40) * LEVEL_FRAME_SEC
+    expected = np.zeros(40, dtype=bool)
+    for left, right in coverage:
+        expected |= (starts >= left) & (starts + LEVEL_FRAME_SEC <= right)
+    np.testing.assert_array_equal(got, expected)
+
+
+def test_measure_peer_speech_defers_owner_relative_levels_when_calibrated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections.abc import Collection, Sequence
+
+    from podcast_mcp.config.defaults import EffectiveConfig
+    from podcast_mcp.edits import speech_energy_guard
+    from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
+
+    t = np.arange(int(8.0 * _SR), dtype=np.float64) / _SR
+    speech_host = np.where((t >= 1.0) & (t < 3.0), 0.15 * np.sin(2 * np.pi * 180.0 * t), 1e-4)
+    speech_guest = np.where((t >= 5.0) & (t < 7.0), 0.15 * np.sin(2 * np.pi * 230.0 * t), 1e-4)
+    p = _project_with_peer_audio(
+        tmp_path, speech_guest.astype(np.float32), host=speech_host.astype(np.float32)
+    )
+    owner_rel_calls = 0
+    real_rel = speech_energy_guard._owner_relative_levels
+
+    def counted_rel(
+        project: EpisodeProject,
+        checked: Sequence[tuple[float, float]],
+        owner_track_ids: Collection[str],
+        refs: dict[str, float],
+        caches: TrackRmsCacheSet | None,
+        *,
+        windowed: bool,
+        defaults: EffectiveConfig,
+    ) -> list[float | None]:
+        nonlocal owner_rel_calls
+        owner_rel_calls += 1
+        return real_rel(
+            project, checked, owner_track_ids, refs, caches, windowed=windowed, defaults=defaults
+        )
+
+    monkeypatch.setattr(speech_energy_guard, "_owner_relative_levels", counted_rel)
+    levels = measure_peer_speech(
+        p, [(5.5, 6.5)], owner_track_ids=["host"], peer_track_ids=["guest"], defaults=_GUARD_ON
+    )
+    assert levels is not None and levels.speaking == ("guest",)
+    assert owner_rel_calls == 0
+
+
+def test_removal_cells_handles_empty_span_and_custom_clear_predicate(tmp_path: Path) -> None:
+    from podcast_mcp.edits.speech_energy_frames import _removal_cells
+
+    p = _two_track(duration=4.0)
+    p.meta.workspace_dir = str(tmp_path)
+    p.clips = [
+        Clip(id="g1", track_id="guest", source_start=0.0, source_end=2.0, timeline_start=0.0),
+        Clip(id="g2", track_id="guest", source_start=0.5, source_end=1.5, timeline_start=0.5),
+    ]
+    defaults = load_defaults()
+    empty = _removal_cells(p, "guest", 0.5, 1.5, None, removal_span=(1.5, 1.5), defaults=defaults)
+    assert empty.sole == [] and empty.shared == []
+
+    custom = _removal_cells(
+        p,
+        "guest",
+        0.0,
+        2.0,
+        None,
+        removal_span=(0.5, 1.5),
+        defaults=defaults,
+        clip_clear_of_range_fn=lambda clip, lo, hi: clip.id == "g2",
+    )
+    assert custom.sole == [] and custom.shared != []

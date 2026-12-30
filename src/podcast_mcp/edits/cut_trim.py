@@ -83,7 +83,7 @@ def apply_trim(
     )
     if held:
         raise ScopeChangedAtApproval.for_project(project, held, removal=plan.removal)
-    adopt_cut_copy(project, candidate)
+    adopt_cut_copy(project, candidate, share_made=True)
     return report
 
 
@@ -150,5 +150,5 @@ def apply_timeline_cut(
     )
     if receipts:
         raise ScopeChangedAtApproval.for_project(project, receipts, removal=request.removal)
-    adopt_cut_copy(project, candidate)
+    adopt_cut_copy(project, candidate, share_made=True)
     return report

@@ -125,11 +125,11 @@ def lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Cl
     )
 
 
-def _lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Clip, Placement]]:
-    clips = sorted(
-        (c for c in project.clips if c.track_id == track.id), key=lambda c: c.timeline_start
-    )
-    ignored = _ignored_word_regions(project)
+def _build_lane_clip_placements(
+    project: EpisodeProject, track: Track, *, include_excluded: bool = True
+) -> list[tuple[Clip, Placement]]:
+    clips = _track_sorted_clips(project, track.id)
+    ignored = _ignored_word_regions(project) if include_excluded else None
     sample_rates: dict[Path, int | None] = {}
     resolved_media: dict[str | None, Path | None] = {}
     if not clips:
@@ -153,10 +153,24 @@ def _lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[C
     ]
 
 
-def lane_placements(project: EpisodeProject, track: Track) -> list[Placement]:
-    """The recordings a lane plays and where, in timeline order; abutting clips are one."""
+def _lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Clip, Placement]]:
+    return _build_lane_clip_placements(project, track, include_excluded=True)
+
+
+def _track_sorted_clips(project: EpisodeProject, track_id: str) -> list[Clip]:
+    return frozen(
+        ("track_sorted_clips", id(project), track_id),
+        lambda: sorted(
+            (c for c in project.clips if c.track_id == track_id),
+            key=lambda c: c.timeline_start,
+        ),
+        keep=project,
+    )
+
+
+def _fold_abutting(pairs: Sequence[tuple[Clip, Placement]]) -> list[Placement]:
     placements: list[Placement] = []
-    for _, placement in lane_clip_placements(project, track):
+    for _, placement in pairs:
         if placements and placements[-1].abuts(placement):
             last = placements[-1]
             placements[-1] = Placement(
@@ -172,6 +186,28 @@ def lane_placements(project: EpisodeProject, track: Track) -> list[Placement]:
         else:
             placements.append(placement)
     return placements
+
+
+def lane_coverage_spans(project: EpisodeProject, track: Track) -> list[tuple[float, float]]:
+    """Merged timeline spans covered by ``track``'s placements (matching ``lane_placements``)."""
+    return frozen(
+        ("lane_coverage_spans", id(project), track.id),
+        lambda: merge_intervals(
+            (
+                (p.tl_start, p.tl_end)
+                for p in _fold_abutting(
+                    _build_lane_clip_placements(project, track, include_excluded=False)
+                )
+            ),
+            gap=0.0,
+        ),
+        keep=project,
+    )
+
+
+def lane_placements(project: EpisodeProject, track: Track) -> list[Placement]:
+    """The recordings a lane plays and where, in timeline order; abutting clips are one."""
+    return _fold_abutting(lane_clip_placements(project, track))
 
 
 def carried_placements(project: EpisodeProject, track: Track) -> list[Placement]:
@@ -233,7 +269,7 @@ def _clip_placements(
     project: EpisodeProject,
     track: Track,
     clip: Clip,
-    ignored: IgnoredWordRegions,
+    ignored: IgnoredWordRegions | None,
     sample_rates: dict[Path, int | None],
     resolved_media: dict[str | None, Path | None] | None = None,
 ) -> list[Placement]:
@@ -247,7 +283,9 @@ def _clip_placements(
             media = None
         if resolved_media is not None:
             resolved_media[clip.source_id] = media
-    ignored_regions = ignored.for_clip(clip)
+    ignored_regions: Sequence[ClipMuteRegion] = (
+        ignored.for_clip(clip) if ignored is not None else ()
+    )
     return [
         _piece_placement(
             clip, track, media, ignored_regions, sample_rates, src_start, src_end, tl_start
@@ -267,7 +305,15 @@ def _piece_placement(
     tl_start: float,
 ) -> Placement:
     excluded: list[tuple[float, float]] = []
-    envelopes = mute_spans_for_source_window(clip, src_start, src_end, ignored_regions)
+    envelopes = (
+        mute_spans_for_source_window(clip, src_start, src_end, ignored_regions)
+        if ignored_regions
+        or any(
+            r.gain_db is None and r.end_s > src_start and r.start_s < src_end
+            for r in clip.mute_regions
+        )
+        else ()
+    )
     if envelopes:
         if media is not None and media not in sample_rates:
             info = probe_media(media)
@@ -285,12 +331,16 @@ def _piece_placement(
                     last = min(last, samples[index + 1].first)
                 if last > first:
                     excluded.append((first / rate, last / rate))
-    bounded = tuple(
-        merge_intervals(
-            (max(lo, src_start), min(hi, src_end))
-            for lo, hi in excluded
-            if hi > src_start and lo < src_end
+    bounded = (
+        tuple(
+            merge_intervals(
+                (max(lo, src_start), min(hi, src_end))
+                for lo, hi in excluded
+                if hi > src_start and lo < src_end
+            )
         )
+        if excluded
+        else ()
     )
     return Placement(
         track.id,

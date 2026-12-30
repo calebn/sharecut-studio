@@ -123,19 +123,84 @@ def _heard_spans(project: EpisodeProject, transcript: Transcript) -> list[tuple[
     """The parts of the transcript's recording that its clips play, on whichever lane they are."""
     recorded = [clip for clip in project.clips if not is_pad(clip)]
     clips = [clip for clip in recorded if clip.track_id == transcript.track_id]
+    away_with_src = [clip for clip in recorded if clip.source_id is not None]
+    return _heard_spans_for(project, transcript, clips, away_with_src)
+
+
+def _heard_spans_for(
+    project: EpisodeProject,
+    transcript: Transcript,
+    clips: Sequence[Clip],
+    away_with_src: Sequence[Clip],
+) -> list[tuple[float, float]]:
     own = {
         source_id
         for source_id in {clip.source_id for clip in clips}  # a lookup can read the disk
         if project.transcript_for_source(transcript.track_id, source_id) is transcript
     }
-    played = [
-        (start, end)
-        for clip in clips
-        if clip.source_id in own
-        for start, end, _ in clip.virtual_pieces()
-    ]
-    away = _heard_on_other_lanes(project, transcript, recorded)
+    played: list[tuple[float, float]] = []
+    for clip in clips:
+        if clip.source_id not in own:
+            continue
+        if clip.timing is None:
+            played.append((clip.source_start, clip.source_end))
+        else:
+            played.extend((start, end) for start, end, _ in clip.virtual_pieces())
+    away = _heard_on_other_lanes(project, transcript, away_with_src)
     return merge_intervals([*played, *away], gap=1e-9)
+
+
+def _track_source_signature(
+    clips: Sequence[Clip],
+) -> tuple[tuple[str | None, float, float, object], ...]:
+    return tuple(
+        (
+            c.source_id,
+            c.source_start,
+            c.source_end,
+            None if c.timing is None else tuple(c.virtual_pieces()),
+        )
+        for c in clips
+    )
+
+
+def _before_played_by_track(
+    project: EpisodeProject,
+    transcripts: Sequence[Transcript],
+    by_track: Mapping[str, list[Clip]],
+) -> dict[TranscriptKey, list[tuple[float, float]]]:
+    by_key: dict[TranscriptKey, list[tuple[float, float]]] = {}
+    for tr in transcripts:
+        clips = by_track.get(tr.track_id, ())
+        own = {
+            source_id
+            for source_id in {clip.source_id for clip in clips}
+            if project.transcript_for_source(tr.track_id, source_id) is tr
+        }
+        played: list[tuple[float, float]] = []
+        for clip in clips:
+            if clip.source_id not in own:
+                continue
+            if clip.timing is None:
+                played.append((clip.source_start, clip.source_end))
+            else:
+                played.extend((start, end) for start, end, _ in clip.virtual_pieces())
+        by_key[tr.key] = played
+    return by_key
+
+
+def _partition_recorded_clips(
+    project: EpisodeProject,
+) -> tuple[dict[str, list[Clip]], list[Clip]]:
+    by_track: dict[str, list[Clip]] = {}
+    away_with_src: list[Clip] = []
+    for clip in project.clips:
+        if is_pad(clip):
+            continue
+        by_track.setdefault(clip.track_id, []).append(clip)
+        if clip.source_id is not None:
+            away_with_src.append(clip)
+    return by_track, away_with_src
 
 
 def _heard_on_other_lanes(
@@ -147,6 +212,9 @@ def _heard_on_other_lanes(
     if not away:
         return
     names = project.equivalent_source_ids(lane, transcript.source_id)
+    away_sources = {(clip.track_id, clip.source_id) for clip in away if clip.source_id in names}
+    if not away_sources:
+        return
     split = split_for_track(project, lane)
     owned = owned_spans(split) if split is not None else {}
     others = merge_intervals(
@@ -155,11 +223,7 @@ def _heard_on_other_lanes(
         if split is not None and other not in (lane, split.crosstalk_lane)
         for span in spans
     )
-    own_words = {
-        (track_id, source_id): reads_itself(project, track_id, source_id, among=owned)
-        for track_id, source_id in {(clip.track_id, clip.source_id) for clip in away}
-        if source_id in names
-    }
+    own_words = {key: reads_itself(project, key[0], key[1], among=owned) for key in away_sources}
     for clip in away:
         if own_words.get((clip.track_id, clip.source_id), True):
             continue
@@ -365,17 +429,132 @@ def _recording_length(project: EpisodeProject, transcript: Transcript) -> float 
     return None if track is None or track.media is None else track.media.duration_sec
 
 
+def _archive_lost_words(
+    transcript: Transcript,
+    before_heard: list[tuple[float, float]],
+    after_heard: list[tuple[float, float]],
+) -> None:
+    if before_heard == after_heard:
+        return
+    removed = subtract_intervals(before_heard, after_heard)
+    if not removed:
+        return
+    r_lo = removed[0][0]
+    r_hi = removed[-1][1]
+    pad = 0.1
+    if not any(w.end > r_lo - pad and w.start < r_hi + pad for w in transcript.words):
+        return
+    kept = []
+    for ordinal, word in transcript.active_words_with_ordinals():
+        w_start, w_end = word_source_span(word.start, word.end)
+        if (
+            w_end > r_lo
+            and w_start < r_hi
+            and any(lo < w_end and hi > w_start for lo, hi in removed)
+            and _heard_share(word, after_heard)
+            <= min(0.5, _heard_share(word, before_heard) - SPAN_EPS_S)
+        ):
+            transcript.archived_words.append(ArchivedTranscriptWord(ordinal=ordinal, word=word))
+        else:
+            kept.append(word)
+    if len(kept) < len(transcript.words):
+        set_words(transcript, kept)
+
+
+def _restore_transcript_words(
+    transcript: Transcript,
+    before_heard: list[tuple[float, float]],
+    after_heard: list[tuple[float, float]],
+) -> None:
+    if not transcript.archived_words or not after_heard:
+        return
+    added = subtract_intervals(after_heard, before_heard) if after_heard != before_heard else []
+    a_lo = after_heard[0][0]
+    a_hi = after_heard[-1][1]
+    restored: list[ArchivedTranscriptWord] = []
+    remaining: list[ArchivedTranscriptWord] = []
+    for archived in transcript.archived_words:
+        w_start, w_end = word_source_span(archived.word.start, archived.word.end)
+        if w_end <= a_lo or w_start >= a_hi:
+            remaining.append(archived)
+            continue
+        after_share = _heard_share(archived.word, after_heard)
+        if after_share >= 1 - 1e-9 or (
+            after_share > 0.5
+            and added
+            and any(lo < w_end and hi > w_start for lo, hi in added)
+            and after_share > _heard_share(archived.word, before_heard) + SPAN_EPS_S
+        ):
+            restored.append(archived)
+        else:
+            remaining.append(archived)
+    if restored:
+        set_words(
+            transcript,
+            [
+                word
+                for _, word in sorted(
+                    [
+                        *transcript.active_words_with_ordinals(),
+                        *((entry.ordinal, entry.word) for entry in restored),
+                    ],
+                    key=lambda item: (item[1].start, item[0]),
+                )
+            ],
+        )
+        transcript.archived_words = remaining
+
+
+@contextmanager
+def _sync_clips_to_transcripts(
+    project: EpisodeProject, track_ids: set[str], *, archive: bool
+) -> Iterator[None]:
+    before_by_track, before_away = _partition_recorded_clips(project)
+    before_sigs = {
+        tr.key: _track_source_signature(before_by_track.get(tr.track_id, ()))
+        for tr in project.transcripts
+    }
+    before_played = _before_played_by_track(project, project.transcripts, before_by_track)
+    before_away_spans = (
+        {
+            tr.key: list(_heard_on_other_lanes(project, tr, before_away))
+            for tr in project.transcripts
+        }
+        if before_away
+        else {}
+    )
+    touched = _with_origins(project, track_ids)
+    yield
+    touched |= _with_origins(project, track_ids)
+    touched_trs = [tr for tr in project.transcripts if tr.track_id in touched]
+    after_by_track, after_away = _partition_recorded_clips(project)
+    for tr in touched_trs:
+        after_sig = _track_source_signature(after_by_track.get(tr.track_id, ()))
+        after_away_spans = (
+            list(_heard_on_other_lanes(project, tr, after_away)) if after_away else []
+        )
+        b_away = before_away_spans.get(tr.key, [])
+        if before_sigs.get(tr.key) == after_sig and after_away_spans == b_away:
+            if not tr.archived_words:
+                continue
+            b_heard = merge_intervals([*before_played.get(tr.key, ()), *b_away], gap=1e-9)
+            _restore_transcript_words(tr, b_heard, b_heard)
+            continue
+        b_heard = merge_intervals([*before_played.get(tr.key, ()), *b_away], gap=1e-9)
+        a_heard = _heard_spans_for(project, tr, after_by_track.get(tr.track_id, ()), after_away)
+        if archive:
+            _archive_lost_words(tr, b_heard, a_heard)
+        _restore_transcript_words(tr, b_heard, a_heard)
+
+
 @contextmanager
 def words_come_back(project: EpisodeProject, track_ids: set[str]) -> Iterator[None]:
     """Restore the archived words that a change of these tracks' clips gives sound back to.
 
     A change that fails restores none, so its caller only has to put the clips back.
     """
-    before = word_shares(project, _every_lane(project))
-    touched = _with_origins(project, track_ids)
-    yield
-    touched |= _with_origins(project, track_ids)
-    _give_back(project, touched, before, word_shares(project, touched))
+    with _sync_clips_to_transcripts(project, track_ids, archive=False):
+        yield
 
 
 @contextmanager
@@ -385,67 +564,8 @@ def words_follow_clips(project: EpisodeProject, track_ids: set[str]) -> Iterator
     A word goes when it loses sound and half of it or less still plays. It comes back when it
     gets sound back and more than half of it plays again, or when all of it plays.
     """
-    before = word_shares(project, _every_lane(project))
-    touched = _with_origins(project, track_ids)
-    yield
-    touched |= _with_origins(project, track_ids)
-    after = word_shares(project, touched)
-    for tr in project.transcripts:
-        if tr.track_id not in touched:
-            continue
-        kept = []
-        for ordinal, word in tr.active_words_with_ordinals():
-            key = (tr.track_id, tr.source_id), ordinal
-            if after[key] <= min(0.5, before[key] - SPAN_EPS_S):
-                tr.archived_words.append(ArchivedTranscriptWord(ordinal=ordinal, word=word))
-            else:
-                kept.append(word)
-        if len(kept) < len(tr.words):
-            set_words(tr, kept)
-    _give_back(project, touched, before, after)
-
-
-def _every_lane(project: EpisodeProject) -> set[str]:
-    return {tr.track_id for tr in project.transcripts}
-
-
-def _give_back(
-    project: EpisodeProject, track_ids: set[str], before: WordShares, after: WordShares
-) -> None:
-    back = {
-        key
-        for key, share in after.items()
-        if share > max(0.5, before[key] + SPAN_EPS_S) or share >= 1 - 1e-9
-    }
-    _restore_words(project, track_ids, back)
-
-
-def _restore_words(
-    project: EpisodeProject, track_ids: set[str], back: set[tuple[TranscriptKey, int]]
-) -> None:
-    for transcript in project.transcripts:
-        if transcript.track_id not in track_ids or not transcript.archived_words:
-            continue
-        key = (transcript.track_id, transcript.source_id)
-        restored: list[ArchivedTranscriptWord] = []
-        remaining: list[ArchivedTranscriptWord] = []
-        for archived in transcript.archived_words:
-            (restored if (key, archived.ordinal) in back else remaining).append(archived)
-        if restored:
-            set_words(
-                transcript,
-                [
-                    word
-                    for _, word in sorted(
-                        [
-                            *transcript.active_words_with_ordinals(),
-                            *((entry.ordinal, entry.word) for entry in restored),
-                        ],
-                        key=lambda item: (item[1].start, item[0]),
-                    )
-                ],
-            )
-            transcript.archived_words = remaining
+    with _sync_clips_to_transcripts(project, track_ids, archive=True):
+        yield
 
 
 def apply_batch_transcript_removes(

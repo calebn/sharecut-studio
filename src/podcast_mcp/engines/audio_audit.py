@@ -55,6 +55,7 @@ from podcast_mcp.engines.sparse_voice_offsets import (
 from podcast_mcp.engines.timemap import lane_to_source
 from podcast_mcp.engines.ungated_audio import mono_chunks, raw_tracks_on_timeline
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
     SPEECH_BAND,
@@ -478,11 +479,37 @@ def timeline_window_samples(
     cache = caches.get(track_id) if caches else None
     if cache is not None:
         return cache.window(t_start, t_end), cache.sample_rate
-    try:
-        return _played_window(project, track_id, t_start, t_end, defaults=defaults), RMS_SAMPLE_RATE
-    except Exception:
-        _LOG.debug("Played window decode failed for %s", track_id, exc_info=True)
-        return None
+
+    def _read_played() -> tuple[np.ndarray, int] | None:
+        try:
+            return _played_window(
+                project, track_id, t_start, t_end, defaults=defaults
+            ), RMS_SAMPLE_RATE
+        except Exception:
+            _LOG.debug("Played window decode failed for %s", track_id, exc_info=True)
+            return None
+
+    stem = _fresh_stem_path(project, track_id, defaults=defaults)
+    key: Hashable = (
+        (
+            "timeline_window_samples",
+            id(project),
+            track_id,
+            str(stem),
+            float(t_start),
+            float(t_end),
+        )
+        if stem is not None
+        else (
+            "timeline_window_samples",
+            id(project),
+            track_id,
+            None,
+            round(t_start * RMS_SAMPLE_RATE),
+            round((t_end - t_start) * RMS_SAMPLE_RATE),
+        )
+    )
+    return frozen(key, _read_played, keep=project)
 
 
 def _played_window(
