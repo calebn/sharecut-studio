@@ -33,6 +33,11 @@ export function videoSendRowCopy(
         ? "Your video sends when you're back online."
         : "Your video sends after your audio.";
     case "sent":
+      if (!summary.inProject && summary.freedForRoom) {
+        return summary.deviceCopy === "none"
+          ? "The host's computer has your video, so it no longer takes up space on this device."
+          : "Your video has been sent. The host's computer has it, so some of it no longer takes up space on this device.";
+      }
       if (!summary.inProject) return "Your video has been sent.";
       return summary.deviceCopy === "none"
         ? "Your video is in the project. The copy on this device was removed to free space."

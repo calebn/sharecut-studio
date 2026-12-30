@@ -21,6 +21,21 @@ export function hostKeeps(
   );
 }
 
+/**
+ * Whether the host saved exactly these bytes and checked them, on the timeline
+ * or not. Enough to free a copy only when the device has no room for more.
+ */
+export function hostHolds(
+  row: VideoSegmentStatus | undefined,
+  facts: SegmentFacts,
+): boolean {
+  return (
+    row?.on_host === true &&
+    row.file_sha256 === facts.sha256 &&
+    row.byte_length === facts.bytes
+  );
+}
+
 type ReclaimDeps = {
   readonly openDir: () => Promise<FileSystemDirectoryHandle>;
   readonly lockName: string;
@@ -69,7 +84,7 @@ async function reclaimLocked(deps: ReclaimDeps): Promise<ReclaimOutcome> {
   }
   if (file.size !== facts.bytes) return "fixed";
   const digest = await sharedVideoFiles().digest(file, () => {
-    if (!go()) throw new Error("The room is live again");
+    if (!go()) throw new Error("The copy may not be removed now");
   });
   if (digest !== facts.sha256) return "fixed";
   if (!(await confirm())) return "later";

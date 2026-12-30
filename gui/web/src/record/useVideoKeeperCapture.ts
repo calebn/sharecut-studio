@@ -253,6 +253,7 @@ export function useVideoKeeperCapture(
     trackSegments,
     retry: retrySend,
     reset: resetSend,
+    makeRoom,
   } = useVideoSendQueue({
     enabled,
     uploader,
@@ -295,6 +296,7 @@ export function useVideoKeeperCapture(
         validTakeIndex,
         takeIndex,
         opfsRoot,
+        makeRoom,
         onOpfsDenied: () => {
           if (mountedRef.current) setOpfsDeniedKey(callWriterKey);
         },
@@ -330,6 +332,7 @@ export function useVideoKeeperCapture(
       validTakeIndex,
       opfsRoot,
       takeIndex,
+      makeRoom,
     ]);
 
   const teardownActive = useCallback(() => {

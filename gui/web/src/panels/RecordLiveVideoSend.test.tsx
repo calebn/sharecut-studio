@@ -78,6 +78,26 @@ describe("RecordLiveVideoSend", () => {
       "Your video has been sent.",
     ],
     [
+      "with every copy removed to keep recording",
+      { phase: "sent", deviceCopy: "none", freedForRoom: true },
+      "The host's computer has your video, so it no longer takes up space on this device.",
+    ],
+    [
+      "with some copies removed to keep recording",
+      { phase: "sent", deviceCopy: "some", freedForRoom: true },
+      "Your video has been sent. The host's computer has it, so some of it no longer takes up space on this device.",
+    ],
+    [
+      "placed after a copy was removed to keep recording",
+      {
+        phase: "sent",
+        inProject: true,
+        deviceCopy: "some",
+        freedForRoom: true,
+      },
+      "Your video is in the project.",
+    ],
+    [
       "held",
       { phase: "held", reason: "other" },
       "Some video hasn't been sent yet. It is still on this device, and we'll keep trying while this page is open.",
