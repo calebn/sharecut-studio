@@ -20,6 +20,7 @@ from podcast_mcp.engines.play_audit_payload import (
     build_selected_media_identity,
     build_track_audio_payload,
     clips_with_hole_blend,
+    track_render_digest,
 )
 from podcast_mcp.engines.play_audit_payload import (
     envelope_audio_payload as envelope_audio_payload,
@@ -55,9 +56,23 @@ def track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effec
     )
 
 
+_DEFAULT_SHORT_DIGEST = short_digest
+
+
 def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig) -> str:
-    payload = track_audio_payload(project, track_id, defaults=defaults)
-    return short_digest(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+    if short_digest is not _DEFAULT_SHORT_DIGEST:
+        payload = track_audio_payload(project, track_id, defaults=defaults)
+        return short_digest(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+    return track_render_digest(
+        project,
+        track_id,
+        defaults=defaults,
+        render_rev=RENDER_SEMANTICS_REV,
+        restore_rev=RESTORE_RENDER_REV,
+        hole_room_tone_fn=_hole_room_tone_identity,
+        media_identity_fn=_media_identity,
+        media_revision_fn=_media_revision,
+    )
 
 
 def _media_identity(

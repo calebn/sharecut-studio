@@ -137,12 +137,18 @@ def _check_clip_fill_bindings(
     track: Track,
     clip: Clip,
     edit_id: str,
+    *,
+    sources_by_id: Mapping[str, Any] | None = None,
 ) -> CutScopeHold | None:
     for region in clip.mute_regions:
         if region.fill is None:
             continue
         fill_source = (
-            candidate.source_by_id(region.fill.source_id)
+            (
+                sources_by_id.get(region.fill.source_id)
+                if sources_by_id is not None
+                else candidate.source_by_id(region.fill.source_id)
+            )
             if region.fill.source_id is not None
             else track.media
         )
@@ -155,21 +161,23 @@ def _check_clip_fill_bindings(
 
 
 def _clip_bounds_valid(clip: Clip) -> bool:
+    isfinite = math.isfinite
+    s0 = clip.source_start
+    s1 = clip.source_end
+    t0 = clip.timeline_start
+    fi = clip.fade_in_ms
+    fo = clip.fade_out_ms
     return (
-        all(
-            math.isfinite(x)
-            for x in (
-                clip.source_start,
-                clip.source_end,
-                clip.timeline_start,
-                clip.fade_in_ms,
-                clip.fade_out_ms,
-            )
-        )
-        and clip.source_start >= 0
-        and clip.source_end > clip.source_start
-        and clip.timeline_start >= 0
-        and min(clip.fade_in_ms, clip.fade_out_ms) >= 0
+        isfinite(s0)
+        and isfinite(s1)
+        and isfinite(t0)
+        and isfinite(fi)
+        and isfinite(fo)
+        and s0 >= 0
+        and s1 > s0
+        and t0 >= 0
+        and fi >= 0
+        and fo >= 0
     )
 
 
@@ -182,10 +190,12 @@ def _check_clip_invariants(
     before_by_id: dict[str, Clip] = {}
     for old in before.clips:
         before_by_id.setdefault(old.id, old)
+    tracks_by_id = {t.id: t for t in candidate.timeline.tracks}
+    sources_by_id = {s.id: s for s in candidate.sources}
     for clip in candidate.clips:
-        track = candidate.track_by_id(clip.track_id)
+        track = tracks_by_id.get(clip.track_id)
         source = (
-            candidate.source_by_id(clip.source_id)
+            sources_by_id.get(clip.source_id)
             if clip.source_id is not None
             else track.media
             if track
@@ -207,7 +217,15 @@ def _check_clip_invariants(
             and clip.source_end > source.duration_sec + 1e-6
         ):
             return CutScopeHold(edit_id, (), "source_geometry", detail="recording_extent")
-        if (fill_hold := _check_clip_fill_bindings(candidate, track, clip, edit_id)) is not None:
+        if (
+            clip.mute_regions
+            and (
+                fill_hold := _check_clip_fill_bindings(
+                    candidate, track, clip, edit_id, sources_by_id=sources_by_id
+                )
+            )
+            is not None
+        ):
             return fill_hold
     return None
 
