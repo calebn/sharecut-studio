@@ -50,7 +50,13 @@ from podcast_mcp.models.stored_transcripts import (
     unpack_combined,
     unpack_words,
 )
-from podcast_mcp.models.transcript import Transcript, TranscriptsSection
+from podcast_mcp.models.transcript import (
+    CombinedTranscript,
+    CombinedUtterances,
+    Transcript,
+    TranscriptsSection,
+    TranscriptWords,
+)
 from podcast_mcp.project.object_store import (
     LayeredObjects,
     MemoryObjects,
@@ -173,19 +179,103 @@ def _read(objects: ObjectReader, ref: ObjectRef, what: str) -> bytes:
         ) from None
 
 
-def hydrate_section(stored: Any, objects: ObjectReader) -> TranscriptsSection:
+def _index_existing_transcripts(
+    existing: TranscriptsSection | None,
+) -> dict[tuple[str, int, tuple[ArchivedRun, ...]], list[tuple[Transcript, PackedWords]]]:
+    if existing is None:
+        return {}
+    indexed: dict[
+        tuple[str, int, tuple[ArchivedRun, ...]], list[tuple[Transcript, PackedWords]]
+    ] = {}
+    for transcript in existing.per_track:
+        packed = pack_transcript(transcript)
+        key = (packed.ref.sha256, packed.ref.count, packed.archived)
+        indexed.setdefault(key, []).append((transcript, packed))
+    return indexed
+
+
+def _reuse_transcript(
+    row: StoredTranscript,
+    data: bytes,
+    existing_index: Mapping[
+        tuple[str, int, tuple[ArchivedRun, ...]], list[tuple[Transcript, PackedWords]]
+    ],
+) -> Transcript | None:
+    if not existing_index:
+        return None
+    runs = tuple(ArchivedRun(*run) for run in row.archived)
+    candidates = existing_index.get((row.words_ref.sha256, row.words_ref.count, runs))
+    if not candidates:
+        return None
+    for idx, (_, cand_packed) in enumerate(candidates):
+        if cand_packed.data == data:
+            prev, prev_packed = candidates.pop(idx)
+            break
+    else:
+        return None
+    scalars = {name: getattr(row, name) for name in SCALAR_FIELDS}
+    words = (
+        prev.words.copy_preserving_memo()
+        if isinstance(prev.words, TranscriptWords)
+        else TranscriptWords(prev.words)
+    )
+    transcript = prev.model_copy(
+        update={
+            **scalars,
+            "words": words,
+            "archived_words": list(prev.archived_words),
+        }
+    )
+    remember_packed(transcript, prev_packed)
+    return transcript
+
+
+def _reuse_combined(
+    ref: ObjectRef,
+    data: bytes,
+    existing: TranscriptsSection | None,
+) -> CombinedTranscript | None:
+    if existing is None or existing.combined is None:
+        return None
+    prev = existing.combined
+    prev_packed = pack_combined(prev)
+    if prev_packed.ref != ref or prev_packed.data != data:
+        return None
+    utterances = (
+        prev.utterances.copy_preserving_memo()
+        if isinstance(prev.utterances, CombinedUtterances)
+        else CombinedUtterances(prev.utterances)
+    )
+    combined = prev.model_copy(update={"utterances": utterances})
+    remember_packed_combined(combined, prev_packed)
+    return combined
+
+
+def hydrate_section(
+    stored: Any,
+    objects: ObjectReader,
+    *,
+    existing: TranscriptsSection | None = None,
+) -> TranscriptsSection:
     """The ``TranscriptsSection`` a stored dict names, decoded from ``objects``.
 
     A missing, damaged or hostile blob is a coded ``project_unreadable`` refusal that names
-    the transcript's position; it is never an empty transcript.
+    the transcript's position; it is never an empty transcript. When ``existing`` is passed,
+    unchanged blobs reuse its hydrated word/utterance models (transferring ownership to the
+    returned section, as ``apply_editable_snapshot`` does when replacing ``project.transcript_data``).
     """
     try:
         model = StoredTranscripts.model_validate(stored)
     except ValidationError as exc:
         raise _damaged_location(exc) from None
+    existing_index = _index_existing_transcripts(existing)
     per_track: list[Transcript] = []
     for position, row in enumerate(model.per_track, start=1):
         data = _read(objects, row.words_ref, f"the words of transcript {position}")
+        reused = _reuse_transcript(row, data, existing_index)
+        if reused is not None:
+            per_track.append(reused)
+            continue
         words, cut_words = unpack_words(data, row.archived, count=row.words_ref.count)
         scalars = {name: getattr(row, name) for name in SCALAR_FIELDS}
         transcript = Transcript(**scalars, words=words, archived_words=cut_words)
@@ -195,8 +285,10 @@ def hydrate_section(stored: Any, objects: ObjectReader) -> TranscriptsSection:
     combined = None
     if model.combined is not None:
         data = _read(objects, model.combined, "the combined transcript")
-        combined = unpack_combined(data, count=model.combined.count)
-        remember_packed_combined(combined, PackedCombined(data, model.combined))
+        combined = _reuse_combined(model.combined, data, existing)
+        if combined is None:
+            combined = unpack_combined(data, count=model.combined.count)
+            remember_packed_combined(combined, PackedCombined(data, model.combined))
     return TranscriptsSection(per_track=per_track, combined=combined)
 
 

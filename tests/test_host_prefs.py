@@ -377,3 +377,75 @@ def test_cross_process_concurrent_whisper_and_openh264_writes_preserve_both(
     assert final["unrelated"] == "kept"
     assert final["whisper_model"] == "small.en"
     assert final["video_ever_used"] is True
+
+
+def test_read_host_prefs_byte_cache_invalidation_and_deepcopy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.util import host_prefs as hp_mod
+
+    path = tmp_path / "prefs.yaml"
+    path.write_text("whisper_model: base.en\nnested:\n  flag: true\n", encoding="utf-8")
+
+    parses = 0
+    real_load = yaml.safe_load
+
+    def counted_load(text: str) -> Any:
+        nonlocal parses
+        parses += 1
+        return real_load(text)
+
+    monkeypatch.setattr(hp_mod.yaml, "safe_load", counted_load)
+
+    first = read_host_prefs(path)
+    assert parses == 1
+    first["nested"]["flag"] = False
+    first["extra"] = 123
+
+    second = read_host_prefs(path)
+    assert parses == 1
+    assert second == {"whisper_model": "base.en", "nested": {"flag": True}}
+
+    # Same-length edit invalidates immediately.
+    path.write_text("whisper_model: tiny.en\nnested:\n  flag: true\n", encoding="utf-8")
+    third = read_host_prefs(path)
+    assert parses == 2
+    assert third["whisper_model"] == "tiny.en"
+
+    # Corrupt edit still fails closed without serving stale cached dict.
+    path.write_bytes(b"whisper_model: [broken")
+    with pytest.raises(CodedValueError) as exc:
+        read_host_prefs(path)
+    assert exc.value.code == "host_prefs_corrupt"
+
+
+def test_read_host_prefs_best_effort_freezes_lock_inside_frozen_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.util import host_prefs as hp_mod
+    from podcast_mcp.util.batch_scope import frozen_state
+
+    path = tmp_path / "prefs.yaml"
+    path.write_text("whisper_model: base.en\n", encoding="utf-8")
+
+    locks = 0
+    real_lock = hp_mod.hold_shared_file_lock
+
+    def counted_lock(*args: Any, **kwargs: Any) -> Any:
+        nonlocal locks
+        locks += 1
+        return real_lock(*args, **kwargs)
+
+    monkeypatch.setattr(hp_mod, "hold_shared_file_lock", counted_lock)
+
+    with frozen_state():
+        for _ in range(5):
+            got = read_host_prefs_best_effort(path)
+            assert got == {"whisper_model": "base.en"}
+            got["mutated"] = True
+    assert locks == 1
+
+    # External edit after frozen_state() is immediately visible.
+    path.write_text("whisper_model: small.en\n", encoding="utf-8")
+    assert read_host_prefs_best_effort(path) == {"whisper_model": "small.en"}
+    assert locks == 2

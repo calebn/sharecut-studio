@@ -87,3 +87,33 @@ def test_a_line_leaves_the_script_with_its_last_copy(path: Path, mode: EditMode)
     assert _cut(path, 0.0, 1.2, mode) == _ALL
     original = 5.0 if mode is EditMode.GAP else 3.8
     assert _cut(path, original, original + 1.2, mode) == [w for w in _ALL if w != "gamma"]
+
+
+def test_words_follow_moves_skips_take_along_when_staying_on_same_track(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.edits import handed_words
+
+    project = build(tmp_path)
+    clip = project.clips[-1]
+    called = False
+
+    def fail_take_along(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        return set()
+
+    monkeypatch.setattr(handed_words, "_take_along", fail_take_along)
+    before_words = _words(project)
+
+    TimelineService(ProjectWorkspace.open(save_project(project))).move_clips(
+        [
+            {
+                "clip_id": clip.id,
+                "track_id": clip.track_id,
+                "timeline_start": clip.timeline_start + 1.0,
+            }
+        ]
+    )
+    assert called is False
+    assert _words(load_project(project.workspace_path() / "episode.sharecut")) == before_words

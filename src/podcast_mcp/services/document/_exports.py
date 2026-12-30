@@ -181,6 +181,8 @@ MODULE_BY_NAME = {
     "attach_row_heard_text": "mapper_rows",
     "attach_row_word_flags": "mapper_rows",
     "attach_word_splits": "mapper_rows",
+    "finalize_recording_rows": "mapper_rows",
+    "utterance_group_key": "mapper_rows",
     "word_split": "mapper_rows",
     "PendingEditTimelineRow": "pending_mapper",
     "PendingPreviewSpan": "play_pending",

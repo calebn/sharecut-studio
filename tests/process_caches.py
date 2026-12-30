@@ -141,6 +141,10 @@ ISOLATED: dict[str, str] = {
         "Keyed by resolved snapshot path, file_stamp and workspace; tests rewrite or remove "
         "snapshot files within one clock tick and must start empty."
     ),
+    "podcast_mcp.gui.mapper:_MAPPED_RECORDING_CACHE": (
+        "Keyed by recording words, clip clocks, heard spans and utterances; tests patch "
+        "mapper/row helpers and must start empty."
+    ),
 }
 
 SHARED: dict[str, str] = {
@@ -169,6 +173,7 @@ SHARED: dict[str, str] = {
     ),
     "podcast_mcp.project.store:_VOCABULARY_CACHE": "Keyed by the project and history file signatures.",
     "podcast_mcp.config.defaults:_PARSED_DEFAULTS": "Keyed by path; a hit also compares the file's bytes.",
+    "podcast_mcp.util.host_prefs:_PARSED_HOST_PREFS": "Keyed by path; a hit also compares the file's bytes.",
     "podcast_mcp.services.media.waveform:_INDEX": "Keyed by project path and file revision.",
     "podcast_mcp.services.media.waveform:_META": "Keyed by pyramid path and content key.",
     "podcast_mcp.services.media.waveform:_PCM": "Keyed by media path, content key and block.",

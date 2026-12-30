@@ -255,6 +255,8 @@ if TYPE_CHECKING:
         attach_row_heard_text,
         attach_row_word_flags,
         attach_word_splits,
+        finalize_recording_rows,
+        utterance_group_key,
         word_split,
     )
     from podcast_mcp.services.document.media_import import (
@@ -716,6 +718,7 @@ __all__ = [
     "extract_bounded_audio_clip",
     "feed_edit_wire",
     "feed_path",
+    "finalize_recording_rows",
     "format_bleed_diagnosis_report",
     "format_feed_fields",
     "format_feed_report",
@@ -777,6 +780,7 @@ __all__ = [
     "to_mcp_audio_content",
     "unset_feed_field_for_person",
     "update_saved_segment",
+    "utterance_group_key",
     "warm_in_background",
     "warm_level_profile",
     "with_audio_check",

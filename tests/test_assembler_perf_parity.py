@@ -672,3 +672,126 @@ def test_list_clips_parity_with_and_without_clipping_and_curves(tmp_path: Path) 
         expected = svc.list_clips(include_timing_steps=include_timing_steps).model_dump()
         actual = svc.list_clips_payload(include_timing_steps=include_timing_steps)
         assert json.dumps(actual) == json.dumps(expected)
+
+
+def test_mapper_recording_cache_hits_unchanged_tracks_and_invalidates_with_json_parity(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from podcast_mcp.engines.utterance_runs import merge_project_transcripts
+    from podcast_mcp.gui import mapper as mapper_mod
+
+    ws = _rich_workspace(tmp_path)
+    project = ws.project
+    project.tracks.append(
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            speaker="Guest",
+            media=MediaAsset(path="raw/take2.wav", duration_sec=8.0),
+        )
+    )
+    project.timeline.clips.append(
+        Clip(
+            id="g1",
+            track_id="guest",
+            source_id="take2",
+            source_start=0.0,
+            source_end=4.0,
+            timeline_start=0.0,
+        )
+    )
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            source_id="clean",
+            words=[
+                TranscriptWord(text="hello", start=0.1, end=0.35),
+                TranscriptWord(text="world", start=1.0, end=1.3),
+            ],
+        ),
+        Transcript(
+            track_id="guest",
+            source_id="take2",
+            words=[
+                TranscriptWord(text="guest", start=0.5, end=0.8),
+                TranscriptWord(text="line", start=2.0, end=2.4),
+            ],
+        ),
+    ]
+    project.transcript_data.combined = merge_project_transcripts(project)
+
+    def uncached(
+        proj: EpisodeProject, *, include_words: bool = True, list_unheard: bool = True
+    ) -> Any:
+        mapper_mod._MAPPED_RECORDING_CACHE.clear()
+        raw = proj.transcript_data.combined.model_dump()
+        return map_transcript_utterances_to_timeline(
+            proj, raw, include_words=include_words, list_unheard=list_unheard
+        )
+
+    mapper_mod._MAPPED_RECORDING_CACHE.clear()
+    raw = project.transcript_data.combined.model_dump()
+    first = map_transcript_utterances_to_timeline(
+        project, raw, include_words=True, list_unheard=True
+    )
+    assert first is not None
+
+    # Mutating returned row/list must not poison cached entry.
+    first["utterances"][0]["timeline_spans"].append({"start": 999.0, "end": 1000.0})
+    first["utterances"][0]["extra_mut"] = True
+    second = map_transcript_utterances_to_timeline(
+        project, raw, include_words=True, list_unheard=True
+    )
+    assert json.dumps(second, sort_keys=True) == json.dumps(
+        uncached(project, include_words=True, list_unheard=True), sort_keys=True
+    )
+
+    # Re-warm and edit ONLY guest clip geometry: host track must hit cache without remapping!
+    map_transcript_utterances_to_timeline(project, raw, include_words=True, list_unheard=True)
+    mapped_tracks: list[tuple[str, str | None]] = []
+    real_collect = mapper_mod.collect_mapped_rows
+
+    def spy_collect(utts, recs, tl):
+        for u in utts:
+            mapped_tracks.append((u["track_id"], u.get("source_id")))
+        return real_collect(utts, recs, tl)
+
+    monkeypatch.setattr(mapper_mod, "collect_mapped_rows", spy_collect)
+    project.timeline.clips[-1].timeline_start = 1.5
+    after_move = map_transcript_utterances_to_timeline(
+        project, raw, include_words=True, list_unheard=True
+    )
+    assert ("guest", "take2") in mapped_tracks
+    assert ("host", "clean") not in mapped_tracks
+    monkeypatch.setattr(mapper_mod, "collect_mapped_rows", real_collect)
+    assert json.dumps(after_move, sort_keys=True) == json.dumps(
+        uncached(project, include_words=True, list_unheard=True), sort_keys=True
+    )
+
+    # Verify full parity across all invalidation axes.
+    mutations = [
+        lambda p: setattr(p.timeline.clips[-1], "source_end", 1.0),
+        lambda p: setattr(p.timeline.clips[-1], "timing", ClipTiming(steps=[], drift_ppm=500.0)),
+        lambda p: p.timeline.clips[-1].mute_regions.append(ClipMuteRegion(start_s=0.4, end_s=0.9)),
+        lambda p: setattr(p.tracks[-1], "muted", True),
+        lambda p: setattr(p.transcripts[1].words[0], "ignored", True),
+        lambda p: setattr(p.transcripts[1].words[0], "suppressed", True),
+        lambda p: setattr(p.transcripts[1].words[0], "audibility_locked", True),
+        lambda p: setattr(p.tracks[1], "speaker", "GuestRenamed"),
+    ]
+    for mutate in mutations:
+        mutate(project)
+        project.transcript_data.combined = merge_project_transcripts(project)
+        for inc_words, lst_unheard in ((False, True), (True, False), (True, True)):
+            raw_cur = project.transcript_data.combined.model_dump()
+            cached_out = map_transcript_utterances_to_timeline(
+                project, raw_cur, include_words=inc_words, list_unheard=lst_unheard
+            )
+            fresh_out = uncached(project, include_words=inc_words, list_unheard=lst_unheard)
+            assert json.dumps(cached_out, sort_keys=True) == json.dumps(fresh_out, sort_keys=True)
+            # Re-run to verify warm cache hit also matches fresh_out.
+            warm_out = map_transcript_utterances_to_timeline(
+                project, raw_cur, include_words=inc_words, list_unheard=lst_unheard
+            )
+            assert json.dumps(warm_out, sort_keys=True) == json.dumps(fresh_out, sort_keys=True)

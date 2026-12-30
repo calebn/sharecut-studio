@@ -73,6 +73,17 @@ class LaneRecording:
         line = self._main_line(timeline)
         return self._span_mapper(timeline), self._span_mapper(line) if line else None
 
+    def span_clock_key(self, timeline: SessionTimeline) -> tuple[Any, ...]:
+        """Hashable key for the clip-mapping spans :meth:`span_mappers` reads."""
+        played = timeline.clock_spans(self.track_id, self.placements)
+        line = self._main_line(timeline)
+        main = None if line is None else line.clock_spans(self.track_id, self.placements)
+        return (
+            None if played is None else tuple(played),
+            line is not None,
+            None if main is None else tuple(main),
+        )
+
     def clock_spans(
         self, timeline: SessionTimeline
     ) -> tuple[list[tuple[float, float, float, float]] | None, ...]:

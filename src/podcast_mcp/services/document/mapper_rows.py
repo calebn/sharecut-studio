@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 from zlib import crc32
 
@@ -13,12 +13,15 @@ from podcast_mcp.engines.utterance_runs import (
     RowTextKey,
     TrackWordSummary,
     covered_text_without_ignored,
+    row_base_ordinals,
     row_word_ordinals,
     subset_flagged_word_indices,
     utterance_text,
 )
 from podcast_mcp.services.document.lane_recordings import LaneRecording, LaneRecordings
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
+from podcast_mcp.util.timebase import SourceSec
+from podcast_mcp.util.word_spacing import is_unspaced
 
 
 def word_split(words: Sequence[Any], ordinals: Iterable[int]) -> int:
@@ -177,3 +180,105 @@ def attach_row_heard_text(
         row["heard_text"] = utterance_text([words[i] for i in kept])
     else:
         row["unheard"] = True
+
+
+_STANDARD_UTTERANCE_KEYS = frozenset({"track_id", "source_id", "speaker", "start", "end", "text"})
+
+
+def utterance_group_key(utterances: Sequence[dict[str, Any]]) -> tuple[Any, ...] | None:
+    """Hashable key for a group of standard combined-utterance dicts, or ``None`` if non-standard."""
+    items: list[tuple[str, str | None, str, float, float, str]] = []
+    for u in utterances:
+        if type(u) is not dict or u.keys() != _STANDARD_UTTERANCE_KEYS:
+            return None
+        tid, sid, spk, txt, start, end = (
+            u["track_id"],
+            u["source_id"],
+            u["speaker"],
+            u["text"],
+            u["start"],
+            u["end"],
+        )
+        if (
+            type(tid) is not str
+            or (sid is not None and type(sid) is not str)
+            or type(spk) is not str
+            or type(txt) is not str
+            or not isinstance(start, int | float)
+            or isinstance(start, bool)
+            or not isinstance(end, int | float)
+            or isinstance(end, bool)
+        ):
+            return None
+        s_val = start if type(start) is float else float(start)
+        e_val = end if type(end) is float else float(end)
+        if not (math.isfinite(s_val) and math.isfinite(e_val)):
+            return None
+        items.append((tid, sid, spk, s_val, e_val, txt))
+    return tuple(items)
+
+
+def finalize_recording_rows(
+    rows: list[dict[str, Any]],
+    row_recordings: Sequence[LaneRecording],
+    row_spans: Sequence[tuple[SourceSec, SourceSec]],
+    words: Sequence[Any],
+    summary: TrackWordSummary,
+    *,
+    words_key: tuple[str, str | None],
+    edge_suppressed: Mapping[int, Sequence[int]],
+    recordings: LaneRecordings,
+    include_words: bool,
+    list_unheard: bool,
+) -> list[list[int]]:
+    """Attach ordinals, word splits, flags, and heard text to one recording's mapped rows."""
+    struck_texts: dict[tuple[str, str | None], dict[RowTextKey, str]] = {}
+    heard_spans_cache: dict[int, tuple[tuple[float, ...], tuple[float, ...]] | None] = {}
+    row_ordinals: list[list[int]] = []
+    for position, (row, recording, span) in enumerate(
+        zip(rows, row_recordings, row_spans, strict=True)
+    ):
+        extra_indices = edge_suppressed.get(position, ())
+        if extra_indices:
+            row["edge_suppressed_word_indices"] = sorted(extra_indices)
+        unspaced = is_unspaced(str(row.get("text") or ""))
+        base_ordinals = row_base_ordinals(words, summary.raw_intervals, *span, summary=summary)
+        ordinals: list[int] = []
+        if include_words or unspaced:
+            ordinals = sorted({*base_ordinals, *extra_indices}) if extra_indices else base_ordinals
+        unheard: list[int] = []
+        if unspaced or (include_words and list_unheard):
+            unheard = recordings.unheard(recording, words, ordinals)
+        if unspaced:
+            attach_word_splits(row, words, ordinals, unheard)
+        if include_words and unheard and list_unheard:
+            # Host only: the guest filter reads it and no guest row carries it.
+            row["unheard_word_indices"] = unheard
+        rec_id = id(recording)
+        if rec_id not in heard_spans_cache:
+            heard_spans_cache[rec_id] = recordings.heard_spans(recording)
+        boundary = summary.boundary_by_start.get(row["end"], ())
+        attach_row_word_flags(
+            row,
+            words,
+            summary,
+            extra_indices,
+            struck_texts,
+            words_key,
+            span=span,
+            boundary=boundary,
+            base_ordinals=base_ordinals,
+        )
+        attach_row_heard_text(
+            row,
+            words,
+            summary.raw_intervals,
+            recording,
+            recordings,
+            span=span,
+            boundary=boundary,
+            base_ordinals=base_ordinals,
+            heard_spans=heard_spans_cache[rec_id],
+        )
+        row_ordinals.append(ordinals)
+    return row_ordinals

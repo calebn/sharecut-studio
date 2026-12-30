@@ -11,10 +11,8 @@ from podcast_mcp.engines.session_timeline import (
     word_source_span,
 )
 from podcast_mcp.engines.utterance_runs import (
-    RowTextKey,
     TrackWordSummary,
     covered_word_ordinals,
-    row_base_ordinals,
     shown_runs,
     track_word_summary,
     utterance_speaker,
@@ -27,22 +25,23 @@ from podcast_mcp.models import (
     EpisodeProject,
     Transcript,
 )
+from podcast_mcp.models.stored_transcripts import pack_transcript
 from podcast_mcp.services.collaboration import word_recordings
 from podcast_mcp.services.document import (
     LaneRecording,
     LaneRecordings,
-    attach_row_heard_text,
-    attach_row_word_flags,
-    attach_word_splits,
     boundary_word_index,
     clips_as_heard,
+    finalize_recording_rows,
     heard_project,
+    utterance_group_key,
     word_split,
 )
 from podcast_mcp.services.document import (
     map_pending_edits_to_timeline as map_pending_edits_to_timeline,
 )
 from podcast_mcp.util.batch_scope import frozen_state
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import wordless_tracks
@@ -352,6 +351,113 @@ def _suppressed_only_rows(
     return rows
 
 
+_MAPPED_RECORDING_CACHE: BoundedCache[
+    tuple[Any, ...], tuple[tuple[dict[str, Any], ...], tuple[tuple[int, ...], ...]]
+] = BoundedCache(64)
+
+
+def _clone_mapped_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    cloned = dict(row)
+    if "timeline_spans" in cloned:
+        cloned["timeline_spans"] = [dict(span) for span in cloned["timeline_spans"]]
+    for key in (
+        "edge_suppressed_word_indices",
+        "ignored_word_indices",
+        "locked_word_indices",
+        "unheard_word_indices",
+    ):
+        if key in cloned:
+            cloned[key] = list(cloned[key])
+    return cloned
+
+
+def _recording_cache_key(
+    recording: LaneRecording,
+    utterances_key: tuple[Any, ...],
+    timeline: SessionTimeline,
+    recordings: LaneRecordings,
+    *,
+    include_words: bool,
+    list_unheard: bool,
+) -> tuple[Any, ...]:
+    tr = recording.transcript
+    if tr is None:
+        tr_key: Any = None
+    else:
+        packed = pack_transcript(tr)
+        tr_key = (packed.ref.sha256, packed.ref.count, packed.archived)
+    return (
+        recording.words_key,
+        recording.placements,
+        tr_key,
+        recording.span_clock_key(timeline),
+        recordings.heard_spans(recording),
+        include_words,
+        include_words and list_unheard,
+        utterances_key,
+    )
+
+
+def _map_recording_group(
+    entries: Sequence[tuple[int, dict[str, Any], LaneRecording]],
+    words_key: tuple[str, str | None],
+    timeline: SessionTimeline,
+    recordings: LaneRecordings,
+    *,
+    include_words: bool,
+    list_unheard: bool,
+) -> tuple[list[dict[str, Any]], list[list[int]]]:
+    rows, row_recordings, row_keys, row_spans, raw_words, summaries = collect_mapped_rows(
+        [u for _, u, _ in entries], recordings, timeline
+    )
+    edge_suppressed = _edge_suppressed_word_indices(
+        rows, raw_words, row_keys=row_keys, summaries_by_track=summaries
+    )
+    row_ordinals = finalize_recording_rows(
+        rows,
+        row_recordings,
+        row_spans,
+        raw_words[words_key],
+        summaries[words_key],
+        words_key=words_key,
+        edge_suppressed=edge_suppressed,
+        recordings=recordings,
+        include_words=include_words,
+        list_unheard=list_unheard,
+    )
+    return rows, row_ordinals
+
+
+def _group_utterances_by_recording(
+    utterances: Sequence[Any], recordings: LaneRecordings
+) -> tuple[
+    int,
+    dict[tuple[str, str | None], list[tuple[int, dict[str, Any], LaneRecording]]],
+    bool,
+]:
+    row_rec_cache: dict[tuple[str, str | None], LaneRecording] = {}
+    groups: dict[tuple[str, str | None], list[tuple[int, dict[str, Any], LaneRecording]]] = {}
+    by_timeline = False
+    slot = 0
+    for utterance in utterances:
+        if not isinstance(utterance, dict):
+            continue
+        raw_t = utterance.get("track_id", "")
+        raw_s = utterance.get("source_id")
+        rec_key = (
+            (raw_t, raw_s) if type(raw_t) is str and (raw_s is None or type(raw_s) is str) else None
+        )
+        recording = row_rec_cache.get(rec_key) if rec_key is not None else None
+        if recording is None:
+            recording = recordings.for_row(utterance)
+            if rec_key is not None:
+                row_rec_cache[rec_key] = recording
+        by_timeline = by_timeline or bool(recording.placements)
+        groups.setdefault(recording.words_key, []).append((slot, utterance, recording))
+        slot += 1
+    return slot, groups, by_timeline
+
+
 def map_transcript_utterances_to_timeline(
     project: EpisodeProject,
     transcript: dict[str, Any] | None,
@@ -376,76 +482,63 @@ def map_transcript_utterances_to_timeline(
     if not isinstance(utterances, list):
         return transcript
     project = heard_project(project)
-    timeline = SessionTimeline(project)
+    timeline = SessionTimeline(project, frozen=True)
     recordings = LaneRecordings(project)
-    rows, row_recordings, row_keys, row_spans, raw_words, summaries = collect_mapped_rows(
-        utterances, recordings, timeline
-    )
+    count, groups, by_timeline = _group_utterances_by_recording(utterances, recordings)
 
-    edge_suppressed = _edge_suppressed_word_indices(
-        rows, raw_words, row_keys=row_keys, summaries_by_track=summaries
-    )
-
-    mapped: list[dict[str, Any]] = []
+    mapped_slots: list[dict[str, Any] | None] = [None] * count
     listed: dict[int, tuple[LaneRecording, list[int]]] = {}
-    struck_texts: dict[tuple[str, str | None], dict[RowTextKey, str]] = {}
-    heard_spans_cache: dict[int, tuple[tuple[float, ...], tuple[float, ...]] | None] = {}
-    for position, (row, recording, words_key, span) in enumerate(
-        zip(rows, row_recordings, row_keys, row_spans, strict=True)
-    ):
-        words = raw_words[words_key]
-        summary = summaries[words_key]
-        source_end = row["end"]
-        extra_indices = edge_suppressed.get(position, ())
-        if extra_indices:
-            row["edge_suppressed_word_indices"] = sorted(extra_indices)
-        unspaced = is_unspaced(str(row.get("text") or ""))
-        base_ordinals = row_base_ordinals(words, summary.raw_intervals, *span, summary=summary)
-        ordinals: list[int] = []
-        if include_words or unspaced:
-            ordinals = sorted({*base_ordinals, *extra_indices}) if extra_indices else base_ordinals
-        unheard: list[int] = []
-        if unspaced or (include_words and list_unheard):
-            unheard = recordings.unheard(recording, words, ordinals)
-        if unspaced:
-            attach_word_splits(row, words, ordinals, unheard)
-        if include_words:
-            listed[id(row)] = (recording, ordinals)
-            if unheard and list_unheard:
-                # Host only: the guest filter reads it and no guest row carries it.
-                row["unheard_word_indices"] = unheard
-        rec_id = id(recording)
-        if rec_id not in heard_spans_cache:
-            heard_spans_cache[rec_id] = recordings.heard_spans(recording)
-        boundary = summary.boundary_by_start.get(source_end, ())
-        attach_row_word_flags(
-            row,
-            words,
-            summary,
-            extra_indices,
-            struck_texts,
-            words_key,
-            span=span,
-            boundary=boundary,
-            base_ordinals=base_ordinals,
+    for words_key, entries in groups.items():
+        first_rec = entries[0][2]
+        uniform = all(
+            rec.key == first_rec.key and rec.transcript is first_rec.transcript
+            for _, _, rec in entries
         )
-        attach_row_heard_text(
-            row,
-            words,
-            summary.raw_intervals,
-            recording,
-            recordings,
-            span=span,
-            boundary=boundary,
-            base_ordinals=base_ordinals,
-            heard_spans=heard_spans_cache[rec_id],
+        utt_key = utterance_group_key([u for _, u, _ in entries]) if uniform else None
+        cache_key = (
+            _recording_cache_key(
+                first_rec,
+                utt_key,
+                timeline,
+                recordings,
+                include_words=include_words,
+                list_unheard=list_unheard,
+            )
+            if utt_key is not None
+            else None
         )
-        mapped.append(row)
+        hit = _MAPPED_RECORDING_CACHE.get(cache_key) if cache_key is not None else None
+        if hit is not None:
+            cached_rows, cached_ordinals = hit
+            rows = [_clone_mapped_row(r) for r in cached_rows]
+            ordinals_list = [list(ords) for ords in cached_ordinals]
+        else:
+            rows, ordinals_list = _map_recording_group(
+                entries,
+                words_key,
+                timeline,
+                recordings,
+                include_words=include_words,
+                list_unheard=list_unheard,
+            )
+            if cache_key is not None:
+                _MAPPED_RECORDING_CACHE.put(
+                    cache_key,
+                    (
+                        tuple(_clone_mapped_row(r) for r in rows),
+                        tuple(tuple(ords) for ords in ordinals_list),
+                    ),
+                )
+        for (slot, _, recording), row, ordinals in zip(entries, rows, ordinals_list, strict=True):
+            mapped_slots[slot] = row
+            if include_words:
+                listed[id(row)] = (recording, ordinals)
 
+    mapped = [row for row in mapped_slots if row is not None]
     synthetic = _suppressed_only_rows(
         project,
         timeline,
-        {(row["track_id"], row.get("source_id")) for row in rows},
+        {(row["track_id"], row.get("source_id")) for row in mapped},
         recordings,
         listed,
     )
@@ -453,7 +546,6 @@ def map_transcript_utterances_to_timeline(
         # Stable sort by source start: synthetic rows are ordered only within each
         # track, so a merge would not do. Input rows come first, so they win ties.
         mapped = sorted([*mapped, *synthetic], key=lambda row: row["start"])
-    by_timeline = any(rec.placements for rec in row_recordings)
     ordered = _in_playback_order(mapped) if by_timeline else mapped
     out = {key: value for key, value in transcript.items() if key != "words"}
     out["utterances"] = ordered
