@@ -250,7 +250,7 @@ class VideoLandingCycle:
         if self._root in self._mem.primed:
             return False
         store = self.store()
-        sweep_video_staging(self._root, resumable=self._staging_paths(_S.UPLOADED))
+        sweep_video_staging(self._root, resumable=self._waiting_downloads())
         PeerVideoStore(self._root).sweep(self._peer_keys_in_use)
         for row in store.non_terminal_rows():
             if row.state is _S.LAND_FAILED and row.land_attempts < LAND_RETRY_LIMIT:
@@ -258,7 +258,8 @@ class VideoLandingCycle:
         self._mem.primed.add(self._root)
         return False
 
-    def _staging_paths(self, state: VideoSegmentState) -> list[Path]:
+    def _waiting_downloads(self) -> list[Path]:
+        """The staging copies of the rows that still have to be fetched."""
         return [
             video_staging_path(
                 self._root,
@@ -269,7 +270,7 @@ class VideoLandingCycle:
                 sha256=row.sha256,
             )
             for row in self.store().non_terminal_rows()
-            if row.state is state
+            if row.state is _S.UPLOADED
         ]
 
     def _peer_keys_in_use(self) -> set[str]:
