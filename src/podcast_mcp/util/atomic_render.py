@@ -10,10 +10,18 @@ import re
 import shutil
 import uuid
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
-from podcast_mcp.util.atomic_file import fsync_directory, publish_completed_file
+from podcast_mcp.util import host_platform
+from podcast_mcp.util.atomic_file import (
+    fsync_directory,
+    fsync_file,
+    is_windows_sharing_error,
+    publish_completed_file,
+    retry_windows_sharing,
+)
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedPermissionError
 
@@ -66,6 +74,28 @@ def render_atomic(
         tmp.unlink(missing_ok=True)
 
 
+def _held(dest: Path) -> CodedPermissionError:
+    return CodedPermissionError(
+        f"'{dest.name}' could not be replaced. It may be open in another program, which you can "
+        "close, or be read-only.",
+        code="export_file_held",
+    )
+
+
+def _refuse_held(dest: Path) -> None:
+    """Refuse a file that Windows won't replace. What else can go wrong shows at the publish."""
+    if not dest.is_file():
+        return
+    if not os.access(dest, os.W_OK):
+        raise _held(dest)
+    try:
+        # A file renamed to its own name asks for the right that a replace needs.
+        retry_windows_sharing(partial(os.rename, dest, dest))
+    except OSError as exc:
+        if is_windows_sharing_error(exc):
+            raise _held(dest) from exc
+
+
 def render_atomic_all(
     dests: Sequence[Path],
     render: Callable[[list[Path]], object],
@@ -77,8 +107,13 @@ def render_atomic_all(
 
     ``render`` receives the temps in ``dests`` order. If it (or ``before_publish``, run
     once before the first replace) raises, every ``dest`` keeps its previous contents and
-    no temp is left behind. ``reap_partials`` as in ``render_atomic``.
+    no temp is left behind. ``reap_partials`` as in ``render_atomic``. A file that Windows
+    can't replace because a program has it open raises ``export_file_held``, before the render
+    when it is open by then.
     """
+    if host_platform.current().is_nt:
+        for dest in dests:
+            _refuse_held(dest)
     for dest in dests:
         dest.parent.mkdir(parents=True, exist_ok=True)
         if reap_partials:
@@ -88,7 +123,14 @@ def render_atomic_all(
         render(temps)
         if before_publish is not None:
             before_publish()
-        return [publish_completed_file(tmp, dest) for tmp, dest in zip(temps, dests, strict=True)]
+        for tmp, dest in zip(temps, dests, strict=True):
+            try:
+                publish_completed_file(tmp, dest)
+            except PermissionError as exc:
+                if is_windows_sharing_error(exc):
+                    raise _held(dest) from exc
+                raise
+        return list(dests)
     finally:
         for tmp in temps:
             tmp.unlink(missing_ok=True)
@@ -216,7 +258,7 @@ def render_atomic_replace_all(
             _swap_checkpoint("journal")
             for index, (old, backup) in enumerate(backups):
                 try:
-                    old.rename(backup)
+                    retry_windows_sharing(partial(old.rename, backup))
                 except OSError as exc:
                     raise CodedPermissionError(
                         f"'{old.name}' could not be replaced; it may be open in another program. "
@@ -419,8 +461,7 @@ def _backup_path(dest: Path) -> Path:
 
 
 def _link_new(temp: Path, dest: Path) -> None:
-    with temp.open("rb") as handle:
-        os.fsync(handle.fileno())
+    fsync_file(temp)
     try:
         os.link(temp, dest)
         return

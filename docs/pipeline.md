@@ -399,6 +399,8 @@ Caption limits are validated and transcripts are serialized before audio encodin
 Audio and transcripts are staged before any export file is replaced. A preparation
 or encode failure, or cancellation before publication, preserves the previous files.
 The final replacements of the whole-episode export do not form a crash-atomic transaction across files.
+On Windows a file that a program holds open can't be replaced: the export names it before it
+encodes (`export_file_held`).
 
 A running export can be cancelled from the CLI, MCP or Studio's Deliver page **Cancel**. It is checked before mastering, before encoding and while ffmpeg encodes; mastering itself is not interrupted. Deliverables replace `export/` only after every file is written, so a cancelled export leaves an earlier one untouched with no temp files.
 

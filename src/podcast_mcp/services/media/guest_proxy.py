@@ -33,6 +33,7 @@ from podcast_mcp.services.media.proxy_variants import (
     capture_manifest_inputs,
     select_manifest,
 )
+from podcast_mcp.util.atomic_file import retry_windows_sharing
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_bytes_atomic, write_json_atomic
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
@@ -239,7 +240,7 @@ def _lossless_base(
         rate, channels, chunks = engine.stream_pcm_f32(wav)
         flac = Path(temporary) / "base.flac"
         engine.encode_flac_f32(chunks, flac, sample_rate=rate, channels=channels)
-        os.replace(flac, path)
+        retry_windows_sharing(lambda: os.replace(flac, path))
     return path
 
 
@@ -300,7 +301,7 @@ def _materialize_chunk(
                 overlap_ms=0,
                 channels=channels,
             )
-        os.replace(staged, output)
+        retry_windows_sharing(lambda: os.replace(staged, output))
     return output
 
 

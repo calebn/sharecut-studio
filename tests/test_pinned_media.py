@@ -5,19 +5,24 @@ from __future__ import annotations
 import errno
 import inspect
 import os
-from collections.abc import Awaitable, Callable
+import sys
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import anyio
 import pytest
 from starlette.background import BackgroundTask
 from starlette.responses import FileResponse
 
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.gui.audio import audio_file_response
 from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
-from podcast_mcp.util import pinned_media
-from podcast_mcp.util.host_platform import LINUX, WINDOWS, HostPlatform
+from podcast_mcp.services.media import proxy_media
+from podcast_mcp.util import atomic_file, pinned_media, process
+from podcast_mcp.util.atomic_render import render_atomic_all, render_atomic_new_all
+from podcast_mcp.util.coded_error import CodedPermissionError
+from podcast_mcp.util.host_platform import LINUX, WINDOWS, HostPlatform, using
 from podcast_mcp.util.pinned_media import open_pinned_media
 
 posix_only = pytest.mark.skipif(
@@ -510,3 +515,78 @@ async def test_a_cancelled_response_still_runs_its_release(
 
     assert released == [True]
     assert response._source.closed
+
+
+# The Windows job runs this file, so what Windows refuses with a media file is tested here too.
+
+
+@pytest.fixture
+def windows_rules(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Windows as it is, or two of its rules on another system.
+
+    It refuses ``fsync`` on a handle that can't write, and a rename of a file that is open.
+    """
+    if os.name == "nt":
+        yield
+        return
+    import fcntl
+
+    fsync, rename = os.fsync, os.rename
+
+    def guarded_fsync(fd: int) -> None:
+        if fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDONLY:
+            raise OSError(errno.EBADF, "Bad file descriptor")
+        fsync(fd)
+
+    def guarded_rename(source: Path, target: Path) -> None:
+        opened = Path(source).with_name("opened")
+        if opened.exists() and opened.read_text(encoding="utf-8") == Path(source).name:
+            refused = PermissionError(errno.EACCES, "sharing violation")
+            refused.winerror = 32  # type: ignore[attr-defined]
+            raise refused
+        rename(source, target)
+
+    monkeypatch.setattr(os, "fsync", guarded_fsync)
+    monkeypatch.setattr(os, "rename", guarded_rename)
+    with using(WINDOWS, real_syscalls=False):
+        yield
+
+
+@pytest.mark.usefixtures("windows_rules")
+def test_a_playback_chunk_is_finished(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def encode(_engine: object, _wav: Path, out: Path, *_args: object, **_kwargs: object) -> None:
+        out.write_bytes(b"mp3")
+
+    monkeypatch.setattr(proxy_media, "_encode_chunk", encode)
+    proxy_media.encode_indexed_chunk(
+        cast(FFmpegEngine, None), tmp_path / "a.wav", tmp_path / "00000.mp3", 0, 1.0, channels=1
+    )
+    assert (tmp_path / "00000.mp3").read_bytes() == b"mp3"
+
+
+@pytest.mark.usefixtures("windows_rules")
+def test_a_new_export_is_published(tmp_path: Path) -> None:
+    out = tmp_path / "Part 1.mp3"
+    render_atomic_new_all([out], lambda temps: temps[0].write_bytes(b"mp3"))
+    assert [path.name for path in tmp_path.iterdir()] == ["Part 1.mp3"]
+
+
+@pytest.mark.usefixtures("windows_rules")
+def test_an_export_that_another_program_plays_is_named_before_the_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(atomic_file, "_REPLACE_RETRY_TIMEOUT_SEC", 0.0)
+    out = tmp_path / "Pilot.mp3"
+    out.write_bytes(b"old")
+    (tmp_path / "opened").write_text(out.name, encoding="utf-8")
+    rendered: list[Path] = []
+    with out.open("rb"), pytest.raises(CodedPermissionError, match=r"'Pilot\.mp3'.*open") as held:
+        render_atomic_all([tmp_path / "Pilot.wav", out], rendered.extend)
+    assert held.value.code == "export_file_held"
+    assert (rendered, out.read_bytes()) == ([], b"old")
+
+
+def test_a_program_speaks_utf_8_on_every_system() -> None:
+    said = "import sys; sys.stdout.buffer.write('Álvaro ”'.encode() + bytes([255]))"
+    done = process.run([sys.executable, "-c", said], capture_output=True, text=True, check=True)
+    assert done.stdout == "Álvaro ”\N{REPLACEMENT CHARACTER}"

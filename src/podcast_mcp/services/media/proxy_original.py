@@ -44,6 +44,7 @@ from podcast_mcp.services.media.proxy_variants import (
     project_basis,
 )
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.atomic_file import retry_windows_sharing
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.batch_scope import frozen_state, unscoped
 from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedValueError
@@ -435,7 +436,7 @@ def _build(
         write_json_atomic(private / _DESCRIPTOR, dict(artifact.payload()), compact=True)
         _sync_directory(private)
         try:
-            os.rename(private, destination)
+            retry_windows_sharing(lambda: os.rename(private, destination))
         except OSError:
             if _load(destination, want.hash) != artifact:
                 raise

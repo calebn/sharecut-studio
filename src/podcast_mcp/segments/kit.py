@@ -31,6 +31,7 @@ from podcast_mcp.segments.model import (
     slug_id_for,
 )
 from podcast_mcp.segments.position import parse_position
+from podcast_mcp.util.atomic_file import retry_windows_sharing
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
@@ -362,7 +363,8 @@ class KitStore:
             folder.mkdir(parents=True, exist_ok=True)
             staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=folder))
             write_text_atomic(staging / KIT_JSON, kit_json(kit))
-            staging.rename(folder / f"v{kit.version}")
+            made = staging
+            retry_windows_sharing(lambda: made.rename(folder / f"v{kit.version}"))
         except BaseException as exc:
             if staging is not None:
                 shutil.rmtree(staging, ignore_errors=True)

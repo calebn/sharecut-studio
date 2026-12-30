@@ -8,6 +8,7 @@ import os
 import shutil
 import tempfile
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 
 from podcast_mcp.edits.segment_insert import (
@@ -32,6 +33,7 @@ from podcast_mcp.services.document.segment_insert_results import (
     SegmentInsertApplied,
     SegmentInsertPreview,
 )
+from podcast_mcp.util.atomic_file import retry_windows_sharing
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import SEGMENT_SOURCE_PREFIX
 
@@ -67,7 +69,7 @@ def copy_segment_audio(
             if sha256_file(tmp) != entry.sha256:
                 raise _mismatch(segment, name)
             asset = media_asset_from_path(tmp, store_path=f"raw/{dest.name}")
-            os.replace(tmp, dest)
+            retry_windows_sharing(partial(os.replace, tmp, dest))
         except OSError as exc:
             raise CodedValueError(
                 f"The audio file {name} of segment {segment.name!r} could not be copied: "

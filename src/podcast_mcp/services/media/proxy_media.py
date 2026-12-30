@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +21,7 @@ from podcast_mcp.services.collaboration import (
 )
 from podcast_mcp.services.media.proxy_results import ObjectStoreUploaded, ProxyCleared
 from podcast_mcp.services.media.review_media import presign_ttl_seconds
+from podcast_mcp.util.atomic_file import fsync_file
 from podcast_mcp.util.datetime_utils import now_iso as _now_iso
 from podcast_mcp.util.object_store import (
     ObjectStoreClient,
@@ -103,8 +103,7 @@ def encode_indexed_chunk(
         bitrate_kbps=bitrate_kbps,
         channels=proxy_channel_count(channels),
     )
-    with out_path.open("rb") as handle:
-        os.fsync(handle.fileno())
+    fsync_file(out_path)
 
 
 def _encode_chunk(

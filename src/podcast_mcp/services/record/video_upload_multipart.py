@@ -43,7 +43,7 @@ from podcast_mcp.services.record.video_upload_caps import (
     parse_video_index,
     video_part_count,
 )
-from podcast_mcp.util.atomic_file import sync_to_disk
+from podcast_mcp.util.atomic_file import retry_windows_sharing, sync_to_disk
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.object_store import (
     MultipartIncompleteError,
@@ -354,7 +354,7 @@ def _install_by_claim(staged_path: Path, final_path: Path, expected_sha256: str)
     except FileExistsError:
         return _settle_existing(staged_path, final_path, expected_sha256)
     try:
-        os.replace(staged_path, final_path)
+        retry_windows_sharing(lambda: os.replace(staged_path, final_path))
     except BaseException:
         with contextlib.suppress(OSError):
             final_path.unlink()
@@ -365,7 +365,7 @@ def _install_by_claim(staged_path: Path, final_path: Path, expected_sha256: str)
 
 def _settle_existing(staged_path: Path, final_path: Path, expected_sha256: str) -> bool:
     if final_path.stat().st_size == 0:
-        os.replace(staged_path, final_path)
+        retry_windows_sharing(lambda: os.replace(staged_path, final_path))
         _fsync_dir(final_path.parent)
         return True
     _require_same_bytes(final_path, expected_sha256)

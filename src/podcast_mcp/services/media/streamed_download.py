@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.atomic_file import retry_windows_sharing
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.file_locks import flock_exclusive_nonblocking
@@ -439,7 +440,7 @@ def download_object_to_file(
             _discard_partial(partial, note)
             _delete_staged(client, object_key)
             raise DownloadHashMismatch("The downloaded file does not match the recorded checksum.")
-        os.replace(partial, dest)
+        retry_windows_sharing(lambda: os.replace(partial, dest))
         with contextlib.suppress(OSError):
             note.unlink(missing_ok=True)
         _fsync_dir(dest.parent)

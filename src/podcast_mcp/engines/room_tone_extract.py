@@ -47,6 +47,7 @@ from podcast_mcp.engines.room_tone_pick import SampleAbsent, _no_foreign_voice, 
 from podcast_mcp.engines.room_tone_recorded_bed import BED_MIN_USABLE_SEC, BedUsable, _bed_verdict
 from podcast_mcp.models import EpisodeProject, RoomToneOrigin
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.atomic_file import fsync_file
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.process import CalledProcessError
@@ -217,8 +218,7 @@ def _write_excerpt(source: Path, dest: Path, start: float, end: float) -> str | 
     try:
         FFmpegEngine().extract_segment(source, temp, start, end)
         sha = sha256_file(temp)
-        with temp.open("r+b" if host_platform.current().is_nt else "rb") as handle:
-            os.fsync(handle.fileno())
+        fsync_file(temp)
         try:
             os.link(temp, dest)
         except FileExistsError:
