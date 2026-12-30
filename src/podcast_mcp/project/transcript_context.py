@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -587,7 +586,7 @@ def _lower_layers(workspace: Path, defaults: Mapping[str, Any] | None) -> dict[s
 _APP_OWNED = frozenset({"learned_replacements", "vocabulary_revision"})
 """Settings only the app writes, so what it set stays whatever the file holds."""
 
-_NESTED_SETTINGS = (("analysis", "speaker_id"), ("cross_track",), ("transcribe",))
+_NESTED_SETTINGS = (("analysis", "speaker_id"), ("cross_track",))
 """Mappings whose members are settings of their own, under a dotted key."""
 
 _SPEAKER_COUNT_KEYS = frozenset(
@@ -619,7 +618,7 @@ def _file_leaf(layer: Mapping[str, Any], key: str) -> Any:
 def _leaf_digest(value: Any) -> str | None:
     if value is None:
         return None
-    return short_digest(json.dumps(value, sort_keys=True, default=str))
+    return short_digest(yaml.safe_dump(value))
 
 
 def _overlay(episode: dict[str, Any], leaves: Mapping[str, ContextLeaf]) -> dict[str, Any]:

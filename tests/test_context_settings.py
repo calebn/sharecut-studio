@@ -76,6 +76,24 @@ def test_a_stored_setting_is_read_and_the_file_is_not_written(project: EpisodePr
     assert (project.workspace_path() / "transcript_context.yaml").read_bytes() == before
 
 
+def test_a_prompt_setting_left_out_goes_back(project: EpisodeProject) -> None:
+    _write(project, {"transcribe": {"initial_prompt": False, "initial_prompt_max_chars": 120}})
+
+    assert _set(project, transcribe={"initial_prompt": True})
+
+    ctx = load_transcript_context(project)
+    assert ctx.initial_prompt_enabled() and ctx.initial_prompt_limit() == 400
+
+
+@pytest.mark.parametrize("held", [{"transcribe": {1: "x"}}, {"terms": [{1: "a", "b": "c"}]}])
+def test_an_odd_key_in_the_file_does_not_stop_a_save(held: dict, project: EpisodeProject) -> None:
+    _write(project, held)
+
+    assert _set(project, terms=["Zeb"])
+
+    assert load_transcript_context(project).terms == ["Zeb"]
+
+
 def test_storing_what_is_already_read_changes_nothing(project: EpisodeProject) -> None:
     _write(project, {"terms": ["Alpha"]})
     held = project.setup
