@@ -11,6 +11,7 @@ from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import writer_label
 from podcast_mcp.models.history import STAMP_OPERATION
+from podcast_mcp.project.history.session import is_settling, settle_without_step
 from podcast_mcp.services.app import ProjectWorkspace, ReviewGateService
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.media import TranscriptChangedSinceReviewError
@@ -50,6 +51,9 @@ def stamp_review_gate(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
         probe = project.model_copy()
         record = stamp(probe)
         if probe.setup is project.setup:
+            if is_settling():
+                settle_without_step(project)
+                ws.save()
             return record
         label = ReviewGateService.stamp_label(gate.name, p["status"])
         return ws.mutate(

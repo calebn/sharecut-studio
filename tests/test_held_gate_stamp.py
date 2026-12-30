@@ -359,3 +359,22 @@ def test_a_host_stamp_applies_without_an_epilogue(svc: DocumentSyncService) -> N
     assert len(_stamps(svc, seq0)) == 1
     assert (_gate_data(svc, "refine") or {}).get("source") == "mcp"
     assert verdict("host_agent", "StampReviewGate") is Verdict.HOLD
+
+
+@pytest.mark.asyncio
+async def test_approving_a_sign_off_that_is_already_recorded_settles_it(
+    svc: DocumentSyncService,
+) -> None:
+    (item_id,) = (await _agent(svc, "transcript_refine_done_tool", notes="read it"))["proposal_ids"]
+    _set_review(svc, "off")
+    await _agent(svc, "transcript_refine_done_tool", notes="read it")
+    svc.ws.reload()
+    steps = len(svc.ws.project.history.entries)
+
+    result = _approve(svc, [item_id])
+
+    assert result["approved_ids"] == [item_id]
+    assert held_items(svc) == []
+    assert _pending(svc) == []
+    assert len(load_project(Path(svc.ws.path)).history.entries) == steps
+    assert REFINE_GATE.is_clear(load_project(Path(svc.ws.path)))
