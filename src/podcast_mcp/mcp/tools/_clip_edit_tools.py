@@ -40,6 +40,7 @@ def move_clips_tool(project_path: str, clips: JsonObjectList) -> str:
     """Move clips in session time and/or onto another track (no neighbor ripple).
 
     ``clips`` is a list of ``{clip_id, timeline_start, track_id}``.
+    The volume points over a clip go along, and the other clips keep their levels.
     Inter-track moves keep the originating media via ``source_id``. Unlike
     ``move_segment_tool``, this does not cut a range on every dialogue lane.
     """

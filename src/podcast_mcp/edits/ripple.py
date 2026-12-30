@@ -17,6 +17,7 @@ from itertools import accumulate
 from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.envelope_follow import refit_fades
 from podcast_mcp.edits.envelope_ripple import cut_levels, open_levels
 from podcast_mcp.engines.clips_ops import (
     StepStop,
@@ -509,4 +510,5 @@ def apply_trim_geometry(
         open_levels(project, plan.instant, plan.delta, moved_tracks)
         ripple_insert_clips(project, plan.instant, plan.delta, rest, defaults=defaults)
     update_timeline_duration(project)
+    refit_fades(project, moved_tracks, defaults)
     return before

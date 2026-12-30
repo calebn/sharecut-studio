@@ -11,6 +11,7 @@ from podcast_mcp.edits.clip_range_seal import studio_clip_fields
 from podcast_mcp.edits.clipping_regions import clip_clipping_payload, clip_clipping_truncated
 from podcast_mcp.edits.comment_anchors import sync_comment_anchors
 from podcast_mcp.edits.edit_log import archive_timeline_op
+from podcast_mcp.edits.envelope_follow import levels_follow_moves
 from podcast_mcp.edits.handed_words import words_follow_moves
 from podcast_mcp.edits.join_modes import (
     auto_join_fade_cap_ms,
@@ -291,7 +292,11 @@ def move_clips(
             raise CodedValueError(f"unknown clip_id: {cid!r}", code="clip_not_found")
         before[cid] = (clip.track_id, clip.timeline_start, clip.timeline_end)
     joined = {str(c["track_id"]) for c in clips if c["track_id"] != before[str(c["clip_id"])][0]}
-    with words_follow_moves(project, clips, joined), places_follow_moves(project, clips):
+    with (
+        words_follow_moves(project, clips, joined),
+        places_follow_moves(project, clips),
+        levels_follow_moves(project, clips, defaults),
+    ):
         moved = move_clips_bounds(project, clips)
     sync_comment_anchors(project)
     track_ids = sorted({c.track_id for c in moved} | {t for t, _, _ in before.values()})

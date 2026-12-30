@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from actors import HOST_PERSON
-from podcast_mcp.edits.envelopes import envelope_matches_baseline, volume_envelope_baseline
+from podcast_mcp.edits.envelopes import (
+    apply_envelopes,
+    envelope_matches_baseline,
+    volume_envelope_baseline,
+)
+from podcast_mcp.engines.ducking import generated_point_id
 from podcast_mcp.models import AutomationEnvelope, AutomationPoint
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.pipeline import PipelineService
@@ -333,3 +338,15 @@ def test_set_envelope_document_command_refuses_a_past_end_time(envelope_project)
         )
     assert _volume_times(envelope_project) == []
     assert service.document_snapshot()["server_seq"] == seq
+
+
+def test_a_queued_second_edit_need_not_know_where_the_settings_went(envelope_project) -> None:
+    ws = ProjectWorkspace.open(envelope_project)
+    keeps = [{"id": f"{generated_point_id(0.0, 1.0)}:18:1:1:9:2:1", "time": 0.0, "value": 1.0}]
+    first = {"id": "a", "time": 0.0, "value": 1.0}
+    apply_envelopes(ws.project, {"host": [*keeps, first]})
+    moved = [*keeps, {**first, "value": 0.5}]
+    apply_envelopes(ws.project, {"host": moved})
+    assert volume_envelope_baseline(ws.project, "host") != moved
+    assert envelope_matches_baseline(ws.project, "host", moved)
+    assert not envelope_matches_baseline(ws.project, "host", [*keeps, first])

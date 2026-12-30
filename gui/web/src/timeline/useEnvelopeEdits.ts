@@ -15,7 +15,7 @@ import type { EnvelopeChange } from "../system/Envelope";
 import { dbToGain, gainToDb, pointBounds } from "../system/envelopeMath";
 import { round3 } from "../system/rulerMath";
 import type { AutomationPoint } from "../types/project";
-import { findVolumeEnvelope } from "../utils/envelopes";
+import { findVolumeEnvelope, sortedVolumePoints } from "../utils/envelopes";
 import { editFor, type PointPreview, selectedPointId } from "./envelopePoints";
 import { useTimelineGestureHold } from "./timelineMetrics";
 
@@ -335,9 +335,7 @@ function carried(
   if (change.timeSeconds === began)
     return { ...change, timeSeconds: point.time };
   const project = useDawStore.getState().project;
-  const points = [
-    ...(findVolumeEnvelope(project?.envelopes, trackId)?.points ?? []),
-  ].sort((a, b) => a.time - b.time);
+  const points = sortedVolumePoints(project?.envelopes, trackId);
   const [min, max] = pointBounds(
     points.map((p) => ({ id: p.id, time: p.time, db: 0 })),
     points.findIndex((p) => p.id === point.id),

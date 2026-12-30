@@ -155,7 +155,8 @@ example `ducking_too_many_points` envelope point-cap overflow), the track stages
 (`duck:g:` or `duck:b:`), `mix_with_music` stages unducked unity to `dialogue_lufs` regardless
 of `mix.duck_db` or run order so default `-18.0` dB explicit dips land at
 `dialogue_lufs + music_under_vo_db` and custom `depth_db` dips land at
-`dialogue_lufs + depth_db` without double-attenuating. Active speech spans come from transcript
+`dialogue_lufs + depth_db` without double-attenuating. Those dips are laid again when the speech
+moved ([envelopes.md § Ducking](envelopes.md#ducking)). Active speech spans come from transcript
 words first and fall back to track-relative `LevelProfile` acoustic detection on dialogue stems
 where a recording has no transcript, such as a saved sponsor read or a guest who is not
 transcribed yet, and everywhere when no transcript has words.

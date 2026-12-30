@@ -18,6 +18,7 @@ from itertools import combinations, count
 from typing import NamedTuple
 
 from podcast_mcp.edits.interval_remap import start_after_insert
+from podcast_mcp.engines.duck_dips import keep_settings
 from podcast_mcp.engines.ducking import EnvPoint
 from podcast_mcp.engines.envelope_owner import (
     LOOSE_DIP_SEAM,
@@ -87,8 +88,8 @@ def level_after(points: Sequence[EnvPoint], time: float) -> float:
     return _between(left, right, time)
 
 
-def _same_level(a: float, b: float) -> bool:
-    return abs(a - b) <= _LEVEL_TOLERANCE * max(abs(a), abs(b)) + _EPS
+def same_level(a: float, b: float, tolerance: float = _LEVEL_TOLERANCE) -> bool:
+    return abs(a - b) <= tolerance * max(abs(a), abs(b)) + _EPS
 
 
 def _still(now: float, then: float) -> bool:
@@ -97,7 +98,7 @@ def _still(now: float, then: float) -> bool:
 
 
 @dataclass(frozen=True)
-class _Join:
+class Join:
     """Where one piece of the curve ends (``end``) and the next starts, and the level at each.
 
     ``base`` holds seam points for both sides with the level there without dips, None where the
@@ -110,7 +111,7 @@ class _Join:
     base: tuple[EnvPoint | None, EnvPoint | None]
 
 
-def _is_seam(point: EnvPoint) -> bool:
+def is_seam(point: EnvPoint) -> bool:
     return original_id(point.id).startswith(SEAM_PREFIX)
 
 
@@ -129,7 +130,9 @@ _Pieces = Sequence[Sequence[EnvPoint]]
 _Seams = Mapping[_Slot, Sequence[EnvPoint]]
 
 
-def _joined(pieces: _Pieces, joins: Sequence[_Join]) -> list[EnvPoint]:
+def joined(
+    pieces: _Pieces, joins: Sequence[Join], tolerance: float = _LEVEL_TOLERANCE
+) -> list[EnvPoint]:
     """The pieces in order, with the fewest seam points that keep the level at every join.
 
     Never empty: an empty curve is one somebody cleared, and Restore leaves that alone.
@@ -138,7 +141,7 @@ def _joined(pieces: _Pieces, joins: Sequence[_Join]) -> list[EnvPoint]:
     for index, piece in enumerate(pieces):
         edges = [j.end for j in joins[index : index + 1]]
         edges += [j.start for j in joins[max(index - 1, 0) : index]]
-        kept.append([p for p in piece if not (_is_seam(p) and any(_at(p.time, t) for t in edges))])
+        kept.append([p for p in piece if not (is_seam(p) and any(_at(p.time, t) for t in edges))])
     levels = {(i, side): join.levels[side] for i, join in enumerate(joins) for side in (0, 1)}
     base = {
         (i, side): seam
@@ -151,6 +154,7 @@ def _joined(pieces: _Pieces, joins: Sequence[_Join]) -> list[EnvPoint]:
         joins,
         {slot: seam.value for slot, seam in base.items()},
         lambda chosen: {slot: [base[slot]] for slot in chosen},
+        tolerance,
     )
     own = _over_dips(kept, {slot: seam for slot, [seam] in seams.items()}, levels)
 
@@ -162,7 +166,7 @@ def _joined(pieces: _Pieces, joins: Sequence[_Join]) -> list[EnvPoint]:
             for slot in levels
         }
 
-    return _spliced(kept, joins, _fewest(kept, joins, levels, with_dips))
+    return _spliced(kept, joins, _fewest(kept, joins, levels, with_dips, tolerance))
 
 
 def _over_dips(
@@ -182,9 +186,10 @@ def _over_dips(
 
 def _fewest(
     pieces: _Pieces,
-    joins: Sequence[_Join],
+    joins: Sequence[Join],
     levels: Mapping[_Slot, float],
     make: Callable[[Collection[_Slot]], _Seams],
+    tolerance: float,
 ) -> _Seams:
     """The fewest seam points with which the joined pieces have ``levels`` next to the joins."""
     for size in range(len(levels)):
@@ -192,19 +197,21 @@ def _fewest(
             seams = make(chosen)
             points = _spliced(pieces, joins, seams)
             if points and all(
-                _holds(points, joins[i], side, levels[i, side]) for i, side in levels
+                _holds(points, joins[i], side, levels[i, side], tolerance) for i, side in levels
             ):
                 return seams
     return make(levels)
 
 
-def _holds(points: Sequence[EnvPoint], join: _Join, side: int, level: float) -> bool:
+def _holds(
+    points: Sequence[EnvPoint], join: Join, side: int, level: float, tolerance: float
+) -> bool:
     if side:
-        return _same_level(level_after(points, join.start), level)
-    return join.end <= _EPS or _same_level(level_before(points, join.end), level)
+        return same_level(level_after(points, join.start), level, tolerance)
+    return join.end <= _EPS or same_level(level_before(points, join.end), level, tolerance)
 
 
-def _spliced(pieces: _Pieces, joins: Sequence[_Join], seams: _Seams) -> list[EnvPoint]:
+def _spliced(pieces: _Pieces, joins: Sequence[Join], seams: _Seams) -> list[EnvPoint]:
     """The pieces in order with the seam points of each join.
 
     Those go outside any points right at the join, since the outer ones are what sounds there.
@@ -262,13 +269,13 @@ def _base_seam(
     return EnvPoint(name, time, level)
 
 
-def _join(points: Sequence[EnvPoint], out: float, into: float, end: float, start: float) -> _Join:
+def _join(points: Sequence[EnvPoint], out: float, into: float, end: float, start: float) -> Join:
     """The join of the curve up to ``out``, which ends at ``end``, and from ``into``, at ``start``."""
     base = base_points(points)
     # A level that fades hold on one side stays only with the user's next to it if it is theirs too.
     level = all(on_a_fade(_beside(base, time)) for time in (out, into))
     held = on_a_fade if level else on_a_ramp
-    return _Join(
+    return Join(
         end,
         start,
         (level_before(points, out), level_after(points, into)),
@@ -295,7 +302,7 @@ def cut_points(points: Sequence[EnvPoint], start: float, end: float) -> list[Env
     left = [_not_after(p, start) for p in pts if p.time <= start + _EPS]
     right = _shifted((p for p in pts if p.time >= end - _EPS), start - end, start)
     join = _join(pts, start, end, start, start)
-    return _joined([left, right], [join])
+    return joined([left, right], [join])
 
 
 def _split_at(
@@ -327,7 +334,7 @@ def open_points(
     pts = _ordered(points)
     left, right = _split_at(pts, at, after)
     join = _join(pts, at, at, at, at + duration)
-    return _joined([left, _shifted(right, duration, at + duration)], [join])
+    return joined([left, _shifted(right, duration, at + duration)], [join])
 
 
 @dataclass(frozen=True)
@@ -370,7 +377,7 @@ def fill_points(
     where a mix changed the ones around the opening. Where ``piece`` is ``copied``, the user's
     line is held next to it, also on a mix's fade: the next mix puts that somewhere else.
     """
-    if not points and not piece.points and _same_level(piece.first, 1.0):
+    if not points and not piece.points and same_level(piece.first, 1.0):
         return list(points)
     pts = _ordered(points)
     end = at + duration
@@ -410,10 +417,10 @@ def fill_points(
         level_out, base_out = _as_before(level_out, base_out, outside[0], opens)
         level_in, base_in = _as_before(level_in, base_in, outside[1], closes)
     joins = [
-        _Join(at, at, (level_out, piece.first), (base_out, opens)),
-        _Join(end, end, (piece.last, level_in), (closes, base_in)),
+        Join(at, at, (level_out, piece.first), (base_out, opens)),
+        Join(end, end, (piece.last, level_in), (closes, base_in)),
     ]
-    return _joined([left, inner, right], joins)
+    return joined([left, inner, right], joins)
 
 
 def _on_the_way(seam: EnvPoint | None, level: float, line: float) -> bool:
@@ -427,7 +434,7 @@ def _as_before(
     """The level next to the opening, and without dips: as now, or as before the cut."""
     if now is not None and _still(now.value, then):
         return level, now
-    dipped = now is not None and not _same_level(level, now.value)
+    dipped = now is not None and not same_level(level, now.value)
     return level if dipped else then, edge._replace(value=then)
 
 
@@ -442,11 +449,11 @@ class CurveKey(NamedTuple):
 _Change = Callable[[CurveKey, list[EnvPoint]], list[EnvPoint]]
 
 
-def _points(points: Iterable[AutomationPoint | EnvelopePoint]) -> list[EnvPoint]:
+def envelope_points(points: Iterable[AutomationPoint | EnvelopePoint]) -> list[EnvPoint]:
     return [EnvPoint(p.id, p.time, p.value) for p in points]
 
 
-def _saved(points: Iterable[EnvPoint]) -> list[AutomationPoint]:
+def automation_points(points: Iterable[EnvPoint]) -> list[AutomationPoint]:
     return [AutomationPoint(id=p.id, time=p.time, value=p.value) for p in points]
 
 
@@ -463,7 +470,7 @@ def curve_tracks(edit: EditDecision) -> list[str]:
     return []
 
 
-def _change_curves(
+def change_curves(
     project: EpisodeProject,
     track_ids: Collection[str],
     change: _Change,
@@ -480,14 +487,16 @@ def _change_curves(
         # A saved project may not hold a longer waiting change, so there the level gives way.
         changed = change(key, loosened(points))
         if len(changed) > ENVELOPE_POINTS_MAX:
-            changed = [p for p in changed if not _is_seam(p)]
-        return settled(changed)
+            changed = [p for p in changed if not is_seam(p)]
+        if len(changed) > ENVELOPE_POINTS_MAX:  # two dense curves on one track: it keeps its own
+            return points
+        return keep_settings(settled(changed), points)
 
     curves = [
         env.model_copy(
             update={
-                "points": _saved(
-                    within_limit(CurveKey(env.track_id, env.parameter), _points(env.points))
+                "points": automation_points(
+                    within_limit(CurveKey(env.track_id, env.parameter), envelope_points(env.points))
                 )
             }
         )
@@ -515,7 +524,7 @@ def _changed_proposal(
 ) -> EditDecision:
     if (duck := edit.ducking_proposal) is not None and duck.expected_points is not None:
         expected = change(
-            CurveKey(duck.target_track_ids[0], "volume"), _points(duck.expected_points)
+            CurveKey(duck.target_track_ids[0], "volume"), envelope_points(duck.expected_points)
         )
         return edit.model_copy(
             update={
@@ -525,10 +534,14 @@ def _changed_proposal(
     if (env := edit.envelope_proposal) is None:
         return edit
     saved = CurveKey(env.track_id, "volume")
-    points = change(saved._replace(decision_id=edit.id), _points(env.points)) if env.points else []
+    points = (
+        change(saved._replace(decision_id=edit.id), envelope_points(env.points))
+        if env.points
+        else []
+    )
     update: dict[str, object] = {"points": _proposed(points), "point_count": len(points)}
-    if env.expected_points:
-        update["expected_points"] = _proposed(change(saved, _points(env.expected_points)))
+    if env.expected_points is not None:
+        update["expected_points"] = _proposed(change(saved, envelope_points(env.expected_points)))
     start = min(p.time for p in points) if points else times(edit.start)
     end = max(p.time for p in points) if points else times(edit.end)
     return edit.model_copy(
@@ -556,14 +569,14 @@ def cut_levels(
             value = value - (end - start) if value >= end else min(value, start)
         return value
 
-    _change_curves(project, track_ids, change, times)
+    change_curves(project, track_ids, change, times)
 
 
 def open_levels(
     project: EpisodeProject, at: float, duration: float, track_ids: Collection[str]
 ) -> None:
     """Open ``duration`` of time at ``at`` in the volume curves of ``track_ids``."""
-    _change_curves(
+    change_curves(
         project,
         track_ids,
         lambda _key, points: open_points(points, at, duration),
@@ -579,12 +592,12 @@ def move_levels(
     def change(_key: CurveKey, points: list[EnvPoint]) -> list[EnvPoint]:
         piece = slice_points(points, start, end)
         closed = cut_points(points, start, end)
-        if piece.points and [(_is_seam(p), p.value) for p in closed] == [(True, 1.0)]:
+        if piece.points and [(is_seam(p), p.value) for p in closed] == [(True, 1.0)]:
             closed = []  # a stand-in for the points this puts back below
         opened = open_points(closed, to, end - start)
         return fill_points(opened, to, end - start, piece)
 
-    _change_curves(project, track_ids, change, lambda value: value)
+    change_curves(project, track_ids, change, lambda value: value)
 
 
 def _copied(points: Sequence[EnvPoint], start: float, end: float) -> CurveSlice:
@@ -612,9 +625,7 @@ def copy_levels(
         opened = open_points(points, to, duration)
         return _filled(opened, to, duration, _copied(points, start, end))
 
-    _change_curves(
-        project, track_ids, change, lambda value: start_after_insert(value, to, duration)
-    )
+    change_curves(project, track_ids, change, lambda value: start_after_insert(value, to, duration))
 
 
 def paste_levels(
@@ -627,12 +638,12 @@ def paste_levels(
     """Lay what the copied curves held over the span pasted at ``at``, on the curves there now."""
     pieces = {
         curve.track_id: _copied(
-            loosened(_points(curve.points)), levels.start, levels.start + duration
+            loosened(envelope_points(curve.points)), levels.start, levels.start + duration
         )
         for curve in levels.curves
         if curve.track_id in track_ids
     }
-    _change_curves(
+    change_curves(
         project,
         pieces,
         lambda key, points: (
@@ -644,28 +655,36 @@ def paste_levels(
     )
 
 
-def hold_lane_level(
+def lane_level(project: EpisodeProject, track_id: str) -> float:
+    """How loud a track's volume curve is where it is not faded or ducked, a boost left out."""
+    env = project.volume_envelope_for(track_id)
+    line = line_points(loosened(envelope_points(env.points))) if env else []
+    return min(1.0, max((p.value for p in line), default=1.0))
+
+
+def hold_full_level(
     project: EpisodeProject, at: float, duration: float, track_ids: Collection[str]
 ) -> None:
-    """Play what was put into the span opened at ``at`` as loud as its lane is elsewhere.
+    """Play what was put into the span opened at ``at`` as loud as it is.
 
-    A lane that faded out before ``at`` would leave it silent. A boost is not carried over.
+    A lane that faded out before ``at`` would leave it silent.
     """
 
     def held(key: CurveKey, points: list[EnvPoint]) -> list[EnvPoint]:
         if key.parameter != "volume":
             return points
-        level = min(1.0, max((p.value for p in line_points(points)), default=1.0))
-        return _filled(points, at, duration, CurveSlice((), level, level))
+        return _filled(points, at, duration, CurveSlice((), 1.0, 1.0))
 
-    _change_curves(project, track_ids, held, lambda time: time)
+    change_curves(project, track_ids, held, lambda time: time)
 
 
 def _filled(
     points: list[EnvPoint], at: float, duration: float, piece: CurveSlice
 ) -> list[EnvPoint]:
+    if not points:  # a saved curve without points stays so
+        return points
     filled = fill_points(points, at, duration, piece, copied=True)
-    return filled if sum(not _is_seam(p) for p in filled) <= ENVELOPE_POINTS_MAX else points
+    return filled if sum(not is_seam(p) for p in filled) <= ENVELOPE_POINTS_MAX else points
 
 
 def capture_levels(
@@ -673,11 +692,11 @@ def capture_levels(
 ) -> list[SeamLevels]:
     """What a cut of ``[start, end)`` will take from each volume curve, for Restore."""
     curves = [
-        (CurveKey(env.track_id, env.parameter), _points(env.points))
+        (CurveKey(env.track_id, env.parameter), envelope_points(env.points))
         for env in project.mix.automation_envelopes
     ]
     curves += [
-        (CurveKey(env.track_id, "volume", edit.id), _points(env.points))
+        (CurveKey(env.track_id, "volume", edit.id), envelope_points(env.points))
         for edit in project.editorial.edit_decisions
         if not edit.applied and (env := edit.envelope_proposal) is not None
     ]
@@ -693,7 +712,7 @@ def _captured(key: CurveKey, points: list[EnvPoint], start: float, end: float) -
     base = base_points(points)
     return SeamLevels(
         **key._asdict(),
-        points=_saved(settled(piece.points)),
+        points=automation_points(settled(piece.points)),
         first=piece.first,
         last=piece.last,
         level_out=level_before(base, start),
@@ -734,21 +753,21 @@ def restore_levels(
         for key in [key for key in taken if key.decision_id in record.decision_ids]:
             taken[key._replace(decision_id=None)] = taken[key]
     saved = {
-        CurveKey(env.track_id, env.parameter): loosened(_points(env.points))
+        CurveKey(env.track_id, env.parameter): loosened(envelope_points(env.points))
         for env in project.mix.automation_envelopes
     }
 
     def change(key: CurveKey, points: list[EnvPoint]) -> list[EnvPoint]:
         row = taken.get(key)
-        if row is None or (key.decision_id is None and points != saved.get(key)):
+        if not points or row is None or (key.decision_id is None and points != saved.get(key)):
             return open_points(points, at, duration)
-        piece = CurveSlice(tuple(loosened(_points(row.points))), row.first, row.last)
+        piece = CurveSlice(tuple(loosened(envelope_points(row.points))), row.first, row.last)
         # A mix since the cut placed its fades again. Those of its points that come back go.
         slots = {slot for p in piece.points if (slot := fade_slot(p))}
         now = [p for p in points if fade_slot(p) not in slots]
         opened = open_points(now, at, duration, after=row.after)
         base, removed = base_points(opened), base_points(piece.points)
-        beside = [p for p in base_points(points) if not _is_seam(p)]
+        beside = [p for p in base_points(points) if not is_seam(p)]
         # The user's level at the join, where a mix may have put a fade since.
         line = line_points(points)
         out, back = _audio_beside(project, key.track_id, at, at + duration)
@@ -768,9 +787,7 @@ def restore_levels(
         ):
             return open_points(points, at, duration)
         filled = fill_points(opened, at, duration, piece, (row.level_out, row.level_in))
-        kept = sum(not _is_seam(p) for p in filled)
+        kept = sum(not is_seam(p) for p in filled)
         return filled if kept <= ENVELOPE_POINTS_MAX else opened
 
-    _change_curves(
-        project, track_ids, change, lambda value: start_after_insert(value, at, duration)
-    )
+    change_curves(project, track_ids, change, lambda value: start_after_insert(value, at, duration))

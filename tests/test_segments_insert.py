@@ -127,7 +127,7 @@ def project(tmp_path: Path, ten_second_silence_wav: Path) -> str:
             id="jingles",
             label="Jingles",
             role=TrackRole.INTRO,
-            media=MediaAsset(path="raw/host.wav", duration_sec=10.0),
+            fader_db=-3.0,
         ),
     ]
     proj.clips = [
@@ -2444,15 +2444,31 @@ def test_insert_saved_segment_envelope_shifts_round_trip_through_undo_and_redo(
     assert _envelope_points(project, "bed") == before_bed
 
 
-@pytest.mark.parametrize(
-    ("levels", "heard"),
-    [([0.0, 1.0, 1.0, 0.0], 1.0), ([0.5, 0.5, 0.5, 0.5], 0.5), ([1.0, 2.0, 2.0, 0.0], 1.0)],
-)
+@pytest.mark.parametrize("levels", [[0.0, 1.0, 1.0, 0.0], [1.0, 2.0, 2.0, 0.0]])
 @pytest.mark.parametrize("at", ["start", 7.5, "end"])
-def test_a_segment_is_as_loud_as_its_lane_not_as_the_fade_next_to_it(
-    tmp_path: Path, project: str, at: float | str, levels: list[float], heard: float
+def test_a_segment_plays_as_saved_beside_a_fade_or_a_boost_on_its_lane(
+    tmp_path: Path, project: str, at: float | str, levels: list[float]
 ) -> None:
-    proj = load_project(Path(project))
+    points = _curve_on_jingles(project, levels)
+    segment = _save(tmp_path, "Credits")
+    assert _insert(project, segment.id, at).exit_code == 0
+
+    loaded = load_project(Path(project))
+    [clip] = [c for c in loaded.clips if c.segment_ref]
+    assert clip.track_id == "jingles"
+    env = loaded.volume_envelope_for("jingles")
+    assert env is not None
+    curve = [EnvPoint(p.id, p.time, p.value) for p in env.points]
+    for time in (clip.timeline_start + 0.01, clip.timeline_end - 0.01):
+        assert level_after(curve, time) == pytest.approx(1.0)
+    before = [EnvPoint(p.id, p.time, p.value) for p in points]
+    for time in (0.5, 3.0, 7.0, 7.9):
+        now = time if time < clip.timeline_start else time + 2.0
+        assert level_after(curve, now) == pytest.approx(level_after(before, time), abs=1e-6)
+
+
+def _curve_on_jingles(path: str, levels: list[float]) -> list[AutomationPoint]:
+    proj = load_project(Path(path))
     proj.clips.append(
         Clip(id="m1", track_id="jingles", source_start=0.0, source_end=8.0, timeline_start=0.0)
     )
@@ -2461,21 +2477,40 @@ def test_a_segment_is_as_loud_as_its_lane_not_as_the_fade_next_to_it(
         for i, (time, value) in enumerate(zip((0.0, 1.0, 6.0, 8.0), levels, strict=True))
     ]
     proj.mix.automation_envelopes = [AutomationEnvelope(track_id="jingles", points=points)]
+    save_project(proj, Path(path))
+    return points
+
+
+@pytest.mark.parametrize("why", ["recording", "gain", "curve"])
+def test_a_segment_gets_its_own_track_where_the_first_one_is_at_another_level(
+    tmp_path: Path, project: str, why: str
+) -> None:
+    proj = load_project(Path(project))
+    track = proj.track_by_id("jingles")
+    assert track is not None
+    if why == "recording":
+        # The mix sets this gain from how loud the recording is, and its fades.
+        track.media = MediaAsset(path="raw/host.wav", duration_sec=10.0)
+    elif why == "gain":
+        track.gain_db = -17.5
     save_project(proj, Path(project))
-    segment = _save(tmp_path, "Credits")
-    assert _insert(project, segment.id, at).exit_code == 0
+    if why == "curve":
+        _curve_on_jingles(project, [0.5, 0.5, 0.5, 0.5])
+    before = load_project(Path(project))
+    segment = _save(tmp_path, "Sting")
+    for at in (4.0, "end"):
+        assert _insert(project, segment.id, at).exit_code == 0
 
     loaded = load_project(Path(project))
-    [clip] = [c for c in loaded.clips if c.segment_ref]
-    env = loaded.volume_envelope_for("jingles")
-    assert env is not None
-    curve = [EnvPoint(p.id, p.time, p.value) for p in env.points]
-    for time in (clip.timeline_start + 0.01, clip.timeline_end - 0.01):
-        assert level_after(curve, time) == pytest.approx(heard)
-    before = [EnvPoint(p.id, p.time, p.value) for p in points]
-    for time in (0.5, 3.0, 7.0, 7.9):
-        now = time if time < clip.timeline_start else time + 2.0
-        assert level_after(curve, now) == pytest.approx(level_after(before, time), abs=1e-6)
+    first, second = (loaded.track_by_id(c.track_id) for c in loaded.clips if c.segment_ref)
+    assert first is not None and first == second
+    assert (first.label, first.output_gain_db, first.media) == ("Sting", -3.0, None)
+    assert loaded.volume_envelope_for(first.id) is None
+    assert loaded.track_by_id("jingles") == before.track_by_id("jingles")
+    for _ in range(2):
+        assert runner.invoke(app, ["undo", "--project", project]).exit_code == 0
+    undone = load_project(Path(project))
+    assert undone.timeline == before.timeline and undone.mix == before.mix
 
 
 def test_a_segment_passes_over_a_muted_track_of_its_role(tmp_path: Path, project: str) -> None:
@@ -2503,3 +2538,25 @@ def test_a_segment_keeps_its_level_next_to_another_ones(tmp_path: Path, project:
     lanes = [loaded.track_by_id(c.track_id) for c in placed]
     assert [lane.label for lane in lanes if lane] == ["Theme", "Quiet Bed", "Theme", "Theme"]
     assert [lane.fader_db for lane in lanes if lane] == [-3.0, -20.0, -3.0, -3.0]
+
+
+@pytest.mark.parametrize("role", ["intro", "outro"])
+def test_a_recorded_track_of_the_segments_role_makes_room_for_it(
+    tmp_path: Path, project: str, role: str
+) -> None:
+    proj = load_project(Path(project))
+    track = proj.track_by_id("jingles")
+    assert track is not None
+    track.role, track.media = TrackRole(role), MediaAsset(path="raw/host.wav", duration_sec=10.0)
+    proj.clips.append(
+        Clip(id="m1", track_id="jingles", source_start=0.0, source_end=2.0, timeline_start=8.0)
+    )
+    save_project(proj, Path(project))
+    segment = _save(tmp_path, "Sting", role=role)
+    assert _insert(project, segment.id, 4.0).exit_code == 0
+
+    loaded = load_project(Path(project))
+    [clip] = [c for c in loaded.clips if c.segment_ref]
+    assert clip.track_id != "jingles"
+    # As late after the talk as before, so it does not play over the last words.
+    assert [c.timeline_start for c in loaded.clips if c.id == "m1"] == [10.0]

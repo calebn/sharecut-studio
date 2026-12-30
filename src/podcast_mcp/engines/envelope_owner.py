@@ -22,6 +22,7 @@ from podcast_mcp.engines.envelope_ids import (
     DIP_SEAM_PREFIX,
     FADE_SEAM_PREFIX,
     content_hash,
+    id_settings,
     is_pristine,
 )
 
@@ -84,7 +85,9 @@ def _settled_id(point_id: str, time: float, value: float) -> str:
         own_id = _settled_id(own_id[len(prefix) :], time, lowered[1])
         return f"{prefix}{own_id}:{original}:{written}"
     prefix = next((p for p in _HASHED if point_id.startswith(p + _MARK)), "")
-    return prefix + content_hash(time, value) if prefix else point_id
+    if not prefix:
+        return point_id
+    return ":".join([prefix + content_hash(time, value), *id_settings(prefix, point_id)])
 
 
 def loosened(points: Iterable[EnvPoint]) -> list[EnvPoint]:
@@ -126,9 +129,14 @@ def is_fade(point: EnvPoint) -> bool:
     return point.id.startswith(_LOOSE_FADES)
 
 
+def without_ramps(points: Iterable[EnvPoint]) -> list[EnvPoint]:
+    """The loose curve without the silent ends of a mix's fades."""
+    return [p for p in points if not original_id(p.id).startswith(_LOOSE_RAMPS)]
+
+
 def line_points(points: Iterable[EnvPoint]) -> list[EnvPoint]:
     """The user's line in a loose curve. The inner ends of a mix's fades lie on it."""
-    return [p for p in base_points(points) if not p.id.startswith(_LOOSE_RAMPS)]
+    return without_ramps(base_points(points))
 
 
 def as_drawn(points: Iterable[EnvPoint], seam: str) -> list[EnvPoint]:

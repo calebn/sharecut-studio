@@ -216,7 +216,7 @@ def test_the_re_run_hint_follows_a_fade_length_change_next_to_a_dip(
     )
 
 
-def test_ducking_before_the_first_mix_is_kept_and_the_summary_asks_for_a_rerun(
+def test_ducking_before_the_first_mix_is_laid_again_under_its_fades(
     minimal_project, bed_wav, tmp_workspace, engine_ready
 ) -> None:
     defaults = load_defaults()
@@ -227,12 +227,12 @@ def test_ducking_before_the_first_mix_is_kept_and_the_summary_asks_for_a_rerun(
     result = submit_host_command_result(str(minimal_project), "ApplyDucking", {})
     assert result["applied"] is True
     project = load_project(minimal_project)
-    dipped = [p for p in _points(project) if p[0].startswith("duck:")]
-    assert dipped
-    summary = steps.mix_with_music(project, defaults)
-    assert "re-run ducking" in summary
-    assert all(p in _points(project) for p in dipped)
+    assert any(p[0].startswith("duck:") for p in _points(project))
     assert "re-run ducking" not in steps.mix_with_music(project, defaults)
+    first = _points(project)
+    save_project(project, minimal_project)
+    submit_host_command_result(str(minimal_project), "ApplyDucking", {})
+    assert _points(load_project(minimal_project)) == first
 
 
 def test_a_pan_envelope_listed_first_and_a_pan_only_track_survive_the_mix(
@@ -255,7 +255,7 @@ def test_a_pan_envelope_listed_first_and_a_pan_only_track_survive_the_mix(
     assert _points(project) == before
 
 
-def test_a_bed_shorter_than_the_episode_ducked_first_asks_for_a_rerun(
+def test_a_bed_shorter_than_the_episode_ducked_first_is_ducked_under_its_fades(
     minimal_project, tmp_path, tmp_workspace, engine_ready
 ) -> None:
     from podcast_mcp.models import MediaAsset
@@ -282,17 +282,9 @@ def test_a_bed_shorter_than_the_episode_ducked_first_asks_for_a_rerun(
     save_project(project, minimal_project)
     assert submit_host_command_result(str(minimal_project), "ApplyDucking", {})["applied"]
     project = load_project(minimal_project)
-    summary = steps.mix_with_music(project, defaults)
-    assert "re-run ducking" in summary
-    stem = _stem(project)
-    outside = _rms_db(stem, 2.2, 3.4)
-    assert _rms_db(stem, 5.0, 5.5) - outside > DEPTH_DB + 10.0
-
-    save_project(project, minimal_project)
-    assert submit_host_command_result(str(minimal_project), "ApplyDucking", {})["applied"]
-    project = load_project(minimal_project)
     assert "re-run ducking" not in steps.mix_with_music(project, defaults)
-    assert abs((_rms_db(_stem(project), 5.0, 5.5) - outside) - DEPTH_DB) <= 3.0
+    stem = _stem(project)
+    assert abs((_rms_db(stem, 5.0, 5.5) - _rms_db(stem, 2.2, 3.4)) - DEPTH_DB) <= 3.0
 
 
 def test_a_moved_episode_mixes_its_own_stems(

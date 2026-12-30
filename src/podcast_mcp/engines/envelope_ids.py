@@ -25,3 +25,13 @@ def is_pristine(prefix: str, point_id: str, time: float, value: float) -> bool:
         return False
     empty, *numbers = point_id[len(whole) :].split(":")
     return not empty and all(number.isdigit() for number in numbers)
+
+
+def id_settings(prefix: str, point_id: str) -> tuple[str, ...]:
+    """The settings of a ducking run that a generated point keeps after its hash, if it does.
+
+    They are six whole numbers (``engines/duck_dips.py``), so the point still counts as pristine.
+    """
+    numbers = tuple(point_id[len(prefix) :].split(":")[1:7])
+    whole = point_id.startswith(prefix) and len(numbers) == 6
+    return numbers if whole and all(number.isdigit() for number in numbers) else ()

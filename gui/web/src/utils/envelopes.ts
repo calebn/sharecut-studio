@@ -22,6 +22,10 @@ export function findVolumeEnvelope(
   );
 }
 
+/** A point that keeps the settings of a ducking run in its id: it lies on the first point and plays nothing. */
+const SETTINGS_POINT = /^(mix:)?duck:g:[0-9a-f]+(:\d+){6}$/;
+
+/** The points of a track's volume line that play, in order. */
 export function sortedVolumePoints(
   envelopes: readonly AutomationEnvelope[] | undefined,
   trackId: string,
@@ -30,7 +34,9 @@ export function sortedVolumePoints(
   if (!env) {
     return [];
   }
-  return [...env.points].sort((a, b) => a.time - b.time);
+  return env.points
+    .filter((point) => !SETTINGS_POINT.test(point.id))
+    .sort((a, b) => a.time - b.time);
 }
 
 /** Positions closer than this are the same point (drag jitter, float noise). */

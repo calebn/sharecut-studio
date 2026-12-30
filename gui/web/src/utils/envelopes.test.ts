@@ -24,6 +24,17 @@ describe("envelopes", () => {
     },
   ];
 
+  it("leaves out the point that only keeps a ducking run's settings", () => {
+    const id = "duck:g:0123456789ab";
+    const points = [
+      { id: `${id}:18:1:1:9:2:1`, time: 0, value: 1 },
+      { id, time: 0, value: 1 },
+      { id: `${id}:2`, time: 3, value: 1 },
+    ];
+    const track = { track_id: "bed", parameter: "volume", points };
+    expect(sortedVolumePoints([track], "bed")).toEqual(points.slice(1));
+  });
+
   it("finds the volume envelope for a track", () => {
     expect(findVolumeEnvelope(envelopes, "host")?.parameter).toBe("volume");
     expect(findVolumeEnvelope(envelopes, "guest")).toBeUndefined();

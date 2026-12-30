@@ -194,7 +194,7 @@ export const TRACK_ARRANGE_COMMANDS: Record<string, CommandDef> = {
     ],
     when: "hostProjectLoaded",
     notes:
-      "Lowers every music track while people speak. Plans with a dry run, then applies that plan (args { planToken? } from the inspector row). ApplyDucking, one undo step for all tracks; the saved dips are not re-timed by later cuts, so run it again after one",
+      "Lowers every music track while people speak. Plans with a dry run, then applies that plan (args { planToken? } from the inspector row). ApplyDucking, one undo step for all tracks; after a cut the next mix lays the dips where the speech is now, unless you edited one",
   },
   "track.reorder": {
     id: "track.reorder",

@@ -38,6 +38,8 @@ MIN_RAMP_SEC = 0.001
 MAX_COARSEN_STEPS = 6
 TIME_DIGITS = 6
 _FLAT_EPS = 1e-9
+#: Moved words have sums for times, which must not change whether a pause at the limit counts.
+_SAME_PAUSE_SEC = 1e-6
 
 
 class EnvPoint(NamedTuple):
@@ -186,9 +188,9 @@ def speech_regions(
     for start, end in runs:
         if merged:
             prev_start, prev_end = merged[-1]
-            bridged = start - prev_end <= params.hold_sec
+            bridged = start - prev_end <= params.hold_sec + _SAME_PAUSE_SEC
             quiet = (start - attack) - (prev_end + params.hold_sec + release)
-            if bridged or quiet < params.min_gap_sec:
+            if bridged or quiet < params.min_gap_sec - _SAME_PAUSE_SEC:
                 merged[-1] = (prev_start, max(prev_end, end))
                 continue
         merged.append((start, end))
@@ -309,6 +311,11 @@ def _compose(base: Sequence[EnvPoint], poly: Polyline, duration: float) -> list[
     def base_at(time: float) -> float:
         return base_value(anchor_times, anchors, time)
 
+    def base_before(time: float) -> float:
+        index = bisect_left(anchor_times, time)
+        stepped = index < len(anchors) and anchor_times[index] == time
+        return anchors[index].value if stepped else base_at(time)
+
     lifted, lifted_times, open_segment = _ceiling_polyline(poly, base_at)
 
     def duck_at(time: float) -> float:
@@ -325,7 +332,7 @@ def _compose(base: Sequence[EnvPoint], poly: Polyline, duration: float) -> list[
         if _OPEN in (ceil_left, ceil_right):
             continue
         gap_left = base_at(left) - ceil_left
-        gap_right = base_at(right) - ceil_right
+        gap_right = base_before(right) - ceil_right
         if (gap_left > _FLAT_EPS and gap_right < -_FLAT_EPS) or (
             gap_left < -_FLAT_EPS and gap_right > _FLAT_EPS
         ):
@@ -354,7 +361,18 @@ def _compose(base: Sequence[EnvPoint], poly: Polyline, duration: float) -> list[
             cells.append(EnvPoint(lowered_id(point.id, point.value, ceiling), time, ceiling))
         else:
             cells.append(point)
-    return _drop_collinear(cells)
+    out = _drop_collinear(cells)
+
+    def plays_nothing(end: EnvPoint, beside: EnvPoint) -> bool:
+        off = max(abs(end.value - beside.value), abs(end.value - base_at(end.time)))
+        return end.id.startswith(GENERATED_PREFIX) and off <= _FLAT_EPS
+
+    # Where the bed is silent before its first point or after its last, a dip needs none.
+    while len(out) > 1 and plays_nothing(out[0], out[1]):
+        del out[0]
+    while len(out) > 1 and plays_nothing(out[-1], out[-2]):
+        del out[-1]
+    return out
 
 
 def _drop_collinear(points: Sequence[EnvPoint | None]) -> list[EnvPoint]:

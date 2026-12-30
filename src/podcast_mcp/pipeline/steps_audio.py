@@ -24,7 +24,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.progress import ProgressTask, raise_if_cancel_requested, resolve_progress_task
 from podcast_mcp.util.project_state import current_cancel_check
-from podcast_mcp.util.tracks import tracks_with_audio
+from podcast_mcp.util.tracks import STAGED_ROLES, tracks_with_audio
 
 log = logging.getLogger(__name__)
 
@@ -399,9 +399,7 @@ def _music_tracks(project: EpisodeProject, rendered: Mapping[str, Any]) -> list[
     return [
         track
         for track in project.tracks
-        if track.role in (TrackRole.MUSIC, TrackRole.INTRO, TrackRole.OUTRO)
-        and track.media
-        and track.id in rendered
+        if track.role in STAGED_ROLES and track.media and track.id in rendered
     ]
 
 

@@ -18,9 +18,13 @@ from podcast_mcp.edits.chapter_rules import chapter_in_second, chapter_title, ti
 from podcast_mcp.edits.comment_remap import (
     shift_review_anchors_for_insert,
 )
-from podcast_mcp.edits.envelope_ripple import hold_lane_level
+from podcast_mcp.edits.envelope_ripple import hold_full_level, lane_level
 from podcast_mcp.edits.interval_remap import start_after_insert
-from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
+from podcast_mcp.edits.ripple import (
+    holds_only_segments,
+    ripple_insert_clips,
+    ripple_track_ids,
+)
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
     new_clip_id,
@@ -43,6 +47,7 @@ from podcast_mcp.segments.model import SegmentFile
 from podcast_mcp.segments.position import Placement, parse_placement
 from podcast_mcp.util.change_summary import change_summary
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.tracks import STAGED_ROLES
 
 # A clip may run this far past its file's probed length (container rounding).
 _DURATION_SLACK_SEC = 0.05
@@ -123,19 +128,33 @@ def _free_label(project: EpisodeProject, label: str) -> str:
 
 
 def _lane_for(project: EpisodeProject, segment: SegmentFile) -> Track | None:
-    """The first track of the segment's role that it is heard on at a level meant for it.
+    """The first track of the segment's role that plays it at the level it was saved with.
 
-    A muted track is left out of the mix. One that holds nothing but other segments was made
-    for them, at their level.
+    A muted track is left out of the mix. The mix sets the gain of one with a recording from how
+    loud that is, and fades it, on every run.
     """
     for track in project.tracks:
         if track.role is not segment.role or track.muted:
             continue
-        refs = [clip.segment_ref for clip in clips_for_track(project, track.id)]
-        others = bool(refs) and all(ref and ref.segment_id != segment.id for ref in refs)
-        if not others or track.media or abs(track.fader_db - segment.fader_db) < _SAME_LEVEL_DB:
+        if track.media and track.role in STAGED_ROLES:
+            continue
+        if abs(track.output_gain_db - segment.fader_db) >= _SAME_LEVEL_DB:
+            continue
+        if lane_level(project, track.id) == 1.0:
             return track
     return None
+
+
+def _makes_room(project: EpisodeProject, segment: SegmentFile) -> list[str]:
+    """The recorded track of the segment's role, like an outro. It would play over the insert."""
+    if segment.role is TrackRole.DIALOGUE:
+        return []
+    for track in project.tracks:
+        if track.role is segment.role and not track.muted:
+            clips = clips_for_track(project, track.id)
+            if clips and not holds_only_segments(clips):
+                return [track.id]
+    return []
 
 
 def map_lanes(
@@ -144,10 +163,11 @@ def map_lanes(
     """The track each segment lane lands on, creating the tracks that do not exist yet.
 
     Lane 0 of a segment whose role is not dialogue goes on the project's first track of that
-    role, so an intro lands on the intro track the episode already has (see ``_lane_for``). Every other lane gets
-    a track of its own, named for the segment, with the segment's role and level. A dialogue
-    segment always gets its own track: it is not any speaker's voice. With ``own_lane`` no
-    lane reuses a track, so nothing already on the timeline shares a track with the segment.
+    role that plays it at its saved level, so a sting lands beside the last one (see
+    ``_lane_for``). Every other lane gets a track of its own, named for the segment, with the
+    segment's role and level. A dialogue segment always gets its own track: it is not any
+    speaker's voice. With ``own_lane`` no lane reuses a track, so nothing already on the
+    timeline shares a track with the segment.
     """
     lanes = sorted({clip.lane for clip in segment.clips})
     mapping: dict[int, str] = {}
@@ -292,10 +312,10 @@ def insert_segment(
         )
     affected: list[str] = []
     if placement == "ripple":
-        affected = ripple_track_ids(project, by_track)
+        affected = ripple_track_ids(project, [*by_track, *_makes_room(project, segment)])
         ripple_insert_clips(project, at, duration, affected, defaults=defaults)
         shift_review_anchors_for_insert(project, at, duration, track_ids=affected)
-        hold_lane_level(project, at, duration, by_track)
+        hold_full_level(project, at, duration, by_track)
     for track_id, placed in by_track.items():
         set_track_clips(
             project, track_id, place_clips_at(clips_for_track(project, track_id), placed, at)
