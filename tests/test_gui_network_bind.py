@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import socket
 import ssl
 from pathlib import Path
@@ -18,12 +19,30 @@ from podcast_mcp import settings
 from podcast_mcp.cli.main import app
 from podcast_mcp.gui import serve
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.services.app import ensure_local_tls_cert, ensure_viewer, viewer_url
+from podcast_mcp.models import ReviewMixVersion, load_project, save_project
+from podcast_mcp.models.actor import AgentSlug, HostAgent, acting_as, without_actor
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import (
+    GuiLaunchResult,
+    ProjectWorkspace,
+    ensure_local_tls_cert,
+    ensure_viewer,
+    viewer_url,
+)
+from podcast_mcp.services.collaboration import (
+    ProbeOutcome,
+    ReviewShareDeliveryRequest,
+    deliver_review_share,
+    grant_delegated_sharing_approval,
+    launch_scope_key,
+    launch_viewer_for_sharing,
+)
 from podcast_mcp.services.session_sync import ensure_non_loopback_session_auth
 
 AUTHZ = "PODCAST_SESSION_AUTHZ"
 NETWORK_HOSTS = ["0.0.0.0", "::", "192.168.1.20", ""]
 OWN_ADDRESS = "192.168.1.20"
+OWN_V6_ADDRESS = "fd00::20"
 PORT = 8765
 HOST_REFUSED = "invalid Host header for host GUI"
 
@@ -33,13 +52,18 @@ def network_interface(monkeypatch):
     real = socket.socket
 
     class Interface(real):
+        def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+            # An IPv6 route is stood in for, so this runs where the machine has no IPv6.
+            self.routes_v6 = family == socket.AF_INET6 and type == socket.SOCK_DGRAM
+            super().__init__(socket.AF_INET if self.routes_v6 else family, type, proto, fileno)
+
         def connect(self, address):
             if self.type != socket.SOCK_DGRAM:
                 super().connect(address)
 
         def getsockname(self):
             if self.type == socket.SOCK_DGRAM:
-                return (OWN_ADDRESS, 50000)
+                return (OWN_V6_ADDRESS if self.routes_v6 else OWN_ADDRESS, 50000)
             return super().getsockname()
 
     monkeypatch.setattr(socket, "socket", Interface)
@@ -150,7 +174,9 @@ def test_viewer_url_names_an_address_that_loads(tmp_path, bind, opens_at):
 
 
 @pytest.mark.parametrize("bind", ["0.0.0.0", "", "::"])
-def test_background_viewer_checks_the_address_it_hands_out(monkeypatch, minimal_project, bind):
+def test_background_viewer_checks_the_address_it_hands_out(
+    network_interface, minimal_project, bind
+):
     proc = MagicMock(pid=4242)
     proc.poll.return_value = None
     with (
@@ -167,15 +193,74 @@ def test_background_viewer_checks_the_address_it_hands_out(monkeypatch, minimal_
     assert argv[argv.index("--host") + 1] == bind
 
 
-@pytest.mark.parametrize(("bind", "printed"), [("0.0.0.0", True), ("", True), ("::", False)])
-def test_cli_gui_prints_the_network_address(minimal_project, network_interface, bind, printed):
+NETWORK_ADDRESSES = [("0.0.0.0", OWN_ADDRESS), ("", OWN_ADDRESS), ("::", OWN_V6_ADDRESS)]
+
+
+@pytest.mark.parametrize(("bind", "named"), NETWORK_ADDRESSES)
+def test_cli_gui_prints_the_network_address(minimal_project, network_interface, bind, named):
     with patch("podcast_mcp.gui.bind.run_gui_server"):
         result = CliRunner().invoke(
             app, ["gui", "--project", str(minimal_project), "--host", bind, "--no-open"]
         )
 
     assert result.exit_code == 0, result.output
-    assert (f"On your network: http://{OWN_ADDRESS}:{PORT}/?" in result.output) is printed
+    assert f"On your network: http://{_netloc(named)}/?" in result.output
+
+
+def _background(project: Path, bind: str, *, up: list[bool], answers_network: bool = True):
+    proc = MagicMock(pid=4242)
+    proc.poll.return_value = None
+    with (
+        patch(
+            "podcast_mcp.services.app.gui_launch._port_in_use",
+            side_effect=lambda host, port: answers_network and host not in ("127.0.0.1", "::1"),
+        ),
+        patch("podcast_mcp.services.app.gui_launch.popen", return_value=proc),
+        patch("podcast_mcp.services.app.gui_launch.is_viewer_up", side_effect=up),
+    ):
+        return ensure_viewer(project, host=bind, open_browser=False)
+
+
+@pytest.mark.parametrize(("bind", "named"), NETWORK_ADDRESSES)
+@pytest.mark.parametrize("up", [[True], [False, True]], ids=["running", "started"])
+def test_background_viewer_returns_the_network_address(
+    minimal_project, network_interface, bind, named, up
+):
+    proc = MagicMock(pid=4242)
+    proc.poll.return_value = None
+    with (
+        patch(
+            "podcast_mcp.services.app.gui_launch._port_in_use",
+            side_effect=lambda host, port: up == [True] and host == named,
+        ),
+        patch("podcast_mcp.services.app.gui_launch.popen", return_value=proc),
+        patch("podcast_mcp.services.app.gui_launch.is_viewer_up", side_effect=up),
+    ):
+        result = ensure_viewer(minimal_project, host=bind, open_browser=False)
+
+    assert result.ok, result.error
+    network = urlsplit(json.loads(result.to_json())["network_url"])
+    assert network.netloc == _netloc(named)
+    assert network.query == urlsplit(result.url).query
+
+
+@pytest.mark.parametrize("bind", ["127.0.0.1", OWN_ADDRESS])
+def test_one_address_viewer_returns_no_second_address(minimal_project, network_interface, bind):
+    result = _background(minimal_project, bind, up=[True])
+
+    assert json.loads(result.to_json())["network_url"] is None
+
+
+@pytest.mark.parametrize(("bind", "_named"), NETWORK_ADDRESSES)
+def test_a_loopback_only_studio_is_not_reported_as_serving_the_network(
+    minimal_project, network_interface, bind, _named
+):
+    result = _background(minimal_project, bind, up=[True], answers_network=False)
+
+    assert not result.ok
+    assert result.error is not None
+    assert "answers only this computer" in result.error
+    assert f"port {PORT}" in result.error
 
 
 @pytest.mark.parametrize("bind", ["0.0.0.0", ""])
@@ -283,3 +368,107 @@ def test_background_viewer_reports_why_it_does_not_start(monkeypatch, minimal_pr
     assert not result.ok
     assert result.error is not None and AUTHZ in result.error
     popen.assert_not_called()
+
+
+def _add_review_version(project: Path) -> None:
+    mix = project.parent / "artifacts" / "review" / "v1" / "mix.wav"
+    mix.parent.mkdir(parents=True)
+    mix.write_bytes((project.parent / "raw" / "host.wav").read_bytes())
+    episode = load_project(project)
+    episode.review.versions.append(
+        ReviewMixVersion(
+            id="v1",
+            label="Cut 1",
+            created_at="2026-12-29T00:00:00Z",
+            audio_relpath="artifacts/review/v1/mix.wav",
+        )
+    )
+    episode.review.active_version_id = "v1"
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(episode)
+
+
+def _deliver(project: Path, lan_host: str):
+    launched = GuiLaunchResult(
+        ok=True,
+        url="",
+        host=lan_host,
+        port=PORT,
+        project_path=str(project),
+        already_running=True,
+        opened_browser=False,
+        tls=True,
+    )
+    with patch(
+        "podcast_mcp.services.collaboration.share_delivery.launch_viewer_for_sharing",
+        return_value=launched,
+    ) as launch:
+        result = deliver_review_share(
+            ProjectWorkspace.open(project),
+            ReviewShareDeliveryRequest(lan_host=lan_host, tls=True, review_version_id="v1"),
+            probe_fn=lambda url, timeout, cafile: ProbeOutcome(
+                reachable=True, http_status=200, error_code=None, detail=None
+            ),
+        )
+    return result, launch
+
+
+@pytest.mark.parametrize(("bind", "named"), [("0.0.0.0", OWN_ADDRESS), ("::", OWN_V6_ADDRESS)])
+def test_wildcard_lan_host_delivers_a_link_other_devices_can_open(
+    minimal_project, network_interface, bind, named
+):
+    _add_review_version(minimal_project)
+
+    result, launch = _deliver(minimal_project, bind)
+
+    assert result["ok"], result
+    assert urlsplit(result["url"]).netloc == _netloc(named)
+    assert launch.call_args.kwargs["host"] == bind
+
+
+@pytest.mark.parametrize("bind", ["0.0.0.0", "::"])
+def test_wildcard_lan_host_without_a_network_says_what_to_pass(minimal_project, monkeypatch, bind):
+    real = socket.socket
+
+    class Offline(real):
+        def connect(self, address):
+            raise OSError("Network is unreachable")
+
+    monkeypatch.setattr(socket, "socket", Offline)
+    _add_review_version(minimal_project)
+
+    result, launch = _deliver(minimal_project, bind)
+
+    assert not result["ok"]
+    assert result["url"] is None
+    assert result["code"] == "lan_viewer_launch_failed"
+    assert "no network address" in result["error"]
+    assert "address on your network" in result["hint"]
+    launch.assert_not_called()
+
+
+def test_assistant_launch_returns_the_network_address_without_the_token(minimal_project):
+    with without_actor():
+        grant_delegated_sharing_approval(
+            minimal_project,
+            action="launch_network_viewer",
+            scope_key=launch_scope_key("0.0.0.0", PORT),
+            actor_slug="claude-code",
+        )
+    launched = GuiLaunchResult(
+        ok=True,
+        url=f"http://127.0.0.1:{PORT}/?project=p&session_token=owner-secret",
+        network_url=f"http://{OWN_ADDRESS}:{PORT}/?project=p&session_token=owner-secret",
+        host="0.0.0.0",
+        port=PORT,
+        project_path=str(minimal_project),
+        already_running=False,
+        opened_browser=False,
+    )
+    with (
+        patch("podcast_mcp.services.app.ensure_viewer", return_value=launched),
+        acting_as(HostAgent(AgentSlug("claude-code"))),
+    ):
+        result = launch_viewer_for_sharing(minimal_project, host="0.0.0.0", surface="mcp")
+
+    assert result.network_url == f"http://{OWN_ADDRESS}:{PORT}/?project=p"
