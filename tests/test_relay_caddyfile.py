@@ -121,3 +121,37 @@ def test_production_compose_wires_enrollment_and_keeps_legacy_tokens() -> None:
     volumes = relay["volumes"]
     assert any(v.startswith("relay_state:/var/lib/sharecut-relay") for v in volumes)
     assert any(v.endswith(":/run/relay-keys:ro") for v in volumes)
+
+
+ACCESS_SETTINGS = (
+    "PODCAST_RELAY_MIN_BUILD",
+    "PODCAST_RELAY_EPOCH",
+    "PODCAST_RELAY_LEGACY_TIER",
+    "PODCAST_RELAY_PUBLIC_KEYS",
+)
+
+
+def test_production_compose_passes_access_settings_through_blank_by_default() -> None:
+    compose = yaml.safe_load(
+        (ROOT / "deploy/relay/docker-compose.prod.yml").read_text(encoding="utf-8")
+    )
+    env = compose["services"]["podcast-relay"]["environment"]
+    example = (ROOT / "deploy/relay/.env.example").read_text(encoding="utf-8")
+    for name in ACCESS_SETTINGS:
+        assert env.get(name) == f"${{{name}:-}}"
+        assert f"# {name}=" in example
+
+
+def test_blank_access_settings_keep_the_relay_defaults(monkeypatch, tmp_path: Path) -> None:
+    enable_enrollment(monkeypatch, tmp_path)
+    for name in ACCESS_SETTINGS:
+        monkeypatch.delenv(name, raising=False)
+    unset = create_relay_app().state.relay
+    for name in ACCESS_SETTINGS:
+        monkeypatch.setenv(name, "")
+    blank = create_relay_app().state.relay
+
+    for state in (unset, blank):
+        assert (state.policy.epoch, state.policy.min_build) == (1, "")
+        assert list(state.policy.public_keys) == ["k1"]
+        assert state.meter.config.legacy_enabled
