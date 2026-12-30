@@ -8,6 +8,7 @@ import json
 import socket
 import threading
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -18,6 +19,7 @@ from tests.relay_enroll import enable_enrollment, enroll_body
 from tests.relay_live import live_relay
 from tests.test_relay_caps import PAGE, client, host_session, signing_relay
 from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import ClientConnection
 from websockets.sync.client import connect as ws_connect
 
 from podcast_mcp.config.runtime import RelayConfig
@@ -38,6 +40,7 @@ from podcast_mcp.services.record.upload_params import sha256_hex
 from podcast_mcp.util.relay_protocol.share_claims import attach_share_claims
 from podcast_mcp.util.wav import pcm_wav_header
 from podcast_relay.app import create_relay_app
+from podcast_relay.limits import reset_relay_limiters_for_tests
 from podcast_relay.recording import can_record
 
 CAP = 1000
@@ -181,6 +184,27 @@ def test_a_take_recorded_past_the_monthly_cap_lands_on_the_host(
                 assert ledger.used(key) - before < len(pcm) // 10
 
 
+@contextlib.contextmanager
+def _raw_host(ws_base: str, capabilities: list[str]) -> Iterator[tuple[ClientConnection, str]]:
+    """An enrolled tunnel that advertises ``tok`` with *capabilities* and reads what arrives."""
+    grant = httpx.post(
+        ws_base.replace("ws://", "http://") + "/api/relay/enroll", json=enroll_body()
+    ).json()
+    rows = attach_share_claims(
+        [{"token": "tok", "capabilities": capabilities}],
+        host_id=grant["install_id"],
+        secret=grant["claim_key"],
+    )
+    with ws_connect(f"{ws_base}/tunnel") as host:
+        host.send(
+            json.dumps({"type": "hello", "host_id": grant["install_id"], "lease": grant["lease"]})
+        )
+        host.recv(timeout=10)
+        host.send(json.dumps({"type": "register", "shares": rows}))
+        host.recv(timeout=10)
+        yield host, grant["install_id"]
+
+
 GUEST_CAPS = ["join", "monitor", "comment"]
 SPENT_PAGE = 503
 
@@ -267,9 +291,9 @@ async def test_recording_links_take_no_share_slot_and_serve_only_recording_paths
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     links = {
+        "guest": [*GUEST_CAPS, "view", "mcp"],
         "review": ["view", "play"],
         "second": ["view", "play"],
-        "guest": [*GUEST_CAPS, "view", "mcp"],
         "later": ["recover"],
     }
     app, session = await _spent_relay(
@@ -312,6 +336,91 @@ async def test_a_take_is_paced_but_not_counted_and_other_sends_are_counted(
     assert waits and waits[0] > 1.0
 
 
+@pytest.mark.asyncio
+async def test_an_upload_on_a_link_that_cannot_record_is_counted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
+    app = signing_relay(monkeypatch, tmp_path)
+    await host_session(app, install_id="i1")
+    ledger = app.state.relay.meter.ledger
+    async with client(app) as http:
+        before = ledger.used("install:i1")
+        response = await http.post("/api/rec/tok/upload", content=b"a" * 100)
+
+    assert response.status_code == 200
+    assert ledger.used("install:i1") - before == 100 + len(PAGE)
+
+
+@pytest.mark.asyncio
+async def test_a_send_cancelled_while_paced_gives_back_its_concurrency_slot(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app, session = await _spent_relay(
+        monkeypatch,
+        tmp_path,
+        {"tok": GUEST_CAPS},
+        PODCAST_RELAY_SESSION_BYTES_PER_SEC="1048576",
+        PODCAST_RELAY_TOKEN_CONCURRENT="1",
+    )
+    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "1")
+    reset_relay_limiters_for_tests()
+
+    async def cancelled(_seconds: float) -> None:
+        raise asyncio.CancelledError
+
+    assert session.meter is not None
+    session.meter.sleep = cancelled
+    async with client(app) as http:
+        with pytest.raises(asyncio.CancelledError):
+            await http.post("/api/rec/tok/upload", content=b"a" * 3_000_000)
+        session.meter.sleep = asyncio.sleep
+        assert (await http.get("/api/rec/tok/bootstrap")).status_code == 200
+
+
+REVIEW_SOCKET = "/api/review/tok/daw/ws"
+
+
+def test_a_metered_relay_refuses_a_recording_link_any_other_socket(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = signing_relay(monkeypatch, tmp_path)
+    with live_relay(monkeypatch, app=app) as ws_base:
+        with _raw_host(ws_base, [*GUEST_CAPS, "view"]):
+            with ws_connect(f"{ws_base}{REVIEW_SOCKET}") as guest:
+                with pytest.raises(ConnectionClosed) as closed:
+                    guest.recv(timeout=10)
+                assert closed.value.rcvd is not None
+                assert closed.value.rcvd.reason == "share is for recording only"
+
+
+@pytest.mark.asyncio
+async def test_an_unmetered_relay_leaves_a_recording_link_unrestricted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PODCAST_RELAY_HOST_TOKENS", "secret")
+    app = create_relay_app()
+    assert app.state.relay.meter is None
+    with live_relay(monkeypatch, app=app) as ws_base:
+        with ws_connect(f"{ws_base}/tunnel") as host:
+            host.send(json.dumps({"type": "hello", "host_id": "h1", "host_token": "secret"}))
+            host.recv(timeout=10)
+            rows = attach_share_claims(
+                [{"token": "tok", "capabilities": [*GUEST_CAPS, "view"]}],
+                host_id="h1",
+                secret="secret",
+            )
+            host.send(json.dumps({"type": "register", "shares": rows}))
+            host.recv(timeout=10)
+            with ws_connect(f"{ws_base}{REVIEW_SOCKET}"):
+                _until_frame(host, lambda f: f["type"] == "ws_open")
+            with ThreadPoolExecutor() as pool:
+                page = pool.submit(httpx.get, ws_base.replace("ws://", "http://") + "/r/tok")
+                asked = _until_frame(host, lambda f: f["type"] == "http")
+                host.send(json.dumps({"type": "http_response", "id": asked["id"], "status": 200}))
+                assert page.result(timeout=10).status_code == 200
+
+
 @pytest.mark.parametrize(
     ("capabilities", "open_past_cap"),
     [(["join", "monitor"], True), (["monitor"], False)],
@@ -325,26 +434,10 @@ def test_the_room_socket_stays_open_past_the_cap_only_for_a_link_that_records(
     app = signing_relay(monkeypatch, tmp_path, PODCAST_RELAY_INSTALL_MONTHLY_BYTES="1000")
     ledger = app.state.relay.meter.ledger
     with live_relay(monkeypatch, app=app) as ws_base:
-        grant = httpx.post(
-            ws_base.replace("ws://", "http://") + "/api/relay/enroll", json=enroll_body()
-        ).json()
-        rows = attach_share_claims(
-            [{"token": "tok", "capabilities": capabilities}],
-            host_id=grant["install_id"],
-            secret=grant["claim_key"],
-        )
-        with ws_connect(f"{ws_base}/tunnel") as host:
-            host.send(
-                json.dumps(
-                    {"type": "hello", "host_id": grant["install_id"], "lease": grant["lease"]}
-                )
-            )
-            host.recv(timeout=10)
-            host.send(json.dumps({"type": "register", "shares": rows}))
-            host.recv(timeout=10)
+        with _raw_host(ws_base, capabilities) as (host, install_id):
             with ws_connect(f"{ws_base}/api/rec/tok/ws") as guest:
                 _until_frame(host, lambda f: f["type"] == "ws_open")
-                ledger.add(f"install:{grant['install_id']}", 1000)
+                ledger.add(f"install:{install_id}", 1000)
                 guest.send("sent after the month ran out")
                 if open_past_cap:
                     _until_frame(host, lambda f: f["type"] == "ws_data")
