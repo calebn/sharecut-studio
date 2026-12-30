@@ -7,6 +7,7 @@ import base64
 import ipaddress
 import json
 import logging
+import os
 import secrets
 import socket
 import ssl
@@ -52,6 +53,7 @@ from podcast_mcp.services.collaboration import (
     deliver_review_share,
     get_host_invite_key_broker,
     list_delegated_sharing_activity,
+    request_studio_host_invite_keys,
     share_qr_for_host,
     validate_invite_key_material,
     workspace_broker_key,
@@ -60,6 +62,7 @@ from podcast_mcp.util import host_platform, redact
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
 from podcast_mcp.util.qr import encode_qr_matrix
+from studio_tls_helpers import tls_impostor
 
 
 @pytest.fixture
@@ -819,3 +822,24 @@ def test_direct_lan_delivery_refuses_mismatched_process_keys_and_accepts_same_or
         loop.call_soon_threadsafe(loop.stop)
         loop_thread.join(timeout=3.0)
         loop.close()
+
+
+@pytest.mark.parametrize("named", ["the Studio's certificate", "no certificate"])
+def test_invite_key_request_sends_no_token_to_a_certificate_studio_did_not_announce(
+    two_track_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: str
+) -> None:
+    studios = ensure_local_tls_cert("127.0.0.1", cert_dir=tmp_path / "studio-tls")
+    with tls_impostor(tmp_path / "other-tls") as impostor:
+        # The system trust store accepts the impostor; only the announced certificate counts.
+        monkeypatch.setenv("SSL_CERT_FILE", str(impostor.certfile))
+        announce_studio_host(
+            two_track_project,
+            StudioHost(
+                "gone", os.getpid(), "127.0.0.1", impostor.port, "tok", "0", tls=True,
+                tls_certfile="" if named == "no certificate" else str(studios.certfile),
+            ),  # fmt: skip
+        )
+        keys = request_studio_host_invite_keys(two_track_project, "room", timeout_sec=1.0)
+
+    assert keys is None
+    assert impostor.requests == []
