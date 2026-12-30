@@ -56,6 +56,7 @@ describe("Vitest selection", () => {
     expect(readsFiles('import { readFileSync } from "node:fs";')).toBe(true);
     expect(readsFiles('import fs from "fs/promises";')).toBe(true);
     expect(readsFiles('await import("node:child_process")')).toBe(true);
+    expect(readsFiles('glob("./*.py", { query: "?raw" })')).toBe(true);
     expect(readsFiles('import { x } from "./fsUtils";')).toBe(false);
   });
 });

@@ -982,9 +982,9 @@ An ordinary pull request never runs the full suite and does not enforce the 95% 
 
 ## PR Vitest selection
 
-`npm test` in `gui/web` is `scripts/run-vitest.ts`, and it prints which mode it took and why. On a pull request into `develop` it runs `vitest related` over the changed files, so a test file runs when it imports one of them, directly or through other modules or a glob. No import leads to a file that is read at run time, so every module under `src/` and `e2e/` that imports `fs` or `child_process` counts as changed, except `src/test/setup.ts`. A change to a module that setup imports, such as the store, runs every `jsdom` test. The changed files are the diff from the merge commit's first parent, which the script fetches.
+`npm test` in `gui/web` is `scripts/run-vitest.ts`, and it prints which mode it took and why. On a pull request into `develop` it runs `vitest related` over the changed files, so a test file runs when it imports one of them, directly or through other modules. No import leads to a file that is read at run time, so every module under `src/` and `e2e/` that imports `fs` or `child_process`, or globs files with `?raw`, counts as changed, except `src/test/setup.ts`. A change to a module that setup imports, such as the store, runs every `jsdom` test. The changed files are the diff from the merge commit's first parent, which the script fetches.
 
-Every other run is the whole suite: pushes, release pull requests, dispatches, the promotion and local `npm test`. A pull request runs it too when it changes `test.yml`, anything under `gui/web/` outside `src/` and `e2e/`, `src/test/setup.ts` or the stylesheet that setup reads, or when the event or git cannot be read. The rules are in `gui/web/scripts/vitestSelection.ts`.
+Every other run is the whole suite: pushes, release pull requests, dispatches, the promotion and local `npm test`. A pull request runs it too when it changes `test.yml`, anything under `gui/web/` outside `src/` and `e2e/`, `src/test/setup.ts` or the stylesheet that setup reads, or when the event or git cannot be read. Vitest itself also runs everything when any `package.json` or `vite`/`vitest` config changes. The rules are in `gui/web/scripts/vitestSelection.ts`.
 
 ## Native workload selection
 

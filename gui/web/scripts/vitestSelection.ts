@@ -17,11 +17,14 @@ const RERUNS_ALL = new Set([
 
 const GRAPH_DIRS = ["gui/web/src/", "gui/web/e2e/"];
 
+/** `vitest related` does not link a `?raw` glob to the files it matches. */
+const RAW_GLOB = /\bquery:\s*["']\?raw["']/;
+
 const FILE_ACCESS =
   /(?:\bfrom|\bimport|\brequire\()\s*\(?\s*["'](?:node:)?(?:fs|fs\/promises|child_process)["']/;
 
 export function readsFiles(source: string): boolean {
-  return FILE_ACCESS.test(source);
+  return FILE_ACCESS.test(source) || RAW_GLOB.test(source);
 }
 
 /** `changed` and `fileReaders` are repository paths, read only when needed. */

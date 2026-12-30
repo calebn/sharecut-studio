@@ -68,7 +68,13 @@ function select(): VitestSelection {
 const selection = select();
 const command = selection.full
   ? ["run"]
-  : ["related", "--run", ...selection.files.map((file) => join(root, file))];
+  : [
+      "related",
+      "--run",
+      // `related` turns this on, which would pass a file with no tests in it.
+      "--passWithNoTests=false",
+      ...selection.files.map((file) => join(root, file)),
+    ];
 console.log(
   `Vitest: ${selection.full ? "all tests" : "related tests"} (${selection.why})`,
 );
