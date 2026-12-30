@@ -4763,3 +4763,44 @@ def test_a_pause_with_a_source_hole_retains_original_air_or_holds(floor, propose
     else:
         assert result == CutRejected("no_air")
     assert project.model_dump(mode="json") == before
+
+
+def test_tighten_word_memo_invalidates_on_inplace_word_text_mutation() -> None:
+    from podcast_mcp.edits.tighten.lexicon import _lexicon_phrase_hits
+    from podcast_mcp.edits.tighten.repeats import _collect_repetition_candidates
+    from podcast_mcp.models import Transcript
+
+    tr = Transcript(
+        track_id="host",
+        words=[
+            TranscriptWord(text="hello", start=0.0, end=0.3),
+            TranscriptWord(text="world", start=0.35, end=0.6),
+            TranscriptWord(text="today", start=0.65, end=0.9),
+        ],
+    )
+    assert _lexicon_phrase_hits(tr.words, {"um"}) == []
+    assert _collect_repetition_candidates(tr.words, "host", {"filler_words": []}) == []
+
+    # Mutate word.text in-place; TranscriptWord.__setattr__ must invalidate cached forms.
+    tr.words[1].text = "Um."
+    assert _lexicon_phrase_hits(tr.words, {"um"}) == [(1, 1, "um")]
+
+    tr.words[1].text = "hello"
+    rep = _collect_repetition_candidates(tr.words, "host", {"filler_words": []})
+    assert [c.reason for c in rep] == ["repetition:word:hello"]
+
+    # Mutating word.suppressed in-place must invalidate non-suppressed index memo too.
+    tr.words[1].text = "Um."
+    tr.words[1].suppressed = True
+    assert _lexicon_phrase_hits(tr.words, {"um"}) == []
+    assert _lexicon_phrase_hits(tr.words, {"um"}, include_suppressed=True) == [(1, 1, "um")]
+
+    # Multi-word single TranscriptWord matches multi-word lexicon token at plen=1 fallback.
+    multi = [
+        TranscriptWord(text="You know", start=0.0, end=0.4),
+        TranscriptWord(text="well", start=0.5, end=0.8),
+    ]
+    assert _lexicon_phrase_hits(multi, {"you know", "well"}) == [
+        (0, 0, "you know"),
+        (1, 1, "well"),
+    ]

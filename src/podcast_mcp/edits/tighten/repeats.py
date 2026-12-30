@@ -11,7 +11,7 @@ from podcast_mcp.config.defaults import bounded_float
 from podcast_mcp.models import (
     TranscriptWord,
 )
-from podcast_mcp.util.text import lexicon_form, normalize_text
+from podcast_mcp.util.text import lexicon_form
 from podcast_mcp.util.word_spacing import is_ideograph
 
 if TYPE_CHECKING:
@@ -25,6 +25,7 @@ from podcast_mcp.edits.tighten.lexicon import (
     _lexicon_phrase_hits,
     _prev_nonsuppressed,
     _span_confidence,
+    _word_lexicon_forms,
 )
 
 _RESTART_MARKERS = re.compile(r"(?:[-\u2013\u2014]|\.\.\.|\u2026)$")
@@ -131,6 +132,7 @@ class _RepeatScanContext:
     """Precomputed scan context for repetition and restart detection."""
 
     words: list[TranscriptWord]
+    tokens: tuple[str, ...]
     track_id: str
     usable: list[int]
     max_gap: float
@@ -172,13 +174,15 @@ def _match_partial_word_restart(
     ctx: _RepeatScanContext, pos: int, first_i: int, first_token: str
 ) -> _RepetitionMatch | None:
     """Match an explicitly marked cut-off word followed by its full repair."""
+    if pos + 1 >= len(ctx.usable):
+        return None
     first = ctx.words[first_i]
     # Explicitly marked partial words are clear reparanda; do not infer a
     # cut-off from ASR token similarity alone.
-    if not _RESTART_MARKERS.search(normalize_text(first.text)) or pos + 1 >= len(ctx.usable):
+    if not _RESTART_MARKERS.search(first.text.rstrip()):
         return None
     second_i = ctx.usable[pos + 1]
-    second_token = _repeat_token(ctx.words[second_i])
+    second_token = ctx.tokens[second_i]
     partial = first_token
     if (
         len(partial) < 2
@@ -198,33 +202,35 @@ def _match_partial_word_restart(
     )
 
 
-def _match_split_prefix_restart(ctx: _RepeatScanContext, pos: int) -> _RepetitionMatch | None:
+def _match_split_prefix_restart(
+    ctx: _RepeatScanContext, pos: int, first_token: str
+) -> _RepetitionMatch | None:
     """Match ``I w- I went`` split restarts after a short repeated prefix."""
-    for prefix_len in range(1, 3):
+    usable = ctx.usable
+    n_usable = len(usable)
+    tokens = ctx.tokens
+    for prefix_len in (1, 2):
         partial_pos = pos + prefix_len
         repair_pos = partial_pos + prefix_len + 1
-        if repair_pos >= len(ctx.usable) or partial_pos >= len(ctx.usable):
+        if repair_pos >= n_usable:
             continue
-        prefix_left = ctx.usable[pos:partial_pos]
-        prefix_right = ctx.usable[partial_pos + 1 : repair_pos]
-        if not all(
-            _repeat_token(ctx.words[a]) == _repeat_token(ctx.words[b])
-            for a, b in zip(prefix_left, prefix_right, strict=True)
-        ):
+        if first_token != tokens[usable[partial_pos + 1]]:
             continue
-        partial_i = ctx.usable[partial_pos]
-        repair_i = ctx.usable[repair_pos]
+        partial_i = usable[partial_pos]
         partial_word = ctx.words[partial_i]
-        partial_raw = normalize_text(partial_word.text)
-        partial = _repeat_token(partial_word)
-        if (
-            _RESTART_MARKERS.search(partial_raw)
-            and len(partial) >= 1
-            and _repeat_token(ctx.words[repair_i]).startswith(partial)
-            and all(
-                _words_are_contiguous(ctx.words, a, b, ctx.max_gap)
-                for a, b in pairwise([*prefix_left, partial_i, *prefix_right, repair_i])
-            )
+        if not _RESTART_MARKERS.search(partial_word.text.rstrip()):
+            continue
+        partial = tokens[partial_i]
+        repair_i = usable[repair_pos]
+        if not partial or not tokens[repair_i].startswith(partial):
+            continue
+        prefix_left = usable[pos:partial_pos]
+        prefix_right = usable[partial_pos + 1 : repair_pos]
+        if prefix_len == 2 and tokens[prefix_left[1]] != tokens[prefix_right[1]]:
+            continue
+        if all(
+            _words_are_contiguous(ctx.words, a, b, ctx.max_gap)
+            for a, b in pairwise([*prefix_left, partial_i, *prefix_right, repair_i])
         ):
             return _RepetitionMatch(
                 seen_key=(prefix_left[0], partial_i),
@@ -239,17 +245,27 @@ def _match_split_prefix_restart(ctx: _RepeatScanContext, pos: int) -> _Repetitio
 
 
 def _match_phrase_restart(
-    ctx: _RepeatScanContext, pos: int, seen: set[tuple[int, int]]
+    ctx: _RepeatScanContext, pos: int, first_token: str, seen: set[tuple[int, int]]
 ) -> _RepetitionMatch | None:
     """Prefer the longest contiguous multi-word repeated prefix."""
-    if pos + 1 >= len(ctx.usable):
+    usable = ctx.usable
+    n_usable = len(usable)
+    if pos + 1 >= n_usable or first_token in ctx.lexicon:
         return None
+    tokens = ctx.tokens
     for length in range(_MAX_RESTART_WORDS, 1, -1):
-        if pos + 2 * length > len(ctx.usable):
+        if pos + 2 * length > n_usable:
             continue
-        left = ctx.usable[pos : pos + length]
-        right = ctx.usable[pos + length : pos + 2 * length]
+        if first_token != tokens[usable[pos + length]]:
+            continue
+        left = usable[pos : pos + length]
+        right = usable[pos + length : pos + 2 * length]
         if any(index in ctx.lexicon_word_indexes for index in (*left, *right)):
+            continue
+        if not all(
+            tokens[a] == tokens[b] and tokens[a] not in ctx.lexicon
+            for a, b in zip(left, right, strict=True)
+        ):
             continue
         if any(
             not _words_are_contiguous(ctx.words, sequence[a], sequence[a + 1], ctx.max_gap)
@@ -257,18 +273,12 @@ def _match_phrase_restart(
             for a in range(len(sequence) - 1)
         ):
             continue
-        if not all(
-            _repeat_token(ctx.words[a]) == _repeat_token(ctx.words[b])
-            and _repeat_token(ctx.words[a]) not in ctx.lexicon
-            for a, b in zip(left, right, strict=True)
-        ):
-            continue
         if not _words_are_contiguous(ctx.words, left[-1], right[0], ctx.max_gap):
             continue
         start_i, end_i = left[0], left[-1]
         if (start_i, end_i) in seen:
             continue
-        phrase = " ".join(_repeat_token(ctx.words[idx]) for idx in left)
+        phrase = " ".join(tokens[idx] for idx in left)
         return _RepetitionMatch(
             seen_key=(start_i, end_i),
             consumed_stop_pos=pos + 2 * length,
@@ -289,7 +299,7 @@ def _match_single_word_repeat(
         return None
     second_i = ctx.usable[pos + 1]
     if (
-        first_token != _repeat_token(ctx.words[second_i])
+        first_token != ctx.tokens[second_i]
         or first_token in ctx.lexicon
         or _doubled_on_purpose(first_token, ctx.language)
         or not _words_are_contiguous(ctx.words, first_i, second_i, ctx.max_gap)
@@ -317,8 +327,8 @@ def _find_repetition_match(
     """Return the highest-priority repetition/restart match starting at ``pos``."""
     return (
         _match_partial_word_restart(ctx, pos, first_i, first_token)
-        or _match_split_prefix_restart(ctx, pos)
-        or _match_phrase_restart(ctx, pos, seen)
+        or _match_split_prefix_restart(ctx, pos, first_token)
+        or _match_phrase_restart(ctx, pos, first_token, seen)
         or _match_single_word_repeat(ctx, pos, first_i, first_token)
     )
 
@@ -342,9 +352,11 @@ def _collect_repetition_candidates(
         tighten.get("repeat_max_gap_sec", _REPEAT_GAP_SEC), _REPEAT_GAP_SEC, 0.0, 2.0
     )
     lexicon, lexicon_word_indexes = _repetition_lexicon(words, tighten, language=language)
+    tokens = _word_lexicon_forms(words)
     usable = [i for i, word in enumerate(words) if not word.suppressed and word.end > word.start]
     ctx = _RepeatScanContext(
         words=words,
+        tokens=tokens,
         track_id=track_id,
         usable=usable,
         max_gap=max_gap,
@@ -356,7 +368,7 @@ def _collect_repetition_candidates(
     seen: set[tuple[int, int]] = set()
     consumed_positions: set[int] = set()
     for pos, first_i in enumerate(usable):
-        first_token = _repeat_token(words[first_i])
+        first_token = tokens[first_i]
         if pos in consumed_positions or not first_token or first_i in lexicon_word_indexes:
             continue
         match = _find_repetition_match(ctx, pos, first_i, first_token, seen)

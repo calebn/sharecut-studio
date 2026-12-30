@@ -1266,3 +1266,89 @@ def test_track_media_symlinked_outside_workspace_is_skipped(tmp_path):
     index = media_index(project_path)
     assert "track:host" not in index.refs
     assert "track:host" not in index.unavailable
+
+
+def test_waveform_status_skips_run_defaults_for_when_all_pyramids_ready_pending_or_failed(
+    tmp_path, monkeypatch
+):
+    from podcast_mcp.services import pipeline as pipeline_svc
+
+    project_path = waveform_project(tmp_path)
+    # Build pyramids normally first so every ref reaches ready.
+    waveform_status(project_path, "raw")
+    wait_pyramid_jobs()
+
+    calls: list[Path] = []
+    real_defaults = pipeline_svc.run_defaults_for
+
+    def spy_defaults(path):
+        calls.append(Path(path))
+        return real_defaults(path)
+
+    monkeypatch.setattr(pipeline_svc, "run_defaults_for", spy_defaults)
+    ready_status = waveform_status(project_path, "raw")
+    assert ready_status.media["track:host"].status == "ready"
+    assert calls == []
+
+    # Verify pending and failed states also skip run_defaults_for, while cold scheduling calls it once.
+    project2 = waveform_project(tmp_path / "pending_and_failed", frames=64 * 301)
+    with patch.object(wm_pyramid, "decode_media", side_effect=RuntimeError("decode boom")):
+        _schedule_host(project2)
+        wait_pyramid_jobs()
+
+    index2 = media_index(project2)
+    release = threading.Event()
+    started = threading.Event()
+
+    def block_guest(_path, **_kw):
+        started.set()
+        release.wait(timeout=5)
+        raise RuntimeError("decode boom")
+
+    with patch.object(wm_pyramid, "decode_media", side_effect=block_guest):
+        assert wm.schedule_media_ref(
+            index2.artifacts_dir,
+            "track:guest",
+            index2.refs["track:guest"],
+            defaults=load_defaults(),
+        )
+        assert started.wait(timeout=5)
+        calls.clear()
+        status2 = waveform_status(project2, "raw")
+        assert status2.media["track:guest"] == GeneratingWaveformEntry()
+        assert status2.media["track:host"] == UnavailableWaveformEntry(reason="decode-failed")
+        assert status2.media["source:s_host"] == UnavailableWaveformEntry(reason="decode-failed")
+        assert calls == []
+        release.set()
+        wait_pyramid_jobs()
+
+    # Cold scheduling with multiple missing pyramids calls run_defaults_for once.
+    project3 = waveform_project(tmp_path / "cold_schedule", frames=64 * 302)
+    media_index(project3)
+    with patch.object(wm_pyramid, "decode_media", side_effect=RuntimeError("decode boom")):
+        calls.clear()
+        waveform_status(project3, "raw")
+        assert len(calls) == 1
+        wait_pyramid_jobs()
+
+
+def test_media_index_walks_project_candidates_once_and_matches_refs(tmp_path, monkeypatch):
+    project_path = waveform_project(tmp_path)
+    project = load_project(project_path)
+    expected_watch = wm.media_watch_paths(project)
+    expected_refs = wm.collect_media_refs(project, defaults=load_defaults())
+
+    walk_calls = 0
+    real_candidates = wm._project_candidates
+
+    def counting_candidates(proj):
+        nonlocal walk_calls
+        walk_calls += 1
+        return real_candidates(proj)
+
+    monkeypatch.setattr(wm, "_project_candidates", counting_candidates)
+    index = media_index(project_path)
+    assert walk_calls == 1
+    assert index.watch_paths == expected_watch
+    assert index.refs == expected_refs.refs
+    assert index.unavailable == expected_refs.unavailable

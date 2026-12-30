@@ -48,6 +48,18 @@ def test_lexicon_form_strips_edge_punctuation_only(text: str, expected: str) -> 
     assert lexicon_form(text) == expected
 
 
+def test_lexicon_form_cache_is_deterministic_and_hits() -> None:
+    lexicon_form.cache_clear()
+    inputs = ["Um.", "Uh-huh,", "\u201cRoom,\u201d", "  You   know,"]
+    first = [lexicon_form(item) for item in inputs]
+    after_first = lexicon_form.cache_info()
+    second = [lexicon_form(item) for item in inputs]
+    after_second = lexicon_form.cache_info()
+    assert first == second
+    assert after_second.hits - after_first.hits == len(inputs)
+    assert after_second.misses == after_first.misses
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.models import (
     TranscriptWord,
+    TranscriptWords,
 )
 from podcast_mcp.util.text import lexicon_form
 
@@ -157,6 +158,37 @@ def _lexicon(entries: Iterable[Any]) -> set[str]:
     return {form for entry in entries if (form := lexicon_form(str(entry)))}
 
 
+def _word_lexicon_forms(words: list[TranscriptWord]) -> tuple[str, ...]:
+    """Per-word :func:`lexicon_form`, memoized on ``TranscriptWords`` across mutations."""
+    if isinstance(words, TranscriptWords):
+        return words.memoized(
+            "tighten.lexicon_forms",
+            lambda: tuple(lexicon_form(w.text) for w in words),
+        )
+    return tuple(lexicon_form(w.text) for w in words)
+
+
+def _nonsuppressed_indices(words: list[TranscriptWord]) -> tuple[int, ...]:
+    """Indices of non-suppressed words, memoized on ``TranscriptWords`` across mutations."""
+    if isinstance(words, TranscriptWords):
+        return words.memoized(
+            "tighten.nonsuppressed_indices",
+            lambda: tuple(i for i, w in enumerate(words) if not w.suppressed),
+        )
+    return tuple(i for i, w in enumerate(words) if not w.suppressed)
+
+
+def _nonsuppressed_lexicon_forms(
+    words: list[TranscriptWord], forms: tuple[str, ...], kept_idx: tuple[int, ...]
+) -> tuple[str, ...]:
+    if isinstance(words, TranscriptWords):
+        return words.memoized(
+            "tighten.nonsuppressed_lexicon_forms",
+            lambda: tuple(forms[i] for i in kept_idx),
+        )
+    return tuple(forms[i] for i in kept_idx)
+
+
 def _lexicon_phrase_hits(
     words: list[TranscriptWord], lexicon: set[str], *, include_suppressed: bool = False
 ) -> list[_LexiconHit]:
@@ -168,24 +200,46 @@ def _lexicon_phrase_hits(
     that form (:func:`_lexicon`). A hit can have zero length; callers that cut
     one drop it. Suppressed words are skipped unless ``include_suppressed``.
     """
-    if not lexicon:
+    if not lexicon or not words:
         return []
-    phrase_lens = sorted({len(p.split()) for p in lexicon}, reverse=True)
-    kept = [(i, w) for i, w in enumerate(words) if include_suppressed or not w.suppressed]
-    if not kept:
-        return []
-    norms = [lexicon_form(w.text) for _, w in kept]
+    lengths: set[int] = set()
+    first_by_len: dict[int, set[str]] = {}
+    for phrase in lexicon:
+        parts = phrase.split()
+        plen = len(parts)
+        lengths.add(plen)
+        if plen > 1:
+            first_by_len.setdefault(plen, set()).add(parts[0])
+    phrase_lens = sorted(lengths, reverse=True)
+    forms = _word_lexicon_forms(words)
+    if include_suppressed:
+        kept_idx: tuple[int, ...] | range = range(len(words))
+        norms = forms
+    else:
+        kept_idx = _nonsuppressed_indices(words)
+        if not kept_idx:
+            return []
+        norms = _nonsuppressed_lexicon_forms(words, forms, kept_idx)
     hits: list[_LexiconHit] = []
+    n_kept = len(kept_idx)
     i = 0
-    while i < len(kept):
+    while i < n_kept:
         matched = False
+        first_norm = norms[i]
         for plen in phrase_lens:
-            if i + plen > len(kept):
+            if i + plen > n_kept:
                 continue
-            token = " ".join(norms[i : i + plen])
-            if token not in lexicon:
-                continue
-            hits.append((kept[i][0], kept[i + plen - 1][0], token))
+            if plen == 1:
+                token = first_norm
+                if token not in lexicon:
+                    continue
+            else:
+                if first_norm not in first_by_len[plen] and " " not in first_norm:
+                    continue
+                token = " ".join(norms[i : i + plen])
+                if token not in lexicon:
+                    continue
+            hits.append((kept_idx[i], kept_idx[i + plen - 1], token))
             i += plen
             matched = True
             break
