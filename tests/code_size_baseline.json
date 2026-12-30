@@ -8,7 +8,6 @@
     "python_params": 10
   },
   "python_files": {
-    "engines/play_audit.py": 937,
     "engines/track_evidence.py": 865,
     "engines/waveform_pyramid.py": 882,
     "gui/routes/review_share.py": 1123,
