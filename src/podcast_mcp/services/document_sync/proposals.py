@@ -431,7 +431,7 @@ def _replay_held(
         with (
             acting_as(proposer),
             host_approved_replay(command.command_id),
-            mutation_epilogue(lambda p: settled.append(settle_command(p, item.id))),
+            mutation_epilogue(item.id, lambda p: settled.append(settle_command(p, item.id))),
         ):
             result = submit(inner, PROGRAMMATIC_COMMAND, item.author)
     except Exception as exc:

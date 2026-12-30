@@ -54,7 +54,7 @@ from podcast_mcp.util.workspace_admission import project_ref
 T = TypeVar("T")
 log = logging.getLogger(__name__)
 
-_epilogue: ContextVar[list[Callable[[EpisodeProject], object]] | None] = ContextVar(
+_epilogue: ContextVar[list[tuple[str, Callable[[EpisodeProject], object]]] | None] = ContextVar(
     "mutation_epilogue", default=None
 )
 
@@ -62,12 +62,14 @@ _epilogue: ContextVar[list[Callable[[EpisodeProject], object]] | None] = Context
 def run_pending_epilogue(project: EpisodeProject) -> None:
     """Run the replay's settle hook once, if one is pending (``mutation_epilogue``)."""
     if pending := _epilogue.get():
-        pending.pop()(project)
+        _, settle = pending.pop()
+        settle(project)
 
 
-def is_settling() -> bool:
-    """Whether a suggestion that is being approved still waits to be settled."""
-    return bool(_epilogue.get())
+def settling_item() -> str | None:
+    """The suggestion that is being approved and still waits to be settled, if any."""
+    pending = _epilogue.get()
+    return pending[-1][0] if pending else None
 
 
 def settle_without_step(project: EpisodeProject) -> None:
@@ -79,8 +81,8 @@ def settle_without_step(project: EpisodeProject) -> None:
 
 
 @contextmanager
-def mutation_epilogue(fn: Callable[[EpisodeProject], object]) -> Iterator[None]:
-    token = _epilogue.set([fn])
+def mutation_epilogue(item_id: str, fn: Callable[[EpisodeProject], object]) -> Iterator[None]:
+    token = _epilogue.set([(item_id, fn)])
     try:
         yield
     finally:

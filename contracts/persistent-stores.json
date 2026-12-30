@@ -284,6 +284,22 @@
       "note": "One lock file per running export, merge or video render so a crash is distinguishable from a live run."
     },
     {
+      "id": "approval-marks",
+      "scope": "project",
+      "paths": [
+        "artifacts/approving/*"
+      ],
+      "owner": "src/podcast_mcp/services/document_sync/handlers/context_writes.py",
+      "role": "authoritative",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "approving"
+      ],
+      "note": "Empty file named for a word list suggestion while its approval writes. One left by a stopped app lets the next approval finish; without it the suggestion stays pending."
+    },
+    {
       "id": "publish-journals",
       "scope": "project",
       "paths": [

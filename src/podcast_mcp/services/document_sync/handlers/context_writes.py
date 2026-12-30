@@ -8,7 +8,8 @@ from typing import Any
 
 from filelock import Timeout
 
-from podcast_mcp.project.history.session import is_settling, settle_without_step
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.project.history.session import settle_without_step, settling_item
 from podcast_mcp.project.transcript_context import context_lock
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
@@ -19,7 +20,7 @@ from podcast_mcp.services.media import (
     TranscriptPrecorrectService,
     VocabularyConflictError,
 )
-from podcast_mcp.util.atomic_json import write_bytes_atomic
+from podcast_mcp.util.atomic_json import write_bytes_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
 
@@ -47,13 +48,34 @@ def _context_sidecar(ws: ProjectWorkspace) -> Iterator[None]:
             raise
 
 
-def _write(ws: ProjectWorkspace, run: Callable[[], Mapping[str, Any]]) -> Mapping[str, Any]:
-    with ws.transaction() as project, _context_sidecar(ws):
-        result = run()
+@contextmanager
+def _approval_mark(project: EpisodeProject) -> Iterator[bool]:
+    """Mark the approval while it writes; yield whether an earlier one of this item left its mark.
+
+    Only an app that stopped leaves one, so the change it finds saved is this item's own.
+    """
+    item = settling_item()
+    if item is None:
+        yield False
+        return
+    mark = project.artifacts_dir() / "approving" / item
+    stopped = mark.exists()
+    write_text_atomic(mark, "")
+    try:
+        yield stopped
+    except BaseException:
+        if not stopped:
+            mark.unlink(missing_ok=True)
+        raise
+    mark.unlink(missing_ok=True)
+
+
+def _write(ws: ProjectWorkspace, run: Callable[[bool], Mapping[str, Any]]) -> Mapping[str, Any]:
+    with ws.transaction() as project, _approval_mark(project) as stopped, _context_sidecar(ws):
+        result = run(stopped)
         if result.get("unchanged") is True:
-            if not is_settling():
+            if not stopped:
                 return result
-            # The app stopped between this file and the project, or someone did it by hand.
             result = {key: value for key, value in result.items() if key != "unchanged"}
         settle_without_step(project)
         ws.save()
@@ -61,9 +83,17 @@ def _write(ws: ProjectWorkspace, run: Callable[[], Mapping[str, Any]]) -> Mappin
 
 
 def set_transcript_vocabulary(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
-    def run() -> Mapping[str, Any]:
+    def run(stopped: bool) -> Mapping[str, Any]:
+        service = TranscriptPrecorrectService(ws)
+        if stopped:
+            saved = service.get_vocabulary()
+            # Saved by the stopped approval, so the revision and lists it was asked on are gone.
+            if not service.check_vocabulary(
+                terms=p["terms"], guest_names=p["guest_names"], base_revision=saved["revision"]
+            ):
+                return {**saved, "unchanged": True}
         try:
-            view = TranscriptPrecorrectService(ws).set_vocabulary(
+            view = service.set_vocabulary(
                 terms=p["terms"],
                 guest_names=p["guest_names"],
                 base_revision=p["base_revision"],
@@ -78,7 +108,7 @@ def set_transcript_vocabulary(ws: ProjectWorkspace, p: dict[str, Any]) -> Mappin
 
 
 def add_glossary_entry(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
-    def run() -> Mapping[str, Any]:
+    def run(_stopped: bool) -> Mapping[str, Any]:
         result = GlossaryLearnService(ws).add(p["heard"], p["corrected"])
         return {**result, "unchanged": True} if result["already"] else result
 
@@ -86,7 +116,7 @@ def add_glossary_entry(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, 
 
 
 def remove_glossary_entry(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
-    def run() -> Mapping[str, Any]:
+    def run(_stopped: bool) -> Mapping[str, Any]:
         service = GlossaryLearnService(ws)
         row = service.entry(p["entry_id"])
         if row is not None and (row["match"], row["replace"]) != (p["match"], p["replace"]):
@@ -100,4 +130,4 @@ def remove_glossary_entry(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[st
 
 
 def set_expected_speaker_count(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
-    return _write(ws, lambda: SpeakerService(ws).set_expected_speaker_count(p["count"]))
+    return _write(ws, lambda _: SpeakerService(ws).set_expected_speaker_count(p["count"]))

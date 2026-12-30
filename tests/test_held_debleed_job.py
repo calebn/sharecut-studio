@@ -11,6 +11,7 @@ import pytest
 from hold_support import agent_command, head_seq, held_items, host, host_reply, journal
 from podcast_mcp.edits import audio_quality
 from podcast_mcp.engines import debleed_plan, room_tone_pool
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import AgentSlug, HostAgent
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -774,6 +775,7 @@ def test_a_word_list_that_cannot_be_read_mid_approve_is_a_coded_item_failure(
     other = _hold(svc, "SetExpectedSpeakerCount", count=2)
     item = _hold(svc)
     real = Path.read_bytes
+    digest = held_runs._files_read
     reads: list[Path] = []
 
     def read_bytes(path: Path) -> bytes:
@@ -783,7 +785,12 @@ def test_a_word_list_that_cannot_be_read_mid_approve_is_a_coded_item_failure(
                 raise failure
         return real(path)
 
-    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    def files_read(project: EpisodeProject) -> list[tuple[str, str]]:
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "read_bytes", read_bytes)
+            return digest(project)
+
+    monkeypatch.setattr(held_runs, "_files_read", files_read)
 
     result = host(svc, "ApproveEdits", ids=[other, item])
 

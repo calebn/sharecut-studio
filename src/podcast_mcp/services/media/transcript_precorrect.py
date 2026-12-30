@@ -244,16 +244,16 @@ class TranscriptPrecorrectService:
         """
         with self._context_lock():
             ctx, current = self._staged_vocabulary(terms, guest_names, base_revision)
+            for base, saved in (
+                (base_terms, current.terms),
+                (base_guest_names, current.guest_names),
+            ):
+                if base is not None and base != _as_text(saved):
+                    raise VocabularyConflictError(
+                        "The terms or guest names changed after this was asked for. "
+                        "Reject it and ask again"
+                    )
             if (ctx.terms, ctx.guest_names) != (current.terms, current.guest_names):
-                for base, saved in (
-                    (base_terms, current.terms),
-                    (base_guest_names, current.guest_names),
-                ):
-                    if base is not None and base != _as_text(saved):
-                        raise VocabularyConflictError(
-                            "The terms or guest names changed after this was asked for. "
-                            "Reject it and ask again"
-                        )
                 self._save_context_locked(ctx, current)
         return self.get_vocabulary()
 
@@ -277,8 +277,7 @@ class TranscriptPrecorrectService:
         cleaned_names = (
             guest_names if guest_names == current.guest_names else _clean_vocabulary(guest_names)
         )
-        same = (cleaned_terms, cleaned_names) == (current.terms, current.guest_names)
-        if base_revision != current.vocabulary_revision and not same:
+        if base_revision != current.vocabulary_revision:
             raise VocabularyConflictError(
                 "Vocabulary changed in another window; reload it before saving"
             )
