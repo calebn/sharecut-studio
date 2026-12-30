@@ -11,6 +11,7 @@ import yaml
 from podcast_mcp import settings
 from podcast_mcp.config.setting_kinds import with_shipped_kinds
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -129,14 +130,7 @@ def bundled_defaults() -> dict[str, Any]:
     return _parsed_defaults(_DEFAULTS_PATH) if _DEFAULTS_PATH.is_file() else {}
 
 
-def load_defaults() -> dict[str, Any]:
-    """Pipeline defaults (``PODCAST_MCP_PIPELINE_DEFAULTS`` or the repo YAML) with the Whisper overlay.
-
-    The YAML is parsed once per change to the file's contents; each caller gets its own copy.
-    A file of your own that is missing or has a mistake raises :class:`DefaultsFileError`.
-    """
-    override = settings.raw("PODCAST_MCP_PIPELINE_DEFAULTS")
-    path = Path(override).expanduser() if override else _DEFAULTS_PATH
+def _load_defaults_uncached(override: str | None, path: Path) -> dict[str, Any]:
     if override and not path.is_file():
         raise DefaultsFileError(path, "doesn't exist")
     if path.is_file():
@@ -146,6 +140,28 @@ def load_defaults() -> dict[str, Any]:
         apply_whisper_model_to_defaults(data)
         return data
     return {}
+
+
+def load_defaults() -> dict[str, Any]:
+    """Pipeline defaults (``PODCAST_MCP_PIPELINE_DEFAULTS`` or the repo YAML) with the Whisper overlay.
+
+    The YAML is parsed once per change to the file's contents; each caller gets its own copy.
+    A file of your own that is missing or has a mistake raises :class:`DefaultsFileError`.
+    """
+    override = settings.raw("PODCAST_MCP_PIPELINE_DEFAULTS")
+    path = Path(override).expanduser() if override else _DEFAULTS_PATH
+    return copy.deepcopy(
+        frozen(
+            (
+                "load_defaults",
+                override,
+                str(path),
+                settings.raw("PODCAST_WHISPER_MODEL"),
+                settings.raw("PODCAST_MCP_CACHE"),
+            ),
+            lambda: _load_defaults_uncached(override, path),
+        )
+    )
 
 
 def shipped_tighten_defaults() -> dict[str, Any]:

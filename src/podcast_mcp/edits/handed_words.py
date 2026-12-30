@@ -105,23 +105,26 @@ def words_follow_moves(
     clips = {clip.id: clip for clip in project.clips}
     lanes = {str(move["clip_id"]): str(move["track_id"]) for move in moves}
     leaving = {clip_id for clip_id, lane in lanes.items() if clips[clip_id].track_id != lane}
-    left = {(clips[clip_id].track_id, clips[clip_id].source_id) for clip_id in leaving}
-    copies = Counter(t.source_id for t in project.transcripts if t.source_id is not None)
-    before = {
-        t.key: t.model_copy(deep=True)
-        for t in project.transcripts
-        if t.source_id is not None and t.key in left and copies[t.source_id] > 1
-    }
     taken: set[tuple[str, str | None]] = set()
-    for clip_id, lane in lanes.items():
-        taken |= _take_along(project, clips[clip_id], lane, before, leaving)
+    if leaving:
+        left = {(clips[clip_id].track_id, clips[clip_id].source_id) for clip_id in leaving}
+        copies = Counter(t.source_id for t in project.transcripts if t.source_id is not None)
+        before = {
+            t.key: t.model_copy(deep=True)
+            for t in project.transcripts
+            if t.source_id is not None and t.key in left and copies[t.source_id] > 1
+        }
+        if before:
+            for clip_id, lane in lanes.items():
+                taken |= _take_along(project, clips[clip_id], lane, before, leaving)
     with words_come_back(project, joined):
         yield
-    archive_unplayed_words(project, taken)
-    played = {(clip.track_id, clip.source_id) for clip in project.clips}
-    for transcript in project.transcripts:
-        if transcript.key in taken - played:
-            set_all_words(transcript, [(word, True) for word, _ in all_words(transcript)])
+    if taken:
+        archive_unplayed_words(project, taken)
+        played = {(clip.track_id, clip.source_id) for clip in project.clips}
+        for transcript in project.transcripts:
+            if transcript.key in taken - played:
+                set_all_words(transcript, [(word, True) for word, _ in all_words(transcript)])
 
 
 def hand_words_on(project: EpisodeProject, track_id: str) -> set[tuple[str, str | None]]:

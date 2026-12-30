@@ -629,6 +629,155 @@ def test_words_inputs_invalidates_on_timeline_clip_track_source_and_transcript_c
     ws.project.transcripts[0].words[0].ignored = True
     assert words_inputs(ws) != base6
 
+    # Non-crossfade gain/fade/auto_reduction/fade<->cut join edits keep words_inputs identical.
+    from podcast_mcp.models import ClipJoinMode
+
+    ws.project.timeline.clips[0].timing = None
+    ws.project.timeline.clips[0].mute_regions.clear()
+    ws.project.tracks[0].muted = False
+    base_clean = words_inputs(ws)
+    ws.project.timeline.clips[0].gain_db = -3.0
+    assert words_inputs(ws) == base_clean
+    ws.project.timeline.clips[0].auto_reduction = False
+    assert words_inputs(ws) == base_clean
+    ws.project.timeline.clips[0].fade_in_ms = 50
+    ws.project.timeline.clips[0].fade_out_ms = 50
+    assert words_inputs(ws) == base_clean
+    ws.project.timeline.clips[0].join_in_mode = ClipJoinMode.CUT
+    assert words_inputs(ws) == base_clean
+
+    # Crossfade join + fade lengths on a crossfade track DO invalidate words_inputs (affect heard_spans).
+    ws.project.timeline.clips[0].join_in_mode = ClipJoinMode.CROSSFADE
+    after_xfade = words_inputs(ws)
+    assert after_xfade != base_clean
+    ws.project.timeline.clips[0].fade_in_ms = 120
+    assert words_inputs(ws) != after_xfade
+
+    # Switching a second clip with fade_in_ms=0 to CROSSFADE on an already-crossfade track still
+    # invalidates (crossfade_ms_at_join uses max(vals) // 2 from the left clip's fade_out_ms).
+    ws.project.timeline.clips.append(
+        Clip(
+            id="clip-test-2",
+            track_id="spk1",
+            source_id="spk1",
+            source_start=10.0,
+            source_end=20.0,
+            timeline_start=10.0,
+            fade_in_ms=0,
+            join_in_mode=ClipJoinMode.FADE,
+        )
+    )
+    before_zero_xfade = words_inputs(ws)
+    ws.project.timeline.clips[1].join_in_mode = ClipJoinMode.CROSSFADE
+    assert words_inputs(ws) != before_zero_xfade
+
+    # time_scale change via timing invalidates.
+    before_scale = words_inputs(ws)
+    ws.project.timeline.clips[0].timing = ClipTiming(steps=[], drift_ppm=500.0)
+    assert words_inputs(ws) != before_scale
+
+
+def test_word_views_built_from_hits_on_gain_fade_join_and_auto_reduction_submits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.gui import mapper as mapper_mod
+    from podcast_mcp.services.document_sync.word_views import word_views, words_inputs
+
+    project_path = _create_two_hour_episode(tmp_path / "ep_wv", words_per_track=20)
+    proj = load_project(project_path)
+    proj.timeline.clips.append(
+        Clip(
+            id="clip-1",
+            track_id="spk1",
+            source_id=None,
+            source_start=0.0,
+            source_end=7200.0,
+            timeline_start=0.0,
+        )
+    )
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(proj, project_path)
+    svc = DocumentSyncService.open(project_path)
+    # Seed word_views via a writing shell submit (SplitAtTime).
+    svc.submit(
+        _make_command(
+            "SplitAtTime", {"at_time": 100.0, "track_ids": ["spk1"]}, client_seq=1, command_id="c1"
+        ),
+        actor=HOST_PERSON,
+    )
+    spk1_clips = sorted(
+        (c for c in svc.ws.project.clips if c.track_id == "spk1"),
+        key=lambda c: c.timeline_start,
+    )
+    left_clip, right_clip = spk1_clips[0], spk1_clips[1]
+    left_id, right_id = left_clip.id, right_clip.id
+    seeded = words_inputs(svc.ws)
+    assert word_views.built_from(str(svc.ws.path.resolve()), seeded) is not None
+
+    # Gain, fade, fade<->cut join, and auto_reduction leave word_views.built_from intact.
+    svc.submit(
+        _make_command(
+            "SetClipGain",
+            {"clip_id": left_id, "gain_db": -2.0, "expected": {"gain_db": 0.0}},
+            client_seq=2,
+            command_id="c2",
+        ),
+        actor=HOST_PERSON,
+    )
+    assert words_inputs(svc.ws) == seeded
+    svc.submit(
+        _make_command(
+            "SetClipFade",
+            {
+                "clip_id": left_id,
+                "fade_in_ms": 20,
+                "fade_out_ms": 20,
+                "expected": {
+                    "fade_in_ms": left_clip.fade_in_ms,
+                    "fade_out_ms": left_clip.fade_out_ms,
+                },
+            },
+            client_seq=3,
+            command_id="c3",
+        ),
+        actor=HOST_PERSON,
+    )
+    assert words_inputs(svc.ws) == seeded
+    svc.submit(
+        _make_command(
+            "SetClipJoin",
+            {"left_clip_id": left_id, "right_clip_id": right_id, "mode": "cut"},
+            client_seq=4,
+            command_id="c4",
+        ),
+        actor=HOST_PERSON,
+    )
+    assert words_inputs(svc.ws) == seeded
+    svc.submit(
+        _make_command(
+            "SetClipAutoReduction",
+            {"clip_id": left_id, "auto_reduction": False, "expected": {"auto_reduction": True}},
+            client_seq=5,
+            command_id="c5",
+        ),
+        actor=HOST_PERSON,
+    )
+    assert words_inputs(svc.ws) == seeded
+    assert word_views.built_from(str(svc.ws.path.resolve()), words_inputs(svc.ws)) is not None
+
+    # A subsequent shell snapshot / UndoHistory hits word_views without re-running mapper!
+    mapper_calls = 0
+    real_mapper = mapper_mod.map_transcript_utterances_to_timeline
+
+    def counted_mapper(*args: Any, **kwargs: Any) -> Any:
+        nonlocal mapper_calls
+        mapper_calls += 1
+        return real_mapper(*args, **kwargs)
+
+    monkeypatch.setattr(mapper_mod, "map_transcript_utterances_to_timeline", counted_mapper)
+    assert word_views.built_from(str(svc.ws.path.resolve()), words_inputs(svc.ws)) is not None
+    assert mapper_calls == 0
+
 
 def test_existing_sync_service_skips_reload_after_ws_mutate_but_reloads_on_external_writes(
     minimal_project: Path, monkeypatch: pytest.MonkeyPatch

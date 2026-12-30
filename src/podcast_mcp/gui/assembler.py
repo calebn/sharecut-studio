@@ -358,53 +358,52 @@ def dump_project_projection(
         else parse_view_projection(str(projection))
     )
     ws, _path = _workspace(source)
-    if proj is ViewProjection.TRACKS:
-        return {"tracks": [t.model_dump() for t in build_track_views(ws)]}
-    if proj is ViewProjection.COMMENTS:
-        return {"comments": _comments(ws.project, audience == "host")}
-    if proj is ViewProjection.PROGRAM:
-        return program_patch(ws) if audience == "host" else {}
-    if proj is ViewProjection.CLIPS:
-        edit = EditService(ws)
-        with frozen_state():
+    with frozen_state():
+        if proj is ViewProjection.TRACKS:
+            return {"tracks": [t.model_dump() for t in build_track_views(ws)]}
+        if proj is ViewProjection.COMMENTS:
+            return {"comments": _comments(ws.project, audience == "host")}
+        if proj is ViewProjection.PROGRAM:
+            return program_patch(ws) if audience == "host" else {}
+        if proj is ViewProjection.CLIPS:
+            edit = EditService(ws)
             return _freshness_patch(
                 ws,
                 {"clips": TimelineService(ws).list_clips_payload(include_timing_steps=True)},
                 edit=edit,
             )
-    if proj is ViewProjection.FX:
-        edit = EditService(ws)
-        return _freshness_patch(ws, {"effects_by_track": _effects_by_track(ws)}, edit=edit)
-    if proj is ViewProjection.MIX:
-        return _freshness_patch(ws, {})
-    if proj is ViewProjection.ENVELOPES:
-        return _freshness_patch(
-            ws,
-            {"envelopes": [e.model_dump() for e in ws.project.mix.automation_envelopes]},
-        )
-    if proj in (ViewProjection.DETAIL, ViewProjection.TRANSCRIPT_AUDIO):
-        if audience == "guest":
-            base: dict[str, Any] = {
-                "meta": {
-                    "hydration": _hydration(
-                        transcript_words=False,
-                        history_groups=False,
-                    ),
-                },
-            }
-        else:
-            hist = history if history is not None else HistoryService(ws).list_entries()
-            base = {
-                "transcript": host_words_transcript(ws),
-                "history": hist.model_dump(),
-                "meta": {
-                    "hydration": _hydration(transcript_words=True, history_groups=True),
-                },
-            }
-        if proj is ViewProjection.TRANSCRIPT_AUDIO:
-            # An ignored word is a mute the render adds to the clips (``ignored_word_regions``).
+        if proj is ViewProjection.FX:
             edit = EditService(ws)
-            with frozen_state():
+            return _freshness_patch(ws, {"effects_by_track": _effects_by_track(ws)}, edit=edit)
+        if proj is ViewProjection.MIX:
+            return _freshness_patch(ws, {})
+        if proj is ViewProjection.ENVELOPES:
+            return _freshness_patch(
+                ws,
+                {"envelopes": [e.model_dump() for e in ws.project.mix.automation_envelopes]},
+            )
+        if proj in (ViewProjection.DETAIL, ViewProjection.TRANSCRIPT_AUDIO):
+            if audience == "guest":
+                base: dict[str, Any] = {
+                    "meta": {
+                        "hydration": _hydration(
+                            transcript_words=False,
+                            history_groups=False,
+                        ),
+                    },
+                }
+            else:
+                hist = history if history is not None else HistoryService(ws).list_entries()
+                base = {
+                    "transcript": host_words_transcript(ws),
+                    "history": hist.model_dump(),
+                    "meta": {
+                        "hydration": _hydration(transcript_words=True, history_groups=True),
+                    },
+                }
+            if proj is ViewProjection.TRANSCRIPT_AUDIO:
+                # An ignored word is a mute the render adds to the clips (``ignored_word_regions``).
+                edit = EditService(ws)
                 return _freshness_patch(
                     ws,
                     {
@@ -413,22 +412,22 @@ def dump_project_projection(
                     },
                     edit=edit,
                 )
-        return base
-    # A view build is read-only, so each recording's path is resolved once, not per clip.
-    with batch_scope():
-        if build_project_view is not _DEFAULT_BUILD_PROJECT_VIEW:
-            return build_project_view(
-                ws, projection=proj, history=history, audience=audience
-            ).model_dump()
-        fields, track_views = _assemble_project_view_fields(
-            ws,
-            projection=proj,
-            history=history,
-            audience=audience,
-            transcript_words=transcript_words,
-        )
-        fields["tracks"] = [t.model_dump() for t in track_views]
-        return fields
+            return base
+        # A view build is read-only, so each recording's path is resolved once, not per clip.
+        with batch_scope():
+            if build_project_view is not _DEFAULT_BUILD_PROJECT_VIEW:
+                return build_project_view(
+                    ws, projection=proj, history=history, audience=audience
+                ).model_dump()
+            fields, track_views = _assemble_project_view_fields(
+                ws,
+                projection=proj,
+                history=history,
+                audience=audience,
+                transcript_words=transcript_words,
+            )
+            fields["tracks"] = [t.model_dump() for t in track_views]
+            return fields
 
 
 def host_words_transcript(ws: ProjectWorkspace) -> dict[str, Any] | None:
@@ -457,30 +456,31 @@ def projection_dependencies(
     from podcast_mcp.services.pipeline import held_export_run_files, reconcile_pending
     from podcast_mcp.util.tracks import stem_path
 
-    project = ws.project
-    paths = {
-        history_index_path(project),
-        premix_path(project),
-        premix_hash_path(project),
-        feed_path(project),
-        grounded_copy_path(project.workspace_path()),
-        workspace_artifacts_dir(project.workspace_path()) / "review" / "shares.json",
-    }
-    for track in project.tracks:
-        paths.update((stem_path(project, track.id), stem_hash_path(project, track.id)))
-        if track.media:
-            paths.add(project.workspace_path() / track.media.path)
-    paths.update(project.workspace_path() / source.path for source in project.sources)
-    paths.update(held_export_files(project))
-    paths.update(held_export_run_files(project))
-    defaults = hashlib.sha256(
-        json.dumps(ws.effective_config(), sort_keys=True).encode()
-    ).hexdigest()
-    until = shared_job_manager().mix_rebuild_until(ws.path)
-    return (
-        *((str(path), file_certificate(path)) for path in sorted(paths)),
-        ("defaults", defaults),
-        ("mix_rebuild", None if until is None else f"{until:.6f}"),
-        ("live_listen", live_listen_stamp(project.workspace_path())),
-        ("reconcile_pending", "1" if reconcile_pending(ws.path) else "0"),
-    )
+    with frozen_state():
+        project = ws.project
+        paths = {
+            history_index_path(project),
+            premix_path(project),
+            premix_hash_path(project),
+            feed_path(project),
+            grounded_copy_path(project.workspace_path()),
+            workspace_artifacts_dir(project.workspace_path()) / "review" / "shares.json",
+        }
+        for track in project.tracks:
+            paths.update((stem_path(project, track.id), stem_hash_path(project, track.id)))
+            if track.media:
+                paths.add(project.workspace_path() / track.media.path)
+        paths.update(project.workspace_path() / source.path for source in project.sources)
+        paths.update(held_export_files(project))
+        paths.update(held_export_run_files(project))
+        defaults = hashlib.sha256(
+            json.dumps(ws.effective_config(), sort_keys=True).encode()
+        ).hexdigest()
+        until = shared_job_manager().mix_rebuild_until(ws.path)
+        return (
+            *((str(path), file_certificate(path)) for path in sorted(paths)),
+            ("defaults", defaults),
+            ("mix_rebuild", None if until is None else f"{until:.6f}"),
+            ("live_listen", live_listen_stamp(project.workspace_path())),
+            ("reconcile_pending", "1" if reconcile_pending(ws.path) else "0"),
+        )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -10,14 +11,17 @@ from typing import Any, TypeVar
 import yaml
 from filelock import Timeout
 
-from podcast_mcp.util.atomic_file import read_text_shared
+from podcast_mcp.util.atomic_file import read_bytes_shared
 from podcast_mcp.util.atomic_json import write_text_atomic
+from podcast_mcp.util.batch_scope import frozen
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 
 _PREFS_LOCK_TIMEOUT_SEC = 10.0
 _LOG = logging.getLogger(__name__)
 _T = TypeVar("_T")
+_PARSED_HOST_PREFS: BoundedCache[str, tuple[bytes, dict[str, Any]]] = BoundedCache(16)
 
 
 def host_prefs_path() -> Path:
@@ -50,8 +54,13 @@ def read_host_prefs(path: Path) -> dict[str, Any]:
     """
     if not path.exists():
         return {}
+    raw = read_bytes_shared(path)
+    key = str(path)
+    hit = _PARSED_HOST_PREFS.get(key)
+    if hit is not None and hit[0] == raw:
+        return copy.deepcopy(hit[1])
     try:
-        text = read_text_shared(path)
+        text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise _corrupt_prefs_error(path) from exc
     try:
@@ -59,18 +68,16 @@ def read_host_prefs(path: Path) -> dict[str, Any]:
     except (yaml.YAMLError, ValueError, TypeError, IndexError, KeyError, AttributeError) as exc:
         raise _corrupt_prefs_error(path) from exc
     if loaded is None:
-        return {}
-    if not isinstance(loaded, dict):
+        parsed: dict[str, Any] = {}
+    elif not isinstance(loaded, dict):
         raise _corrupt_prefs_error(path)
-    return {k: v for k, v in loaded.items() if isinstance(k, str)}
+    else:
+        parsed = {k: v for k, v in loaded.items() if isinstance(k, str)}
+    _PARSED_HOST_PREFS.put(key, (raw, parsed))
+    return copy.deepcopy(parsed)
 
 
-def read_host_prefs_best_effort(path: Path) -> dict[str, Any]:
-    """Read ``path`` under its lock, returning ``{}`` with a warning on read errors.
-
-    Never creates parent directories or the lock file when ``path`` is absent, and
-    never modifies or overwrites ``path`` when it is corrupt or unreadable.
-    """
+def _read_host_prefs_best_effort_uncached(path: Path) -> dict[str, Any]:
     try:
         if not path.is_file():
             return {}
@@ -79,6 +86,20 @@ def read_host_prefs_best_effort(path: Path) -> dict[str, Any]:
     except (OSError, CodedValueError, Timeout) as exc:
         _LOG.warning("Ignoring unreadable host preferences at %s: %s", path, exc)
         return {}
+
+
+def read_host_prefs_best_effort(path: Path) -> dict[str, Any]:
+    """Read ``path`` under its lock, returning ``{}`` with a warning on read errors.
+
+    Never creates parent directories or the lock file when ``path`` is absent, and
+    never modifies or overwrites ``path`` when it is corrupt or unreadable.
+    """
+    return copy.deepcopy(
+        frozen(
+            ("host_prefs_best_effort", str(path)),
+            lambda: _read_host_prefs_best_effort_uncached(path),
+        )
+    )
 
 
 def mutate_host_prefs(

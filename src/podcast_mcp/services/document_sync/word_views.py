@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from threading import RLock
 from typing import Any, NamedTuple
 
-from podcast_mcp.models import Clip, TimelineSection
+from podcast_mcp.models import Clip, ClipJoinMode, TimelineSection
 from podcast_mcp.models.stored_transcripts import pack_transcript
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
@@ -87,7 +87,7 @@ def _without_words(transcript: Mapping[str, Any]) -> Mapping[str, Any]:
     return {key: value for key, value in transcript.items() if key != "words"}
 
 
-def _clip_words_key(clip: Clip) -> tuple[Any, ...]:
+def _clip_words_key(clip: Clip, *, track_has_crossfade: bool = False) -> tuple[Any, ...]:
     mutes = (
         tuple(
             (
@@ -104,6 +104,8 @@ def _clip_words_key(clip: Clip) -> tuple[Any, ...]:
         else None
     )
     timing = None if clip.timing is None else clip.timing.model_dump(mode="json")
+    crossfade_in = clip.fade_in_ms if clip.join_in_mode == ClipJoinMode.CROSSFADE else None
+    crossfade_out = clip.fade_out_ms if track_has_crossfade else 0
     return (
         clip.id,
         clip.track_id,
@@ -111,22 +113,26 @@ def _clip_words_key(clip: Clip) -> tuple[Any, ...]:
         clip.source_start,
         clip.source_end,
         clip.timeline_start,
-        clip.fade_in_ms,
-        clip.fade_out_ms,
-        clip.join_in_mode.value,
-        clip.gain_db,
-        clip.auto_reduction,
+        clip.time_scale,
+        crossfade_in,
+        crossfade_out,
         mutes,
         timing,
     )
 
 
 def _timeline_words_digest(timeline: TimelineSection) -> str:
+    crossfade_tracks = {
+        clip.track_id for clip in timeline.clips if clip.join_in_mode == ClipJoinMode.CROSSFADE
+    }
     payload = [
         timeline.duration_sec,
         timeline.join_fade_max_ms,
         [track.model_dump(mode="json") for track in timeline.tracks],
-        [_clip_words_key(clip) for clip in timeline.clips],
+        [
+            _clip_words_key(clip, track_has_crossfade=clip.track_id in crossfade_tracks)
+            for clip in timeline.clips
+        ],
     ]
     return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
 

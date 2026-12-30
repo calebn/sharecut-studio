@@ -109,15 +109,11 @@ from podcast_mcp.services.document_sync.service_journal import (
 from podcast_mcp.services.document_sync.service_journal import (
     _empty_journal_snapshot as _empty_journal_snapshot,
 )
-from podcast_mcp.services.document_sync.service_journal import (
-    _history_wire as _history_wire,
-)
+from podcast_mcp.services.document_sync.service_journal import _history_wire as _history_wire
 from podcast_mcp.services.document_sync.service_journal import (
     _journal_snapshot as _journal_snapshot,
 )
-from podcast_mcp.services.document_sync.service_journal import (
-    _open_store as _open_store,
-)
+from podcast_mcp.services.document_sync.service_journal import _open_store as _open_store
 from podcast_mcp.services.document_sync.snapshot_cache import (
     FileCertificate,
     OwnershipGuard,
@@ -138,6 +134,7 @@ from podcast_mcp.services.session_sync import (
     resolve_meta_path,
     store_workspace,
 )
+from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.project_state import FileRevision
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
@@ -321,23 +318,24 @@ class DocumentSyncService:
         with self._project_ownership():
             if not self._writing and self.project.document_sync.last_command is not None:
                 journal_saved_command(self.store, self.project)
-            certificate = self._snapshot_key(projection)
-            if not self._writing and (cached := snapshot_cache.get(certificate)) is not None:
-                return cast(sr.DocumentSnapshot, cached)
-            server_seq = self._current_server_seq()
-            proj = parse_view_projection(str(projection), default=ViewProjection.SHELL)
-            return assemble_document_snapshot(
-                self.ws,
-                projection=proj.value,
-                server_seq=server_seq,
-                writing=self._writing,
-                certificate=certificate,
-                stage_fn=self._stage_snapshot,
-                comments_patch_fn=comments_patch,
-                dump_projection_fn=dump_project_projection,
-                view_with_words_fn=view_with_words,
-                comments_for_view_fn=comments_for_view,
-            )
+            with frozen_state():
+                certificate = self._snapshot_key(projection)
+                if not self._writing and (cached := snapshot_cache.get(certificate)) is not None:
+                    return cast(sr.DocumentSnapshot, cached)
+                server_seq = self._current_server_seq()
+                proj = parse_view_projection(str(projection), default=ViewProjection.SHELL)
+                return assemble_document_snapshot(
+                    self.ws,
+                    projection=proj.value,
+                    server_seq=server_seq,
+                    writing=self._writing,
+                    certificate=certificate,
+                    stage_fn=self._stage_snapshot,
+                    comments_patch_fn=comments_patch,
+                    dump_projection_fn=dump_project_projection,
+                    view_with_words_fn=view_with_words,
+                    comments_for_view_fn=comments_for_view,
+                )
 
     def _stage_snapshot(self, key: SnapshotKey, snapshot: dict[str, Any]) -> None:
         stage_snapshot_entry(

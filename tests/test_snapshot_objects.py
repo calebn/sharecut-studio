@@ -561,3 +561,101 @@ def test_a_blob_swept_after_the_snapshot_was_read_gets_one_more_read(
         HistoryService(ws).preview_project(entry_id=base, snapshot_id=None)
 
     assert len(reads) == 2
+
+
+def test_hydrate_section_reuses_unchanged_transcripts_safely(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.models.stored_transcripts import pack_combined, pack_transcript
+    from podcast_mcp.models.transcript import (
+        CombinedTranscript,
+        CombinedUtterance,
+    )
+    from podcast_mcp.project import transcript_objects as to_mod
+
+    ws = _workspace(tmp_path)
+    ws.project.transcript_data.combined = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(track_id="host", speaker="Host", start=0.0, end=1.0, text="hi")
+        ]
+    )
+    packed = to_mod.pack_section(ws.project.transcript_data)
+    objects = to_mod.MemoryObjects(packed.objects)
+
+    # Populate memoize_words on existing per_track[0].
+    memo_value = ws.project.transcripts[0].memoize_words("test.memo", lambda: ("cached", 42))
+    assert memo_value == ("cached", 42)
+
+    unpack_word_calls = 0
+    unpack_combined_calls = 0
+    real_unpack_words = to_mod.unpack_words
+    real_unpack_combined = to_mod.unpack_combined
+
+    def spy_unpack_words(*args, **kwargs):
+        nonlocal unpack_word_calls
+        unpack_word_calls += 1
+        return real_unpack_words(*args, **kwargs)
+
+    def spy_unpack_combined(*args, **kwargs):
+        nonlocal unpack_combined_calls
+        unpack_combined_calls += 1
+        return real_unpack_combined(*args, **kwargs)
+
+    monkeypatch.setattr(to_mod, "unpack_words", spy_unpack_words)
+    monkeypatch.setattr(to_mod, "unpack_combined", spy_unpack_combined)
+
+    stored = json.loads(json.dumps(packed.stored))
+    stored["per_track"][0]["user_edited"] = True
+    reused = hydrate_section(stored, objects, existing=ws.project.transcript_data)
+
+    assert unpack_word_calls == 0
+    assert unpack_combined_calls == 0
+    assert reused.per_track[0].user_edited is True
+    assert reused.per_track[0].memoize_words("test.memo", lambda: ("recomputed", 0)) == (
+        "cached",
+        42,
+    )
+    assert pack_transcript(reused.per_track[0]) == pack_transcript(ws.project.transcripts[0])
+    assert reused.combined is not None
+    assert pack_combined(reused.combined) == pack_combined(ws.project.transcript_data.combined)
+
+    # List mutations on reused never alias existing.
+    orig_len = len(ws.project.transcripts[0].words)
+    reused.per_track[0].words.pop()
+    assert len(ws.project.transcripts[0].words) == orig_len
+    reused.combined.utterances.pop()
+    assert len(ws.project.transcript_data.combined.utterances) == 1
+
+    # Missing blob still raises ObjectUnavailableError even when existing matches ref.
+    first_sha = stored["per_track"][0]["words_ref"]["sha256"]
+    missing_objects = to_mod.MemoryObjects(
+        {k: v for k, v in packed.objects.items() if k != first_sha}
+    )
+    with pytest.raises(ObjectUnavailableError):
+        hydrate_section(stored, missing_objects, existing=ws.project.transcript_data)
+
+    # Corrupt bytes under matching ref never reuse and fail unpack validation.
+    corrupt_objects = to_mod.MemoryObjects({**packed.objects, first_sha: b"not-json"})
+    with pytest.raises(to_mod.StoredWordsError):
+        hydrate_section(stored, corrupt_objects, existing=ws.project.transcript_data)
+    assert unpack_word_calls == 1
+
+
+def test_hydrate_section_duplicate_blob_never_aliases_mutable_words(tmp_path: Path) -> None:
+    from podcast_mcp.project import transcript_objects as to_mod
+
+    ws = _workspace(tmp_path)
+    packed = to_mod.pack_section(ws.project.transcript_data)
+    objects = to_mod.MemoryObjects(packed.objects)
+    stored = json.loads(json.dumps(packed.stored))
+    dup = json.loads(json.dumps(stored["per_track"][0]))
+    dup["track_id"] = "guest_copy"
+    stored["per_track"].append(dup)
+
+    rehydrated = hydrate_section(stored, objects, existing=ws.project.transcript_data)
+    assert len(rehydrated.per_track) == len(stored["per_track"])
+    first, second = rehydrated.per_track[0], rehydrated.per_track[-1]
+    assert first.words[0] is not second.words[0]
+    original_text = second.words[0].text
+    first.words[0].text = "MUTATED"
+    assert second.words[0].text == original_text
