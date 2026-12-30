@@ -42,6 +42,7 @@ from podcast_mcp.services.pipeline.config import (
     ensure_word_aligner_for_run,
     ensure_word_aligner_override_supported_for_run,
     merge_project_config,
+    project_defaults,
     run_defaults_for,
     skip_steps_from_enabled,
     transcribe_run_config,
@@ -50,7 +51,6 @@ from podcast_mcp.services.pipeline.export_variant import ExportTarget
 from podcast_mcp.services.pipeline.held_export import held_audio_request, held_part_request
 from podcast_mcp.services.pipeline.models import OnnxOverrideUnsupportedError
 from podcast_mcp.services.pipeline.project_settings import (
-    project_defaults,
     room_tone_switch,
     shipped_room_tone_switch,
 )

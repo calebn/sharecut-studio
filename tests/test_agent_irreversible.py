@@ -79,6 +79,7 @@ SECTION_6A: dict[str, Effect] = {
     "SetActiveReviewVersion": Effect.LINKS_PLAY,
     "ClearReviewApproval": Effect.REVIEWER_APPROVAL,
     "SetTranscriptVocabulary": Effect.NO_STEP,
+    "SetRoomToneExtract": Effect.NO_STEP,
     "AddGlossaryEntry": Effect.NO_STEP,
     "RemoveGlossaryEntry": Effect.NO_STEP,
     "SetExpectedSpeakerCount": Effect.NO_STEP,

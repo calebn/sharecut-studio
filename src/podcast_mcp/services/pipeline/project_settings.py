@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.config.defaults import EffectiveConfig, load_defaults
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 
 _FIELD = "room_tone_extract_bed"
@@ -38,8 +38,7 @@ def saved_room_tone_switch(project_path: Path | str) -> bool | None:
         return None
 
 
-def project_defaults(project_path: Path | str) -> dict[str, Any]:
-    defaults = load_defaults()
+def with_saved_settings(project_path: Path | str, defaults: EffectiveConfig) -> EffectiveConfig:
     saved = saved_room_tone_switch(project_path)
     if saved is not None:
         defaults["room_tone"] = {**(defaults.get("room_tone") or {}), "extract_bed": saved}

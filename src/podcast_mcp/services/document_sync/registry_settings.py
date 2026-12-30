@@ -6,6 +6,7 @@ from podcast_mcp.models.agent_policy import Refuse
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.document_sync import payloads_settings as p
 from podcast_mcp.services.document_sync.command_spec import (
+    GENERIC_MCP,
     GUI_SENT,
     HOLD,
     CommandSpec,
@@ -35,7 +36,7 @@ SETTINGS_COMMAND_SPECS: dict[str, CommandSpec] = {
         handler=settings.set_room_tone_extract,
         host_only_reason="how the host's pipeline runs is the host's choice; a share link never changes it",
         gui=exempt("the GUI saves it through PUT /api/pipeline/config, which submits this command"),
-        mcp=named("pipeline_set_config_tool"),
+        mcp=named(GENERIC_MCP),
         cli=named("podcast episode set-room-tone-extract"),
         agent=HOLD,
         loses=Effect.NO_STEP,
