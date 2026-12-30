@@ -68,6 +68,9 @@ CANCEL_GRACE_SEC = 30.0
 _CANCELLED_EXIT_CODE = 130
 #: Terminal control characters (escape sequences, bell) never pass through from Studio.
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_PEM_CERTIFICATE = re.compile(
+    rb"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", re.DOTALL
+)
 _LOOPBACK_ADDRESSES = {
     "127.0.0.1": ((socket.AF_INET, "127.0.0.1"),),
     "::1": ((socket.AF_INET6, "::1"),),
@@ -302,13 +305,23 @@ def _plain(text: str) -> str:
 
 
 def studio_tls_context(host: StudioHost) -> ssl.SSLContext:
-    """Verify against the certificate Studio announced and no other, the system's included."""
+    """Verify against the certificate Studio announced and no other, the system's included.
+
+    Only the file's first certificate, the one Studio serves, is trusted: an authority that
+    follows it in the file would vouch for every certificate it signed.
+    """
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # requires the chain and the host name
+    # The served certificate may be signed by an authority, which is not loaded.
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     if not host.tls_certfile:
         raise ssl.SSLError("the Studio announcement names no certificate")
     try:
-        context.load_verify_locations(cafile=host.tls_certfile)
-    except OSError as exc:
+        pem = Path(host.tls_certfile).read_bytes()
+        served = _PEM_CERTIFICATE.search(pem)
+        if served is None:
+            raise ssl.SSLError("the announced Studio certificate file holds no certificate")
+        context.load_verify_locations(cadata=served.group().decode("ascii"))
+    except (OSError, ValueError) as exc:
         raise ssl.SSLError("the announced Studio certificate cannot be read") from exc
     return context
 
@@ -341,8 +354,10 @@ def _remaining(deadline: float) -> float:
     return remaining
 
 
-class _DeadlineIO(socket.socket):
-    deadline: float
+class _DeadlineSocket(socket.socket):
+    def __init__(self, family: socket.AddressFamily, *, deadline: float) -> None:
+        super().__init__(family, socket.SOCK_STREAM)
+        self.deadline = deadline
 
     def connect(self, address: Any) -> None:
         self.settimeout(_remaining(self.deadline))
@@ -363,21 +378,32 @@ class _DeadlineIO(socket.socket):
     def recv_into(self, buffer: Any, nbytes: int = 0, flags: int = 0) -> int:
         self.settimeout(_remaining(self.deadline))
         try:
-            # An SSL socket reads 0 as "0 bytes", where a plain one reads the whole buffer.
-            return super().recv_into(buffer, nbytes or memoryview(buffer).nbytes, flags)
+            return super().recv_into(buffer, nbytes, flags)
         except OSError:
             _remaining(self.deadline)
             raise
 
 
-class _DeadlineSocket(_DeadlineIO):
-    def __init__(self, family: socket.AddressFamily, *, deadline: float) -> None:
-        super().__init__(family, socket.SOCK_STREAM)
-        self.deadline = deadline
+class _DeadlineSSLSocket(ssl.SSLSocket):
+    """``SSLSocket`` does its reads and writes through ``read`` and ``send``."""
 
+    deadline: float
 
-class _DeadlineSSLSocket(ssl.SSLSocket, _DeadlineIO):
-    pass
+    def read(self, len: int = 1024, buffer: Any = None) -> Any:
+        self.settimeout(_remaining(self.deadline))
+        try:
+            return super().read(len, buffer)
+        except OSError:
+            _remaining(self.deadline)
+            raise
+
+    def send(self, data: Any, flags: int = 0) -> int:
+        self.settimeout(_remaining(self.deadline))
+        try:
+            return super().send(data, flags)
+        except OSError:
+            _remaining(self.deadline)
+            raise
 
 
 def _handshake(

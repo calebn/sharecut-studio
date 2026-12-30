@@ -121,7 +121,10 @@ def build_gui_server(
         state.listen_host = str(sock.getsockname()[0])
         has_tls = bool(ssl_certfile and ssl_keyfile)
         state.listen_tls = has_tls
-        state.listen_tls_certfile = str(ssl_certfile) if has_tls else None
+        # Absolute: the CLI and the MCP server open this file from their own folders.
+        state.listen_tls_certfile = (
+            str(Path(ssl_certfile).absolute()) if ssl_certfile and has_tls else None
+        )
     config = uvicorn.Config(
         app,
         log_level=log_level,
