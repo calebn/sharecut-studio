@@ -15,7 +15,8 @@ fails the open or create that triggered it. Project state stays in the project f
 :func:`recent_project_cards` turns each entry into the card Home draws. The parsed summary is
 cached per file by its revision stamp plus ctime, so a list that has not changed since the last
 read parses nothing; only the job state, the delivered date and the pyramid file stamp are looked
-up per request. A summary miss reads the project file as JSON and, when the project has a
+up per request. An episode on a drive that doesn't answer within a second gets a card that says so,
+and holds up no other (see :mod:`patient_stat`). A summary miss reads the project file as JSON and, when the project has a
 non-zero duration, also validates it with ``load_project`` once, to plan the card's ``peaks`` from
 the waveform pyramids on disk (see :mod:`recent_peaks`). The pyramid key of each media file the
 plan needs comes from one ffprobe; a successful probe is cached by (path, size, mtime_ns), and a
@@ -40,7 +41,7 @@ import math
 import os
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,6 +60,7 @@ from podcast_mcp.project.io import (
     require_episode_project_file,
 )
 from podcast_mcp.services.app import recent_peaks
+from podcast_mcp.services.app.patient_stat import stat_all
 from podcast_mcp.services.app.recent_cards_results import RecentCard, RecentCardBase, RecentChip
 from podcast_mcp.services.app.workspace import resolve_workspace_dir
 from podcast_mcp.services.media import hold_freed_originals, video_prepare_queue
@@ -149,13 +151,16 @@ def _adopted(entries: list[RecentEntry]) -> list[RecentEntry]:
     entry then merges into an existing ``episode.sharecut`` entry, keeping the newer
     ``opened_at``. Reads never write: the stored file changes at the next record or forget.
     """
+    renamed = {
+        entry.path: str(Path(entry.path).with_name(EPISODE_PROJECT_FILENAME))
+        for entry in entries
+        if Path(entry.path).name == RETIRED_PROJECT_FILENAME
+    }
+    there = stat_all(renamed.values())
     merged: dict[str, RecentEntry] = {}
     for entry in entries:
-        path = Path(entry.path)
-        if path.name == RETIRED_PROJECT_FILENAME:
-            adopted = path.with_name(EPISODE_PROJECT_FILENAME)
-            if adopted.is_file():
-                entry = replace(entry, path=str(adopted))
+        if (adopted := renamed.get(entry.path)) and there.get(adopted) is not None:
+            entry = replace(entry, path=adopted)
         kept = merged.get(entry.path)
         if kept is None or entry.opened_at > kept.opened_at:
             merged[entry.path] = entry
@@ -396,9 +401,7 @@ def _prune_summaries(entries: list[RecentEntry]) -> None:
     recent_peaks.prune_media_keys(plans)
 
 
-def _peaks_for(project_file: Path, plan: recent_peaks.PeakPlan | None) -> list[float]:
-    if plan is None:
-        return []
+def _peaks_for(project_file: Path, plan: recent_peaks.PeakPlan) -> list[float]:
     key = str(project_file)
     try:
         stamp, ready = recent_peaks.pyramid_stamp(plan)
@@ -444,7 +447,11 @@ def _clean(text: str) -> str:
 
 
 def _card(
-    entry: RecentEntry, jobs: Any, waiting_for_setup: Callable[[Path], bool] | None
+    entry: RecentEntry,
+    stats: Mapping[str, os.stat_result | None],
+    jobs: Any,
+    waiting_for_setup: Callable[[Path], bool] | None,
+    plans: dict[str, recent_peaks.PeakPlan],
 ) -> RecentCard:
     project_file = Path(entry.path)
     base: RecentCardBase = {
@@ -455,9 +462,11 @@ def _card(
         "edited_at": None,
         "peaks": [],
     }
-    try:
-        stat = project_file.stat()
-    except OSError:
+    if entry.path not in stats:
+        silent: RecentChip = {"text": "Drive isn't answering", "state": "needs-you"}
+        return {**base, "stage": "edit", "chip": silent, "folder_missing": False}
+    stat = stats[entry.path]
+    if stat is None:
         moved: RecentChip = {"text": "Folder moved", "state": "needs-you"}
         return {**base, "stage": "edit", "chip": moved, "folder_missing": True}
     try:
@@ -481,11 +490,12 @@ def _card(
     except Exception:  # one card must never fail the list
         log.exception("Cannot build the recent card for %s", entry.path)
         return _attention_card(base)
+    if summary.peak_plan is not None:
+        plans[entry.path] = summary.peak_plan
     return {
         **base,
         "name": _clean(summary.name) if summary.name else base["name"],
         "duration_sec": summary.duration_sec,
-        "peaks": _peaks_for(project_file, summary.peak_plan),
         "stage": stage,
         "chip": chip,
         "folder_missing": False,
@@ -498,7 +508,17 @@ def recent_project_cards(
     """Card data for Home, newest first. *jobs* is the host job manager when one is running."""
     entries = read_recent()
     _prune_summaries(entries)
-    return [_card(entry, jobs, waiting_for_setup) for entry in entries]
+    stats = stat_all(entry.path for entry in entries)
+    plans: dict[str, recent_peaks.PeakPlan] = {}
+    cards = [_card(entry, stats, jobs, waiting_for_setup, plans) for entry in entries]
+    # The recordings can be on a drive of their own.
+    media = {path: [str(m.abs_path) for _, m in plan.refs] for path, plan in plans.items()}
+    there = stat_all(path for paths in media.values() for path in paths)
+    for card in cards:
+        path = card["path"]
+        if path in plans and all(found in there for found in media[path]):
+            card["peaks"] = _peaks_for(Path(path), plans[path])
+    return cards
 
 
 def default_workspace_dir(name: str) -> Path:
