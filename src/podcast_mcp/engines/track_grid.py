@@ -80,10 +80,25 @@ def track_grid(
     optional: dict[Path, None] = {}
     source_paths: dict[Any, Any] = {}
     fill_paths: dict[str | None, Path] = {}
+    seen_clean_inside: set[str | None] = set()
+    seen_clean_any: set[str | None] = set()
     for clip in clips:
         inside = window is None or (
             clip.timeline_end > window[0] and clip.timeline_start < window[1]
         )
+        clean = (
+            clip.timing is None
+            and not clip.mute_regions
+            and clip.auto_reduction
+            and not (clip.bleed_restore and clip.bleed_restore.regions)
+        )
+        source_id = clip.source_id
+        if clean:
+            if inside:
+                if source_id in seen_clean_inside:
+                    continue
+            elif source_id in seen_clean_any:
+                continue
         found: dict[Path, None] = {}
         try:
             path = _placement_source_path(project, track, clip, source_paths)
@@ -100,6 +115,10 @@ def track_grid(
             if inside:
                 raise
             continue
+        if clean:
+            seen_clean_any.add(source_id)
+            if inside:
+                seen_clean_inside.add(source_id)
         if inside:
             recordings[path] = None
             others.update({fill_path: None for fill_path in found if fill_path != path})

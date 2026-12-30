@@ -278,64 +278,78 @@ def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
 
     # A lane joins its clips one inside the next, so a cut-up episode nests them thousands deep.
     pending: list[tuple[Audio, float, tuple[GainRamp, ...], float]] = [(audio, 0.0, (), 1.0)]
+    append_pend = pending.append
+    pop_pend = pending.pop
+    append_res = result.append
+    curve_names = AFADE_CURVE_NAMES
     while pending:
-        node, at, ramps, rate = pending.pop()
-        inside: list[tuple[Audio, float, tuple[GainRamp, ...], float]] = []
-        match node:
-            case SourceAudio():
-                body_length = lengths[id(node)]
-                length = body_length * rate
-                fade_in, fade_out = edge_fades(body_length, node.fade_in_sec, node.fade_out_sec)
-                own = []
-                if node.fade_in_sec > 0:
-                    own.append(
-                        GainRamp(
-                            at,
-                            at + fade_in * rate,
-                            True,
-                            AFADE_CURVE_NAMES[node.fade_in_curve],
-                            clip_fade=True,
-                        )
-                    )
-                if node.fade_out_sec > 0:
-                    own.append(
-                        GainRamp(
-                            at + length - fade_out * rate,
-                            at + length,
-                            False,
-                            AFADE_CURVE_NAMES[node.fade_out_curve],
-                            clip_fade=True,
-                        )
-                    )
-                result.append(
-                    PlacedSource(
-                        node,
+        node, at, ramps, rate = pop_pend()
+        if isinstance(node, SourceAudio):
+            body_length = lengths[id(node)]
+            length = body_length * rate
+            fade_in, fade_out = edge_fades(body_length, node.fade_in_sec, node.fade_out_sec)
+            own: list[GainRamp] = []
+            if node.fade_in_sec > 0:
+                own.append(
+                    GainRamp(
                         at,
-                        tuple(r for r in (*ramps, *own) if r.start < at + length and r.end > at),
-                        rate,
+                        at + fade_in * rate,
+                        True,
+                        curve_names[node.fade_in_curve],
+                        clip_fade=True,
                     )
                 )
-            case SequenceAudio():
-                for child in (node.head, *node.tail):
-                    inside.append((child, at, ramps, rate))
-                    at += lengths[id(child)] * rate
-            case CrossfadeAudio():
-                seam, overlap = at + lengths[id(node.left)] * rate, node.overlap_sec * rate
-                fades_out = GainRamp(seam - overlap, seam, False, crossfade_curve)
-                fades_in = GainRamp(seam - overlap, seam, True, crossfade_curve)
-                inside.append((node.left, at, (*ramps, fades_out), rate))
-                inside.append((node.right, seam - overlap, (*ramps, fades_in), rate))
-            case MixAudio():
-                for placed in (node.head, *node.tail):
-                    inside.append((placed.audio, at + placed.start_sec * rate, ramps, rate))
-            case SilenceAudio():
-                pass
-            case MaskAudio() | OffSpeakerAudio():
-                inside.append((node.body, at, ramps, rate))
-            case VarispeedAudio():
-                base, target = node.rates()  # the rate the render plays, not the asked one
-                inside.append((node.body, at, ramps, rate * target / base))
-        pending.extend(reversed(inside))
+            if node.fade_out_sec > 0:
+                own.append(
+                    GainRamp(
+                        at + length - fade_out * rate,
+                        at + length,
+                        False,
+                        curve_names[node.fade_out_curve],
+                        clip_fade=True,
+                    )
+                )
+            if not ramps and not own:
+                kept_ramps: tuple[GainRamp, ...] = ()
+            else:
+                end_at = at + length
+                combined = (*ramps, *own) if own else ramps
+                kept_ramps = tuple(r for r in combined if r.start < end_at and r.end > at)
+            append_res(PlacedSource(node, at, kept_ramps, rate))
+        elif isinstance(node, SequenceAudio):
+            seq_tail = node.tail
+            if not seq_tail:
+                append_pend((node.head, at, ramps, rate))
+            else:
+                items: list[tuple[Audio, float, tuple[GainRamp, ...], float]] = [
+                    (node.head, at, ramps, rate)
+                ]
+                child_at = at + lengths[id(node.head)] * rate
+                for child in seq_tail:
+                    items.append((child, child_at, ramps, rate))
+                    child_at += lengths[id(child)] * rate
+                for i in range(len(items) - 1, -1, -1):
+                    append_pend(items[i])
+        elif isinstance(node, CrossfadeAudio):
+            seam = at + lengths[id(node.left)] * rate
+            overlap = node.overlap_sec * rate
+            fades_out = GainRamp(seam - overlap, seam, False, crossfade_curve)
+            fades_in = GainRamp(seam - overlap, seam, True, crossfade_curve)
+            append_pend((node.right, seam - overlap, (*ramps, fades_in), rate))
+            append_pend((node.left, at, (*ramps, fades_out), rate))
+        elif isinstance(node, MixAudio):
+            mix_tail = node.tail
+            for i in range(len(mix_tail) - 1, -1, -1):
+                placed = mix_tail[i]
+                append_pend((placed.audio, at + placed.start_sec * rate, ramps, rate))
+            append_pend((node.head.audio, at + node.head.start_sec * rate, ramps, rate))
+        elif isinstance(node, SilenceAudio):
+            pass
+        elif isinstance(node, VarispeedAudio):
+            base, target = node.rates()  # the rate the render plays, not the asked one
+            append_pend((node.body, at, ramps, rate * target / base))
+        else:
+            append_pend((node.body, at, ramps, rate))
     return result
 
 
@@ -388,6 +402,10 @@ def tree_nodes(audio: Audio) -> tuple[object, ...]:
 
 
 def duration(audio: Audio) -> float:
+    if isinstance(audio, SourceAudio):
+        return audio.src_end - audio.src_start
+    if isinstance(audio, SilenceAudio):
+        return audio.duration_sec
     return _durations(audio)[id(audio)]
 
 
@@ -398,36 +416,74 @@ def _durations(audio: Audio) -> dict[int, float]:
     """
     lengths: dict[int, float] = {}
     durations: list[float] = []
-    for node in postorder(audio):
-        match node:
-            case SourceAudio():
-                durations.append(node.src_end - node.src_start)
-            case SequenceAudio():
-                child_count = len(node.tail) + 1
-                child_durations = durations[-child_count:]
-                del durations[-child_count:]
-                durations.append(sum(child_durations))
-            case CrossfadeAudio():
-                right = durations.pop()
-                left = durations.pop()
-                durations.append(left + right - node.overlap_sec)
-            case MixAudio():
-                ats = (node.head, *node.tail)
-                child_durations = durations[-len(ats) :]
-                del durations[-len(ats) :]
-                durations.append(
-                    max(
-                        at.start_sec + child_duration
-                        for at, child_duration in zip(ats, child_durations, strict=True)
-                    )
-                )
-            case SilenceAudio():
-                durations.append(node.duration_sec)
-            case VarispeedAudio():
-                durations[-1] = node.duration_sec
-            case MaskAudio() | OffSpeakerAudio():
-                pass
-        lengths[id(node)] = durations[-1]
+    pending: list[tuple[Audio, bool]] = [(audio, False)]
+    append_dur = durations.append
+    pop_dur = durations.pop
+    append_pend = pending.append
+    pop_pend = pending.pop
+    while pending:
+        node, expanded = pop_pend()
+        if not expanded:
+            if isinstance(node, SourceAudio):
+                val = node.src_end - node.src_start
+                append_dur(val)
+                lengths[id(node)] = val
+            elif isinstance(node, SilenceAudio):
+                val = node.duration_sec
+                append_dur(val)
+                lengths[id(node)] = val
+            elif isinstance(node, SequenceAudio):
+                append_pend((node, True))
+                seq_tail = node.tail
+                for i in range(len(seq_tail) - 1, -1, -1):
+                    append_pend((seq_tail[i], False))
+                append_pend((node.head, False))
+            elif isinstance(node, CrossfadeAudio):
+                append_pend((node, True))
+                append_pend((node.right, False))
+                append_pend((node.left, False))
+            elif isinstance(node, MixAudio):
+                append_pend((node, True))
+                mix_tail = node.tail
+                for i in range(len(mix_tail) - 1, -1, -1):
+                    append_pend((mix_tail[i].audio, False))
+                append_pend((node.head.audio, False))
+            else:
+                append_pend((node, True))
+                append_pend((node.body, False))
+            continue
+
+        if isinstance(node, SequenceAudio):
+            child_count = len(node.tail) + 1
+            base = len(durations) - child_count
+            val = sum(durations[base:])
+            del durations[base:]
+            append_dur(val)
+            lengths[id(node)] = val
+        elif isinstance(node, CrossfadeAudio):
+            right = pop_dur()
+            left = pop_dur()
+            val = left + right - node.overlap_sec
+            append_dur(val)
+            lengths[id(node)] = val
+        elif isinstance(node, MixAudio):
+            mix_tail = node.tail
+            child_count = len(mix_tail) + 1
+            base = len(durations) - child_count
+            best = node.head.start_sec + durations[base]
+            for idx, at in enumerate(mix_tail, 1):
+                cand = at.start_sec + durations[base + idx]
+                if cand > best:
+                    best = cand
+            del durations[base:]
+            append_dur(best)
+            lengths[id(node)] = best
+        elif isinstance(node, VarispeedAudio):
+            val = node.duration_sec
+            durations[-1] = val
+            lengths[id(node)] = val
+        else:
+            lengths[id(node)] = durations[-1]
     return lengths
 
 

@@ -203,31 +203,39 @@ class CutWordIndex:
         retained: list[tuple[float, float, float]] = []
         bleed: list[tuple[float, float]] = []
         original_starts_list: list[float] = []
+        add_live = live_spans.append
+        add_bound = boundaries.append
+        add_retained = retained.append
+        add_bleed = bleed.append
+        add_start = original_starts_list.append
         starts_sorted = True
         boundaries_sorted = True
         prev_start = float("-inf")
         prev_bound = float("-inf")
         for i, w in enumerate(words):
-            ws = float(w.start)
-            we = float(w.end)
-            original_starts_list.append(ws)
+            raw_s = w.start
+            raw_e = w.end
+            ws = raw_s if type(raw_s) is float else float(raw_s)
+            we = raw_e if type(raw_e) is float else float(raw_e)
+            add_start(ws)
             if ws < prev_start:
                 starts_sorted = False
             prev_start = ws
             if not w.suppressed:
                 if we > ws:
-                    live_spans.append((ws, we))
+                    add_live((ws, we))
                 if ws < prev_bound or we < ws:
                     boundaries_sorted = False
                 prev_bound = we
-                boundaries.append((ws, 2 * i))
-                boundaries.append((we, 2 * i + 1))
-                retained.append((ws, ws, we))
-                retained.append((we, ws, we))
+                two_i = 2 * i
+                add_bound((ws, two_i))
+                add_bound((we, two_i + 1))
+                add_retained((ws, ws, we))
+                add_retained((we, ws, we))
             if w.audibility_status == "bleed" or (
                 w.speaker_match_track and w.speaker_match_track != track_id
             ):
-                bleed.append((ws, we))
+                add_bleed((ws, we))
         if not boundaries_sorted:
             boundaries.sort()
             retained.sort()

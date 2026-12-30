@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -253,15 +252,27 @@ def test_placed_sources_floats_are_bit_identical() -> None:
 
 def test_placed_sources_measures_each_subtree_once(monkeypatch: pytest.MonkeyPatch) -> None:
     tree = _chain(random.Random(5), 60)
-    steps = 0
-    real = audio_module.postorder
+    duration_calls = 0
+    lengths_calls = 0
+    measured_nodes = 0
+    real_duration = audio_module.duration
+    real_durations = audio_module._durations
 
-    def counting(node: Audio) -> Iterator[Audio]:
-        nonlocal steps
-        for item in real(node):
-            steps += 1
-            yield item
+    def counting_duration(node: Audio) -> float:
+        nonlocal duration_calls
+        duration_calls += 1
+        return real_duration(node)
 
-    monkeypatch.setattr(audio_module, "postorder", counting)
+    def counting_durations(node: Audio) -> dict[int, float]:
+        nonlocal lengths_calls, measured_nodes
+        lengths_calls += 1
+        lengths = real_durations(node)
+        measured_nodes = len(lengths)
+        return lengths
+
+    monkeypatch.setattr(audio_module, "duration", counting_duration)
+    monkeypatch.setattr(audio_module, "_durations", counting_durations)
     placed_sources(tree, crossfade_curve="tri")
-    assert steps == sum(1 for _ in real(tree))
+    assert duration_calls == 0
+    assert lengths_calls == 1
+    assert measured_nodes == len({id(node) for node in postorder(tree)})

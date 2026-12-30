@@ -8,6 +8,7 @@ identity.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -17,7 +18,11 @@ import time
 from collections import deque
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any, TypeVar
 
+from pydantic import BaseModel
+
+from podcast_mcp.engines.clips_ops import shell_copy_clip
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.room_tone_floor import (
     LiveFloor,
@@ -45,6 +50,39 @@ from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.workspace_admission import WorkspaceRef, lease_worker, operation
 
 log = logging.getLogger("podcast_mcp.engines.room_tone")
+_M = TypeVar("_M", bound=BaseModel)
+
+
+def _replaced(model: _M, **fields: Any) -> _M:
+    """Shallow-copy ``model`` with ``fields`` swapped in, preserving ``model_fields_set``."""
+    copied = model.model_copy()
+    copied.__dict__.update(fields)
+    return copied
+
+
+def _pool_project_copy(project: EpisodeProject) -> EpisodeProject:
+    """Private snapshot of ``project`` for background room-tone pool recording.
+
+    Copies only the sections the pool recorder reads (``meta``, ``sources``, ``timeline``),
+    sharing untouched sections while preserving ``model_fields_set``.
+    """
+    alignment = project.meta.ingest_alignment
+    meta = _replaced(
+        project.meta,
+        ingest_alignment=None if alignment is None else dict(alignment),
+    )
+    timeline = _replaced(
+        project.timeline,
+        tracks=copy.deepcopy(project.timeline.tracks),
+        clips=[shell_copy_clip(clip) for clip in project.timeline.clips],
+    )
+    return _replaced(
+        project,
+        meta=meta,
+        sources=list(project.sources),
+        timeline=timeline,
+    )
+
 
 # Pool: one pick per recording, at evenly spaced points along the track: one a minute of
 # quiet-run span, within these bounds, so a long recording's fill is never far from its cut.
@@ -459,7 +497,7 @@ def _queue_room_tone_pools(
                 key = _pool_key(project, track_id) if track and track.media else None
                 if key is not None:
                     _claim_pool(project, track_id, key, claimed)
-            own = project.model_copy(deep=True) if claimed else None
+            own = _pool_project_copy(project) if claimed else None
         finally:
             if lock is not None:
                 lock.release()

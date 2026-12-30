@@ -148,6 +148,7 @@ def _place_clips(
     *,
     window_length: float | None = None,
     rate: int | None = None,
+    include_bodies: bool = True,
 ) -> _PlacedTrack:
     """Lay the prepared clips out in components and mix them.
 
@@ -231,14 +232,19 @@ def _place_clips(
         extent = RequestedExtent(to_units(window_length) / scale)
     elif silent_tail > max(component.end for component in components):
         extent = RequestedExtent(silent_tail / scale)
-    return _PlacedTrack(
-        MixAudio(ats[0], tuple(ats[1:])),
-        extent,
+    bodies = (
         tuple(
             ((item.clip.id, item.piece), item.content.body)
             for item in prepared
             if item.content is not None and item.content.body is not None and item.piece >= 0
-        ),
+        )
+        if include_bodies
+        else ()
+    )
+    return _PlacedTrack(
+        MixAudio(ats[0], tuple(ats[1:])),
+        extent,
+        bodies,
     )
 
 
@@ -263,14 +269,17 @@ def _spans_and_borrow(
     list[tuple[int, int, int] | None],
     list[float],
     list[float],
+    list[Path | None],
 ]:
     """Each clip's span in the window (or whole), its grid cell, and the blends and borrows."""
     spans: list[tuple[float, float, tuple[float, float] | None]] = []
     cells: list[tuple[int, int, int] | None] = []
-    for clip in sorted_clips:
-        if grid is None:
-            timeline_start = max(window[0], clip.timeline_start) if window else clip.timeline_start
-            timeline_end = min(window[1], clip.timeline_end) if window else clip.timeline_end
+    clip_paths: list[Path | None] = []
+    if grid is None:
+        w0, w1 = window if window is not None else (0.0, 0.0)
+        for clip in sorted_clips:
+            timeline_start = max(w0, clip.timeline_start) if window else clip.timeline_start
+            timeline_end = min(w1, clip.timeline_end) if window else clip.timeline_end
             spans.append(
                 (
                     timeline_start,
@@ -280,27 +289,37 @@ def _spans_and_borrow(
                     else (clip.source_start, clip.source_end),
                 )
             )
-            continue
-        first, last = grid.frame(clip.timeline_start), grid.frame(clip.timeline_end)
-        start, end = first, last
-        if window:
-            start, end = max(first, origin_frame), min(last, grid.frame(window[1]))
-        if end <= start:
-            spans.append((start / grid.rate, end / grid.rate, None))
-            cells.append(None)
-            continue
-        path, scale = _placement_source_path(project, track, clip, source_paths), clip.time_scale
-        source_origin = grid.source_frame(path, clip.source_start)
-        source_origin += source_frames(start - first, scale)
-        cells.append((start, end, source_origin))
-        bounds = (
-            grid.source_time(path, source_origin),
-            grid.source_time(path, source_origin + source_frames(end - start, scale)),
-        )
-        spans.append((start / grid.rate, end / grid.rate, bounds))
+            clip_paths.append(None)
+    else:
+        grid_rate = grid.rate
+        seeks = grid.seeks
+        grid_frame = grid.frame
+        win_end_frame = grid_frame(window[1]) if window else 0
+        for clip in sorted_clips:
+            first, last = grid_frame(clip.timeline_start), grid_frame(clip.timeline_end)
+            start, end = first, last
+            if window:
+                start, end = max(first, origin_frame), min(last, win_end_frame)
+            if end <= start:
+                spans.append((start / grid_rate, end / grid_rate, None))
+                cells.append(None)
+                clip_paths.append(None)
+                continue
+            path = _placement_source_path(project, track, clip, source_paths)
+            scale = clip.time_scale
+            seek = seeks[path]
+            source_origin = seek.first_sample(clip.source_start, grid_rate)
+            source_origin += source_frames(start - first, scale)
+            cells.append((start, end, source_origin))
+            clip_paths.append(path)
+            bounds = (
+                seek.sample_time(source_origin, grid_rate),
+                seek.sample_time(source_origin + source_frames(end - start, scale), grid_rate),
+            )
+            spans.append((start / grid_rate, end / grid_rate, bounds))
     timeline_spans = [(start, end) if source is not None else None for start, end, source in spans]
     blends, borrow = _crossfade_borrows(project, sorted_clips, timeline_spans, grid, mutes)
-    return spans, cells, blends, borrow
+    return spans, cells, blends, borrow, clip_paths
 
 
 def _crossfade_borrows(
@@ -385,6 +404,7 @@ class _PlacementEnv:
     borrow: list[float]
     fades: list[tuple[float, float]]
     source_paths: dict[Any, Any]
+    clip_paths: list[Path | None]
     fill_paths: dict[str | None, Path]
     stem_borrow: list[float] | None = None
 
@@ -395,16 +415,34 @@ def _prepare_placed_clip(env: _PlacementEnv, index: int, clip: Clip) -> _Prepare
         return _PreparedClip(clip, None, piece=env.pieces[index])
     borrow_in = env.borrow[index]
     borrow_out = env.borrow[index + 1] if index + 1 < len(env.sorted_clips) else 0.0
-    src = _placement_source_path(env.project, env.track, clip, env.source_paths)
+    src = env.clip_paths[index] or _placement_source_path(
+        env.project, env.track, clip, env.source_paths
+    )
     scale = clip.time_scale
     lead, tail = borrow_in / scale, borrow_out / scale  # the borrows in source seconds
-    if env.grid and (cell := env.cells[index]):
+    grid = env.grid
+    if grid and (cell := env.cells[index]):
         start, end, source_origin = cell
-        source_start = env.grid.source_time(src, source_origin - env.grid.frame(lead))
-        count = source_frames(end - start, scale) + env.grid.frame(tail)
-        source_end = env.grid.source_time(src, source_origin + count)
-        placed_start = (start - env.origin_frame) / env.grid.rate
-        placed_end = (end - env.origin_frame) / env.grid.rate
+        grid_rate = grid.rate
+        if lead == 0.0 and tail == 0.0:
+            source_start, source_end = source_bounds
+        else:
+            seek = grid.seeks[src]
+            source_start = (
+                source_bounds[0]
+                if lead == 0.0
+                else seek.sample_time(source_origin - grid.frame(lead), grid_rate)
+            )
+            source_end = (
+                source_bounds[1]
+                if tail == 0.0
+                else seek.sample_time(
+                    source_origin + source_frames(end - start, scale) + grid.frame(tail),
+                    grid_rate,
+                )
+            )
+        placed_start = (start - env.origin_frame) / grid_rate
+        placed_end = (end - env.origin_frame) / grid_rate
     else:
         source_start, source_end = source_bounds[0] - lead, source_bounds[1] + tail
         placed_start = timeline_start - env.clock_origin
@@ -491,16 +529,20 @@ def placed_track_audio(
     mask_clocks: dict[tuple[str, int], tuple[BoundaryClock, int, int, tuple[FrameTransform, ...]]]
     | None = None,
     micro_fade_ms: int = DEFAULT_MICRO_FADE_MS,
+    include_bodies: bool = True,
+    ignored_lookup: IgnoredWordRegions | None = None,
 ) -> _PlacedTrack:
     """Build the exact source, envelope and placement graph without rendering or saving."""
     micro_fade_ms = max(0, micro_fade_ms)
     sorted_clips, holes, pieces = expand_timed_pieces(sorted_clips, micro_fade_ms=micro_fade_ms)
     clock_origin = window[0] if window else 0.0
     origin_frame = grid.frame(window[0]) if grid and window else 0
-    ignored_lookup = ignored_word_regions(project)
-    mutes = MuteIndex(project, ignored=ignored_lookup)
+    resolved_ignored = (
+        ignored_lookup if ignored_lookup is not None else ignored_word_regions(project)
+    )
+    mutes = MuteIndex(project, ignored=resolved_ignored)
     source_paths: dict[Any, Any] = {}
-    spans, cells, blends, borrow = _spans_and_borrow(
+    spans, cells, blends, borrow, clip_paths = _spans_and_borrow(
         project, track, sorted_clips, grid, window, origin_frame, mutes, source_paths
     )
     env = _PlacementEnv(
@@ -513,7 +555,7 @@ def placed_track_audio(
         clock_origin=clock_origin,
         origin_frame=origin_frame,
         mutes=mutes,
-        ignored_lookup=ignored_lookup,
+        ignored_lookup=resolved_ignored,
         removed_regions=removed_regions,
         mask_clocks=mask_clocks,
         spans=spans,
@@ -521,6 +563,7 @@ def placed_track_audio(
         borrow=borrow,
         fades=played_fades(sorted_clips, blends, micro_fade_ms),
         source_paths=source_paths,
+        clip_paths=clip_paths,
         fill_paths={},
     )
     prepared = [_prepare_placed_clip(env, index, clip) for index, clip in enumerate(sorted_clips)]
@@ -538,7 +581,12 @@ def placed_track_audio(
     window_length = window and (
         (grid.frame(window[1]) - origin_frame) / grid.rate if grid else window[1] - window[0]
     )
-    return _place_clips(prepared, window_length=window_length, rate=grid.rate if grid else None)
+    return _place_clips(
+        prepared,
+        window_length=window_length,
+        rate=grid.rate if grid else None,
+        include_bodies=include_bodies,
+    )
 
 
 def _with_hole_fills(

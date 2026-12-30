@@ -455,7 +455,7 @@ def _window_clear_of_blends(
         sorted(clips, key=lambda clip: clip.timeline_start),
         micro_fade_ms=micro_fade_ms,
     )
-    _spans, _cells, blends, borrow = _spans_and_borrow(
+    _spans, _cells, blends, borrow, _clip_paths = _spans_and_borrow(
         project, track, pieces, None, None, 0, MuteIndex(project), {}
     )
     zones = [
