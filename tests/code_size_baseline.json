@@ -12,7 +12,6 @@
     "services/document_sync/registry.py": 965
   },
   "web_files": {
-    "styles/partials/command-palette.css": 826,
     "styles/partials/system-record.css": 2282,
     "styles/partials/system.css": 9043,
     "styles/partials/timeline.css": 1239,
