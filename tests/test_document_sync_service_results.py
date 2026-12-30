@@ -459,7 +459,6 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         split(applied_mod._projected_state(before_snap)),
         split(applied_mod._projected_state(after_snap)),
         (frozenset(), frozenset()),
-        (frozenset(), frozenset()),
         {
             "server_seq": 2,
             "state_token": "tok-2",
