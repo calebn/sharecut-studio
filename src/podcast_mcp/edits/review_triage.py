@@ -7,8 +7,8 @@ import hashlib
 import json
 import logging
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig, unsure_word_confidence
@@ -53,6 +53,14 @@ class _TimedWord:
     word: TranscriptWord
 
 
+@dataclass(frozen=True, slots=True)
+class EditChecks:
+    """What the slow audio checks found for the edits that they ran on."""
+
+    held_reasons: Mapping[str, str] = field(default_factory=dict)
+    join_qa: Mapping[str, dict[str, Any]] = field(default_factory=dict)
+
+
 @dataclass(slots=True)
 class _TriageContext:
     project: EpisodeProject
@@ -66,8 +74,7 @@ class _TriageContext:
     fresh_prosody_tracks: set[str]
     timed_words: dict[str, list[_TimedWord]]
     timed_starts: dict[str, list[float]]
-    held_reasons: Mapping[str, str]
-    join_qa_by_edit: Mapping[str, dict[str, Any]]
+    checks: EditChecks = field(default_factory=lambda: EditChecks())
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,8 +148,6 @@ def _source_to_timeline_span(
 def _build_context(
     project: EpisodeProject,
     defaults: EffectiveConfig,
-    held_reasons: Mapping[str, str],
-    join_qa_by_edit: Mapping[str, dict[str, Any]],
 ) -> _TriageContext:
     st = SessionTimeline(project, frozen=True)
     dialogue_ids = dialogue_track_ids(project)
@@ -207,8 +212,6 @@ def _build_context(
         fresh_prosody_tracks=fresh_prosody_tracks,
         timed_words=timed_words,
         timed_starts=timed_starts,
-        held_reasons=held_reasons,
-        join_qa_by_edit=join_qa_by_edit,
     )
 
 
@@ -399,7 +402,7 @@ def _collect_edit_items(
     covered: set[tuple[str, str | None, int]] = set()
     for edit in pending:
         unsure = unsure_by_edit.get(edit.id) or []
-        held_reason = ctx.held_reasons.get(edit.id)
+        held_reason = ctx.checks.held_reasons.get(edit.id)
         if not edit_needs_triage(edit, unsure, held_reason):
             continue
         tid = edit.track_id or (edit.track_ids[0] if edit.track_ids else None)
@@ -465,7 +468,7 @@ def _collect_edit_items(
                         "triage_rationale": edit.triage_rationale,
                     },
                     word_ref=word_ref,
-                    join_qa=ctx.join_qa_by_edit.get(edit.id),
+                    join_qa=ctx.checks.join_qa.get(edit.id),
                     timebase=edit.timebase,
                 ),
             )
@@ -636,14 +639,18 @@ def build_review_triage_bundle(
     defaults: EffectiveConfig,
     limit: int = 50,
     buckets: Sequence[str] | None = None,
-    held_reasons: Mapping[str, str] | None = None,
-    join_qa_by_edit: Mapping[str, dict[str, Any]] | None = None,
+    check: Callable[[list[str]], EditChecks] | None = None,
 ) -> dict[str, Any]:
-    """Build the ranked single-call review triage bundle for ``project``."""
+    """Build the ranked single-call review triage bundle for ``project``.
+
+    The items are ranked first, and ``check`` then runs on at most ``limit`` pending edits: those
+    that are returned and, while there is room, the ones that only a check would bring in. When
+    it did not run on them all, the counts that need it are null and a note says so.
+    """
     project = heard_project(project)
     if limit < 1:
         raise CodedValueError("limit must be >= 1", code="invalid_arguments")
-    bucket_filter: set[str] | None = None
+    bucket_filter = set(BUCKET_RANK)
     if buckets is not None:
         invalid = [b for b in buckets if b not in BUCKET_RANK]
         if invalid:
@@ -653,36 +660,64 @@ def build_review_triage_bundle(
             )
         bucket_filter = set(buckets)
 
-    ctx = _build_context(project, defaults, held_reasons or {}, join_qa_by_edit or {})
+    ctx = _build_context(project, defaults)
+    ranked = _ranked_items(ctx)
+    pending = [e.id for e in project.edit_decisions if not e.applied]
+    checked = set(pending)
+    if check is not None and pending:
+        first = [row for row in ranked if row["bucket"] in bucket_filter][:limit]
+        returned_edits = [row["edit"]["id"] for row in first if row["edit"] is not None]
+        others = [i for i in pending if i not in set(returned_edits)][: limit - len(first)]
+        ctx.checks = check([*returned_edits, *others])
+        checked = {*returned_edits, *others}
+        ranked = _ranked_items(ctx)
+    filtered = [row for row in ranked if row["bucket"] in bucket_filter]
+    # An edit that was not checked can still turn out to be held, so it is not returned as clear.
+    returned = [r for r in filtered if r["edit"] is None or r["edit"]["id"] in checked][:limit]
+    unchecked = len(pending) - len(checked)
+    counts = None if unchecked else _bucket_counts(ranked)
+    summary: dict[str, Any] = {
+        "total_items": len(ranked),
+        "filtered_items": None if unchecked and buckets is not None else len(filtered),
+        "returned_items": len(returned),
+        "unchecked_edits": unchecked,
+        "bucket_counts": counts,
+        "dialogue_tracks": ctx.dialogue_ids,
+    }
+    if unchecked:
+        summary["note"] = (
+            f"The audio checks ran on {len(checked)} of {len(pending)} pending edits, the returned "
+            "ones among them. They can move an edit to another bucket or into the queue, so the "
+            "counts per bucket are left out and total_items may rise. Raise limit to check more."
+        )
+    return {
+        "schema_version": "review_triage.v1",
+        "summary": summary,
+        "bucket_counts": counts,
+        "items": returned,
+    }
+
+
+def _ranked_items(ctx: _TriageContext) -> list[dict[str, Any]]:
     edit_items, seen_words = _collect_edit_items(ctx)
-    all_items = [
+    items = [
         *edit_items,
         *_collect_deferred_items(ctx, seen_words),
         *_collect_word_items(ctx, seen_words),
     ]
-    all_items.sort(
+    return sorted(
+        items,
         key=lambda row: (
             int(row["priority_rank"]),
             float(row["timeline_start_sec"]),
             str(row["track_id"] or ""),
             str(row["item_id"]),
-        )
+        ),
     )
-    bucket_counts = {name: 0 for name in TRIAGE_BUCKETS}
-    for row in all_items:
-        bucket_counts[row["bucket"]] += 1
 
-    filtered = [row for row in all_items if bucket_filter is None or row["bucket"] in bucket_filter]
-    returned = filtered[:limit]
-    return {
-        "schema_version": "review_triage.v1",
-        "summary": {
-            "total_items": len(all_items),
-            "filtered_items": len(filtered),
-            "returned_items": len(returned),
-            "bucket_counts": bucket_counts,
-            "dialogue_tracks": ctx.dialogue_ids,
-        },
-        "bucket_counts": bucket_counts,
-        "items": returned,
-    }
+
+def _bucket_counts(items: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = dict.fromkeys(TRIAGE_BUCKETS, 0)
+    for row in items:
+        counts[row["bucket"]] += 1
+    return counts

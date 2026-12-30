@@ -31,6 +31,12 @@ _LANE_PROBLEMS = {
 }
 _UNCHECKED_LANE = "could not be checked"
 _SELECT_OR_REJECT = "Select the part to cut on the timeline, or reject the held cuts."
+REQUEST_ID = "source-request"
+"""Stands for the edit of a hold on a cut that is only being asked for."""
+_ASK_FOR_A_PART = (
+    "Its parts were moved apart, reordered or copied, or nothing of it is left. "
+    "Cut each part by its own words, or cut a range of timeline seconds instead."
+)
 _APPLY_ANYWAY = (
     "To apply it as is, repeat the call with the audio-check override "
     "(CLI --override-audio-checks, MCP override_audio_checks=true)."
@@ -143,7 +149,9 @@ class ScopeChangedAtApproval(CodedError, ValueError):
             label = self.cuts.get(hold.edit_id, "A selected cut")
             details.append(f"{label} was not applied because {self.reason_for(hold)}.")
         hint = [_APPLY_ANYWAY] if any(hold_is_overridable(h) for h in held) else []
-        super().__init__(" ".join([*details, _SELECT_OR_REJECT, *hint]))
+        asked = {h.edit_id: h.reason for h in held} == {REQUEST_ID: "source_geometry"}
+        next_step = _ASK_FOR_A_PART if asked else _SELECT_OR_REJECT
+        super().__init__(" ".join([*details, next_step, *hint]))
 
     @classmethod
     def for_project(

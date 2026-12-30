@@ -115,8 +115,8 @@ def test_episode_create_and_track_add(tmp_path, sample_wav, mcp_acts_as_host):
         speaker="Host",
     )
     assert "host" in msg
-    data = json.loads(mcp_server.get_transcript(path, combined=False))
-    assert data == []
+    data = json.loads(mcp_server.get_transcript(path, format="json"))
+    assert data["tracks"] == []
     status = json.loads(mcp_server.history_status_tool(path))
     assert isinstance(status, dict)
     listed = json.loads(mcp_server.history_list(path))
@@ -379,6 +379,9 @@ def test_build_edit_context_mcp(tmp_path):
     save_project(proj, Path(path))
     out = mcp_server.build_edit_context(path)
     assert "tools_hint" in out
+    past = json.loads(mcp_server.build_edit_context(path, max_utterances=1, offset=1))
+    assert past["transcript_excerpt"] == []
+    assert past["transcript_page"] == {"total": 1, "truncated": False, "next_offset": None}
 
 
 def test_search_and_cut_mcp(tmp_path):
@@ -401,8 +404,11 @@ def test_search_and_cut_mcp(tmp_path):
         ]
     )
     save_project(proj, Path(path))
-    found = mcp_server.search_transcript_tool(path, "coffee")
-    assert "coffee" in found
+    found = json.loads(mcp_server.search_transcript_tool(path, "coffee"))
+    assert [match["text"] for match in found["matches"]] == ["talking about coffee beans"]
+    assert (found["total"], found["truncated"], found["next_offset"]) == (1, False, None)
+    rest = json.loads(mcp_server.search_transcript_tool(path, "coffee", offset=1))
+    assert (rest["matches"], rest["total"]) == ([], 1)
     mcp_server.cut_text_match_tool(path, "coffee")
     proj2 = load_project(Path(path))
     assert any(e.reason.startswith("nl:match") for e in proj2.edit_decisions)

@@ -111,6 +111,7 @@ if TYPE_CHECKING:
         RevertPlanned,
         RevertRestored,
         SuggestedEdit,
+        TranscriptSearchResult,
     )
     from podcast_mcp.services.document.effects import EffectTrackListResult
     from podcast_mcp.services.document.episode import EpisodeService
@@ -389,6 +390,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document.transcript import (
         ExportBusyError,
         TranscriptEmptyError,
+        TranscriptPart,
         TranscriptReplacementMatch,
         TranscriptReplacementPreview,
         TranscriptService,
@@ -622,8 +624,10 @@ __all__ = [
     "TrackTopologyReport",
     "TrackTopologyService",
     "TranscriptEmptyError",
+    "TranscriptPart",
     "TranscriptReplacementMatch",
     "TranscriptReplacementPreview",
+    "TranscriptSearchResult",
     "TranscriptService",
     "TranscriptTimingChangedError",
     "TransportPath",

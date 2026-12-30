@@ -7,6 +7,7 @@ from unittest.mock import ANY, MagicMock, patch
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.transcript_lines import TranscriptPart
 from podcast_mcp.models import (
     Clip,
     CombinedTranscript,
@@ -288,8 +289,8 @@ def test_transcript_service_get_formats(minimal_project):
         )
     ]
     svc = TranscriptService(ws)
-    assert '"hi"' in svc.get(combined=False)
-    assert "0.0" in svc.get(format="timestamps")
+    assert '"hi"' in svc.read(TranscriptPart(), format="json")
+    assert "0.0" in svc.read(TranscriptPart())
 
 
 def test_transcript_service_resolves_model_for_standalone_transcribe(minimal_project):
@@ -490,16 +491,15 @@ def test_transcript_service_transcribe_all_and_combined_get(minimal_project):
         ]
         ids = TranscriptService(ws).transcribe()
     assert ids == ["host"]
-    body = TranscriptService(ws).get(combined=True)
+    body = TranscriptService(ws).read(TranscriptPart())
     assert "hi" in body
 
 
-def test_transcript_service_get_per_track_json_matches_model_dump(minimal_project):
+def test_transcript_json_keeps_every_field_of_a_word_that_is_not_its_default(minimal_project):
     import json
 
     ws = ProjectWorkspace.open(minimal_project)
     _host_dialogue(ws)
-    from podcast_mcp.engines.off_record import heard_transcripts
     from podcast_mcp.models import Transcript, TranscriptWord
 
     ws.project.transcript_data.per_track = [
@@ -522,18 +522,23 @@ def test_transcript_service_get_per_track_json_matches_model_dump(minimal_projec
         )
     ]
 
-    rendered = TranscriptService(ws).get(combined=False)
-    parsed = json.loads(rendered)
-    expected = json.loads(
-        json.dumps([t.model_dump() for t in heard_transcripts(ws.project)], indent=2)
-    )
-    assert parsed == expected
-    assert [list(word) for word in parsed[0]["words"]] == [
-        list(word) for word in expected[0]["words"]
+    answer = json.loads(TranscriptService(ws).read(TranscriptPart(), format="json"))
+    assert (answer["total"], answer["truncated"], answer["next_start_sec"]) == (3, False, None)
+    [track] = answer["tracks"]
+    assert (track["track_id"], track["source_id"], track["language"]) == ("host", None, "en")
+    assert track["words"] == [
+        {"index": 0, "text": "wörld", "start": 0.0, "end": 0.5, "confidence": 0.8},
+        {"index": 1, "text": "exact", "start": 0.5, "end": 0.8, "confidence": 1.0},
+        {
+            "index": 2,
+            "text": "fixed",
+            "start": 0.8,
+            "end": 1.0,
+            "confidence": 0.9,
+            "segment_avg_logprob": -0.25,
+            "text_source": "person",
+        },
     ]
-    assert "text_source" not in parsed[0]["words"][0]
-    assert parsed[0]["words"][1]["text_source"] == "asr"
-    assert parsed[0]["words"][2]["text_source"] == "person"
 
 
 def test_transcript_service_applies_saved_vocabulary(minimal_project):
@@ -584,7 +589,7 @@ def test_transcript_combined_get_does_not_change_unsaved_project(minimal_project
     ]
     ws.save()
     assert ws.project.combined_transcript is None
-    assert "hi" in TranscriptService(ws).get(combined=True)
+    assert "hi" in TranscriptService(ws).read(TranscriptPart(), format="json", combined=True)
     assert ws.project.combined_transcript is None
 
 
@@ -603,7 +608,7 @@ def test_transcript_combined_get_projects_current_words_without_repairing_stale_
     ws.save()
     stored = ws.project.combined_transcript
     before = ws.path.read_bytes()
-    body = TranscriptService(ws).get(combined=True)
+    body = TranscriptService(ws).read(TranscriptPart())
     assert "current" in body and "previous" not in body
     assert ws.project.combined_transcript == stored
     assert ws.path.read_bytes() == before

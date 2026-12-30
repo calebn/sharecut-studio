@@ -19,6 +19,7 @@ from podcast_mcp.edits.glossary_plan import (
 from podcast_mcp.edits.join_speech import _words_for_source
 from podcast_mcp.edits.review_triage import build_review_triage_bundle
 from podcast_mcp.edits.transcript_correct import list_low_confidence
+from podcast_mcp.edits.transcript_lines import TranscriptPart
 from podcast_mcp.edits.transcript_precorrect import (
     _scan_garble_hits,
     run_glossary_pass,
@@ -54,6 +55,7 @@ from podcast_mcp.project.transcript_context import ReplacementRule, TranscriptCo
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import GuestWords
 from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
+from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document.transcript import TranscriptService
 from podcast_mcp.services.media._video_export_pieces import CaptionWords
 from podcast_mcp.services.media.bounce import BounceRequest, BounceService
@@ -114,6 +116,10 @@ def _clip(clip_id: str, start: float, end: float, at: float) -> Clip:
     )
 
 
+def _read_json(ws) -> str:
+    return TranscriptService(ws).read(TranscriptPart(), format="json")
+
+
 def _defaults(ws):
     return ws.effective_config()
 
@@ -131,9 +137,11 @@ SURFACES = {
     "search": lambda ws: [
         m.text for m in search_transcript(ws.project, SECRET, defaults=_defaults(ws))
     ],
-    "transcript_get_raw": lambda ws: TranscriptService(ws).get(),
-    "transcript_get_combined": lambda ws: TranscriptService(ws).get(combined=True),
-    "transcript_get_timestamps": lambda ws: TranscriptService(ws).get(format="timestamps"),
+    "transcript_get_raw": lambda ws: _read_json(ws),
+    "transcript_get_combined": lambda ws: TranscriptService(ws).read(
+        TranscriptPart(), format="json", combined=True
+    ),
+    "transcript_get_timestamps": lambda ws: TranscriptService(ws).read(TranscriptPart()),
     "exports": lambda ws: render_transcript_formats(
         ws.project, _defaults(ws), ("txt", "md", "readable.txt", "srt", "vtt")
     ),
@@ -215,15 +223,20 @@ def test_burned_in_captions_skip_words_another_recording_would_place(ws):
 def test_dragging_the_audio_back_brings_the_words_back(ws):
     project = ws.project
     project.clips[0].source_end = 4.0
-    assert SECRET in TranscriptService(ws).get()
+    assert SECRET in _read_json(ws)
     assert [m.text for m in search_transcript(project, SECRET, defaults=_defaults(ws))]
     assert SECRET in json.dumps(_view(project))
 
 
 def test_word_indices_and_the_stored_words_are_unchanged(ws):
-    raw = json.loads(TranscriptService(ws).get())[0]["words"]
+    raw = json.loads(_read_json(ws))["tracks"][0]["words"]
     assert [w["text"] for w in raw] == ["alpha", "", "omega"]
     assert ws.project.transcripts[0].words[1].text == f"{SECRET}."
+
+
+def test_a_cut_names_the_words_as_they_read(ws):
+    for expected in (None, "alpha omega"):
+        assert EditService(ws).words_to_cut("guest", 0, 2, None, expected) == "alpha omega"
 
 
 def test_words_of_a_staged_take_stay_readable_up_to_its_on_record_length(ws):
@@ -249,7 +262,7 @@ def test_words_of_a_staged_take_stay_readable_up_to_its_on_record_length(ws):
             ],
         )
     ]
-    raw = json.loads(TranscriptService(ws).get())[0]["words"]
+    raw = json.loads(_read_json(ws))["tracks"][0]["words"]
     assert [w["text"] for w in raw] == ["alpha", "", ""]
 
 
@@ -258,7 +271,7 @@ def test_uploaded_recordings_only(ws):
     project.sources[0].id = "imported"
     for clip in project.clips:
         clip.source_id = "imported"
-    assert SECRET in TranscriptService(ws).get()
+    assert SECRET in _read_json(ws)
 
 
 @pytest.mark.parametrize("replacement", ["delta", "delta echo"])

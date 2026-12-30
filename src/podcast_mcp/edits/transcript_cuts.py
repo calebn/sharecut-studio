@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,6 +11,7 @@ from podcast_mcp.edits.cut_inspect import (
     record_suggested_cut_speech,
     require_requested_source_span,
     require_source_remove,
+    source_cut_placement,
 )
 from podcast_mcp.edits.cut_offers import assess_source_offer
 from podcast_mcp.edits.cut_placement import CutScopeHold
@@ -31,9 +31,15 @@ from podcast_mcp.edits.inaudible_cuts import (
     OptimizedCutRange,
     optimize_source_cut_range,
 )
-from podcast_mcp.edits.placement_spans import placement_span_mapper, plays_whole
+from podcast_mcp.edits.placement_spans import (
+    SpanMapper,
+    placement_span_mapper,
+    played_span,
+    span_around_cuts,
+    whole_span,
+)
 from podcast_mcp.edits.session_air import SessionAir
-from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
+from podcast_mcp.edits.source_removals import REQUEST_ID, ScopeChangedAtApproval
 from podcast_mcp.edits.speech_energy_guard import PeerSpeechBlocked
 from podcast_mcp.edits.transcript_cut_groups import (
     _is_pause,
@@ -56,7 +62,8 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.timebase import SourceSec, TimelineSec
+from podcast_mcp.util.timebase import SourceSec
+from podcast_mcp.util.tracks import unknown_track
 
 __all__ = [
     "AppendDecisionOptions",
@@ -231,6 +238,67 @@ def _stage_edit_decisions(project: EpisodeProject, extra: EditDecision) -> Episo
     return staged
 
 
+def _requested_edit(
+    track_id: str,
+    start: float,
+    end: float,
+    reason: str,
+    source_id: str | None = None,
+    placement: RangeInterval | None = None,
+) -> EditDecision:
+    return EditDecision(
+        id=REQUEST_ID,
+        track_id=track_id,
+        type=EditDecisionType.REMOVE,
+        start=start,
+        end=end,
+        reason=reason,
+        applied=False,
+        source_id=source_id,
+        source_timeline_span=placement,
+    )
+
+
+def _require_in_recording(project: EpisodeProject, track_id: str, start: float, end: float) -> None:
+    track = project.track_by_id(track_id)
+    if track is None:
+        raise unknown_track(track_id, project)
+    length = track.media.duration_sec if track.media else None
+    if length is not None and not 0 <= start < end <= length:
+        raise CodedValueError(
+            f"{start:g} to {end:g} is not in the recording of {track_id}, "
+            f"which has the seconds 0 to {length:g}.",
+            code="range_outside_recording",
+        )
+
+
+def _place_request(
+    project: EpisodeProject,
+    track_id: str,
+    start: float,
+    end: float,
+    *,
+    reason: str,
+    source: SourceRemoveOptions,
+    map_spans: SpanMapper,
+) -> RangeInterval | None:
+    """Where the requested seconds play, less what earlier cuts took.
+
+    A request by recording seconds alone stores a place only when parts of it are cut already.
+    """
+    if source.source_aware:
+        spans = map_spans(start, end)
+        span = played_span(project, track_id, source.source_id, (start, end), spans)
+        if span is None:
+            raise ScopeChangedAtApproval([CutScopeHold(REQUEST_ID, (), "source_geometry")], {})
+    else:
+        hold, _ = source_cut_placement(project, _requested_edit(track_id, start, end, reason))
+        if hold:
+            _require_in_recording(project, track_id, start, end)
+        span = span_around_cuts(project, track_id, None, (start, end)) if hold else None
+    return None if span is None else RangeInterval(start=float(span[0]), end=float(span[1]))
+
+
 def _resolve_initial_source_placement(
     project: EpisodeProject,
     track_id: str,
@@ -241,8 +309,7 @@ def _resolve_initial_source_placement(
     source: SourceRemoveOptions,
 ) -> tuple[
     Transcript | None,
-    Callable[[float, float], list[tuple[TimelineSec, TimelineSec]]],
-    RangeInterval | None,
+    SpanMapper,
 ]:
     transcript = (
         _cut_transcript_for_source(project, track_id, source.source_id)
@@ -256,32 +323,13 @@ def _resolve_initial_source_placement(
             code="transcript_not_found",
         )
     map_spans = placement_span_mapper(project, track_id, source.source_id)
-    initial_spans = map_spans(start, end) if source.source_aware else []
-    if source.source_aware and (
-        len(initial_spans) != 1
-        or not plays_whole(project, track_id, source.source_id, (start, end), initial_spans[0])
-    ):
-        raise ScopeChangedAtApproval([CutScopeHold("source-request", (), "source_geometry")], {})
-    placement_witness = (
-        RangeInterval(start=float(initial_spans[0][0]), end=float(initial_spans[0][1]))
-        if source.source_aware
-        else None
+    placement = _place_request(
+        project, track_id, start, end, reason=reason, source=source, map_spans=map_spans
     )
     require_requested_source_span(
-        project,
-        EditDecision(
-            id="source-request",
-            track_id=track_id,
-            type=EditDecisionType.REMOVE,
-            start=start,
-            end=end,
-            reason=reason,
-            applied=False,
-            source_id=source.source_id,
-            source_timeline_span=placement_witness,
-        ),
+        project, _requested_edit(track_id, start, end, reason, source.source_id, placement)
     )
-    return transcript, map_spans, placement_witness
+    return transcript, map_spans
 
 
 def _pace_and_optimize_span(
@@ -338,12 +386,12 @@ def _stage_and_coalesce_remove(
     source: SourceRemoveOptions,
 ) -> EditDecision:
     staged = _stage_edit_decisions(project, decision)
-    complete_primary_witness = source.source_aware and source.source_id is None
+    placed = decision.source_timeline_span is not None
     joining_ids = _joining_remove_ids(
         staged.edit_decisions,
         decision.id,
         merge_gap_sec=0.05,
-        allow_primary_witness_completion=complete_primary_witness,
+        allow_primary_witness_completion=placed,
     )
     if source.merge_ids is not None:
         joining_ids &= source.merge_ids | {decision.id}
@@ -352,7 +400,7 @@ def _stage_and_coalesce_remove(
         track_id=track_id,
         defaults=defaults,
         merge_ids=joining_ids,
-        allow_primary_witness_completion=complete_primary_witness,
+        requested=placed,
     )
     same_id = [row for row in staged.edit_decisions if row.id == decision.id]
     candidates = same_id or [
@@ -389,7 +437,7 @@ def add_remove_decision(
             code="range_end_before_start",
         )
     src = source or SourceRemoveOptions()
-    transcript, map_spans, placement_witness = _resolve_initial_source_placement(
+    transcript, map_spans = _resolve_initial_source_placement(
         project, track_id, start, end, reason=reason, source=src
     )
     paced, opt, cut_start, cut_end = _pace_and_optimize_span(
@@ -402,16 +450,9 @@ def add_remove_decision(
         transcript=transcript,
         source=src,
     )
-    final_spans = map_spans(cut_start, cut_end) if src.source_aware else []
-    if src.source_aware and (
-        len(final_spans) != 1
-        or not plays_whole(project, track_id, src.source_id, (cut_start, cut_end), final_spans[0])
-    ):
-        raise ScopeChangedAtApproval([CutScopeHold("source-request", (), "source_geometry")], {})
-    if src.source_aware:
-        placement_witness = RangeInterval(
-            start=float(final_spans[0][0]), end=float(final_spans[0][1])
-        )
+    placement_witness = _place_request(
+        project, track_id, cut_start, cut_end, reason=reason, source=src, map_spans=map_spans
+    )
 
     replace_gap = None if paced.pad is None else paced.pad.seconds(cut_start, cut_end)
     review = review_required
@@ -474,7 +515,7 @@ def coalesce_edits(
     defaults: EffectiveConfig,
     skip_counts: dict[str, int] | None = None,
     merge_ids: set[str] | None = None,
-    allow_primary_witness_completion: bool = False,
+    requested: bool = False,
     verified_ids: set[str] | None = None,
     timeline: SessionTimeline | None = None,
     session_air: SessionAir | None = None,
@@ -484,8 +525,9 @@ def coalesce_edits(
     A merged cut that any padded cut went into is padded again from the merged span
     (``defaults`` supplies the pacing rule; see :func:`_merged_pad_sec`).
 
-    Interactive primary transcript cuts may complete a missing placement witness;
-    the merged source interval is still mapped and validated before publication.
+    A cut that someone ``requested`` with a stored place may complete the place of the cuts it
+    joins and span parts that are cut already; the merged source interval is still mapped and
+    validated before publication.
     """
     if merge_ids == set():
         return 0
@@ -513,7 +555,7 @@ def coalesce_edits(
     for rows in _merge_groups(
         owned,
         merge_gap_sec=merge_gap_sec,
-        allow_primary_witness_completion=allow_primary_witness_completion,
+        allow_primary_witness_completion=requested,
     ):
         if skip_counts is None:
             for row in rows:
@@ -544,15 +586,12 @@ def coalesce_edits(
                     )
                 else:
                     merged_spans = []
-                span_ok = len(merged_spans) == 1 and plays_whole(
-                    project,
-                    tid,
-                    survivor.source_id,
-                    (survivor.start, survivor.end),
-                    merged_spans[0],
-                    timeline=st,
+                whole = survivor.start, survivor.end
+                find = played_span if requested else whole_span
+                merged_span = find(
+                    project, tid, survivor.source_id, whole, merged_spans, timeline=st
                 )
-                if not span_ok:
+                if merged_span is None:
                     if skip_counts is None:
                         raise ScopeChangedAtApproval(
                             [CutScopeHold(survivor.id, (), "source_geometry")], {}
@@ -560,7 +599,7 @@ def coalesce_edits(
                     skip_counts["source_geometry"] = skip_counts.get("source_geometry", 0) + 1
                     continue
                 survivor.source_timeline_span = RangeInterval(
-                    start=float(merged_spans[0][0]), end=float(merged_spans[0][1])
+                    start=float(merged_span[0]), end=float(merged_span[1])
                 )
         if (
             survivor.type == EditDecisionType.REMOVE

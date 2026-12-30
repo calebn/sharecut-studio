@@ -16,6 +16,7 @@ from pydantic import (
     model_validator,
 )
 
+from podcast_mcp.services.document_sync.payloads_fields import EXPECTED_TEXT_DESCRIPTION
 from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
 from podcast_mcp.util.plain_text import PlainText, require_plain_text
 from podcast_mcp.util.text import has_meaningful_text
@@ -51,14 +52,6 @@ class SuppressLowAudibilityPayload(BaseModel):
     words: list[WordKeyItem] | None = Field(
         default=None, description="Limit to these word keys; omit for every low-audibility word."
     )
-
-
-_EXPECTED_TEXT_DESCRIPTION = (
-    "Optional stale-index guard: the word (or space-joined phrase) text the "
-    "client saw at these indices. When it no longer matches (whitespace-collapsed, "
-    "case-sensitive) or those indices no longer exist, the command is rejected with a 409 "
-    "conflict and nothing changes. Omit to skip the check."
-)
 
 
 class TranscriptReplacementOptions(BaseModel):
@@ -125,7 +118,7 @@ class CorrectTranscriptWordPayload(BaseModel):
     )
     expected_text: PlainText | None = Field(
         default=None,
-        description=_EXPECTED_TEXT_DESCRIPTION,
+        description=EXPECTED_TEXT_DESCRIPTION,
     )
 
     @field_validator("text")
@@ -148,7 +141,7 @@ class CorrectTranscriptPhrasePayload(BaseModel):
     text: str
     expected_text: str | None = Field(
         default=None,
-        description=_EXPECTED_TEXT_DESCRIPTION,
+        description=EXPECTED_TEXT_DESCRIPTION,
     )
 
 
@@ -202,7 +195,7 @@ class SetTranscriptWordSuppressedPayload(BaseModel):
     suppressed: bool
     expected_text: str | None = Field(
         default=None,
-        description=_EXPECTED_TEXT_DESCRIPTION,
+        description=EXPECTED_TEXT_DESCRIPTION,
     )
 
 
@@ -216,7 +209,7 @@ class SetTranscriptWordAutomaticPayload(BaseModel):
     word_index: int
     expected_text: str | None = Field(
         default=None,
-        description=_EXPECTED_TEXT_DESCRIPTION,
+        description=EXPECTED_TEXT_DESCRIPTION,
     )
 
 
@@ -232,7 +225,7 @@ class SetTranscriptWordsIgnoredPayload(BaseModel):
     ignored: bool
     expected_text: str | None = Field(
         default=None,
-        description=_EXPECTED_TEXT_DESCRIPTION,
+        description=EXPECTED_TEXT_DESCRIPTION,
     )
 
 

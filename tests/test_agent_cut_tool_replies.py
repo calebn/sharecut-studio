@@ -193,3 +193,89 @@ async def test_a_text_match_with_no_match_replies_unchanged(
         CLAUDE,
     )
     assert reply == {"edits": [], "unchanged": True}
+
+
+async def _refused(path: Path, tool: str, arguments: dict[str, Any]) -> tuple[str, str]:
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            result = await client.call_tool(tool, {"project_path": str(path), **arguments})
+    assert result.is_error is True, result
+    return result.structured_content["error_code"], result.structured_content["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", ["required", "off"])
+@pytest.mark.parametrize("tool", ["cut_utterance_tool", "cut_words_tool"])
+async def test_a_cut_by_index_is_refused_when_other_words_are_there_now(
+    cell: Callable[[AgentReview], Path], tool: str, review: AgentReview
+) -> None:
+    path = cell(review)
+    before = path.read_bytes()
+    code, _ = await _refused(path, tool, {**CALLS[tool], "expected_text": "other words"})
+    assert code == "transcript_changed"
+    assert path.read_bytes() == before
+    text = (await _call(path, tool))["text"]
+    assert text
+    path.write_bytes(before)
+    again = await _send(path, tool, {**CALLS[tool], "expected_text": text}, CLAUDE)
+    assert again["text"] == text
+
+
+@pytest.mark.asyncio
+async def test_a_reject_names_the_ids_it_could_not_reject(
+    cell: Callable[[AgentReview], Path],
+) -> None:
+    path = cell("required")
+    theirs = [e.id for e in load_project(path).edit_decisions][:1]
+    mine = (await _call(path, "cut_time_range_tool"))["edit_ids"]
+    assert theirs
+    code, message = await _refused(path, "reject_edits_tool", {"ids": [*mine, *theirs]})
+    assert (code, theirs[0] in message, mine[0] in message) == ("actor_not_permitted", True, False)
+    code, message = await _refused(path, "reject_edits_tool", {"ids": ["zzz"]})
+    assert (code, "zzz" in message) == ("edit_not_found", True)
+    reply = await _send(path, "reject_edits_tool", {"ids": [*mine, "zzz"]}, CLAUDE)
+    assert reply["rejected_count"] == 1
+    assert (reply["rejected_ids"], reply["unknown_ids"]) == (mine, ["zzz"])
+
+
+@pytest.mark.asyncio
+async def test_a_plan_names_the_entry_that_cannot_be_cut(
+    cell: Callable[[AgentReview], Path],
+) -> None:
+    path = cell("required")
+    before = path.read_bytes()
+    good = {"track_id": "c", "start": 5.0, "end": 5.4}
+    for bad, code, why in (
+        ({**good, "track_id": "nope"}, "track_not_found", "unknown track_id: 'nope'"),
+        ({**good, "start": 9000, "end": 9001}, "range_outside_recording", "9000 to 9001 is not"),
+    ):
+        got, message = await _refused(path, "apply_edit_plan_tool", {"edits": [good, bad]})
+        assert got == code
+        assert message.startswith("Entry 2 of 2 (") and why in message
+    assert path.read_bytes() == before
+    overlap = {"edits": [good, {**good, "start": 5.2, "end": 5.6}], "use_inaudible_opt": False}
+    reply = await _send(path, "apply_edit_plan_tool", overlap, CLAUDE)
+    assert (reply["entries_added"], len(reply["edit_ids"])) == (1, 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool", "corrections", "named"),
+    [
+        (
+            "apply_transcript_cleanup_tool",
+            {"word": [{"word_index": 1, "text": "x"}]},
+            "words, phrases or both",
+        ),
+        ("apply_transcript_cleanup_tool", {}, "words, phrases or both"),
+        ("apply_transcript_cleanup_tool", {"words": [{"word_index": 1}]}, "words.0.text"),
+        ("verify_transcript_tool", [{"word_index": 1, "txt": "x"}], "corrections.0.text"),
+    ],
+)
+async def test_corrections_in_the_wrong_shape_say_what_is_wrong(
+    cell: Callable[[AgentReview], Path], tool: str, corrections: Any, named: str
+) -> None:
+    arguments = {"track_id": "a", "corrections": corrections}
+    code, message = await _refused(cell("required"), tool, arguments)
+    assert code == "invalid_payload"
+    assert named in message

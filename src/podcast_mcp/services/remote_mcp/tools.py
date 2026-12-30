@@ -56,6 +56,7 @@ from podcast_mcp.services.collaboration import (
     share_upload_media,
     snapshot_for_share,
 )
+from podcast_mcp.services.document import TranscriptSearchResult
 from podcast_mcp.services.document_sync import (
     DocumentSyncService,
     document_command_json_schema,
@@ -90,6 +91,7 @@ from podcast_mcp.services.remote_mcp.tools_transcript import (
 )
 from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedPermissionError
 from podcast_mcp.util.guest_render import require_guest_render
+from podcast_mcp.util.paging import page_of
 from podcast_mcp.util.plain_text import PlainText, require_plain_text
 from podcast_mcp.util.progress import install_guest_tool_progress
 from podcast_mcp.util.text import normalize_text
@@ -180,9 +182,9 @@ GUEST_SEARCH_HIT_FIELDS = (
 
 
 def search_guest_transcript(
-    transcript: Mapping[str, Any] | None, query: str, limit: int = 20
-) -> list[dict[str, Any]]:
-    """Utterance rows of a guest transcript view whose text holds ``query``.
+    transcript: Mapping[str, Any] | None, query: str, limit: int = 20, offset: int = 0
+) -> TranscriptSearchResult:
+    """Utterance rows of a guest transcript view whose text holds ``query``, a part at a time.
 
     Reads the guest's own view, whose rows already leave out struck and suppressed words
     and keep only guest fields, so a struck word neither matches nor comes back (#3798).
@@ -190,28 +192,29 @@ def search_guest_transcript(
     """
     q = normalize_text(require_plain_text(query))
     rows = transcript.get("utterances") if isinstance(transcript, Mapping) else None
-    if not q or not isinstance(rows, list):
-        return []
     hits: list[dict[str, Any]] = []
+    if not q or not isinstance(rows, list):
+        rows = []
     for index, row in enumerate(rows):
         if not isinstance(row, Mapping) or q not in normalize_text(str(row.get("text") or "")):
             continue
         hit = {key: row[key] for key in GUEST_SEARCH_HIT_FIELDS if key in row}
         hit["utterance_index"] = index
         hits.append(hit)
-        if len(hits) >= max(1, limit):
-            break
-    return hits
+    matches, page = page_of(hits, offset=offset, limit=limit)
+    return {"matches": list(matches), **page}
 
 
-def guest_search_transcript(query: PlainText, limit: int = 20) -> list[dict[str, Any]]:
+def guest_search_transcript(
+    query: PlainText, limit: int = 20, offset: int = 0
+) -> TranscriptSearchResult:
     """Search the guest's transcript text (struck words left out; no host fields)."""
     _require_tool("guest_search_transcript")
     ctx = get_remote_mcp_context()
     if not has_capability(ctx.capabilities, CAP_VIEW):
         raise CodedPermissionError("share does not allow view", code="share_capability_required")
     view = share_daw_project_view(ctx.token)
-    return search_guest_transcript(view.get("transcript"), query, limit)
+    return search_guest_transcript(view.get("transcript"), query, limit, offset)
 
 
 def guest_render_status() -> Mapping[str, Any]:

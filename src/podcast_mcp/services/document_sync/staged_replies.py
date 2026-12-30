@@ -16,7 +16,7 @@ def apply_now(p: dict[str, Any]) -> bool:
 
 
 def staged_reply(ws: ProjectWorkspace, decisions: Iterable[EditDecision]) -> StageCutResult:
-    ids = [d.id for d in decisions]
+    ids = list(dict.fromkeys(d.id for d in decisions))  # overlapping cuts became one
     waiting = {e.id for e in ws.project.edit_decisions}
     if waiting.intersection(ids):
         return {"status": "pending_host_approval", "edit_ids": ids}

@@ -65,7 +65,7 @@ def test_mcp_transcript_get_combined(tmp_path):
         ]
     )
     save_project(proj, Path(path))
-    out = json.loads(mcp_transcript.get_transcript(path, combined=True))
+    out = json.loads(mcp_transcript.get_transcript(path, combined=True, format="json"))
     assert out["utterances"][0]["text"] == "Hi"
 
 

@@ -5,6 +5,7 @@ from typing import Any, Literal, NotRequired
 from typing_extensions import TypedDict
 
 from podcast_mcp.services.document.analysis_report_results import ReconciliationStatus
+from podcast_mcp.util.paging import Page
 
 
 class RenderReconciliationStatus(ReconciliationStatus):
@@ -195,3 +196,9 @@ class SuggestedEdit(TypedDict):
     queued_under: NotRequired[Literal["required", "off"] | None]
     triage_rationale: NotRequired[str | None]
     triage_source: NotRequired[Literal["agent", "human"] | None]
+
+
+class TranscriptSearchResult(Page):
+    """Part of a transcript search: each match is a ``TranscriptMatch`` as a dict."""
+
+    matches: list[dict[str, Any]]

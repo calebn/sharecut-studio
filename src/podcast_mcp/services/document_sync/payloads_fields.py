@@ -17,3 +17,10 @@ EditModeField = Annotated[
         )
     ),
 ]
+
+EXPECTED_TEXT_DESCRIPTION = (
+    "Optional stale-index guard: the text (words joined by spaces) the "
+    "client saw at these indices. When it no longer matches (whitespace-collapsed, "
+    "case-sensitive) or those indices no longer exist, the command is rejected with a 409 "
+    "conflict and nothing changes. Omit to skip the check."
+)

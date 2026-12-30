@@ -690,7 +690,7 @@ def test_guest_applied_edits_shapes(monkeypatch):
         "get_remote_mcp_context",
         lambda: type("C", (), {"capabilities": ["view"], "token": "tok"})(),
     )
-    rows = rt.guest_search_transcript("hi", limit=10)
+    rows = rt.guest_search_transcript("hi", limit=10)["matches"]
     assert views == ["tok"]
     assert rows == [
         {"text": "hi there", "speaker": "Host", "utterance_index": 0},
@@ -1398,7 +1398,7 @@ def test_guest_search_never_finds_or_returns_a_struck_word(
     def search(query: str) -> list[dict]:
         found = _call(token, "guest_search_transcript", {"query": query, "limit": 5})
         assert "error" not in found, found
-        return json.loads(found["result"]["content"][0]["text"])
+        return json.loads(found["result"]["content"][0]["text"])["matches"]
 
     assert search("secret") == []
     assert search("hello secret") == []
@@ -1447,9 +1447,10 @@ def test_search_guest_transcript_reads_only_the_guest_rows():
     }
     guest = guest_transcript(host_rows, words=GuestWords.NONE)
 
-    assert search_guest_transcript(guest, "secret") == []
-    assert search_guest_transcript(guest, "hello secret") == []
-    hits = search_guest_transcript(guest, "hello")
+    none = {"matches": [], "total": 0, "truncated": False, "next_offset": None}
+    assert search_guest_transcript(guest, "secret") == none
+    assert search_guest_transcript(guest, "hello secret") == none
+    hits = search_guest_transcript(guest, "hello")["matches"]
     assert [(hit["text"], hit["utterance_index"]) for hit in hits] == [
         ("hello world", 0),
         ("Hello again", 1),
@@ -1465,6 +1466,12 @@ def test_search_guest_transcript_reads_only_the_guest_rows():
         "timeline_end",
         "utterance_index",
     }
-    assert search_guest_transcript(guest, "hello", limit=1) == hits[:1]
-    assert search_guest_transcript(guest, "  ") == []
-    assert search_guest_transcript(None, "hello") == []
+    assert search_guest_transcript(guest, "hello", limit=1) == {
+        "matches": hits[:1],
+        "total": 2,
+        "truncated": True,
+        "next_offset": 1,
+    }
+    assert search_guest_transcript(guest, "hello", limit=1, offset=1)["matches"] == hits[1:]
+    assert search_guest_transcript(guest, "  ") == none
+    assert search_guest_transcript(None, "hello") == none

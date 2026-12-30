@@ -399,6 +399,35 @@ def bind_pause_effects(
     return tuple(fades)
 
 
+def pad_seam(
+    project: EpisodeProject,
+    tid: str,
+    at_time: float,
+    request_sec: float,
+    *,
+    defaults: EffectiveConfig,
+) -> PadSeam | LaneWithoutPlayback | LaneUnavailable:
+    """What a pad at ``at_time`` asks of lane ``tid``: where its room tone is looked for."""
+    clips = _project_pad_lane(project, tid, at_time, None, defaults=defaults)
+    if isinstance(clips, LaneUnavailable):
+        return clips
+    if not clips:
+        return LaneWithoutPlayback(tid)
+    left = [c for c in clips if abs(c.timeline_end - at_time) <= 1e-6]
+    right = [c for c in clips if abs(c.timeline_start - at_time) <= 1e-6]
+    if not left:
+        before = [c for c in clips if c.timeline_end <= at_time + 1e-6]
+        left = [max(before, key=lambda c: c.timeline_end)] if before else []
+    if not right:
+        after = [c for c in clips if c.timeline_start >= at_time - 1e-6]
+        right = [min(after, key=lambda c: c.timeline_start)] if after else []
+    seam = left[-1] if left else right[0] if right else None
+    if seam is None:
+        return LaneUnavailable(tid, "missing_seam")
+    near = seam.source_end if left else seam.source_start
+    return PadSeam(near, seam.source_id, request_sec, at_time)
+
+
 def room_tone_pad(
     project: EpisodeProject,
     at_time: float,
@@ -417,32 +446,14 @@ def room_tone_pad(
     of a fresh pick. ``also_taken`` is, per track, source the caller knows other pads will
     play that the project does not yet.
     """
-    tracks = ripple_track_ids(project)
+    request_sec = min(seconds, sample_duration_sec) if sample_duration_sec else seconds
     lanes: list[LaneSample | LaneWithoutPlayback | LaneUnavailable] = []
-    for tid in tracks:
-        clips = _project_pad_lane(project, tid, at_time, None, defaults=defaults)
-        if isinstance(clips, LaneUnavailable):
-            lanes.append(clips)
-            continue
-        if not clips:
-            lanes.append(LaneWithoutPlayback(tid))
+    for tid in ripple_track_ids(project):
+        at_seam = pad_seam(project, tid, at_time, request_sec, defaults=defaults)
+        if not isinstance(at_seam, PadSeam):
+            lanes.append(at_seam)
             continue
         excluded = list((avoid or {}).get(tid, ()))
-        left = [c for c in clips if abs(c.timeline_end - at_time) <= 1e-6]
-        right = [c for c in clips if abs(c.timeline_start - at_time) <= 1e-6]
-        if not left:
-            before = [c for c in clips if c.timeline_end <= at_time + 1e-6]
-            left = [max(before, key=lambda c: c.timeline_end)] if before else []
-        if not right:
-            after = [c for c in clips if c.timeline_start >= at_time - 1e-6]
-            right = [min(after, key=lambda c: c.timeline_start)] if after else []
-        seam = left[-1] if left else right[0] if right else None
-        if seam is None:
-            lanes.append(LaneUnavailable(tid, "missing_seam"))
-            continue
-        near = seam.source_end if left else seam.source_start
-        request_sec = min(seconds, sample_duration_sec) if sample_duration_sec else seconds
-        at_seam = PadSeam(near, seam.source_id, request_sec, at_time)
         kept = (bound or {}).get(tid)
         if kept is not None and (held := reusable_selection(project, tid, kept, at_seam, excluded)):
             lanes.append(LaneSample(tid, held, replace(at_seam, seed_sec=kept.seed_sec)))
@@ -453,8 +464,8 @@ def room_tone_pad(
             RoomToneGapRequest(
                 gap_sec=seconds,
                 seed_sec=at_time,
-                near_sec=near,
-                near_source_id=seam.source_id,
+                near_sec=at_seam.near_sec,
+                near_source_id=at_seam.near_source_id,
                 timeline_sec=at_time,
                 duration_sec=request_sec,
                 avoid=excluded,

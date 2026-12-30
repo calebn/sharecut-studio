@@ -343,7 +343,7 @@ def test_guarded_cli_hold_preserves_saved_state_and_records_command(episode, arg
         (["trim-clip", "--clip", "absent", "--edge", "out", "--source-sec", "1"], "clip_not_found"),
         (
             ["cut-range", "--track", "absent", "--start", "1", "--end", "2", "--no-inaudible-opt"],
-            "cut_scope_changed",
+            "track_not_found",
         ),
     ],
 )

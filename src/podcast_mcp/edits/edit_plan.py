@@ -11,6 +11,7 @@ from podcast_mcp.edits.staged_approval import approve_staged
 from podcast_mcp.edits.transcript_cuts import SourceRemoveOptions, add_remove_decision
 from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.util.batch_scope import batch_scope
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 
 @batch_scope()
@@ -28,26 +29,28 @@ def apply_edit_plan(
     candidate = cut_copy(project)
     created: list[EditDecision] = []
     requested: set[str] = set()
-    for raw in edits:
+    for number, raw in enumerate(edits, 1):
         apply_now = bool(raw.get("applied", False))
         prior_ids = {row.id for row in candidate.edit_decisions}
         merge_ids = {
             row.id for row in candidate.edit_decisions if (row.id in requested) == apply_now
         }
-        decision = add_remove_decision(
-            candidate,
-            str(raw["track_id"]),
-            float(raw["start"]),
-            float(raw["end"]),
-            reason=str(raw.get("reason", "agent:plan")),
-            review_required=review_required
-            if raw.get("review_required") is None
-            else bool(raw["review_required"]),
-            crossfade_ms=int(raw.get("crossfade_ms", crossfade_ms)),
-            use_inaudible_opt=raw.get("use_inaudible_opt", use_inaudible_opt),
-            defaults=defaults,
-            source=SourceRemoveOptions(merge_ids=merge_ids),
-        )
+        try:
+            decision = _staged_entry(
+                candidate,
+                raw,
+                crossfade_ms=crossfade_ms,
+                review_required=review_required,
+                use_inaudible_opt=use_inaudible_opt,
+                defaults=defaults,
+                merge_ids=merge_ids,
+            )
+        except CodedError as exc:
+            raise CodedValueError(
+                f"Entry {number} of {len(edits)} ({raw['track_id']}, {raw['start']:g} to "
+                f"{raw['end']:g}) can't be cut, so nothing was staged. {exc}",
+                code=exc.code,
+            ) from exc
         merged = prior_ids - {row.id for row in candidate.edit_decisions}
         created = [decision if row.id in merged else row for row in created]
         created.append(decision)
@@ -61,3 +64,29 @@ def apply_edit_plan(
         cut_application.approve_edits(candidate, sorted(requested), defaults=defaults)
     adopt_cut_copy(project, candidate)
     return [row.model_copy(update={"applied": row.id in requested}) for row in created]
+
+
+def _staged_entry(
+    candidate: EpisodeProject,
+    raw: dict[str, Any],
+    *,
+    crossfade_ms: int,
+    review_required: bool,
+    use_inaudible_opt: bool | None,
+    defaults: EffectiveConfig,
+    merge_ids: set[str],
+) -> EditDecision:
+    return add_remove_decision(
+        candidate,
+        str(raw["track_id"]),
+        float(raw["start"]),
+        float(raw["end"]),
+        reason=str(raw.get("reason", "agent:plan")),
+        review_required=review_required
+        if raw.get("review_required") is None
+        else bool(raw["review_required"]),
+        crossfade_ms=int(raw.get("crossfade_ms", crossfade_ms)),
+        use_inaudible_opt=raw.get("use_inaudible_opt", use_inaudible_opt),
+        defaults=defaults,
+        source=SourceRemoveOptions(merge_ids=merge_ids),
+    )

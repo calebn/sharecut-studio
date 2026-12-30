@@ -4835,7 +4835,7 @@
                 "type": "null"
               }
             ],
-            "description": "Optional stale-index guard: the word (or space-joined phrase) text the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
+            "description": "Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
             "title": "Expected Text"
           },
           "source_id": {
@@ -4984,7 +4984,7 @@
                 "type": "null"
               }
             ],
-            "description": "Optional stale-index guard: the word (or space-joined phrase) text the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
+            "description": "Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
             "title": "Expected Text"
           },
           "source_id": {
@@ -25723,7 +25723,7 @@
                 "type": "null"
               }
             ],
-            "description": "Optional stale-index guard: the word (or space-joined phrase) text the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
+            "description": "Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
             "title": "Expected Text"
           },
           "source_id": {
@@ -25866,7 +25866,7 @@
                 "type": "null"
               }
             ],
-            "description": "Optional stale-index guard: the word (or space-joined phrase) text the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
+            "description": "Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
             "title": "Expected Text"
           },
           "source_id": {
@@ -26149,7 +26149,7 @@
                 "type": "null"
               }
             ],
-            "description": "Optional stale-index guard: the word (or space-joined phrase) text the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
+            "description": "Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
             "title": "Expected Text"
           },
           "ignored": {
@@ -27813,6 +27813,18 @@
       },
       "StageUtteranceCutPayload": {
         "properties": {
+          "expected_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
+            "title": "Expected Text"
+          },
           "review_required": {
             "default": true,
             "title": "Review Required",
@@ -27945,6 +27957,18 @@
           "end_word_index": {
             "title": "End Word Index",
             "type": "integer"
+          },
+          "expected_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional stale-index guard: the text (words joined by spaces) the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check.",
+            "title": "Expected Text"
           },
           "review_required": {
             "default": true,

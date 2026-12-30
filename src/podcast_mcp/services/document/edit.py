@@ -43,7 +43,7 @@ from podcast_mcp.edits.tighten.propose import with_audio_check as with_audio_che
 from podcast_mcp.edits.timeline_moves import note_moves, take_moves, watching_moves
 from podcast_mcp.edits.timeline_ops import plan_ripple_delete, plan_ripple_delete_text
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
-from podcast_mcp.edits.transcript_search import TranscriptMatch
+from podcast_mcp.edits.transcript_search import TranscriptMatch, search_transcript_part
 from podcast_mcp.edits.unsure_words import (
     NothingLeftToApply,
     hold_unsure_actions,
@@ -65,6 +65,7 @@ from podcast_mcp.services.document.edit_wire_results import (
     RenderStatusReport,
     RevertResult,
     SuggestedEdit,
+    TranscriptSearchResult,
 )
 from podcast_mcp.services.document.range_params import plan_range_edit
 from podcast_mcp.services.document.service_base import CutMutatingService
@@ -88,6 +89,8 @@ from .staged_cuts import StagedCutsServiceMixin
 log = logging.getLogger(__name__)
 T = TypeVar("T")
 
+SEARCH_LIMIT = 100
+
 
 class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingService):
     def _require_refine_clear(self) -> None:
@@ -100,9 +103,12 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
         self._require_refine_clear()
         return self.ws.mutate(f"before {label}", f"after {label}", self._binding(fn))
 
-    def build_context(self, max_utterances: int = 200) -> str:
+    def build_context(self, max_utterances: int = 200, offset: int = 0) -> str:
         return build_edit_context_json(
-            self.ws.project, max_utterances=max_utterances, defaults=self.ws.effective_config()
+            self.ws.project,
+            max_utterances=max_utterances,
+            offset=offset,
+            defaults=self.ws.effective_config(),
         )
 
     def boundary_context(
@@ -132,6 +138,27 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
             speaker=speaker,
             defaults=self.ws.effective_config(),
         )
+
+    def search_part(
+        self,
+        query: str,
+        *,
+        track_id: str | None = None,
+        speaker: str | None = None,
+        offset: int = 0,
+        limit: int = SEARCH_LIMIT,
+    ) -> TranscriptSearchResult:
+        """Part of :meth:`search`, with how many matches there are and where to go on."""
+        matches, page = search_transcript_part(
+            self.ws.project,
+            query,
+            track_id=track_id,
+            speaker=speaker,
+            offset=offset,
+            limit=limit,
+            defaults=self.ws.effective_config(),
+        )
+        return {"matches": [asdict(match) for match in matches], **page}
 
     def list_decisions(
         self,

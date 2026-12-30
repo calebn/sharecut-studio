@@ -12,7 +12,10 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "guest_list_clips": "List timeline clips from the guest project view.",
     "guest_list_pending_edits": "List pending edit decisions.",
     "guest_list_applied_edits": "List applied edit provenance when present in the view.",
-    "guest_search_transcript": "Search the episode transcript by text query.",
+    "guest_search_transcript": (
+        "Search the episode transcript by text query. Returns matches and total; when "
+        "truncated is true, call again with offset set to next_offset."
+    ),
     "guest_render_status": "Stem/premix freshness flags (paths stripped).",
     "guest_list_comments": "List timeline review comments.",
     "guest_audio_info": "Relative URLs to stream review/premix audio (not host speakers).",

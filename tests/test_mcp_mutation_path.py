@@ -41,7 +41,8 @@ _READ_ONLY = frozenset(
         "recommend_fades",
         "reconciliation_status",
         "render_status",
-        "search",
+        "read",
+        "search_part",
         "suggest_handoff_cut",
         "word_timing_context",
     }

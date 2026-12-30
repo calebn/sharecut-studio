@@ -54,6 +54,7 @@ if TYPE_CHECKING:
         HeldEditSummary,
         RejectEditsResult,
         StageCutResult,
+        StageIndexedCutResult,
         StageTextMatchCutResult,
         UpdatePendingEditResult,
     )
@@ -265,6 +266,7 @@ __all__ = [
     "SkipSystemMutation",
     "SpliceOp",
     "StageCutResult",
+    "StageIndexedCutResult",
     "StageTextMatchCutResult",
     "StoredConfirmationAsk",
     "SystemHistorySpec",
@@ -413,6 +415,7 @@ _MODULE_BY_NAME = {
     "SetEnvelopeResult": "results",
     "SpliceOp": "results",
     "StageCutResult": "edit_handler_results",
+    "StageIndexedCutResult": "edit_handler_results",
     "StageTextMatchCutResult": "edit_handler_results",
     "StoredConfirmationAsk": "service_results",
     "TranscriptCleanupResult": "results",

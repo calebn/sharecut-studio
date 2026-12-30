@@ -15,7 +15,7 @@ from podcast_mcp.models.actor import agent_is_held, must_ask
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import export_slot
-from podcast_mcp.services.document import AnalysisService, TranscriptService
+from podcast_mcp.services.document import AnalysisService, TranscriptPart, TranscriptService
 from podcast_mcp.services.document_sync import (
     host_command_result,
     submit_gate_stamp,
@@ -63,15 +63,28 @@ def transcribe_track(project_path: str, track_id: str | None = None) -> str:
 def get_transcript(
     project_path: str,
     combined: bool = False,
-    format: str = "json",
+    format: str = "timestamps",
+    track_id: str | None = None,
+    start_sec: float | None = None,
+    end_sec: float | None = None,
+    max_chars: int = 40_000,
 ) -> str:
-    """Fetch the transcript, combined or per-track, in text or JSON format.
+    """Read the transcript, or part of it, a piece at a time.
 
-    ``format="timestamps"`` gives one line per turn in playing order, with when the episode plays
-    it, and the time in its own recording where that differs. JSON holds recording times only.
+    format: ``timestamps`` (default) is one line per turn in playing order: its index, when the
+    episode plays it, the time in its own recording where that differs, speaker, track and text.
+    ``text`` is ``speaker: text`` alone. ``json`` has each track's words, or with combined=true
+    the turns, with their index and recording times; a field that is left out has its default.
+    track_id, start_sec and end_sec pick a part: episode seconds for timestamps and text,
+    recording seconds for json. A turn or word under way at start_sec is included.
+    An answer stops near max_chars. If more follows, the last line (in json, ``truncated``)
+    says so with ``next_start_sec`` and the total: call again with that as start_sec until it
+    is gone. Turns that the episode no longer plays come last. Other formats are refused
+    (``invalid_format``).
     """
     ws = ProjectWorkspace.open(project_path)
-    return TranscriptService(ws).get(combined=combined, format=format)
+    part = TranscriptPart(track_id, start_sec, end_sec, max_chars)
+    return TranscriptService(ws).read(part, format=format, combined=combined)
 
 
 def export_transcript(
@@ -539,6 +552,10 @@ def apply_transcript_cleanup_tool(
 
     ``corrections``: ``{"words": [{word_index, text}], "phrases": [{start_word_index, end_word_index, text}]}``
     """
+    if set(corrections) - {"words", "phrases"} or not any(corrections.values()):
+        raise CodedValueError(
+            "corrections takes words, phrases or both, and nothing else.", code="invalid_payload"
+        )
     return to_json(
         submit_host_command_result(
             project_path,
@@ -568,7 +585,7 @@ def verify_transcript_tool(
     track_id: str,
     corrections: JsonObjectList,
 ) -> str:
-    """Apply bulk corrections and mark words verified on a track's transcript."""
+    """Apply bulk corrections (``[{word_index, text}]``) and mark a track's words verified."""
     return to_json(
         submit_host_command_result(
             project_path,

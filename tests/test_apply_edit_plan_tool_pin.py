@@ -6,11 +6,10 @@ from pathlib import Path
 import pytest
 
 from host_review import apply_edit_plan_tool
-from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.transcript_refine_status import TranscriptRefineRequiredError
 from podcast_mcp.mcp.tools.history import history_list, history_status_tool, history_undo
 from podcast_mcp.models import load_project
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedError
 from test_edit_modes import episode as _episode_fixture
 
 pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
@@ -26,10 +25,6 @@ _REPLY_KEYS = {
     "use_inaudible_opt",
 }
 _RANGE_ERROR = "end must be greater than start. Pick an end after the start."
-_SCOPE_ERROR = (
-    "A selected cut was not applied because the selected audio no longer has one complete, "
-    "continuous placement. Select the part to cut on the timeline, or reject the held cuts."
-)
 
 
 def _entry(start: float, end: float, **extra) -> dict:
@@ -274,35 +269,35 @@ def test_a_pending_refine_raises_transcript_refine_required_and_writes_nothing(e
 
 
 @pytest.mark.parametrize(
-    "plan",
+    ("entry", "code", "why"),
     [
-        [{"track_id": "nope", "start": 1, "end": 2}],
-        [_entry(-1, 2)],
-        [_entry(100, 200)],
+        ({"track_id": "nope", "start": 1, "end": 2}, "track_not_found", "unknown track_id: 'nope'"),
+        (_entry(-1, 2), "range_outside_recording", "-1 to 2 is not in the recording of host"),
+        (_entry(100, 200), "range_outside_recording", "100 to 200 is not in the recording of host"),
     ],
 )
-def test_an_unknown_track_or_out_of_range_cut_raises_cut_scope_changed(episode, plan):
+def test_an_unknown_track_or_out_of_range_cut_names_the_entry(episode, entry, code, why):
     before = episode.read_bytes()
-    with pytest.raises(ScopeChangedAtApproval) as raised:
-        apply_edit_plan_tool(str(episode), plan)
-    assert raised.value.code == "cut_scope_changed"
-    assert str(raised.value) == _SCOPE_ERROR
+    with pytest.raises(CodedError) as raised:
+        apply_edit_plan_tool(str(episode), [_entry(2, 3), entry])
+    assert raised.value.code == code
+    assert str(raised.value).startswith("Entry 2 of 2 (") and why in str(raised.value)
     _untouched(episode, before)
 
 
 @pytest.mark.parametrize("start,end", [(3, 3), (3, 2)])
 def test_an_empty_or_reversed_range_raises_range_end_before_start(episode, start, end):
     before = episode.read_bytes()
-    with pytest.raises(CodedValueError) as raised:
+    with pytest.raises(CodedError) as raised:
         apply_edit_plan_tool(str(episode), [_entry(start, end)])
     assert raised.value.code == "range_end_before_start"
-    assert str(raised.value) == _RANGE_ERROR
+    assert str(raised.value).endswith(_RANGE_ERROR)
     _untouched(episode, before)
 
 
 def test_a_bad_later_entry_discards_the_earlier_ones(episode):
     before = episode.read_bytes()
-    with pytest.raises(CodedValueError) as raised:
+    with pytest.raises(CodedError) as raised:
         apply_edit_plan_tool(
             str(episode), [_entry(2, 3), _entry(15, 16, applied=True), _entry(3, 2)]
         )
@@ -320,7 +315,7 @@ def test_a_bad_later_entry_discards_the_earlier_ones(episode):
 )
 def test_a_missing_key_is_a_coded_invalid_payload(episode, entry, missing):
     before = episode.read_bytes()
-    with pytest.raises(CodedValueError) as raised:
+    with pytest.raises(CodedError) as raised:
         apply_edit_plan_tool(str(episode), [entry])
     assert raised.value.code == "invalid_payload"
     assert f"edits.0.{missing}" in str(raised.value)
@@ -337,7 +332,7 @@ def test_a_missing_key_is_a_coded_invalid_payload(episode, entry, missing):
 )
 def test_a_non_numeric_value_is_a_coded_invalid_payload(episode, entry, field):
     before = episode.read_bytes()
-    with pytest.raises(CodedValueError) as raised:
+    with pytest.raises(CodedError) as raised:
         apply_edit_plan_tool(str(episode), [entry])
     assert raised.value.code == "invalid_payload"
     assert f"edits.0.{field}" in str(raised.value)

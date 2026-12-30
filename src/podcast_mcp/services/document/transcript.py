@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -9,8 +10,6 @@ from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any, TypeVar
-
-from pydantic import TypeAdapter
 
 from podcast_mcp.config.defaults import EffectiveConfig, unsure_word_confidence
 from podcast_mcp.edits.reworded_cuts import dropping_reworded_cuts
@@ -28,7 +27,13 @@ from podcast_mcp.edits.transcript_correct import (
     text_source_for_writer,
     verify_words,
 )
-from podcast_mcp.edits.transcript_lines import format_transcript_timestamps
+from podcast_mcp.edits.transcript_lines import (
+    TranscriptPart,
+    plain_line,
+    timed_line,
+    transcript_json_part,
+    transcript_lines_part,
+)
 from podcast_mcp.edits.transcript_replace import (
     TranscriptReplacementMatch as TranscriptReplacementMatch,
 )
@@ -44,7 +49,6 @@ from podcast_mcp.edits.transcript_reuse import (
     track_is_transcribed,
     track_words_are_stale,
 )
-from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.edits.transcript_timing import (
     TranscriptTimingChangedError,
     WordTimingTarget,
@@ -64,7 +68,6 @@ from podcast_mcp.edits.unsure_words import UnsureWord, unsure_predicate, unsure_
 from podcast_mcp.engines import TranscriptionEngine
 from podcast_mcp.engines.models.registry import require_model
 from podcast_mcp.engines.models.whisper import resolve_whisper_model
-from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.engines.transcribe import (
     dialogue_transcribe_jobs,
 )
@@ -128,7 +131,7 @@ def _user_transcript_edit(
 
 
 PREVIEW_TURNS = 6
-_TRANSCRIPT_LIST_ADAPTER: TypeAdapter[list[Transcript]] = TypeAdapter(list[Transcript])
+READ_FORMATS = ("timestamps", "text", "json")
 
 
 class _ComparisonConfig(Enum):
@@ -292,19 +295,23 @@ class TranscriptService(WorkspaceService):
             self.ws.save()
         return [t.track_id for t in per]
 
-    def get(
-        self,
-        *,
-        combined: bool = False,
-        format: str = "json",
+    def read(
+        self, part: TranscriptPart, *, format: str = "timestamps", combined: bool = False
     ) -> str:
+        """``part`` of the transcript for an assistant, which its size keeps short enough to read."""
+        if format not in READ_FORMATS:
+            raise CodedValueError(
+                f"Unknown format {format!r}; use one of {', '.join(READ_FORMATS)}. "
+                "export_transcript writes captions and documents.",
+                code="invalid_format",
+            )
         p = self.ws.project
-        if format == "timestamps":
-            return format_transcript_timestamps(p, defaults=self.ws.effective_config())
-        if combined:
-            transcript = derive_combined_transcript(p, defaults=self.ws.effective_config())
-            return transcript.model_dump_json(indent=2)
-        return _TRANSCRIPT_LIST_ADAPTER.dump_json(heard_transcripts(p), indent=2).decode("utf-8")
+        part.check(p)
+        defaults = self.ws.effective_config()
+        if format == "json":
+            return json.dumps(transcript_json_part(p, part, combined=combined, defaults=defaults))
+        line = timed_line if format == "timestamps" else plain_line
+        return transcript_lines_part(p, part, line, defaults=defaults)
 
     def export(
         self,

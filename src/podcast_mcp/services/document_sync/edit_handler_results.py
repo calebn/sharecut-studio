@@ -47,9 +47,10 @@ ApproveEditsResult = (
 
 
 class RejectEditsResult(TypedDict):
-    """Result of rejecting pending edit decisions."""
+    """Result of rejecting pending edit decisions; ``unknown_ids`` name no pending edit."""
 
     count: int
+    unknown_ids: list[str]
 
 
 class UpdatePendingEditResult(TypedDict):
@@ -63,6 +64,12 @@ class StageCutResult(TypedDict):
 
     status: Literal["applied", "pending_host_approval"]
     edit_ids: list[str]
+
+
+class StageIndexedCutResult(StageCutResult):
+    """A staged cut that was named by index, with the words found there."""
+
+    text: str
 
 
 class StageTextMatchCutResult(TypedDict):

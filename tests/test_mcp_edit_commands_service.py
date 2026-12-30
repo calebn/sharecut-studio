@@ -137,10 +137,16 @@ def test_edit_command_wire_envelopes(monkeypatch: pytest.MonkeyPatch, tmp_path: 
         **_kwargs: Any,
     ) -> dict[str, Any]:
         seen.append((command_type, payload or {}, client_id))
-        if command_type in ("StageTimeRangeCut", "StageUtteranceCut", "StageWordsCut"):
+        if command_type == "StageTimeRangeCut":
             return {"status": "pending_host_approval", "edit_ids": ["ed-1"]}
+        if command_type in ("StageUtteranceCut", "StageWordsCut"):
+            return {
+                "status": "pending_host_approval",
+                "edit_ids": ["ed-1"],
+                "text": "so there",
+            }
         if command_type == "RejectEdits":
-            return {"count": 2}
+            return {"count": 2, "unknown_ids": []}
         if command_type == "UpdatePendingEdit":
             return {"edit": {"id": "ed-1", "start": 0.5, "end": 1.2}}
         if command_type == "ApplyAutoEdits":
@@ -160,6 +166,7 @@ def test_edit_command_wire_envelopes(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert submit_utterance_cut(p, 4, use_inaudible_opt=True) == {
         "operation": "cut_utterance",
         "utterance_index": 4,
+        "text": "so there",
         "use_inaudible_opt": True,
         "status": "pending_host_approval",
         "edit_ids": ["ed-1"],
@@ -170,6 +177,7 @@ def test_edit_command_wire_envelopes(monkeypatch: pytest.MonkeyPatch, tmp_path: 
         "source_id": "s1",
         "start_word_index": 1,
         "end_word_index": 3,
+        "text": "so there",
         "use_inaudible_opt": None,
         "status": "pending_host_approval",
         "edit_ids": ["ed-1"],
@@ -177,7 +185,8 @@ def test_edit_command_wire_envelopes(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert submit_reject_edits(p, ["e1", "e2"]) == {
         "operation": "reject_edits",
         "rejected_count": 2,
-        "ids": ["e1", "e2"],
+        "rejected_ids": ["e1", "e2"],
+        "unknown_ids": [],
     }
     expected = {
         "track_id": "host",
