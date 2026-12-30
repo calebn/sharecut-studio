@@ -18,7 +18,6 @@
     "pipeline/meta.py": 1093,
     "services/collaboration/share_registry.py": 1073,
     "services/document_sync/registry.py": 965,
-    "services/document_sync/service.py": 1359,
     "services/record/service.py": 1258,
     "util/process.py": 885
   },
@@ -29,9 +28,7 @@
     "styles/partials/timeline.css": 1239,
     "styles/partials/ui.css": 1124
   },
-  "python_functions": {
-    "services/document_sync/service.py::DocumentSyncService._submit": 149
-  },
+  "python_functions": {},
   "python_params": {
     "cli/ingest.py::ingest_suggest_cmd": 11,
     "cli/play.py::play_cmd": 14,
