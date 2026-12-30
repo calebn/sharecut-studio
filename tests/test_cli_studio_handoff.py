@@ -9,6 +9,7 @@ project no Studio serves is written directly as before.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -62,7 +63,7 @@ from podcast_mcp.services.app import studio_host as studio_host_module
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.project_state import current_cancel_check, project_commit_lock
 from studio_ping_helpers import ping_answering
-from studio_tls_helpers import studio_server, tls_impostor
+from studio_tls_helpers import PrivateCa, studio_server, tls_impostor, tls_trickle
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -91,6 +92,7 @@ def _start_studio(
     bind_host: str = "127.0.0.1",
     *,
     tls: bool = False,
+    cert: Any = None,
 ) -> tuple[StudioRun, Callable[[], None]]:
     run_app = create_app(served_project=project, bind_host=bind_host)
     try:
@@ -100,7 +102,7 @@ def _start_studio(
     run_app.state.listen_port = sock.getsockname()[1]
     run_app.state.listen_host = sock.getsockname()[0]
     if tls:
-        cert = ensure_local_tls_cert(bind_host, cert_dir=project.parent / "tls")
+        cert = cert or ensure_local_tls_cert(bind_host, cert_dir=project.parent / "tls")
         server = studio_server(run_app, sock, cert)
     else:
         server = uvicorn.Server(uvicorn.Config(run_app, log_level="warning"))
@@ -353,6 +355,86 @@ def test_nothing_is_sent_or_written_when_https_cannot_prove_it_is_studio(
     assert result.returncode == 1
     assert "could not be verified" in result.stderr
     assert comment_bodies(minimal_project) == []
+
+
+def _announce_https(project: Path, port: int, certfile: Path) -> None:
+    host = StudioHost(
+        instance="impostor",
+        pid=os.getpid(),
+        host="127.0.0.1",
+        port=port,
+        token="secret-token",
+        version="0",
+        tls=True,
+        tls_certfile=str(certfile),
+    )
+    studio_host_module.announce_studio_host(project, host)
+
+
+def test_the_ping_deadline_holds_against_an_https_studio_that_trickles_its_reply(
+    minimal_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(studio_host_module, "PING_TIMEOUT_SEC", 1.0)
+    cert = ensure_local_tls_cert("127.0.0.1", cert_dir=tmp_path / "tls")
+    with tls_trickle(cert, every_sec=0.2, body_bytes=40) as port:
+        _announce_https(minimal_project, port, cert.certfile)
+        started = time.monotonic()
+        with pytest.raises(studio_host_module.StudioUnresponsive):
+            studio_host_module.locate_studio(minimal_project)
+        elapsed = time.monotonic() - started
+    # Two attempts of one second each; the whole reply would take eight seconds an attempt.
+    assert elapsed < 5.0, elapsed
+
+
+def test_a_studio_given_a_relative_certificate_path_is_found_from_another_folder(
+    minimal_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cert = ensure_local_tls_cert("127.0.0.1", cert_dir=tmp_path / "tls")
+    monkeypatch.chdir(tmp_path / "tls")
+    relative = dataclasses.replace(
+        cert, certfile=Path(cert.certfile.name), keyfile=Path(cert.keyfile.name)
+    )
+    run, stop = _start_studio(minimal_project, monkeypatch, tls=True, cert=relative)
+    try:
+        monkeypatch.chdir(tmp_path)
+        assert studio_host_module.locate_studio(run.project) is not None
+    finally:
+        stop()
+
+
+@pytest.mark.parametrize("chain", [False, True], ids=["leaf alone", "leaf with its authority"])
+def test_a_studio_certificate_signed_by_a_private_authority_is_accepted(
+    minimal_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chain: bool
+) -> None:
+    cert = PrivateCa(tmp_path / "ca").issue("studio", chain=chain)
+    run, stop = _start_studio(minimal_project, monkeypatch, tls=True, cert=cert)
+    try:
+        assert comment_add(run.project, "private authority").returncode == 0
+        assert run.commands, "the command ran in the caller, not in Studio"
+    finally:
+        stop()
+
+
+@pytest.mark.parametrize(
+    ("chain", "address", "served"),
+    [
+        (False, "127.0.0.1", "another"),
+        (True, "127.0.0.1", "another"),
+        (False, "192.0.2.1", "announced"),
+    ],
+    ids=["sibling certificate", "sibling, chain announced", "announced names another address"],
+)
+def test_a_private_authority_does_not_widen_what_is_trusted(
+    minimal_project: Path, tmp_path: Path, chain: bool, address: str, served: str
+) -> None:
+    ca = PrivateCa(tmp_path / "ca")
+    announced = ca.issue("studio", address, chain=chain)
+    cert = announced if served == "announced" else ca.issue("another")
+    with tls_impostor(tmp_path / "unused", cert=cert) as impostor:
+        _announce_https(minimal_project, impostor.port, announced.certfile)
+        with pytest.raises(studio_host_module.StudioUnverified):
+            studio_host_module.locate_studio(minimal_project)
+    assert impostor.requests == []
 
 
 def test_command_runs_in_studio_and_waits_for_studio_to_release_the_project(
