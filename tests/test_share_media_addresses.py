@@ -163,3 +163,31 @@ def test_share_page_names_the_audio_route_not_a_signed_address(world) -> None:
     )
     assert f"https://share.example.test/api/review/{token}/audio" in html
     assert "X-Amz-Signature" not in html
+
+
+def test_a_pinned_link_gets_no_live_chunk_address(world) -> None:
+    live = _chunk_url(world, world.tokens["editor"])
+    pinned = live.replace(world.tokens["editor"], world.tokens["viewer"])
+
+    res = world.client.get(pinned, headers=RELAYED)
+
+    assert res.status_code == 403, res.text
+    assert "location" not in res.headers
+
+
+def test_an_uploaded_chunk_that_is_no_longer_current_is_not_signed(world, monkeypatch) -> None:
+    current = _chunk_url(world, world.tokens["editor"])
+    stale = current.replace(current.split("/")[-2], "0" * 64)
+
+    class _Everything:
+        def __contains__(self, _key: object) -> bool:
+            return True
+
+    monkeypatch.setattr(
+        "podcast_mcp.services.media.guest_proxy.uploaded_keys", lambda _project: _Everything()
+    )
+
+    res = world.client.get(stale, headers=RELAYED)
+
+    assert res.status_code == 404, res.text
+    assert "location" not in res.headers

@@ -633,8 +633,8 @@ Publishing a review version writes `mix.wav` and `mix.mp3` (about 128 kbps), and
 serves the MP3 by default. With an S3-compatible object store configured on the **host**, a link that keeps its
 published mix uploads it to a private bucket, and `/audio` answers **302** to a short-lived presigned URL (at most
 15 min, never past the share's expiry), so the guest fetches the bytes from storage and not through the tunnel. The
-share page names `/audio`, not a signed URL. A player that keeps using the signed URL it was redirected to gets an error
-on a seek after that time, until it reloads `/audio`.
+share page names `/audio`, not a signed URL. After that time, a player that keeps using the signed URL it was redirected to can get an error on any later request,
+such as a seek or further buffering during straight playback, until it reloads `/audio`.
 Without one, or if the upload fails, the host streams the local file. Revoking deletes the object when no other active
 share references that version. A direct loopback review page streams from the Studio's own route so its media policy
 allows playback.

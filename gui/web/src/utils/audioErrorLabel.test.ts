@@ -3,6 +3,11 @@ import {
   AUDIO_ENGINE_LOAD_FAILED,
   AUDIO_ENGINE_STOPPED,
   AUDIO_ENGINE_UNSUPPORTED,
+  AUDIO_WAITING_BUSY,
+  AUDIO_WAITING_DEVICE,
+  AUDIO_WAITING_HOST,
+  AUDIO_WAITING_PAUSED,
+  AUDIO_WAITING_SERVER,
   audioErrorLabel,
   audioErrorSentence,
   NO_PREVIEW_ERROR,
@@ -24,6 +29,17 @@ describe("audioErrorLabel", () => {
     expect(
       audioErrorLabel("Browser blocked autoplay. Click Play in the transport"),
     ).toBe("Tap Play to start");
+  });
+
+  it.each([
+    [AUDIO_WAITING_HOST, "Host's computer is asleep"],
+    [AUDIO_WAITING_PAUSED, "Link paused for now"],
+    [AUDIO_WAITING_DEVICE, "You're offline"],
+    [AUDIO_WAITING_SERVER, "Can't reach the server"],
+    [AUDIO_WAITING_BUSY, "Link is busy"],
+  ])("has a short label for the waiting message %s", (message, label) => {
+    expect(audioErrorLabel(message)).toBe(label);
+    expect(audioErrorSentence(message)).toBe(message);
   });
 
   it("labels each engine failure by what the listener can do", () => {

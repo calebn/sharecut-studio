@@ -300,6 +300,10 @@ message is showing, such as **Undo** after an edit or the line that says how muc
 space **Free up space…** freed. Only an error message with no action gives way to
 it.
 
+A message that playback is waiting for audio (the host's computer asleep, the
+link paused or busy, no connection) is said this way at every width and in every
+player form, expanded included.
+
 Outside the compact inspector, feedback floats above the bottom chrome when
 there is room. Its position accounts for the card's width, so a comment composer
 beside the card does not push it upward. Visible comment and guest-name fields

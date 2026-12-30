@@ -17,6 +17,11 @@ describe("waitReason", () => {
     expect(causeOf(new ApiError("x", "network_error"), false)).toBe("device");
   });
 
+  it("calls a busy project busy, not a host that is away", () => {
+    const busy = new ApiError("x", "project_busy", 503);
+    expect(causeOf(busy)).toBe("busy");
+  });
+
   it("is final for a refused, gone or broken chunk", () => {
     for (const status of [401, 403, 404, 410, 500])
       expect(causeOf(new ApiError("x", null, status))).toBeNull();
