@@ -171,7 +171,7 @@ SHARED_FIELDS: dict[str, str] = {
     "SpeakerIngestAlignment": ("align_method content_align_sec session_start_in_file_sec"),
     "SpeakerSplit": ("backend crosstalk_lane crosstalk_mode id lanes media_path method turns"),
     "SpeakerTurnRecord": ("confidence end_s speakers start_s"),
-    "StagedComment": ("author body id recording_ms timeline_offset_s visibility"),
+    "StagedComment": ("author body id recording_ms timeline_offset_s"),
     "StagedRoomTone": ("channels duration_s path sample_rate source_id track_id track_label"),
     "StagedTake": (
         "comments duration_s offset_s segment_index source_id take_index track_id track_label"
@@ -179,7 +179,7 @@ SHARED_FIELDS: dict[str, str] = {
     "TimelineComment": (
         "action_items anchored_revision audio_removed author body created_at edit_decision_id "
         "id replies resolved resolved_at resolved_by review_version_id source_anchors "
-        "time_mentions timeline_end timeline_spans timeline_start track_ids updated_at visibility"
+        "time_mentions timeline_end timeline_spans timeline_start track_ids updated_at"
     ),
     "TrackDebleed": ("config_hash path reduction_db regime source_sha256 spans"),
     "Transcript": (

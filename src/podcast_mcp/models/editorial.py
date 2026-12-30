@@ -251,7 +251,6 @@ class TimelineComment(BaseModel):
     review_version_id: str | None = None
     # At most one thread per pending EditDecision (unique among comments).
     edit_decision_id: str | None = None
-    visibility: Literal["hosts"] | None = Field(default=None, exclude_if=lambda v: v is None)
     _serialize_anchors = model_serializer(mode="wrap")(lambda self, h: _ca.omit_anchors(self, h))
 
 

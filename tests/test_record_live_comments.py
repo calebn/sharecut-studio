@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import sqlite3
 import threading
 from pathlib import Path
 
@@ -921,3 +923,24 @@ def test_snapshot_comments_carry_monotonic_created_ns(minimal_project, sample_wa
     assert [c["id"] for c in comments] == ["live-first", "live-second"]
     assert all(isinstance(c["created_ns"], int) and c["created_ns"] > 0 for c in comments)
     assert comments[0]["created_ns"] < comments[1]["created_ns"]
+
+
+def test_a_sync_db_with_the_retired_visibility_column_still_takes_notes(tmp_path):
+    path = tmp_path / "sync.db"
+    RecordLiveCommentStore(path).close()
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        conn.execute("ALTER TABLE record_live_comments ADD COLUMN visibility TEXT")
+    store = RecordLiveCommentStore(path)
+    try:
+        store.upsert(
+            session_id="s",
+            comment_id="live-a",
+            take_index=0,
+            recording_ms=1,
+            pressed_wall_ms=1,
+            author="p_host",
+            body="note",
+        )
+        assert [row["body"] for row in store.list_for_session("s")] == ["note"]
+    finally:
+        store.close()

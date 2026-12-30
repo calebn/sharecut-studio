@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.42" },
+    "version": { "const": "2.43" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -1054,8 +1054,7 @@
         "body": { "type": "string" },
         "author": { "type": "string" },
         "recording_ms": { "type": "integer", "minimum": 0 },
-        "timeline_offset_s": { "type": "number", "minimum": 0, "default": 0.0 },
-        "visibility": { "enum": ["hosts"] }
+        "timeline_offset_s": { "type": "number", "minimum": 0, "default": 0.0 }
       }
     },
     "RecordSessionRecord": {
@@ -2049,8 +2048,7 @@
         "resolved_at": { "type": ["string", "null"] },
         "resolved_by": { "type": ["string", "null"] },
         "review_version_id": { "type": ["string", "null"] },
-        "edit_decision_id": { "type": ["string", "null"] },
-        "visibility": { "enum": ["hosts"] }
+        "edit_decision_id": { "type": ["string", "null"] }
       }
     },
     "ProjectHistory": {
