@@ -488,16 +488,20 @@ def raw_samples_on_timeline(
         ],
         sample_rate,
     )
-    layout = max(sources[path].shape[1:] for path in paths)
-    placed = np.zeros((max(0, *(cell.stop for cell in cells)), *layout), dtype=np.float32)
     for span, path, cell in zip(spans, paths, cells, strict=True):
-        source = sources[path]
-        if cell.dest < 0 or cell.first < 0 or cell.first + cell.source_count > source.shape[0]:
+        if (
+            cell.dest < 0
+            or cell.first < 0
+            or cell.first + cell.source_count > sources[path].shape[0]
+        ):
             raise CodedValueError(
                 f"clip {span.clip.id} source samples are unavailable. Re-render the track and try again.",
                 code="source_samples_unavailable",
             )
-        placed[cell.dest : cell.stop] += cell_samples(source, cell)
+    layout = max(sources[path].shape[1:] for path in paths)
+    placed = np.zeros((max(0, *(cell.stop for cell in cells)), *layout), dtype=np.float32)
+    for path, cell in zip(paths, cells, strict=True):
+        placed[cell.dest : cell.stop] += cell_samples(sources[path], cell)
     return placed
 
 

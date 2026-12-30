@@ -704,7 +704,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # searches warm_up/guard in parallel on cold miss; evaluated samples/keys are bit-identical.
 # #7467: audio.py, track_placement.py, and track_grid.py optimize duration/placed_sources/path
 # caching without changing placement graphs, evaluated samples, or keys.
-EVIDENCE_CODE_PIN = "b8e2379a470ca8b8"
+# #7479: mono_downmix.py, ungated_audio.py, and windowed_rms.py add batch-scoped speaker/WAV
+# metadata caching and pre-allocation bounds checks without changing evaluated samples or keys.
+EVIDENCE_CODE_PIN = "567928913233e228"
 EVIDENCE_RECORD_REV_PIN = 5
 
 

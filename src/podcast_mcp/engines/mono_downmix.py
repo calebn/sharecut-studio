@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
+from podcast_mcp.util.batch_scope import scoped_by_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.wav import wav_speakers
 
@@ -35,11 +36,17 @@ def _speakers(path: Path) -> tuple[int, bool]:
     """The file's channels, and whether it says which speaker each one is for."""
     from podcast_mcp.engines.media_probe import probe_media
 
-    found = wav_speakers(path)
-    if found is not None:
-        return max(1, found[0]), found[1]
-    probe = probe_media(path)
-    return (1, True) if probe is None else (max(1, probe.channels), probe.names_speakers)
+    def compute() -> tuple[int, bool]:
+        found = wav_speakers(path)
+        if found is not None:
+            return max(1, found[0]), found[1]
+        probe = probe_media(path)
+        return (1, True) if probe is None else (max(1, probe.channels), probe.names_speakers)
+
+    try:
+        return scoped_by_file("mono_downmix.speakers", path, None, compute)
+    except OSError:
+        return compute()
 
 
 def holds_microphones(path: Path) -> bool:

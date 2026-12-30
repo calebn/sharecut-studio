@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import wave
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +20,7 @@ from podcast_mcp.engines.windowed_rms import (
     windowed_recording_rms_cache,
 )
 from podcast_mcp.models import ClipJoinMode
+from podcast_mcp.util.batch_scope import scoped_by_file, snapshot
 from podcast_mcp.util.wav import open_wav
 
 _RAW_WINDOW_SLACK = 4
@@ -85,15 +86,22 @@ def wav_non_native_info(path: Path, sample_rate: int) -> tuple[int, int] | None:
     """``(framerate, nframes)`` when ``path`` is a readable PCM WAV not already at ``sample_rate``."""
     if path.suffix.lower() != ".wav":
         return None
+
+    def compute() -> tuple[int, int] | None:
+        try:
+            with open_wav(path) as wf:
+                in_rate = int(wf.getframerate() or 0)
+                nframes = int(wf.getnframes() or 0)
+        except (OSError, EOFError, wave.Error):
+            return None
+        if in_rate <= 0 or in_rate == sample_rate or nframes <= 0:
+            return None
+        return in_rate, nframes
+
     try:
-        with open_wav(path) as wf:
-            in_rate = int(wf.getframerate() or 0)
-            nframes = int(wf.getnframes() or 0)
-    except (OSError, EOFError, wave.Error):
+        return scoped_by_file("wav_non_native_info", path, sample_rate, compute)
+    except OSError:
         return None
-    if in_rate <= 0 or in_rate == sample_rate or nframes <= 0:
-        return None
-    return in_rate, nframes
 
 
 def windowed_wav_cache(
@@ -113,15 +121,22 @@ def windowed_wav_cache(
 
 
 def _read_raw_window_slice(
-    path: Path, first: int, stop: int, profile: LevelProfile
+    path: Path,
+    first: int,
+    stop: int,
+    profile: LevelProfile,
+    *,
+    held: np.ndarray | None = None,
+    held_checked: bool = False,
+    non_native_checked: bool = False,
 ) -> tuple[np.ndarray, int] | None:
-    held = held_mono_full(path, sample_rate=RMS_SAMPLE_RATE)
-    if held is not None:
-        total = held.shape[0]
+    resolved_held = held if held_checked else held_mono_full(path, sample_rate=RMS_SAMPLE_RATE)
+    if resolved_held is not None:
+        total = resolved_held.shape[0]
         if first < 0 or stop > total:
             return None
-        return held[first:stop], total
-    if wav_non_native_info(path, RMS_SAMPLE_RATE) is None:
+        return resolved_held[first:stop], total
+    if not non_native_checked and wav_non_native_info(path, RMS_SAMPLE_RATE) is None:
         return None
     cached = windowed_recording_rms_cache(
         path,
@@ -134,6 +149,65 @@ def _read_raw_window_slice(
     if cached is None or first < cached.first_index or stop > cached.first_index + cached.held.size:
         return None
     return cached.held[first - cached.first_index : stop - cached.first_index], cached.total_size
+
+
+_DEFAULT_READ_RAW_WINDOW_SLICE = _read_raw_window_slice
+
+
+def _cell_source_slice(cell: PieceCells, k0: int, k1: int) -> tuple[int, int]:
+    if cell.scale == 1.0 or cell.count == cell.source_count:
+        return cell.first + (k0 - cell.dest), cell.first + (k1 - cell.dest)
+    at = np.linspace(0.0, cell.source_count - 1, cell.count) if cell.count > 1 else np.zeros(1)
+    at_sub = at[k0 - cell.dest : k1 - cell.dest]
+    need0 = math.floor(float(at_sub[0]))
+    need1 = min(cell.source_count, math.ceil(float(at_sub[-1])) + 1)
+    return cell.first + need0, cell.first + need1
+
+
+def _prewarm_source_windows(
+    cells: Sequence[PieceCells],
+    paths: Sequence[Path],
+    first_idx: int,
+    last_idx: int,
+    held_by_path: Mapping[Path, np.ndarray | None],
+    profile: LevelProfile,
+) -> None:
+    if snapshot()[0] is None or _read_raw_window_slice is not _DEFAULT_READ_RAW_WINDOW_SLICE:
+        return
+    by_path: dict[Path, list[tuple[int, int]]] = {}
+    for cell, path in zip(cells, paths, strict=True):
+        if held_by_path[path] is not None or cell.count <= 0 or cell.source_count <= 0:
+            continue
+        if (ov := cell.clip_to(first_idx, last_idx)) is None:
+            continue
+        by_path.setdefault(path, []).append(_cell_source_slice(cell, ov[0], ov[1]))
+    for path, spans in by_path.items():
+        if len(spans) < 2:
+            continue
+        spans.sort()
+        lo, hi = spans[0]
+        for s0, s1 in spans[1:]:
+            if s0 <= hi + RMS_SAMPLE_RATE:
+                if s1 > hi:
+                    hi = s1
+            else:
+                windowed_recording_rms_cache(
+                    path,
+                    lo / RMS_SAMPLE_RATE,
+                    hi / RMS_SAMPLE_RATE,
+                    sample_rate=RMS_SAMPLE_RATE,
+                    profile=lambda: profile,
+                    slack_samples=_RAW_WINDOW_SLACK,
+                )
+                lo, hi = s0, s1
+        windowed_recording_rms_cache(
+            path,
+            lo / RMS_SAMPLE_RATE,
+            hi / RMS_SAMPLE_RATE,
+            sample_rate=RMS_SAMPLE_RATE,
+            profile=lambda: profile,
+            slack_samples=_RAW_WINDOW_SLACK,
+        )
 
 
 def _slice_held_window(
@@ -156,16 +230,28 @@ def _slice_held_window(
     )
 
 
-def _piece_cell_headers_valid(cells: Sequence[PieceCells], paths: Sequence[Path]) -> bool:
-    headers: dict[Path, tuple[int, int] | None] = {}
+def _piece_cell_headers_valid(
+    cells: Sequence[PieceCells],
+    paths: Sequence[Path],
+    *,
+    held_by_path: dict[Path, np.ndarray | None] | None = None,
+) -> bool:
+    limits: dict[Path, int | None] = {}
     for cell, path in zip(cells, paths, strict=True):
-        if held_mono_full(path, sample_rate=RMS_SAMPLE_RATE) is not None:
-            continue
-        info = headers.setdefault(path, wav_non_native_info(path, RMS_SAMPLE_RATE))
-        if info is None:
-            return False
-        in_rate, nframes = info
-        if cell.first + cell.source_count > math.ceil(nframes * RMS_SAMPLE_RATE / in_rate) + 8:
+        if path not in limits:
+            held = held_mono_full(path, sample_rate=RMS_SAMPLE_RATE)
+            if held_by_path is not None:
+                held_by_path[path] = held
+            if held is not None:
+                limits[path] = None
+                continue
+            info = wav_non_native_info(path, RMS_SAMPLE_RATE)
+            if info is None:
+                return False
+            in_rate, nframes = info
+            limits[path] = math.ceil(nframes * RMS_SAMPLE_RATE / in_rate) + 8
+        limit = limits[path]
+        if limit is not None and cell.first + cell.source_count > limit:
             return False
     return True
 
@@ -183,9 +269,12 @@ def windowed_raw_track_cache(
             return _slice_held_window(held, window, profile)
         return windowed_wav_cache(path, window.start_sec, window.end_sec, profile)
 
-    order = sorted(range(len(spans)), key=lambda i: float(spans[i].timeline_start))
-    spans = [spans[i] for i in order]
-    paths = [paths[i] for i in order]
+    if len(spans) > 1:
+        starts = [float(span.timeline_start) for span in spans]
+        if any(starts[i] > starts[i + 1] for i in range(len(starts) - 1)):
+            order = sorted(range(len(spans)), key=starts.__getitem__)
+            spans = [spans[i] for i in order]
+            paths = [paths[i] for i in order]
     cells = lay_out(
         [
             Piece(
@@ -199,12 +288,16 @@ def windowed_raw_track_cache(
         ],
         RMS_SAMPLE_RATE,
     )
-    if any(cell.dest < 0 or cell.first < 0 for cell in cells):
-        return None
-    total_size = max(0, *(cell.stop for cell in cells))
+    total_size = 0
+    for cell in cells:
+        if cell.dest < 0 or cell.first < 0:
+            return None
+        if cell.stop > total_size:
+            total_size = cell.stop
     if total_size == 0:
         return None
-    if not _piece_cell_headers_valid(cells, paths):
+    held_by_path: dict[Path, np.ndarray | None] = {}
+    if not _piece_cell_headers_valid(cells, paths, held_by_path=held_by_path):
         return None
 
     lo = max(0.0, float(window.start_sec))
@@ -212,6 +305,7 @@ def windowed_raw_track_cache(
     first_idx = max(0, min(total_size, math.floor(lo * RMS_SAMPLE_RATE) - _RAW_WINDOW_SLACK))
     last_idx = max(first_idx, min(total_size, math.ceil(hi * RMS_SAMPLE_RATE) + _RAW_WINDOW_SLACK))
     placed = np.zeros(last_idx - first_idx, dtype=np.float32)
+    _prewarm_source_windows(cells, paths, first_idx, last_idx, held_by_path, profile)
 
     for cell, path in zip(cells, paths, strict=True):
         if (ov := cell.clip_to(first_idx, last_idx)) is None:
@@ -219,10 +313,19 @@ def windowed_raw_track_cache(
         if cell.count <= 0 or cell.source_count <= 0:
             continue
         k0, k1 = ov
+        held = held_by_path[path]
         if cell.scale == 1.0 or cell.count == cell.source_count:
             s0 = cell.first + (k0 - cell.dest)
             s1 = cell.first + (k1 - cell.dest)
-            got = _read_raw_window_slice(path, s0, s1, profile)
+            got = _read_raw_window_slice(
+                path,
+                s0,
+                s1,
+                profile,
+                held=held,
+                held_checked=True,
+                non_native_checked=True,
+            )
             if got is None or cell.first + cell.source_count > got[1]:
                 return None
             placed[k0 - first_idx : k1 - first_idx] += got[0]
@@ -231,7 +334,15 @@ def windowed_raw_track_cache(
         at_sub = at[k0 - cell.dest : k1 - cell.dest]
         need0 = math.floor(float(at_sub[0]))
         need1 = min(cell.source_count, math.ceil(float(at_sub[-1])) + 1)
-        got = _read_raw_window_slice(path, cell.first + need0, cell.first + need1, profile)
+        got = _read_raw_window_slice(
+            path,
+            cell.first + need0,
+            cell.first + need1,
+            profile,
+            held=held,
+            held_checked=True,
+            non_native_checked=True,
+        )
         if got is None or cell.first + cell.source_count > got[1]:
             return None
         interp = np.interp(at_sub, np.arange(need0, need0 + got[0].size), got[0]).astype(np.float32)
