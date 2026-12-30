@@ -353,7 +353,6 @@ export function useProxyTransport(): boolean {
     resyncAfterReconnect();
   });
 
-  // The Player's Retry clears the message: ask at once.
   useEffect(() => {
     if (audioError === null && holdRef.current?.shown) holdRef.current.resume();
   }, [audioError]);
@@ -742,7 +741,6 @@ export function useProxyTransport(): boolean {
     if (!isPlaying || appliedSeekRevision.current !== playheadSeekRevision) {
       engine.seek(useDawStore.getState().playheadSec);
       appliedSeekRevision.current = playheadSeekRevision;
-      // The new place may be loaded already.
       holdRef.current?.resume();
     }
   }, [

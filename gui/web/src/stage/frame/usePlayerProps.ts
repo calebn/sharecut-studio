@@ -87,7 +87,6 @@ const NONE: never[] = [];
 
 function retryEpisodeAudio() {
   const state = useDawStore.getState();
-  // Playback is only held: clearing the message asks for the audio again now.
   if (isAudioWaiting(state.audioError)) return state.setAudioError(null);
   if (state.audioError !== SHARED_AUDIO_UNAVAILABLE) state.setAudioError(null);
   runPointerCommand("transport.togglePlay", { episodeOnly: true });
@@ -251,8 +250,7 @@ export function usePlayerProps(
     audioError !== null && audioError !== NO_PREVIEW_ERROR && !frameRecovery;
   useSaidAudioError(
     hasAudioError ? audioError : null,
-    // It has room for the icon only, and touch shows no tooltip. A held
-    // playback is always said in full.
+    // It has room for the icon only, and touch shows no tooltip.
     isAudioWaiting(audioError) ||
       (form !== "expanded" &&
         (shellBreakpoint === "phone" || handheldLandscape)),

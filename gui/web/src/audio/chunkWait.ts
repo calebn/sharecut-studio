@@ -73,7 +73,6 @@ const WAIT_MESSAGES: Readonly<Record<WaitCause, string>> = {
   server: AUDIO_WAITING_SERVER,
 };
 
-/** A short rate limit is over before a message could be read. */
 const QUIET_BUSY_ATTEMPTS = 3;
 
 /** What the hold needs of the engine that plays the share. */
