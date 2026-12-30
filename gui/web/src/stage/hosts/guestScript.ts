@@ -144,7 +144,7 @@ export function guestScriptOf(rows: readonly ShownRow[]): GuestScriptModel {
           ? null
           : { start: item.start, end: item.word.timeline_end },
       );
-      const base = `${lane}:${item.word.word_index ?? item.at}`;
+      const base = `${lane}:${item.word.word_index ?? `@${item.at}`}`;
       const repeat = wordKeys.get(base) ?? 0;
       wordKeys.set(base, repeat + 1);
       return {
