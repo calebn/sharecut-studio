@@ -98,9 +98,9 @@ def test_the_default_check_never_hashes_and_deep_does(
     data[-1] ^= 0xFF  # same size, other content
     audio.write_bytes(bytes(data))
     hashed: list[Path] = []
-    real = store_module.sha256_file
+    real = store_module._stored_sha256
     monkeypatch.setattr(
-        store_module, "sha256_file", lambda path: (hashed.append(path), real(path))[1]
+        store_module, "_stored_sha256", lambda path: (hashed.append(path), real(path))[1]
     )
 
     assert _segment_messages() == []
