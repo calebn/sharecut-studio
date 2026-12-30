@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.38" },
+    "version": { "const": "2.39" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -216,7 +216,7 @@
         "left_sync": {
           "type": "array",
           "items": { "$ref": "#/$defs/CameraSync" },
-          "description": "Sync rows for recordings that are not in the project now; absent when there are none (format 2.38)."
+          "description": "Sync rows for recordings that are not in the project now; absent when there are none (format 2.39)."
         }
       }
     },
