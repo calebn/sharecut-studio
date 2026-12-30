@@ -735,7 +735,12 @@ def _with_hosts_only_comments(document: dict, version: str) -> int:
 
 @pytest.mark.parametrize("version", ["2.40", "2.41", "2.42"])
 def test_hosts_only_comments_open_as_comments_everyone_sees(
-    version: str, minimal_project: Path, sample_wav: Path, tmp_workspace: Path, monkeypatch, tmp_path: Path
+    version: str,
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Path,
+    monkeypatch,
+    tmp_path: Path,
 ) -> None:
     from test_record_landing_pause_trim import _Room
     from test_record_live_comments import _cmd, _comment_payload, _isolate
