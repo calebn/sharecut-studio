@@ -13,6 +13,7 @@ from podcast_mcp.edits.audio_cache import TrackAudioCache, build_track_audio_cac
 from podcast_mcp.engines.audio_audit import build_track_rms_caches, has_active_chain
 from podcast_mcp.engines.clip_sources import resolve_clip_audio_path
 from podcast_mcp.engines.clips_ops import clips_for_track
+from podcast_mcp.engines.debleed_pipeline import resolve_effective_source_path
 from podcast_mcp.engines.level_profile import (
     LevelProfile,
     held_file_profile,
@@ -44,6 +45,7 @@ from podcast_mcp.engines.windowed_rms import (
 from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.hashing import short_digest
+from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.parallel import run_parallel, spare_core_workers
 from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.timebase import TimelineSec
@@ -254,12 +256,24 @@ def _known_chained_profiles(
             spans = timeline.lane_clip_spans(tid)
             if not spans:
                 path = track_audio_path(project, tid).resolve()
+                if not same_recording(
+                    resolve_effective_source_path(project, track, None, path), path
+                ):
+                    continue
                 source_id: str | None = None
             else:
                 paths = _resolve_span_paths(project, track, spans)
                 if len(set(paths)) != 1:
                     continue
                 path = paths[0]
+                if any(
+                    not same_recording(
+                        resolve_effective_source_path(project, track, span.clip, span_path),
+                        span_path,
+                    )
+                    for span, span_path in zip(spans, paths, strict=True)
+                ):
+                    continue
                 held = held_mono_full(path, sample_rate=RMS_SAMPLE_RATE)
                 if held is not None:
                     ok, source_id = untouched_recording_spans(

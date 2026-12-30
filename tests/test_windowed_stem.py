@@ -873,3 +873,152 @@ def test_cut_tail_loud_recording_does_not_drop_peer_speech_hold_chained(
     held_whole: list = []
     assert approve_edits(whole_proj, ["c0"], defaults=defaults, held_out=held_whole) == 0
     assert [(h.code, h.reason) for h in held_whole] == [(h.code, h.reason) for h in held_win]
+
+
+def test_dragged_debleed_clip_on_chained_track_uses_whole_profile_and_preserves_peer_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dragged clips with carried de-bleed must not take the raw origin's un-debled profile."""
+    from podcast_mcp.edits.audio_cache import record_track_level_profiles
+    from podcast_mcp.edits.cut_source_remove import precompute_verdicts
+    from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
+    from podcast_mcp.engines import track_evidence
+    from podcast_mcp.models import Clip, MediaAsset, SourceRecording, Track, TrackDebleed, TrackRole
+    from podcast_mcp.util.fingerprint import stamped_sha256
+
+    verdict_cache._STORE.clear()
+    defaults = load_defaults()
+    rate = 48_000
+    seconds = 60
+    t = np.arange(seconds * rate) / rate
+    rng = np.random.default_rng(17)
+
+    # Host has quiet -46 dBFS speech outside the cut and low filler at [10.1..10.9].
+    host_audio = rng.normal(0.0, 0.0001, seconds * rate)
+    host_audio[20 * rate : 32 * rate] += 0.005 * np.sin(2 * np.pi * 210 * t[20 * rate : 32 * rate])
+    host_wav = tmp_path / "raw" / "host.wav"
+    _wav(host_wav, host_audio, rate)
+
+    guest_wav = tmp_path / "raw" / "guest.wav"
+    _wav(guest_wav, rng.normal(0.0, 0.0001, seconds * rate), rate)
+
+    # Donor raw WAV has a loud -6 dBFS burst at [52..60]; donor de-bleed removes it and retains -44 dBFS peer speech at [10.1..10.9].
+    donor_debled = rng.normal(0.0, 0.0001, seconds * rate)
+    donor_debled[20 * rate : 32 * rate] += 0.005 * np.sin(
+        2 * np.pi * 240 * t[20 * rate : 32 * rate]
+    )
+    donor_debled[int(10.1 * rate) : int(10.9 * rate)] += 0.0063 * np.sin(
+        2 * np.pi * 260 * t[int(10.1 * rate) : int(10.9 * rate)]
+    )
+    donor_raw = donor_debled.copy()
+    donor_raw[52 * rate : 60 * rate] += 0.5 * np.sin(2 * np.pi * 280 * t[52 * rate : 60 * rate])
+    donor_wav = tmp_path / "raw" / "donor.wav"
+    _wav(donor_wav, donor_raw, rate)
+
+    proj = EpisodeProject.create("dragged-debleed", str(tmp_path))
+    debleed_wav = proj.artifacts_dir() / "debleed" / "donor.wav"
+    _wav(debleed_wav, donor_debled, rate)
+    proj.sources = [SourceRecording(id="src-donor", path="raw/donor.wav", duration_sec=seconds)]
+    proj.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=seconds, sample_rate=rate),
+        ),
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/guest.wav", duration_sec=seconds, sample_rate=rate),
+            debleed=None,
+        ),
+        Track(
+            id="donor",
+            label="Donor",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/donor.wav", duration_sec=seconds, sample_rate=rate),
+            debleed=TrackDebleed(
+                path="artifacts/debleed/donor.wav",
+                source_sha256=stamped_sha256(donor_wav),
+                config_hash="cfg",
+                regime="bleed",
+            ),
+        ),
+    ]
+    proj.clips = [
+        Clip(
+            id="host-0",
+            track_id="host",
+            source_start=0.0,
+            source_end=float(seconds),
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="guest-drag",
+            track_id="guest",
+            source_id="src-donor",
+            source_start=0.0,
+            source_end=float(seconds),
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="donor-0",
+            track_id="donor",
+            source_start=0.0,
+            source_end=float(seconds),
+            timeline_start=0.0,
+        ),
+    ]
+    proj.mix.processing_chains = [
+        ProcessingChain(
+            track_id="guest",
+            effects=[ProcessingEffect(effect="acompressor", params={"threshold": -18.0})],
+        )
+    ]
+    proj.timeline.duration_sec = float(seconds)
+    proj.edit_decisions = [
+        EditDecision(
+            id="c0",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=10.1,
+            end=10.9,
+            reason="filler:um",
+            applied=False,
+        )
+    ]
+    record_track_level_profiles(proj)
+    assert "guest" not in cut_proof._known_chained_profiles(
+        proj, ("guest",), proj.artifacts_dir() / "level_profiles"
+    )
+
+    whole_proj = proj.model_copy(deep=True)
+    strict_proj = proj.model_copy(deep=True)
+
+    def clear_stores() -> None:
+        _restart()
+        store = track_evidence._store()
+        with store._lock:
+            store._entries.clear()
+
+    clear_stores()
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "1")
+    monkeypatch.setenv(verdict_cache.VERIFY_ENV, "0")
+    held_win: list = []
+    assert approve_edits(proj, ["c0"], defaults=defaults, held_out=held_win) == 0
+    assert len(held_win) == 1
+    assert held_win[0].code == "peer_speech"
+
+    clear_stores()
+    monkeypatch.setenv(verdict_cache.VERIFY_ENV, "1")
+    assert precompute_verdicts(strict_proj, ["c0"], defaults=defaults) == 1
+    with pytest.raises(ScopeChangedAtApproval):
+        approve_edits(strict_proj, ["c0"], defaults=defaults)
+
+    verdict_cache._STORE.clear()
+    monkeypatch.setattr(cut_proof.CarriedTimelineRms, "_first_window", lambda *_a: None)
+    clear_stores()
+    held_whole: list = []
+    assert approve_edits(whole_proj, ["c0"], defaults=defaults, held_out=held_whole) == 0
+    assert [(h.code, h.reason) for h in held_whole] == [(h.code, h.reason) for h in held_win]
