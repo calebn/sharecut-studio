@@ -39,7 +39,7 @@ from podcast_mcp.services.document_sync import (
     parse_view_projection,
 )
 from podcast_mcp.services.jobs import shared_job_manager
-from podcast_mcp.services.media import freed_sound_paths, project_basis
+from podcast_mcp.services.media import freed_sound_paths, proxy_render_hashes
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
 from podcast_mcp.util.tracks import missing_cleaned_files, track_has_audio
 
@@ -80,7 +80,7 @@ def _render_status(ws: ProjectWorkspace, edit: EditService) -> dict[str, Any]:
     """
     with frozen_state():
         status: dict[str, Any] = dict(edit.render_status())
-        status["proxy_hashes"] = project_basis(ws.project, ws.effective_config()).render_hashes
+        status["proxy_hashes"] = proxy_render_hashes(ws.project, ws.effective_config())
     if freed_sound_paths(ws.project):
         status["released_originals"] = True
     until = shared_job_manager().mix_rebuild_until(ws.path)

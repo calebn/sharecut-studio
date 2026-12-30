@@ -58,7 +58,7 @@ from podcast_mcp.models.transcript import (
 from podcast_mcp.project.object_store import ObjectStore, ObjectUnavailableError
 from podcast_mcp.project.transcript_objects import hydrate_document
 from podcast_mcp.util.atomic_file import read_text_shared
-from podcast_mcp.util.batch_scope import scoped
+from podcast_mcp.util.batch_scope import frozen, scoped
 from podcast_mcp.util.coded_error import CodedFileNotFoundError
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.project_file_extension import PROJECT_FILE_EXTENSION
@@ -352,8 +352,11 @@ class EpisodeProject(BaseModel):
         self.render.last_reconciliation_hash = value
 
     def workspace_path(self) -> Path:
-        workspace_dir = Path(self.meta.workspace_dir)
-        return scoped(("resolve", str(workspace_dir)), workspace_dir.resolve)
+        workspace_dir = str(self.meta.workspace_dir)
+        return frozen(
+            ("workspace_path", workspace_dir),
+            lambda: scoped(("resolve", workspace_dir), Path(workspace_dir).resolve),
+        )
 
     def raw_dir(self) -> Path:
         return self.workspace_path() / "raw"
@@ -374,6 +377,13 @@ class EpisodeProject(BaseModel):
         return next((s for s in self.sources if s.id == source_id), None)
 
     def equivalent_source_ids(self, track_id: str, source_id: str | None) -> frozenset[str | None]:
+        return frozen(
+            ("equivalent_source_ids", id(self), track_id, source_id),
+            lambda: self._equivalent_source_ids(track_id, source_id),
+            keep=self,
+        )
+
+    def _equivalent_source_ids(self, track_id: str, source_id: str | None) -> frozenset[str | None]:
         from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
         selected_source = self.source_by_id(source_id) if source_id is not None else None

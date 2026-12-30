@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from podcast_mcp.models import EpisodeProject, SourceRecording, Track
-from podcast_mcp.util.batch_scope import scoped
+from podcast_mcp.util.batch_scope import frozen, scoped
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 
 
@@ -56,6 +56,14 @@ def resolve_under_workspace(project: EpisodeProject, stored: str) -> Path:
     Host-only: the ``ValueError`` message echoes *stored*. Scrub it before using
     this from a guest-facing route.
     """
+    return frozen(
+        ("resolve_under_workspace", id(project), project.meta.workspace_dir, stored),
+        lambda: _resolve_under_workspace(project, stored),
+        keep=project,
+    )
+
+
+def _resolve_under_workspace(project: EpisodeProject, stored: str) -> Path:
     try:
         return resolve_within(project.workspace_path(), stored)
     except ValueError:

@@ -589,3 +589,86 @@ def test_mapper_and_projection_parity_across_takes_mutes_ignored_and_boundary_wo
     assert full_view["edit_boundaries"] == boundaries
     assert shell_view["transcript"]["utterances"] == shell_tr["utterances"]
     assert "words" in full_view["transcript"]
+
+
+def test_mapper_extra_keys_single_span_heard_and_frozen_memos(tmp_path: Path, monkeypatch) -> None:
+    from podcast_mcp.util import workspace_paths
+
+    ws = _rich_workspace(tmp_path)
+    project = ws.project
+    # Zero-width word ending right at clip edge (3.0) on a clean single-clip track + ignored word.
+    project.timeline.clips = [project.timeline.clips[0]]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            source_id="clean",
+            words=[
+                TranscriptWord(text="hello", start=0.1, end=0.35),
+                TranscriptWord(text="skip", start=0.5, end=0.7, ignored=True),
+                TranscriptWord(text="edgezero", start=2.9996, end=2.9996),
+            ],
+        )
+    ]
+    raw = {
+        "utterances": [
+            {
+                "track_id": "host",
+                "source_id": "clean",
+                "speaker": "Host",
+                "start": 0.1,
+                "end": 0.7,
+                "text": "hello skip",
+                "custom_extra": "keep-me",
+                "words": [{"text": "dropped"}],
+            },
+            {
+                "track_id": "host",
+                "source_id": "clean",
+                "speaker": "Host",
+                "start": 2.9996,
+                "end": 2.9996,
+                "text": "edgezero",
+            },
+        ]
+    }
+    mapped = map_transcript_utterances_to_timeline(project, raw, include_words=False)
+    assert mapped is not None
+    r0, r1 = mapped["utterances"]
+    assert r0["custom_extra"] == "keep-me"
+    assert "words" not in r0
+    assert r0["text_without_ignored"] == "hello"
+    # edgezero pads to [2.9996, 3.0006), >50% outside c1 [0, 3.0) -> unheard.
+    assert r1["unheard"] is True
+    # Input dict was not mutated.
+    assert "words" in raw["utterances"][0]
+
+    # frozen_state memoizes resolve_under_workspace and equivalent_source_ids and clears on exit.
+    calls = 0
+    real_within = workspace_paths.resolve_within
+
+    def counted_within(*args: Any, **kwargs: Any) -> Path:
+        nonlocal calls
+        calls += 1
+        return real_within(*args, **kwargs)
+
+    monkeypatch.setattr(workspace_paths, "resolve_within", counted_within)
+    with frozen_state():
+        p1 = workspace_paths.resolve_under_workspace(project, "raw/host.wav")
+        p2 = workspace_paths.resolve_under_workspace(project, "raw/host.wav")
+        e1 = project.equivalent_source_ids("host", "clean")
+        e2 = project.equivalent_source_ids("host", "clean")
+        assert p1 == p2 and e1 == e2
+        after_frozen_calls = calls
+        assert after_frozen_calls >= 1
+    # Exiting frozen_state clears the memo so subsequent call resolves fresh.
+    workspace_paths.resolve_under_workspace(project, "raw/host.wav")
+    assert calls > after_frozen_calls
+
+
+def test_list_clips_parity_with_and_without_clipping_and_curves(tmp_path: Path) -> None:
+    ws = _rich_workspace(tmp_path)
+    svc = TimelineService(ws)
+    for include_timing_steps in (False, True):
+        expected = svc.list_clips(include_timing_steps=include_timing_steps).model_dump()
+        actual = svc.list_clips_payload(include_timing_steps=include_timing_steps)
+        assert json.dumps(actual) == json.dumps(expected)

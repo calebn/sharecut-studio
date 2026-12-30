@@ -47,10 +47,27 @@ class OwnershipGuard:
         self.certificate: FileCertificate | None = (
             stamp if rev is not None and stamp is not None and stamp[:4] == rev else None
         )
+        self._known_ws_stamp: FileCertificate | None = stamp
         self._committed: FileCertificate | None = None
 
-    def needs_reload(self, path: Path) -> bool:
-        return file_certificate(path) != self.certificate
+    def needs_reload(self, path: Path, *, ws: _WorkspaceFile | None = None) -> bool:
+        cert = file_certificate(path)
+        if cert == self.certificate:
+            return False
+        if ws is not None and cert is not None:
+            stamp = getattr(ws, "loaded_file_stamp", None)
+            rev = ws.loaded_file_revision
+            if (
+                rev is not None
+                and stamp is not None
+                and stamp != self._known_ws_stamp
+                and cert == stamp
+                and stamp[:4] == rev
+            ):
+                self.certificate = cert
+                self._known_ws_stamp = stamp
+                return False
+        return True
 
     def record_commit(
         self,
@@ -91,6 +108,7 @@ class OwnershipGuard:
                 self.certificate = current
             else:
                 self.certificate = None
+            self._known_ws_stamp = getattr(ws, "loaded_file_stamp", None)
 
 
 @dataclass(frozen=True)

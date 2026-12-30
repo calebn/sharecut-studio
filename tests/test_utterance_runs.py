@@ -379,3 +379,60 @@ def test_merged_rows_of_a_transcript_that_is_gone_are_not_served() -> None:
     _MERGED_ROWS_CACHE.put(key, stale)
     assert combined_transcript_rows(project) == rows
     assert [row[-1] for row in rows] == ["hello"]
+
+
+def test_row_base_ordinals_monotonic_fast_path_matches_interval_index() -> None:
+    from podcast_mcp.engines.utterance_runs import build_track_word_summary, row_base_ordinals
+
+    monotonic_with_zero = [
+        TranscriptWord(text="z0", start=0.0, end=0.0),
+        TranscriptWord(text="a", start=0.0, end=0.5),
+        TranscriptWord(text="b", start=0.6, end=1.0),
+        TranscriptWord(text="z_mid", start=1.0, end=1.0),
+        TranscriptWord(text="z_mid2", start=1.0, end=1.0),
+        TranscriptWord(text="c", start=1.2, end=1.8),
+        TranscriptWord(text="z_end", start=2.0, end=2.0),
+    ]
+    summary = build_track_word_summary(monotonic_with_zero)
+    assert summary.is_monotonic is True
+    assert summary.has_zero_width is True
+
+    windows = [
+        (0.0, 0.0),
+        (0.0, 0.5),
+        (0.0, 1.0),
+        (0.5, 1.0),
+        (0.9995, 1.0),
+        (1.0, 1.001),
+        (1.0, 2.0),
+        (1.0, 2.001),
+        (1.5, 1.5),
+        (2.0, 2.5),
+    ]
+    for lo, hi in windows:
+        fast = row_base_ordinals(
+            monotonic_with_zero, summary.raw_intervals, lo, hi, summary=summary
+        )
+        slow = row_base_ordinals(monotonic_with_zero, summary.raw_intervals, lo, hi)
+        assert fast == slow, (lo, hi)
+
+    # Unsorted / overlapping ends and negative-width words disable fast-path and match fallback.
+    unsorted_ends = [
+        TranscriptWord(text="outer", start=0.0, end=3.0),
+        TranscriptWord(text="inner", start=0.5, end=1.0),
+    ]
+    s_unsorted = build_track_word_summary(unsorted_ends)
+    assert s_unsorted.is_monotonic is False
+    assert row_base_ordinals(
+        unsorted_ends, s_unsorted.raw_intervals, 0.2, 2.5, summary=s_unsorted
+    ) == row_base_ordinals(unsorted_ends, s_unsorted.raw_intervals, 0.2, 2.5)
+
+    negative_width = [
+        TranscriptWord(text="bad", start=1.0, end=0.5),
+        TranscriptWord(text="ok", start=1.5, end=2.0),
+    ]
+    s_neg = build_track_word_summary(negative_width)
+    assert s_neg.is_monotonic is False
+    assert row_base_ordinals(
+        negative_width, s_neg.raw_intervals, 0.5, 2.0, summary=s_neg
+    ) == row_base_ordinals(negative_width, s_neg.raw_intervals, 0.5, 2.0)

@@ -576,13 +576,15 @@ def join_render_fields(
     if blends and blocked is None and borrow <= 0:
         blocked = "no_headroom"
     overlap_ms = round(borrow * 2000)
-    return {
+    fields: dict[str, Any] = {
         "join_left_clip_id": prev.id,
         "join_render_mode": "crossfade" if blends and blocked is None else clip.join_in_mode.value,
         "join_crossfade_ms": overlap_ms if blocked is None else 0,
         "join_crossfade_blocked": blocked,
-        **({"join_borrow_sec": borrow} if borrow > 0 else {}),
     }
+    if borrow > 0:
+        fields["join_borrow_sec"] = borrow
+    return fields
 
 
 def _same_recording(project: EpisodeProject, first: Clip, second: Clip) -> bool:

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from bisect import bisect_right
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import Protocol
+from typing import Any, Protocol
 
 from podcast_mcp.engines.clip_origin import clip_source_path
 from podcast_mcp.models import Clip, EpisodeProject
@@ -16,6 +17,7 @@ from podcast_mcp.util.timebase import SourceSec, TimelineSec
 DEFAULT_MERGE_GAP_SEC = 0.15
 
 _EPS = 1e-9
+_TWO_EPS = 2.0 * _EPS
 _MERGE_EPS = 1e-6
 
 ZERO_LENGTH_WORD_PAD_SEC = 0.001
@@ -256,3 +258,86 @@ def audible_source_duration(clips: Iterable[Clip]) -> float:
         )
     ]
     return sum((end - start for start, end in merge_intervals(audible)), 0.0)
+
+
+class _SpanLike(Protocol):
+    @property
+    def source_start(self) -> float: ...
+
+    @property
+    def source_end(self) -> float: ...
+
+    @property
+    def scale(self) -> float: ...
+
+    def timeline_at(self, source_s: float) -> float: ...
+
+
+class _TrackIndexLike(Protocol):
+    @property
+    def by_source(self) -> Sequence[_SpanLike]: ...
+
+    @property
+    def source_starts(self) -> tuple[float, ...]: ...
+
+    @property
+    def source_monotonic(self) -> bool: ...
+
+
+class SourceSpanCursor:
+    """Sequential per-(track, recording) clip cursor over a monotonic track index.
+
+    When ``idx.source_monotonic`` holds and ``[start, end]`` lies strictly inside the
+    current or immediately following span with no boundary overlap, maps in O(1) without
+    bisect or interval merging; otherwise delegates to the full ``fallback`` mapper.
+    """
+
+    __slots__ = ("_cur", "_fallback", "_idx")
+
+    def __init__(
+        self,
+        idx: _TrackIndexLike | None,
+        fallback: Callable[[Any, SourceSec, SourceSec], list[tuple[TimelineSec, TimelineSec]]],
+    ) -> None:
+        self._idx = idx
+        self._fallback = fallback
+        self._cur = 0
+
+    def __call__(self, start: SourceSec, end: SourceSec) -> list[tuple[TimelineSec, TimelineSec]]:
+        idx = self._idx
+        s0 = start if type(start) is float else float(start)
+        e0 = end if type(end) is float else float(end)
+        if e0 <= s0:
+            return []
+        if idx is None:
+            return [(TimelineSec(s0), TimelineSec(e0))]
+        if not idx.source_monotonic:
+            return self._fallback(idx, start, end)
+        spans = idx.by_source
+        n = len(spans)
+        if not n:
+            return []
+        cur = self._cur
+        if e0 > s0 + _EPS:
+            for k in (cur, cur + 1):
+                if k >= n:
+                    break
+                span = spans[k]
+                if s0 < span.source_start:
+                    continue
+                if k > 0 and spans[k - 1].source_end > s0 - _TWO_EPS:
+                    continue
+                hi_bound = span.source_end - (_TWO_EPS if k + 1 < n else 0.0)
+                if e0 <= hi_bound:
+                    self._cur = k
+                    tl_start = span.timeline_at(s0)
+                    return [
+                        (
+                            TimelineSec(tl_start),
+                            TimelineSec(tl_start + (e0 - s0) * span.scale),
+                        )
+                    ]
+        mapped = self._fallback(idx, start, end)
+        pos = bisect_right(idx.source_starts, s0)
+        self._cur = pos - 1 if pos > 0 else 0
+        return mapped

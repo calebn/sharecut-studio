@@ -288,7 +288,7 @@ class DocumentSyncService:
     @contextmanager
     def _project_ownership(self) -> Iterator[None]:
         with self.ws.transaction(
-            force_reload_if=lambda: self._ownership.needs_reload(self.ws.path)
+            force_reload_if=lambda: self._ownership.needs_reload(self.ws.path, ws=self.ws)
         ):
             self.project = self.ws.project
             with self._ownership.scope(self.ws):

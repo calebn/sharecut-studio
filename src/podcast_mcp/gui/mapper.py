@@ -1,15 +1,9 @@
 from __future__ import annotations
 
-from bisect import bisect_right
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
-from zlib import crc32
 
-from podcast_mcp.edits.timeline_span import (
-    map_source_span_fields,
-    timeline_span_dicts,
-)
+from podcast_mcp.edits.timeline_span import map_source_span_fields, timeline_span_dicts
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
@@ -19,12 +13,9 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.engines.utterance_runs import (
     RowTextKey,
     TrackWordSummary,
-    covered_text_without_ignored,
     covered_word_ordinals,
     row_base_ordinals,
-    row_word_ordinals,
     shown_runs,
-    subset_flagged_word_indices,
     track_word_summary,
     utterance_speaker,
     utterance_text,
@@ -40,9 +31,13 @@ from podcast_mcp.services.collaboration import word_recordings
 from podcast_mcp.services.document import (
     LaneRecording,
     LaneRecordings,
+    attach_row_heard_text,
+    attach_row_word_flags,
+    attach_word_splits,
     boundary_word_index,
     clips_as_heard,
     heard_project,
+    word_split,
 )
 from podcast_mcp.services.document import (
     map_pending_edits_to_timeline as map_pending_edits_to_timeline,
@@ -52,6 +47,149 @@ from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import wordless_tracks
 from podcast_mcp.util.word_spacing import is_unspaced
+
+
+def build_mapped_row(
+    mappers: tuple[SourceSpanMapper, SourceSpanMapper | None],
+    utterance: Mapping[str, Any],
+    *,
+    track_id: str | None = None,
+    source_start: float | None = None,
+    source_end: float | None = None,
+    span: tuple[SourceSec, SourceSec] | None = None,
+) -> dict[str, Any]:
+    """Utterance row with timeline clocks, ``words`` dropped (padded like a zero-length word, #752)."""
+    if track_id is None:
+        raw_track = utterance.get("track_id", "")
+        track_id = raw_track if type(raw_track) is str else str(raw_track)
+    if source_start is None:
+        raw_start = utterance.get("start", 0.0)
+        source_start = raw_start if type(raw_start) is float else float(raw_start)
+    if source_end is None:
+        raw_end = utterance.get("end", 0.0)
+        source_end = raw_end if type(raw_end) is float else float(raw_end)
+    map_span, main_span = mappers
+    span_start, span_end = word_source_span(source_start, source_end) if span is None else span
+    raw_spans = map_span(span_start, span_end)
+    mappable = bool(raw_spans)
+    if main_span is None:
+        if not raw_spans:
+            timeline_spans: list[dict[str, float]] = []
+            timeline_start: float | None = None
+            timeline_end: float | None = None
+        elif len(raw_spans) == 1:
+            s0, e0 = raw_spans[0]
+            ts = s0 if type(s0) is float else float(s0)
+            te = e0 if type(e0) is float else float(e0)
+            timeline_spans = [{"start": ts, "end": te}]
+            timeline_start, timeline_end = ts, te
+        else:
+            timeline_spans = timeline_span_dicts(raw_spans)
+            timeline_start = timeline_spans[0]["start"]
+            timeline_end = timeline_spans[-1]["end"]
+    else:
+        read_raw = main_span(span_start, span_end) or raw_spans
+        if read_raw:
+            rs, re_ = read_raw[0][0], read_raw[-1][1]
+            timeline_start = rs if type(rs) is float else float(rs)
+            timeline_end = re_ if type(re_) is float else float(re_)
+        else:
+            timeline_start = None
+            timeline_end = None
+        if not raw_spans:
+            timeline_spans = []
+        elif len(raw_spans) == 1:
+            s0, e0 = raw_spans[0]
+            timeline_spans = [
+                {
+                    "start": s0 if type(s0) is float else float(s0),
+                    "end": e0 if type(e0) is float else float(e0),
+                }
+            ]
+        else:
+            timeline_spans = timeline_span_dicts(raw_spans)
+    row = utterance.copy() if type(utterance) is dict else dict(utterance)
+    if "words" in row:
+        del row["words"]
+    row["track_id"] = track_id
+    row["start"] = source_start
+    row["end"] = source_end
+    row["timeline_start"] = timeline_start
+    row["timeline_end"] = timeline_end
+    row["timeline_spans"] = timeline_spans
+    row["mappable"] = mappable
+    return row
+
+
+def collect_mapped_rows(
+    utterances: list[Any], recordings: LaneRecordings, timeline: SessionTimeline
+) -> tuple[
+    list[dict[str, Any]],
+    list[LaneRecording],
+    list[tuple[str, str | None]],
+    list[tuple[SourceSec, SourceSec]],
+    dict[tuple[str, str | None], Sequence[Any]],
+    dict[tuple[str, str | None], TrackWordSummary],
+]:
+    rows: list[dict[str, Any]] = []
+    row_recordings: list[LaneRecording] = []
+    row_keys: list[tuple[str, str | None]] = []
+    row_spans: list[tuple[SourceSec, SourceSec]] = []
+    span_mappers: dict[
+        tuple[str, frozenset[str | None] | None], tuple[SourceSpanMapper, SourceSpanMapper | None]
+    ] = {}
+    raw_words: dict[tuple[str, str | None], Sequence[Any]] = {}
+    summaries: dict[tuple[str, str | None], TrackWordSummary] = {}
+    row_rec_cache: dict[
+        tuple[str, str | None],
+        tuple[
+            LaneRecording, tuple[str, str | None], tuple[SourceSpanMapper, SourceSpanMapper | None]
+        ],
+    ] = {}
+    for utterance in utterances:
+        if not isinstance(utterance, dict):
+            continue
+        raw_t = utterance.get("track_id", "")
+        raw_s = utterance.get("source_id")
+        track_id = raw_t if type(raw_t) is str else str(raw_t)
+        rec_key = (
+            (raw_t, raw_s) if type(raw_t) is str and (raw_s is None or type(raw_s) is str) else None
+        )
+        cached_rec = row_rec_cache.get(rec_key) if rec_key is not None else None
+        if cached_rec is None:
+            recording = recordings.for_row(utterance)
+            words_key = recording.words_key
+            placement_key = (recording.track_id, recording.placements)
+            mappers = span_mappers.get(placement_key)
+            if mappers is None:
+                mappers = span_mappers[placement_key] = recording.span_mappers(timeline)
+            if words_key not in raw_words:
+                tr = recording.transcript
+                raw_words[words_key] = tr.words if tr is not None else ()
+                summaries[words_key] = track_word_summary(tr)
+            if rec_key is not None:
+                row_rec_cache[rec_key] = (recording, words_key, mappers)
+        else:
+            recording, words_key, mappers = cached_rec
+        raw_start = utterance.get("start", 0.0)
+        raw_end = utterance.get("end", 0.0)
+        source_start = raw_start if type(raw_start) is float else float(raw_start)
+        source_end = raw_end if type(raw_end) is float else float(raw_end)
+        span = word_source_span(source_start, source_end)
+        rows.append(
+            build_mapped_row(
+                mappers,
+                utterance,
+                track_id=track_id,
+                source_start=source_start,
+                source_end=source_end,
+                span=span,
+            )
+        )
+        row_recordings.append(recording)
+        row_keys.append(words_key)
+        row_spans.append(span)
+    return rows, row_recordings, row_keys, row_spans, raw_words, summaries
 
 
 def _flagged_word_indices_for_utterance(
@@ -88,65 +226,6 @@ def _ignored_word_indices_for_utterance(
     return _flagged_word_indices_for_utterance(
         words, intervals, source_start, source_end, "ignored", extra_indices=extra_indices
     )
-
-
-@dataclass(frozen=True, slots=True)
-class _RowLookup:
-    span: tuple[float, float]
-    boundary: Sequence[int]
-    base_ordinals: Sequence[int]
-    heard_spans: tuple[tuple[float, ...], tuple[float, ...]] | None
-
-
-def _attach_row_heard_text(
-    row: dict[str, Any],
-    words: Sequence[Any],
-    intervals: HalfOpenIntervalIndex,
-    recording: LaneRecording,
-    heard: LaneRecordings,
-    lookup: _RowLookup,
-) -> None:
-    source_start, source_end = row["start"], row["end"]
-    if not words:
-        if not row["mappable"] or not heard.hears(recording, source_start, source_end, whole=True):
-            row["unheard"] = True
-        return
-    text = str(row.get("text") or "")
-    ordered = row_word_ordinals(
-        words,
-        intervals,
-        source_start,
-        source_end,
-        text,
-        lookup.boundary,
-        span=lookup.span,
-        base_ordinals=lookup.base_ordinals,
-    )
-    spans = lookup.heard_spans
-    if spans is None:
-        return
-    starts, ends = spans
-    n = len(starts)
-    kept: list[int] = []
-    unheard_seen = False
-    for i in ordered:
-        w = words[i]
-        if getattr(w, "ignored", False):
-            continue
-        low, high = w.start, w.end
-        at = bisect_right(ends, low)
-        if (at < n and starts[at] <= low < high <= ends[at]) or LaneRecordings.hears_in_spans(
-            starts, ends, low, high
-        ):
-            kept.append(i)
-        else:
-            unheard_seen = True
-    if not unheard_seen:
-        return
-    if kept:
-        row["heard_text"] = utterance_text([words[i] for i in kept])
-    else:
-        row["unheard"] = True
 
 
 def _source_gap(word: Any, span: tuple[float, float]) -> float:
@@ -248,7 +327,7 @@ def _suppressed_only_rows(
         mappers = recording.span_mappers(timeline)
         for shown in shown_runs(words):
             run_words = [words[i] for i in shown]
-            row = _mapped_row(
+            row = build_mapped_row(
                 mappers,
                 {
                     "track_id": track_id,
@@ -261,7 +340,7 @@ def _suppressed_only_rows(
             )
             row["suppressed_only"] = True
             if is_unspaced(row["text"]):
-                row["word_split"] = _word_split(words, shown)
+                row["word_split"] = word_split(words, shown)
             listed[id(row)] = (recording, list(shown))
             ignored = [i for i in shown if bool(getattr(words[i], "ignored", False))]
             if ignored:
@@ -271,199 +350,6 @@ def _suppressed_only_rows(
                 row["locked_word_indices"] = locked
             rows.append(row)
     return rows
-
-
-def _mapped_row(
-    mappers: tuple[SourceSpanMapper, SourceSpanMapper | None],
-    utterance: Mapping[str, Any],
-    span: tuple[SourceSec, SourceSec] | None = None,
-) -> dict[str, Any]:
-    """Utterance row with timeline clocks, ``words`` dropped (padded like a zero-length word, #752).
-
-    The row starts and ends on the episode's main line where a part of it also plays elsewhere.
-    """
-    raw_track = utterance.get("track_id", "")
-    track_id = raw_track if type(raw_track) is str else str(raw_track)
-    raw_start = utterance.get("start", 0.0)
-    raw_end = utterance.get("end", 0.0)
-    source_start = raw_start if type(raw_start) is float else float(raw_start)
-    source_end = raw_end if type(raw_end) is float else float(raw_end)
-    map_span, main_span = mappers
-    span_start, span_end = word_source_span(source_start, source_end) if span is None else span
-    raw_spans = map_span(span_start, span_end)
-    mappable = bool(raw_spans)
-    read_raw = (
-        (main_span(span_start, span_end) or raw_spans) if main_span is not None else raw_spans
-    )
-    timeline_start = float(read_raw[0][0]) if read_raw else None
-    timeline_end = float(read_raw[-1][1]) if read_raw else None
-    if not raw_spans:
-        timeline_spans: list[dict[str, float]] = []
-    elif len(raw_spans) == 1:
-        s0, e0 = raw_spans[0]
-        timeline_spans = [
-            {
-                "start": s0 if type(s0) is float else float(s0),
-                "end": e0 if type(e0) is float else float(e0),
-            }
-        ]
-    else:
-        timeline_spans = timeline_span_dicts(raw_spans)
-    row: dict[str, Any] = {
-        **utterance,
-        "track_id": track_id,
-        "start": source_start,
-        "end": source_end,
-        "timeline_start": timeline_start,
-        "timeline_end": timeline_end,
-        "timeline_spans": timeline_spans,
-        "mappable": mappable,
-    }
-    row.pop("words", None)
-    return row
-
-
-def _word_split(words: Sequence[Any], ordinals: Iterable[int]) -> int:
-    """Changes when these words are split otherwise, where the row's text has no spaces to show it.
-
-    A reader that holds the words of a row keeps them for as long as the row stays the same.
-    """
-    return crc32(",".join(str(len(words[i].text)) for i in ordinals).encode())
-
-
-def _attach_word_splits(
-    row: dict[str, Any], words: Sequence[Any], ordinals: Sequence[int], unheard: Collection[int]
-) -> None:
-    """The row's ``word_split``, and those of what a guest's text shows, where it hides words.
-
-    One of all the words would tell a guest how long a hidden word is.
-    """
-    shown = [i for i in ordinals if not (words[i].suppressed or words[i].ignored)]
-    heard = [i for i in shown if i not in unheard]
-    row["word_split"] = _word_split(words, ordinals)
-    if len(shown) < len(ordinals):
-        row["shown_word_split"] = _word_split(words, shown)
-    if len(heard) < len(shown):
-        row["heard_word_split"] = _word_split(words, heard)
-
-
-def _attach_row_word_flags(
-    row: dict[str, Any],
-    words: Sequence[Any],
-    summary: TrackWordSummary,
-    extra_indices: Sequence[int],
-    struck_texts: dict[tuple[str, str | None], dict[RowTextKey, str]],
-    words_key: tuple[str, str | None],
-    lookup: _RowLookup,
-) -> None:
-    source_start, source_end = row["start"], row["end"]
-    ignored_word_indices = (
-        subset_flagged_word_indices(
-            words,
-            summary.ignored_indices,
-            summary.ignored_intervals,
-            source_start,
-            source_end,
-            "ignored",
-            extra_indices=extra_indices,
-            span=lookup.span,
-        )
-        if summary.ignored_indices
-        else []
-    )
-    if ignored_word_indices:
-        row["ignored_word_indices"] = ignored_word_indices
-    if ignored_word_indices or summary.struck_texts:
-        if words_key not in struck_texts:
-            struck_texts[words_key] = dict(summary.struck_texts)
-        text = str(row.get("text") or "")
-        shown = struck_texts[words_key].get((source_start, source_end, text))
-        if shown is None and (
-            ignored_word_indices
-            or any(getattr(words[i], "ignored", False) for i in lookup.boundary)
-        ):
-            shown = covered_text_without_ignored(
-                words,
-                summary.raw_intervals,
-                source_start,
-                source_end,
-                text,
-                has_ignored_word=bool(ignored_word_indices),
-                boundary=lookup.boundary,
-                span=lookup.span,
-                base_ordinals=lookup.base_ordinals,
-            )
-        if shown is not None and shown != text:
-            row["text_without_ignored"] = shown
-    if summary.locked_indices:
-        locked_word_indices = subset_flagged_word_indices(
-            words,
-            summary.locked_indices,
-            summary.locked_intervals,
-            source_start,
-            source_end,
-            "audibility_locked",
-            extra_indices=extra_indices,
-            span=lookup.span,
-        )
-        if locked_word_indices:
-            row["locked_word_indices"] = locked_word_indices
-
-
-def _collect_mapped_rows(
-    utterances: list[Any], recordings: LaneRecordings, timeline: SessionTimeline
-) -> tuple[
-    list[dict[str, Any]],
-    list[LaneRecording],
-    list[tuple[str, str | None]],
-    list[tuple[SourceSec, SourceSec]],
-    dict[tuple[str, str | None], Sequence[Any]],
-    dict[tuple[str, str | None], TrackWordSummary],
-]:
-    rows: list[dict[str, Any]] = []
-    row_recordings: list[LaneRecording] = []
-    row_keys: list[tuple[str, str | None]] = []
-    row_spans: list[tuple[SourceSec, SourceSec]] = []
-    span_mappers: dict[
-        tuple[str, frozenset[str | None] | None], tuple[SourceSpanMapper, SourceSpanMapper | None]
-    ] = {}
-    raw_words: dict[tuple[str, str | None], Sequence[Any]] = {}
-    summaries: dict[tuple[str, str | None], TrackWordSummary] = {}
-    row_rec_cache: dict[tuple[Any, Any], tuple[LaneRecording, tuple[str, str | None]]] = {}
-    for utterance in utterances:
-        if not isinstance(utterance, dict):
-            continue
-        raw_t = utterance.get("track_id")
-        raw_s = utterance.get("source_id")
-        rec_key = (
-            (raw_t, raw_s) if type(raw_t) is str and (raw_s is None or type(raw_s) is str) else None
-        )
-        cached_rec = row_rec_cache.get(rec_key) if rec_key is not None else None
-        if cached_rec is None:
-            recording = recordings.for_row(utterance)
-            words_key = recording.words_key
-            if rec_key is not None:
-                row_rec_cache[rec_key] = (recording, words_key)
-        else:
-            recording, words_key = cached_rec
-        placement_key = (recording.track_id, recording.placements)
-        if placement_key not in span_mappers:
-            span_mappers[placement_key] = recording.span_mappers(timeline)
-        raw_start = utterance.get("start", 0.0)
-        raw_end = utterance.get("end", 0.0)
-        span = word_source_span(
-            raw_start if type(raw_start) is float else float(raw_start),
-            raw_end if type(raw_end) is float else float(raw_end),
-        )
-        rows.append(_mapped_row(span_mappers[placement_key], utterance, span))
-        if words_key not in raw_words:
-            tr = recording.transcript
-            raw_words[words_key] = tr.words if tr is not None else ()
-            summaries[words_key] = track_word_summary(tr)
-        row_recordings.append(recording)
-        row_keys.append(words_key)
-        row_spans.append(span)
-    return rows, row_recordings, row_keys, row_spans, raw_words, summaries
 
 
 def map_transcript_utterances_to_timeline(
@@ -492,7 +378,7 @@ def map_transcript_utterances_to_timeline(
     project = heard_project(project)
     timeline = SessionTimeline(project)
     recordings = LaneRecordings(project)
-    rows, row_recordings, row_keys, row_spans, raw_words, summaries = _collect_mapped_rows(
+    rows, row_recordings, row_keys, row_spans, raw_words, summaries = collect_mapped_rows(
         utterances, recordings, timeline
     )
 
@@ -514,7 +400,7 @@ def map_transcript_utterances_to_timeline(
         if extra_indices:
             row["edge_suppressed_word_indices"] = sorted(extra_indices)
         unspaced = is_unspaced(str(row.get("text") or ""))
-        base_ordinals = row_base_ordinals(words, summary.raw_intervals, *span)
+        base_ordinals = row_base_ordinals(words, summary.raw_intervals, *span, summary=summary)
         ordinals: list[int] = []
         if include_words or unspaced:
             ordinals = sorted({*base_ordinals, *extra_indices}) if extra_indices else base_ordinals
@@ -522,7 +408,7 @@ def map_transcript_utterances_to_timeline(
         if unspaced or (include_words and list_unheard):
             unheard = recordings.unheard(recording, words, ordinals)
         if unspaced:
-            _attach_word_splits(row, words, ordinals, unheard)
+            attach_word_splits(row, words, ordinals, unheard)
         if include_words:
             listed[id(row)] = (recording, ordinals)
             if unheard and list_unheard:
@@ -531,14 +417,29 @@ def map_transcript_utterances_to_timeline(
         rec_id = id(recording)
         if rec_id not in heard_spans_cache:
             heard_spans_cache[rec_id] = recordings.heard_spans(recording)
-        lookup = _RowLookup(
+        boundary = summary.boundary_by_start.get(source_end, ())
+        attach_row_word_flags(
+            row,
+            words,
+            summary,
+            extra_indices,
+            struck_texts,
+            words_key,
             span=span,
-            boundary=summary.boundary_by_start.get(source_end, ()),
+            boundary=boundary,
+            base_ordinals=base_ordinals,
+        )
+        attach_row_heard_text(
+            row,
+            words,
+            summary.raw_intervals,
+            recording,
+            recordings,
+            span=span,
+            boundary=boundary,
             base_ordinals=base_ordinals,
             heard_spans=heard_spans_cache[rec_id],
         )
-        _attach_row_word_flags(row, words, summary, extra_indices, struck_texts, words_key, lookup)
-        _attach_row_heard_text(row, words, summary.raw_intervals, recording, recordings, lookup)
         mapped.append(row)
 
     synthetic = _suppressed_only_rows(
