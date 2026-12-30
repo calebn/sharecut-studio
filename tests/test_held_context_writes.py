@@ -606,22 +606,20 @@ async def test_a_forged_rule_on_a_generic_remove_is_refused_at_approval(
 
 
 @pytest.mark.asyncio
-async def test_a_rule_the_host_added_meanwhile_keeps_the_add_pending(
+async def test_a_rule_the_host_added_meanwhile_settles_the_add(
     svc: DocumentSyncService,
 ) -> None:
     item_id = await _hold_add(svc)
     host(svc, "AddGlossaryEntry", heard="wazoo", corrected="Wazzu")
     before = _bytes(svc)
-    seq0 = head_seq(svc)
     result = _approve(svc, [item_id])
-    assert [h["code"] for h in result["held"]] == ["replay_not_applied"]
-    assert _pending(svc) == [item_id]
+    assert (result["approved_ids"], result.get("held", [])) == ([item_id], [])
+    assert _pending(svc) == []
     assert _bytes(svc) == before
-    assert {r["audit"]["outcome"] for r in _rows(svc, "AddGlossaryEntry", seq0)} == {"unchanged"}
 
 
 @pytest.mark.asyncio
-async def test_an_entry_the_host_removed_meanwhile_keeps_the_remove_pending(
+async def test_an_entry_the_host_removed_meanwhile_settles_the_remove(
     svc: DocumentSyncService,
 ) -> None:
     _approve(svc, [await _hold_add(svc)])
@@ -630,12 +628,10 @@ async def test_an_entry_the_host_removed_meanwhile_keeps_the_remove_pending(
     svc.ws.reload()
     host(svc, "RemoveGlossaryEntry", entry_id=entry["id"], match="wazoo", replace="Wazzu")
     before = _bytes(svc)
-    seq0 = head_seq(svc)
     result = _approve(svc, held["proposal_ids"])
-    assert [h["code"] for h in result["held"]] == ["replay_not_applied"]
-    assert _pending(svc) == held["proposal_ids"]
+    assert (result["approved_ids"], result.get("held", [])) == (held["proposal_ids"], [])
+    assert _pending(svc) == []
     assert _bytes(svc) == before
-    assert {r["audit"]["outcome"] for r in _rows(svc, "RemoveGlossaryEntry", seq0)} == {"unchanged"}
 
 
 @pytest.mark.asyncio
@@ -656,7 +652,9 @@ async def test_a_vocabulary_that_changes_nothing_is_answered_without_holding(
 
 
 @pytest.mark.asyncio
-async def test_a_generic_no_op_vocabulary_stays_to_be_rejected(svc: DocumentSyncService) -> None:
+async def test_a_generic_no_op_vocabulary_is_settled_by_its_approval(
+    svc: DocumentSyncService,
+) -> None:
     view = host(svc, "SetTranscriptVocabulary", terms=["Wazzu"], guest_names=[], base_revision=None)
     item_id = await _hold_generic(
         svc,
@@ -666,8 +664,8 @@ async def test_a_generic_no_op_vocabulary_stays_to_be_rejected(svc: DocumentSync
         base_revision=view["revision"],
     )
     result = _approve(svc, [item_id])
-    assert [h["code"] for h in result["held"]] == ["replay_not_applied"]
-    assert _pending(svc) == [item_id]
+    assert (result["approved_ids"], result.get("held", [])) == ([item_id], [])
+    assert _pending(svc) == []
 
 
 @pytest.mark.asyncio

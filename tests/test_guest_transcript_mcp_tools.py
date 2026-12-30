@@ -299,6 +299,9 @@ def test_the_vocabulary_saves_and_a_stale_save_is_the_owners_409_code(world, cap
     assert set(saved) == set(guest_transcript_ops.GUEST_VOCABULARY_KEYS)
     assert mcp_ok(call_tool(world, "guest_transcript_vocabulary_get")) == saved
     assert f"by=share:{share_id(world)}" in caplog.text
+    # The same list sent again is saved already; another list on an old revision is not.
+    assert mcp_ok(call_tool(world, "guest_transcript_vocabulary_put", body)) == saved
+    body = {**body, "terms": ["Studio"]}
     stale = _http(world, "guest_transcript_vocabulary_put", body)
     code, text = mcp_refusal(call_tool(world, "guest_transcript_vocabulary_put", body))
     assert (code, text) == (stale.headers[CODE], stale.json()["detail"])

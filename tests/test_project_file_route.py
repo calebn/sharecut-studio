@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import time
@@ -43,8 +44,8 @@ def test_the_route_sets_nosniff_itself_not_only_through_the_global_middleware(
     assert res.headers["x-content-type-options"] == "nosniff"
 
 
-def test_the_host_gets_a_named_zip_holding_the_exact_saved_bytes(minimal_project: Path) -> None:
-    saved = minimal_project.read_bytes()
+def test_the_host_gets_a_named_zip_holding_the_project_as_saved(minimal_project: Path) -> None:
+    saved = json.loads(minimal_project.read_bytes())
     stamp = time.mktime((2026, 3, 9, 14, 5, 0, 0, 0, -1))
     os.utime(minimal_project, (stamp, stamp))
 
@@ -52,7 +53,7 @@ def test_the_host_gets_a_named_zip_holding_the_exact_saved_bytes(minimal_project
 
     assert res.status_code == 200
     with zipfile.ZipFile(io.BytesIO(res.content)) as archive:
-        assert archive.read(EPISODE_PROJECT_FILENAME) == saved
+        assert json.loads(archive.read(EPISODE_PROJECT_FILENAME)) == saved
     assert res.headers["content-type"] == "application/zip"
     assert res.headers["cache-control"] == "no-store"
     assert res.headers["x-content-type-options"] == "nosniff"

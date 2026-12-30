@@ -52,7 +52,7 @@ Remove entries with repeatable `--remove-term` / `--remove-guest-name` on
 `context set`. A file merge precedes flag additions, then removals; names match
 exactly after trimming spaces. Host MCP `get_transcript_vocabulary_tool` reads
 both lists and their revision. `set_transcript_vocabulary_tool` replaces both
-lists using that required `base_revision`, rejecting a stale save. An agent's
+lists using that required `base_revision`, rejecting a stale save unless both lists are already the ones sent. An agent's
 call is held for the host at either agent review setting (`pending_host_approval`). Vocabulary
 changes affect future ASR prompts, while glossary replacements below affect
 existing words.
