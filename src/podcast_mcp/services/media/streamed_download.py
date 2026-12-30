@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.file_locks import flock_exclusive_nonblocking
 from podcast_mcp.util.object_store import (
@@ -210,10 +211,8 @@ def _resumable_bytes(partial: Path, note: Path, etag: str, size: int) -> int:
 
 
 def _write_note(note: Path, etag: str, size: int) -> None:
-    note.unlink(missing_ok=True)
-    # "x" never follows a link put there meanwhile.
-    with note.open("x", encoding="utf-8") as handle:
-        json.dump({"etag": etag, "size": size}, handle)
+    # Atomic sibling write + os.replace never follows a symlink at *note*.
+    write_json_atomic(note, {"etag": etag, "size": size}, compact=True)
 
 
 def _discard_partial(partial: Path, note: Path) -> None:
