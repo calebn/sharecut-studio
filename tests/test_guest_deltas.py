@@ -421,6 +421,167 @@ def test_a_new_hosts_only_comment_is_no_operation_for_a_guest() -> None:
     assert deltas.for_view(GuestView.EDITOR)["delta"]["operations"] == []
 
 
+def test_different_projects_build_guest_deltas_in_parallel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from podcast_mcp.services.document_sync import guest_deltas as mod
+
+    filtered_views.clear()
+    real_filtered = mod._filtered
+    barrier = Barrier(2, timeout=2.0)
+    entered: set[str] = set()
+
+    def synced_filtered(
+        sections: Any,
+        hidden: frozenset[str],
+        private: frozenset[str],
+        view: GuestView,
+    ) -> Any:
+        comments = sections.get("comments", ())
+        tag = comments[0]["id"] if comments else ""
+        if tag in ("proj-a", "proj-b") and tag not in entered:
+            entered.add(tag)
+            # Both projects must be inside _filtered concurrently; a single global lock deadlocks.
+            barrier.wait()
+        return real_filtered(sections, hidden, private, view)
+
+    monkeypatch.setattr(mod, "_filtered", synced_filtered)
+
+    deltas_a = GuestDeltas(
+        path="parallel-proj-a",
+        before=split({"comments": []}),
+        after=split({"comments": [{"id": "proj-a", "body": "hello a"}]}),
+        hidden=(frozenset(), frozenset()),
+        private=(frozenset(), frozenset()),
+        envelope={"server_seq": 2, "base_seq": 1, "base_token": "ta", "projection": "shell"},
+    )
+    deltas_b = GuestDeltas(
+        path="parallel-proj-b",
+        before=split({"comments": []}),
+        after=split({"comments": [{"id": "proj-b", "body": "hello b"}]}),
+        hidden=(frozenset(), frozenset()),
+        private=(frozenset(), frozenset()),
+        envelope={"server_seq": 2, "base_seq": 1, "base_token": "tb", "projection": "shell"},
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fa = pool.submit(deltas_a.for_view, GuestView.VIEWER)
+        fb = pool.submit(deltas_b.for_view, GuestView.VIEWER)
+        res_a = fa.result(timeout=5.0)
+        res_b = fb.result(timeout=5.0)
+
+    assert res_a["delta"]["operations"][0]["section"] == "comments"
+    assert res_b["delta"]["operations"][0]["section"] == "comments"
+    assert not mod._PROJECT_LOCKS
+
+
+def test_same_project_concurrent_views_build_once_and_release_lock_on_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from podcast_mcp.services.document_sync import guest_deltas as mod
+
+    filtered_views.clear()
+    real_build = GuestDeltas._build
+    build_started = Event()
+    release_build = Event()
+    calls = 0
+
+    def slow_build(self: GuestDeltas, view: GuestView) -> Any:
+        nonlocal calls
+        calls += 1
+        build_started.set()
+        release_build.wait(timeout=2.0)
+        return real_build(self, view)
+
+    monkeypatch.setattr(GuestDeltas, "_build", slow_build)
+
+    deltas = GuestDeltas(
+        path="same-proj-dedup",
+        before=split({"comments": []}),
+        after=split({"comments": [{"id": "c1", "body": "shared"}]}),
+        hidden=(frozenset(), frozenset()),
+        private=(frozenset(), frozenset()),
+        envelope={"server_seq": 2, "base_seq": 1, "base_token": "t", "projection": "shell"},
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(deltas.for_view, GuestView.VIEWER)
+        assert build_started.wait(timeout=2.0)
+        second = pool.submit(deltas.for_view, GuestView.VIEWER)
+        release_build.set()
+        out1 = first.result(timeout=5.0)
+        out2 = second.result(timeout=5.0)
+
+    assert calls == 1
+    assert out1 is out2
+    assert not mod._PROJECT_LOCKS
+
+    # Unexpected exception must still release and evict the per-project lock slot.
+    def boom(self: GuestDeltas, view: GuestView) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(GuestDeltas, "_build", boom)
+    broken = GuestDeltas(
+        path="same-proj-error",
+        before=split({"comments": []}),
+        after=split({"comments": []}),
+        hidden=(frozenset(), frozenset()),
+        private=(frozenset(), frozenset()),
+        envelope={"server_seq": 2, "base_seq": 1, "base_token": "t", "projection": "shell"},
+    )
+    with pytest.raises(RuntimeError, match="boom"):
+        broken.for_view(GuestView.VIEWER)
+    assert not mod._PROJECT_LOCKS
+
+
+def test_multi_project_guest_deltas_load_under_cache_eviction() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from podcast_mcp.services.document_sync import guest_deltas as mod
+
+    filtered_views.clear()
+    views = tuple(GuestView)
+
+    def run_project(proj_idx: int) -> None:
+        path = f"load-proj-{proj_idx}"
+        prev = split({"comments": []})
+        for step in range(1, 25):
+            nxt = split({"comments": [{"id": f"c-{proj_idx}-{step}", "body": f"note {step}"}]})
+            deltas = GuestDeltas(
+                path=path,
+                before=prev,
+                after=nxt,
+                hidden=(frozenset(), frozenset()),
+                private=(frozenset(), frozenset()),
+                envelope={
+                    "server_seq": step + 1,
+                    "base_seq": step,
+                    "base_token": f"t-{step}",
+                    "projection": "shell",
+                },
+            )
+            for view in views:
+                reply = deltas.for_view(view)
+                assert "delta" in reply
+                assert reply["delta"]["operations"][0]["section"] == "comments"
+            if step % 8 == 0 and proj_idx == 0:
+                filtered_views.clear()
+            prev = nxt
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [pool.submit(run_project, i) for i in range(6)]
+        for fut in futures:
+            fut.result(timeout=15.0)
+
+    assert not mod._PROJECT_LOCKS
+
+
 LINKS = ("viewer", "commenter", "editor", "paused", "pinned")
 
 
