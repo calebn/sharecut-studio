@@ -38,8 +38,6 @@ const REFUSAL_COPY = {
     "Some camera video hasn't arrived, because your page wasn't in the live room to take it.",
   store_unreachable: () =>
     "Some camera video hasn't arrived, because sending it didn't work.",
-  pending_full: (what) =>
-    `${what} hasn't arrived, because too much earlier video was still waiting.`,
   session_full: (what) =>
     `${what} hasn't arrived, because it went over a video limit for this session.`,
   too_large: (what) => `${what} hasn't arrived, because the file is too large.`,

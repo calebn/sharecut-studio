@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.test_record_landing import _cmd
 from tests.video_guest_fixtures import (
     VideoRoom,
     consent,
@@ -26,6 +28,7 @@ from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.services.session_sync import sync_db_path
 
 PAYLOAD = b"video" * 100
+GIB = 1024**3
 _STORE = "podcast_mcp.services.record.video_segment_store"
 
 
@@ -156,21 +159,48 @@ def test_a_bucket_that_fails_after_the_row_is_reserved_stays_noted(
     assert noted(room) == [(0, 0, "store_unreachable")]
 
 
-@pytest.mark.parametrize(
-    ("limit", "reason"),
-    [
-        ("VIDEO_PARTICIPANT_PENDING_BYTES", "pending_full"),
-        ("VIDEO_PARTICIPANT_SESSION_BYTES", "session_full"),
-    ],
-)
-def test_a_video_limit_is_noted(
-    room: VideoRoom, monkeypatch: pytest.MonkeyPatch, limit: str, reason: str
-) -> None:
-    monkeypatch.setattr(f"{_STORE}.{limit}", 0)
-    status, _body, cache, _retry, code = _answer(room.presign(PAYLOAD))
+def test_a_segment_past_what_the_take_recorded_is_noted(room: VideoRoom) -> None:
+    assert room.presign(PAYLOAD, duration_sec=900.0).status_code == 200
+    status, _body, cache, _retry, code = _answer(
+        room.presign(PAYLOAD, segment_index=1, duration_sec=20.5)
+    )
     assert (status, cache, code) == (413, "no-store", "video_quota_exceeded")
-    assert noted(room) == [(0, 0, reason)]
-    assert room.row() is None
+    assert noted(room) == [(0, 1, "session_full")]
+    assert room.row(segment=1) is None
+    assert room.presign(PAYLOAD, segment_index=2, duration_sec=20.0).status_code == 200
+
+
+def test_bytes_past_what_the_length_could_hold_are_noted_as_too_large(room: VideoRoom) -> None:
+    response = room.presign(PAYLOAD, declared_bytes=GIB, duration_sec=2.0)
+    assert response.status_code == 413
+    assert response.headers["x-sharecut-error-code"] == "video_segment_too_large"
+    assert noted(room) == [(0, 0, "too_large")]
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_a_running_take_takes_what_it_recorded_and_counts_no_pause(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    paused: bool,
+) -> None:
+    reset_host_limiters_for_tests()
+    started = time.time_ns() // 1_000_000 - 1_000_000
+    with video_room(
+        minimal_project, sample_wav, monkeypatch, stop=False, start_ms=started
+    ) as built:
+        if paused:
+            built.service().submit(_cmd("Pause"), now_wall_ms=started + 10_000)
+        assert built.presign(PAYLOAD, duration_sec=900.0).status_code == 200
+        response = built.presign(PAYLOAD, segment_index=1, duration_sec=900.0)
+        assert noted(built) == []
+        if not paused:
+            assert response.status_code == 200
+            return
+        assert response.status_code == 413
+        assert response.headers["x-sharecut-error-code"] == "video_quota_exceeded"
+        assert built.row(segment=1) is None
 
 
 def test_a_row_cap_is_noted_as_a_session_limit(
@@ -223,7 +253,7 @@ def test_video_past_what_they_agreed_to_is_noted(
 def test_nothing_is_noted_for_refusals_the_host_is_not_told(
     room: VideoRoom, monkeypatch: pytest.MonkeyPatch, why: str
 ) -> None:
-    monkeypatch.setattr(f"{_STORE}.VIDEO_PARTICIPANT_PENDING_BYTES", 0)
+    monkeypatch.setattr(f"{_STORE}.VIDEO_PARTICIPANT_MAX_ROWS", 0)
     over: dict[str, Any] = {}
     if why == "lease":
         room.guests[0].lease = "0" * 32

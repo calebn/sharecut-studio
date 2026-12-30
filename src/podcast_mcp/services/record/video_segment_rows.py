@@ -99,13 +99,6 @@ class TransitionResult:
 
 
 @dataclass(frozen=True)
-class VideoUsage:
-    participant_pending_bytes: int
-    participant_live_bytes: int
-    session_live_bytes: int
-
-
-@dataclass(frozen=True)
 class VideoSegmentTotal:
     """How long one person's segments in one take, state and reason are together."""
 

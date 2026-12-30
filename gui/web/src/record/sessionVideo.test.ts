@@ -157,10 +157,6 @@ describe("refused camera video", () => {
       "Some camera video hasn't arrived, because sending it didn't work.",
     ],
     [
-      "pending_full",
-      "12:04 of camera video hasn't arrived, because too much earlier video was still waiting.",
-    ],
-    [
       "session_full",
       "12:04 of camera video hasn't arrived, because it went over a video limit for this session.",
     ],
@@ -194,7 +190,7 @@ describe("refused camera video", () => {
       video({
         refused: [
           refused("host_away", true),
-          refused("pending_full", true),
+          refused("store_unreachable", true),
           refused("rejected", false),
           refused("too_large", false),
         ],
@@ -202,7 +198,7 @@ describe("refused camera video", () => {
     );
     expect(lines.map((line) => line.slice(0, 20))).toEqual([
       "Some camera video ha",
-      "12:04 of camera vide",
+      "Some camera video ha",
       "It can still arrive ",
       "This computer couldn",
       "12:04 of camera vide",

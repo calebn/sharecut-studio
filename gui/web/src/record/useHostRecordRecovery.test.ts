@@ -365,7 +365,7 @@ describe("useHostRecordRecovery and refused camera video", () => {
     vi.useRealTimers();
   });
 
-  type Reason = "host_away" | "too_large" | "pending_full";
+  type Reason = "host_away" | "too_large";
 
   const openSession = (
     refused: Record<string, Reason[]>,
@@ -422,11 +422,11 @@ describe("useHostRecordRecovery and refused camera video", () => {
     return said;
   }
 
-  it("says nothing for what was refused before this page looked, or for a full queue", async () => {
+  it("says nothing for what was refused before this page looked", async () => {
     expect(
       await reads(
         [openSession({ Ava: ["host_away"] })],
-        [openSession({ Ava: ["host_away"], Sam: ["pending_full"] })],
+        [openSession({ Ava: ["host_away"] })],
       ),
     ).toEqual([]);
   });

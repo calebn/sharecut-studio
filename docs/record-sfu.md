@@ -600,9 +600,7 @@ across those copies; through the media server each camera goes up once, with a h
 at a third of its rate (`SFU_SMALL_LAYER_DIVISOR`), so the full layer takes 3/4 of the video
 budget and keeps the full 360p15 rate (500 kbps at most) whatever the room size. The live
 video grid follows the room grid: 3 columns from 5 cameras and 4 from 10 when the panel is wide
-enough (`liveVideoTileColumns`), 2 on an upright phone. The room's video storage
-limit is 64 GiB for every recorded seat (`video_session_bytes` in
-`services/record/video_upload_caps.py`): 256 GiB without a media server, 640 GiB with one.
+enough (`liveVideoTileColumns`), 2 on an upright phone.
 
 Each screen takes only what it shows (`useSfuVideoWants`, `keeper/sfuReceivePolicy.ts`). The
 panel measures its tiles, and a 4:3 tile no taller than the small picture (180 CSS px, 240 wide)

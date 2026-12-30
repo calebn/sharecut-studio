@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from podcast_mcp.services.record.video_segment_states import VideoRefusal
 from podcast_mcp.util.sqlite_tx import add_missing_columns
 
 SCHEMA = """
@@ -67,6 +68,12 @@ def migrate(conn: sqlite3.Connection) -> None:
     add_missing_columns(conn, "record_video_segments", _ADDED_COLUMNS, backfills=_BACKFILLS)
     for statement in _INDEXES:
         conn.execute(statement)
+    # A refusal whose reason is gone cannot be told; the guest's page notes it anew if refused.
+    reasons = tuple(reason.value for reason in VideoRefusal)
+    conn.execute(
+        f"DELETE FROM record_video_refusals WHERE reason NOT IN ({', '.join('?' * len(reasons))})",
+        reasons,
+    )
 
 
 __all__ = ["SCHEMA", "migrate"]

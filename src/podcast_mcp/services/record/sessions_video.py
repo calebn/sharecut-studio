@@ -52,7 +52,6 @@ _HOLDS: tuple[VideoHold, ...] = get_args(VideoHold)
 ListedRefusal = Literal[
     "host_away",
     "store_unreachable",
-    "pending_full",
     "session_full",
     "too_large",
     "rejected",

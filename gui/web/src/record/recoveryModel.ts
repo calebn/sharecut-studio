@@ -424,7 +424,7 @@ export type RecoveryEvent =
 
 /**
  * The refusals an open room shows, keyed by person and reason, with the
- * person's name. A limit that clears between takes is not one to speak of.
+ * person's name.
  */
 export function openRefusals(
   sessions: readonly RecordSessionSummary[],
@@ -440,7 +440,6 @@ export function openRefusals(
     ];
     for (const [{ participant_id, video }, name] of people) {
       for (const { reason } of video?.refused ?? []) {
-        if (reason === "pending_full") continue;
         const person = `${session.session_id}:${participant_id}`;
         out.set(`${person}:${reason}`, { person, name });
       }

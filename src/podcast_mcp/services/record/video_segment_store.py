@@ -25,7 +25,6 @@ from podcast_mcp.services.record.video_segment_rows import (
     VideoSegmentRow,
     VideoSegmentTotal,
     VideoTotals,
-    VideoUsage,
     checked_key,
     checked_media_id,
     checked_reason,
@@ -52,20 +51,20 @@ from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_MAX_ATTEMPTS,
     VIDEO_OPEN_EXPIRY_S,
     VIDEO_PARTICIPANT_MAX_ROWS,
-    VIDEO_PARTICIPANT_PENDING_BYTES,
-    VIDEO_PARTICIPANT_SESSION_BYTES,
     VIDEO_PRESIGN_TTL_S,
     VIDEO_REFUSAL_BLIP_S,
     VIDEO_SESSION_MAX_ROWS,
+    TakeClock,
     VideoAttemptsExceededError,
     VideoQuotaExceededError,
     VideoSegmentConflictError,
     VideoStoreUnavailableError,
     VideoUploadNotAbortedError,
     check_video_declared,
+    check_video_rate,
+    check_video_recorded,
     check_video_timing,
     parse_video_index,
-    video_session_bytes,
 )
 from podcast_mcp.services.session_sync import (
     cached_store,
@@ -90,25 +89,13 @@ _DELETE_REFUSAL = (
     "DELETE FROM record_video_refusals "
     "WHERE session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?"
 )
-_SUM_PENDING = (
-    "SELECT COALESCE(SUM(declared_bytes), 0) AS total FROM record_video_segments "
-    "WHERE session_id = ? AND participant_id = ? "
-    "AND state IN ('open', 'completing', 'uploaded') "
-    "AND NOT (session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?)"
-)
-_SUM_PARTICIPANT_LIVE = (
-    "SELECT COALESCE(SUM(declared_bytes), 0) AS total FROM record_video_segments "
-    "WHERE session_id = ? AND participant_id = ? "
+# What the host holds or is getting. A failed or expired slot is sent again in its place, and a
+# discarded take gets no more video.
+_SUM_TAKE_SEC = (
+    "SELECT COALESCE(SUM(duration_sec), 0) AS total FROM record_video_segments "
+    "WHERE session_id = ? AND take_index = ? AND participant_id = ? AND segment_index != ? "
     "AND state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed', 'landed') "
-    "AND reason IS NOT 'deleted_by_host' "
-    "AND NOT (session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?)"
-)
-_SUM_SESSION_LIVE = (
-    "SELECT COALESCE(SUM(declared_bytes), 0) AS total FROM record_video_segments "
-    "WHERE session_id = ? "
-    "AND state IN ('open', 'completing', 'uploaded', 'staged', 'land_failed', 'landed') "
-    "AND reason IS NOT 'deleted_by_host' "
-    "AND NOT (session_id = ? AND take_index = ? AND participant_id = ? AND segment_index = ?)"
+    "AND reason IS NOT 'deleted_by_host'"
 )
 _SELECT_WORK = (
     "SELECT * FROM record_video_segments "
@@ -159,8 +146,6 @@ GROUP BY participant_id, take_index, state, reason, lapsed, to_host
 
 _S = VideoSegmentState
 
-_NO_SLOT = VideoSegmentKey("", -1, "", -1)
-
 
 class VideoSegmentStore:
     def __init__(self, db_path: Path, *, workspace_ref: WorkspaceRef | Path | None = None) -> None:
@@ -186,22 +171,6 @@ class VideoSegmentStore:
     def _total(self, sql: str, params: tuple[object, ...]) -> int:
         return int(self._conn.execute(sql, params).fetchone()["total"])
 
-    def _usage(
-        self, session_id: str, participant_id: str, skip: VideoSegmentKey | None
-    ) -> VideoUsage:
-        own = tuple(skip or _NO_SLOT)
-        return VideoUsage(
-            self._total(_SUM_PENDING, (session_id, participant_id, *own)),
-            self._total(_SUM_PARTICIPANT_LIVE, (session_id, participant_id, *own)),
-            self._total(_SUM_SESSION_LIVE, (session_id, *own)),
-        )
-
-    def usage(self, session_id: str, participant_id: str) -> VideoUsage:
-        with store_access(self._workspace_ref, self._lock):
-            return self._usage(
-                parse_session_id(session_id), parse_participant_id(participant_id), None
-            )
-
     def get(self, key: VideoSegmentKey) -> VideoSegmentRow | None:
         slot = checked_key(key)
         with store_access(self._workspace_ref, self._lock):
@@ -217,9 +186,15 @@ class VideoSegmentStore:
         start_session_sec: float,
         duration_sec: float,
         rung_id: str,
+        recorded: TakeClock | None,
         now_ns: int | None = None,
         aborted_upload_id: str | None = None,
     ) -> ReserveResult:
+        """Make or resume a slot's upload.
+
+        *recorded* is the take's clock, which bounds a guest's bytes and lengths. None is
+        for the host's own file: it is on this computer already, its only copy.
+        """
         slot = checked_key(key)
         digest = checked_sha(sha256)
         declared = check_video_declared(declared_bytes)
@@ -249,6 +224,7 @@ class VideoSegmentStore:
             )
             if existing is not None and same and not restart:
                 if existing.state is _S.OPEN:
+                    self._check_recorded(slot, declared, duration, recorded)
                     self._conn.execute(
                         "UPDATE record_video_segments SET start_session_sec = ?, "
                         "duration_sec = ?, rung_id = ?, resumed_ns = ?, updated_ns = ? "
@@ -273,7 +249,7 @@ class VideoSegmentStore:
                 )
             if existing is None:
                 self._check_row_caps(slot)
-            self._check_quota(slot, declared)
+            self._check_recorded(slot, declared, duration, recorded)
             if (
                 existing is not None
                 and existing.state in {_S.OPEN, _S.FAILED}
@@ -318,15 +294,18 @@ class VideoSegmentStore:
         if own >= VIDEO_PARTICIPANT_MAX_ROWS or everyone >= VIDEO_SESSION_MAX_ROWS:
             raise VideoQuotaExceededError("video upload quota exceeded", limit="session")
 
-    def _check_quota(self, slot: VideoSegmentKey, declared: int) -> None:
-        usage = self._usage(slot.session_id, slot.participant_id, slot)
-        if (
-            usage.participant_live_bytes + declared > VIDEO_PARTICIPANT_SESSION_BYTES
-            or usage.session_live_bytes + declared > video_session_bytes()
-        ):
-            raise VideoQuotaExceededError("video upload quota exceeded", limit="session")
-        if usage.participant_pending_bytes + declared > VIDEO_PARTICIPANT_PENDING_BYTES:
-            raise VideoQuotaExceededError("video upload quota exceeded", limit="pending")
+    def _check_recorded(
+        self,
+        slot: VideoSegmentKey,
+        declared: int,
+        duration: float,
+        recorded: TakeClock | None,
+    ) -> None:
+        if recorded is None:
+            return
+        check_video_rate(declared, duration)
+        others = self._conn.execute(_SUM_TAKE_SEC, tuple(slot)).fetchone()["total"]
+        check_video_recorded(others + duration, recorded)
 
     def _refusal(self, slot: VideoSegmentKey) -> sqlite3.Row | None:
         return self._conn.execute(_SELECT_REFUSAL, tuple(slot)).fetchone()
@@ -758,7 +737,6 @@ __all__ = [
     "VideoSegmentStore",
     "VideoSegmentTotal",
     "VideoTotals",
-    "VideoUsage",
     "cached_video_segment_store",
     "stamp_text",
 ]

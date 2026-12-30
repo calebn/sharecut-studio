@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from podcast_mcp.services.record.state import DEFAULT_RECORDED_CAP, recorded_cap
 from podcast_mcp.services.record.upload import RecordUploadError
 from podcast_mcp.util.object_store import MULTIPART_PART_BYTES
 
@@ -14,10 +14,10 @@ VIDEO_SEGMENT_MAX_BYTES = 4 * 1024**3
 VIDEO_PART_BYTES = MULTIPART_PART_BYTES
 VIDEO_MAX_PARTS = VIDEO_SEGMENT_MAX_BYTES // VIDEO_PART_BYTES
 VIDEO_PRESIGN_TTL_S = 15 * 60
-VIDEO_PARTICIPANT_PENDING_BYTES = 16 * 1024**3
-VIDEO_PARTICIPANT_SESSION_BYTES = 64 * 1024**3
-# A room without a media server: 4 recorded people at the per-person limit.
-VIDEO_SESSION_BYTES = VIDEO_PARTICIPANT_SESSION_BYTES * DEFAULT_RECORDED_CAP
+#: Twice the highest bit rate a page records at (4K60, 50 Mbit/s), in bytes a second.
+VIDEO_MAX_BYTES_PER_SEC = 2 * 50_000_000 // 8
+#: What a segment may hold on top of its rate, which a very short one needs.
+VIDEO_SEGMENT_OVERHEAD_BYTES = 16 * 1024**2
 VIDEO_INDEX_MAX = 4095
 VIDEO_PARTICIPANT_MAX_ROWS = 512
 VIDEO_SESSION_MAX_ROWS = 4096
@@ -38,7 +38,7 @@ class VideoSegmentTooLargeError(RecordUploadError):
 class VideoQuotaExceededError(RecordUploadError):
     code = "video_quota_exceeded"
 
-    def __init__(self, message: str, *, limit: Literal["pending", "session"]) -> None:
+    def __init__(self, message: str, *, limit: Literal["session", "live_take"]) -> None:
         super().__init__(message)
         self.limit = limit
 
@@ -97,14 +97,6 @@ def _byte_count(value: int, *, name: str) -> int:
     return value
 
 
-def video_session_bytes() -> int:
-    """The room's video limit: the per-person limit for every recorded seat.
-
-    A room on the host's media server seats 10, so it holds 640 GiB (#6557).
-    """
-    return VIDEO_PARTICIPANT_SESSION_BYTES * recorded_cap()
-
-
 def parse_video_index(value: object, *, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise RecordUploadError(f"invalid {name}")
@@ -131,6 +123,33 @@ def check_video_timing(start_session_sec: float, duration_sec: float) -> tuple[f
     return float(start_session_sec), float(duration_sec)
 
 
+@dataclass(frozen=True)
+class TakeClock:
+    """A take's recording clock, pauses left out, and whether it has yet to stop."""
+
+    recorded_sec: float
+    live: bool
+
+
+def check_video_rate(declared_bytes: int, duration_sec: float) -> None:
+    most = int(duration_sec * VIDEO_MAX_BYTES_PER_SEC) + VIDEO_SEGMENT_OVERHEAD_BYTES
+    if declared_bytes > most:
+        raise VideoSegmentTooLargeError("video segment too large for its length")
+
+
+def check_video_recorded(total_sec: float, clock: TakeClock) -> None:
+    """One person's segments of a take, *total_sec* long, against what the take recorded.
+
+    A segment more than the clock is allowed. While the take runs the clock still grows,
+    so what is over now may go in later.
+    """
+    if total_sec > clock.recorded_sec + VIDEO_DURATION_MAX_SEC:
+        raise VideoQuotaExceededError(
+            "more video than the take has recorded",
+            limit="live_take" if clock.live else "session",
+        )
+
+
 def video_part_count(declared_bytes: int) -> int:
     declared = _byte_count(declared_bytes, name="declared_bytes")
     return max(1, -(-declared // VIDEO_PART_BYTES))
@@ -149,18 +168,18 @@ __all__ = [
     "VIDEO_DURATION_MAX_SEC",
     "VIDEO_INDEX_MAX",
     "VIDEO_MAX_ATTEMPTS",
+    "VIDEO_MAX_BYTES_PER_SEC",
     "VIDEO_MAX_PARTS",
     "VIDEO_OPEN_EXPIRY_S",
     "VIDEO_PARTICIPANT_MAX_ROWS",
-    "VIDEO_PARTICIPANT_PENDING_BYTES",
-    "VIDEO_PARTICIPANT_SESSION_BYTES",
     "VIDEO_PART_BYTES",
     "VIDEO_PRESIGN_TTL_S",
     "VIDEO_RUNG_ID_MAX_CHARS",
     "VIDEO_SEGMENT_MAX_BYTES",
-    "VIDEO_SESSION_BYTES",
+    "VIDEO_SEGMENT_OVERHEAD_BYTES",
     "VIDEO_SESSION_MAX_ROWS",
     "VIDEO_START_MAX_SEC",
+    "TakeClock",
     "VideoAttemptsExceededError",
     "VideoDiskFullError",
     "VideoGapError",
@@ -174,8 +193,9 @@ __all__ = [
     "VideoUploadGoneError",
     "VideoUploadNotAbortedError",
     "check_video_declared",
+    "check_video_rate",
+    "check_video_recorded",
     "check_video_timing",
     "parse_video_index",
     "video_part_count",
-    "video_session_bytes",
 ]

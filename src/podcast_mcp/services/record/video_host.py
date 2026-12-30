@@ -24,12 +24,7 @@ from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentStore,
     cached_video_segment_store,
 )
-from podcast_mcp.services.record.video_upload_caps import (
-    VIDEO_PARTICIPANT_SESSION_BYTES,
-    VIDEO_SEGMENT_MAX_BYTES,
-    VideoQuotaExceededError,
-    VideoUploadGoneError,
-)
+from podcast_mcp.services.record.video_upload_caps import VideoUploadGoneError
 from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError
 from podcast_mcp.util.workspace_admission import operation, project_ref
@@ -89,11 +84,6 @@ def open_host_video(
         raise CodedPermissionError("the host is not being recorded", code="record_consent_required")
     ledger = _ledger(ws)
     files = HostVideoFiles(ws.project.workspace_path())
-    used = ledger.usage(session_id, HOST_PARTICIPANT_ID).participant_live_bytes + sum(
-        segment.path.stat().st_size for segment in files.segments(session_id)
-    )
-    if used + VIDEO_SEGMENT_MAX_BYTES > VIDEO_PARTICIPANT_SESSION_BYTES:
-        raise VideoQuotaExceededError("video upload quota exceeded", limit="session")
     rows = ledger.rows_for_participant(session_id, HOST_PARTICIPANT_ID)
     taken = [row.segment_index for row in rows if row.take_index == take_index]
     with operation(project_ref(ws.project)):
