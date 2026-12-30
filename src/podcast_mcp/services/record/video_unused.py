@@ -108,7 +108,9 @@ def unused_segments(
                 continue
             if judge_gone and row.state is _S.LANDED:
                 found.gone.append(row)
-        # A file set aside stays listed whatever became of its row since.
+        # Once a good copy is on its way or added, "it wasn't added" would be false.
+        if row.state not in (_S.FAILED, _S.DISCARDED):
+            continue
         aside = file + MISMATCH_SUFFIX
         size = _size(root / aside)
         if size is not None:

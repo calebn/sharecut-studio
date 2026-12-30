@@ -141,7 +141,8 @@ class _CasLost(Exception):
 
 
 class _NotAllowed(Exception):
-    """The probed length is not allowed, so the file never counts as saved."""
+    """The authority does not say yes to the probed length, so the file does not count as
+    saved: after that a "no" could no longer remove it."""
 
     def __init__(self, verdict: Verdict) -> None:
         super().__init__("not allowed")
@@ -497,7 +498,7 @@ class VideoLandingCycle:
             facts = self._probe(self._root / relpath, cancel=cancelled)
             probed = replace(row, probe_json=facts.to_json())
             verdict = decide(self.workspace().project, probed)
-            if verdict.kind is VerdictKind.REFUSED:
+            if verdict.kind is not VerdictKind.GO:
                 raise _NotAllowed(verdict)
             moved = store.transition(
                 row.key,

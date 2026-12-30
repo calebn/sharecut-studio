@@ -180,7 +180,9 @@ def record_discard_take(
     project: Path = typer.Option(..., "--project"),
     take_index: int = typer.Option(..., "--take-index"),
 ) -> None:
-    """Delete a terminal take before landing; refused while its recordings are still saving."""
+    """Delete a terminal take before landing; refused while its recordings are still saving.
+
+    Camera video already saved on this computer is kept until you delete it."""
     _invoke(project, lambda ctrl: ctrl.discard_take(take_index))
 
 
