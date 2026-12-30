@@ -433,6 +433,7 @@ def test_a_src_change_selects_the_guards_that_walk_the_src_tree() -> None:
     [
         "src/podcast_mcp/gui/routes/record_host_video.py",
         "src/podcast_mcp/engines/ungated_audio.py",
+        "src/podcast_mcp/engines/_debleed_ckernels.c",
     ],
 )
 def test_a_src_change_always_selects_the_route_inventory_and_store_catalog(
