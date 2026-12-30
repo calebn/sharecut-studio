@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import weakref
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import islice
 from typing import Any
@@ -283,6 +283,7 @@ class TrackWordSummary:
     locked_indices: tuple[int, ...]
     locked_intervals: HalfOpenIntervalIndex | None
     struck_texts: tuple[tuple[RowTextKey, str], ...]
+    boundary_by_start: Mapping[float, tuple[int, ...]]
 
 
 EMPTY_WORD_SUMMARY = TrackWordSummary(
@@ -293,6 +294,7 @@ EMPTY_WORD_SUMMARY = TrackWordSummary(
     locked_indices=(),
     locked_intervals=None,
     struck_texts=(),
+    boundary_by_start={},
 )
 
 
@@ -325,9 +327,12 @@ def build_track_word_summary(words: Sequence[Any]) -> TrackWordSummary:
     suppressed: list[int] = []
     ignored: list[int] = []
     locked: list[int] = []
+    boundary_by_start: dict[float, list[int]] = {}
     for i, w in enumerate(words):
         if bool(getattr(w, "suppressed", False)):
             suppressed.append(i)
+        elif w.end <= w.start:
+            boundary_by_start.setdefault(float(w.start), []).append(i)
         if bool(getattr(w, "ignored", False)):
             ignored.append(i)
         if bool(getattr(w, "audibility_locked", False)):
@@ -354,6 +359,7 @@ def build_track_word_summary(words: Sequence[Any]) -> TrackWordSummary:
             else None
         ),
         struck_texts=tuple(struck_run_texts(words).items()) if ignored_tuple else (),
+        boundary_by_start={k: tuple(v) for k, v in boundary_by_start.items()},
     )
 
 
@@ -376,14 +382,18 @@ def subset_flagged_word_indices(
     attr: str,
     *,
     extra_indices: Sequence[int] = (),
+    span: tuple[float, float] | None = None,
 ) -> list[int]:
     """Sorted word indices from a pre-filtered flagged subset overlapping ``[source_start, source_end)``."""
     if not flagged_indices or flagged_intervals is None:
         return []
-    start, end = word_source_span(source_start, source_end)
+    start, end = word_source_span(source_start, source_end) if span is None else span
+    ordinals = flagged_intervals.overlapping_ordinals(start, end)
+    if not ordinals and not extra_indices:
+        return []
     selected = {
         flagged_indices[k]
-        for k in flagged_intervals.overlapping_ordinals(start, end)
+        for k in ordinals
         if word_in_source_window(words[flagged_indices[k]], start, end)
     }
     if extra_indices:
@@ -394,6 +404,25 @@ def subset_flagged_word_indices(
             if index < word_count and bool(getattr(words[index], attr, False))
         )
     return sorted(selected) if selected else []
+
+
+def row_base_ordinals(
+    words: Sequence[Any],
+    intervals: HalfOpenIntervalIndex,
+    span_start: float,
+    span_end: float,
+) -> list[int]:
+    """Sorted word ordinals overlapping ``[span_start, span_end)``."""
+    if not words:
+        return []
+    found = [
+        word_index
+        for word_index in intervals.overlapping_ordinals(span_start, span_end)
+        if word_in_source_window(words[word_index], span_start, span_end)
+    ]
+    if len(found) > 1:
+        found.sort()
+    return found
 
 
 def covered_word_ordinals(
@@ -426,15 +455,28 @@ def covered_text_without_ignored(
     text: str,
     *,
     has_ignored_word: bool,
+    boundary: Sequence[int] | None = None,
+    span: tuple[float, float] | None = None,
+    base_ordinals: Sequence[int] | None = None,
 ) -> str | None:
     """Rebuild guest text for a stored row whose current run no longer matches."""
-    boundary = boundary_ordinals(words, intervals, source_end)
+    if boundary is None:
+        boundary = boundary_ordinals(words, intervals, source_end)
     if not has_ignored_word and not any(
         getattr(words[index], "ignored", False) for index in boundary
     ):
         return None
 
-    ordered = row_word_ordinals(words, intervals, source_start, source_end, text, boundary)
+    ordered = row_word_ordinals(
+        words,
+        intervals,
+        source_start,
+        source_end,
+        text,
+        boundary,
+        span=span,
+        base_ordinals=base_ordinals,
+    )
     return utterance_text(
         [words[index] for index in ordered if not getattr(words[index], "ignored", False)]
     )
@@ -463,16 +505,24 @@ def row_word_ordinals(
     source_end: float,
     text: str,
     boundary: Sequence[int],
+    *,
+    span: tuple[float, float] | None = None,
+    base_ordinals: Sequence[int] | None = None,
 ) -> list[int]:
-    start, end = word_source_span(source_start, source_end)
-    ordered = [
-        index
-        for index in intervals.overlapping_ordinals(start, end)
-        if word_in_source_window(words[index], start, end)
-        and not getattr(words[index], "suppressed", False)
-    ]
-    if len(ordered) > 1:
-        ordered.sort()
+    if base_ordinals is not None:
+        ordered = [
+            index for index in base_ordinals if not getattr(words[index], "suppressed", False)
+        ]
+    else:
+        start, end = word_source_span(source_start, source_end) if span is None else span
+        ordered = [
+            index
+            for index in intervals.overlapping_ordinals(start, end)
+            if word_in_source_window(words[index], start, end)
+            and not getattr(words[index], "suppressed", False)
+        ]
+        if len(ordered) > 1:
+            ordered.sort()
     if not boundary:
         return ordered
     including_boundary = set(ordered)

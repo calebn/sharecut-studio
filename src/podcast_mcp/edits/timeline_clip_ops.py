@@ -388,7 +388,7 @@ def list_clips(
     prev_by_track: dict[str, Clip] = {}
     mutes = mute_index(project)
     origin = origin_resolver(project)
-    recordings: dict[tuple[str, str | None], tuple[float | None, str | None]] = {}
+    recordings: dict[tuple[str, str | None], tuple[float | None, str | None, bool]] = {}
     ignored_words = ignored_word_regions(project)
     micro_fade_ms = (
         max(0, join_micro_fade_ms(defaults)) if defaults is not None else DEFAULT_MICRO_FADE_MS
@@ -401,8 +401,9 @@ def list_clips(
             recordings[rec_key] = (
                 source_duration_sec(project, c) if known else None,
                 recording_key(project, c, secret=secret),
+                bool(ignored_words.raw_for_source(c.track_id, c.source_id)),
             )
-        duration, key = recordings[rec_key]
+        duration, key, has_ignored = recordings[rec_key]
         prev = prev_by_track.get(c.track_id)
         prev_by_track[c.track_id] = c
         row: dict[str, Any] = {
@@ -430,7 +431,7 @@ def list_clips(
         row["mute_regions"] = mute_regions_payload(c.mute_regions)
         if not c.auto_reduction:
             row["auto_reduction"] = False
-        if ignored_words.raw_for_source(c.track_id, c.source_id):
+        if has_ignored:
             ignored = ignored_words.for_clip(c)
             if ignored:
                 # Transcript-ignored words render as mutes without being stored on the clip.

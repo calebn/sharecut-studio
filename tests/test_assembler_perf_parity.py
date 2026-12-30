@@ -11,6 +11,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.clip_range_seal import clip_range_seal, studio_clip_fields
 from podcast_mcp.edits.clipping_regions import clip_clipping_payload
 from podcast_mcp.engines import play_audit
+from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_regions_overlapping
 from podcast_mcp.engines.reconciliation_state import (
     mark_reconciliation_fresh,
     reconciliation_status,
@@ -23,7 +24,9 @@ from podcast_mcp.engines.utterance_runs import (
     row_word_ordinals,
 )
 from podcast_mcp.gui.assembler import dump_project_projection
+from podcast_mcp.gui.mapper import map_edit_boundaries, map_transcript_utterances_to_timeline
 from podcast_mcp.models import (
+    ArchivedTranscriptWord,
     Clip,
     ClipBleedRestore,
     ClipJoinMode,
@@ -389,3 +392,200 @@ def test_dump_project_projection_clips_and_full_parity(tmp_path: Path) -> None:
     full = dump_project_projection(ws, projection=ViewProjection.FULL)
     assert full["clips"] == expected_clips
     assert json.loads(json.dumps(full))["clips"] == expected_clips
+
+
+def test_ignored_word_regions_for_clip_matches_naive_overlapping() -> None:
+    project = EpisodeProject.create("ignored-parity", "/tmp/ignored-parity")
+    project.tracks = [Track(id="host", label="Host", role=TrackRole.DIALOGUE)]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            source_id="s1",
+            words=[
+                TranscriptWord(text="a", start=1.0, end=2.0, ignored=True),
+                TranscriptWord(text="b", start=2.0, end=3.0, ignored=True),
+                TranscriptWord(text="c", start=3.5, end=4.0, ignored=False),
+                TranscriptWord(text="d", start=5.0, end=5.5, ignored=True),
+                TranscriptWord(text="e", start=5.5, end=6.0, ignored=True),
+            ],
+            archived_words=[
+                ArchivedTranscriptWord(
+                    ordinal=5,
+                    word=TranscriptWord(text="arch", start=7.0, end=7.5, ignored=True),
+                )
+            ],
+        )
+    ]
+    clips = [
+        Clip(
+            id="c0",
+            track_id="host",
+            source_id="s1",
+            source_start=0.0,
+            source_end=0.5,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="c1",
+            track_id="host",
+            source_id="s1",
+            source_start=2.0,
+            source_end=3.0,
+            timeline_start=0.5,
+        ),
+        Clip(
+            id="c2",
+            track_id="host",
+            source_id="s1",
+            source_start=1.5,
+            source_end=5.8,
+            timeline_start=1.5,
+        ),
+        Clip(
+            id="c3",
+            track_id="host",
+            source_id="s1",
+            source_start=6.8,
+            source_end=8.0,
+            timeline_start=5.8,
+        ),
+        Clip(
+            id="c4",
+            track_id="host",
+            source_id="s1",
+            source_start=2.0,
+            source_end=2.0,
+            timeline_start=7.0,
+        ),
+        Clip(
+            id="c5",
+            track_id="host",
+            source_id="empty",
+            source_start=0.0,
+            source_end=5.0,
+            timeline_start=7.0,
+        ),
+    ]
+    regions = IgnoredWordRegions(project)
+    raw = regions.raw_for_source("host", "s1")
+    for clip in clips:
+        expected = (
+            mute_regions_overlapping(raw, clip.source_start, clip.source_end)
+            if clip.source_id == "s1"
+            else []
+        )
+        assert regions.for_clip(clip) == expected
+
+
+def test_mapper_and_projection_parity_across_takes_mutes_ignored_and_boundary_words(
+    tmp_path: Path,
+) -> None:
+    ws = _rich_workspace(tmp_path)
+    project = ws.project
+    project.tracks.append(
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            speaker="Guest",
+            muted=True,
+            media=MediaAsset(path="raw/take2.wav", duration_sec=8.0),
+        )
+    )
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            source_id="clean",
+            words=[
+                TranscriptWord(text="hello", start=0.1, end=0.35),
+                TranscriptWord(text="muted", start=0.45, end=0.75),
+                TranscriptWord(text="skip", start=0.9, end=1.1, ignored=True),
+                TranscriptWord(text="zero", start=1.1, end=1.1),
+                TranscriptWord(text="edge", start=1.2, end=1.35, suppressed=True),
+                TranscriptWord(text="end", start=2.1, end=2.5, audibility_locked=True),
+                TranscriptWord(text="cutword", start=4.0, end=4.4),
+            ],
+            archived_words=[
+                ArchivedTranscriptWord(
+                    ordinal=6,
+                    word=TranscriptWord(text="cutaway", start=3.2, end=3.6),
+                )
+            ],
+        ),
+        Transcript(
+            track_id="host",
+            source_id="take2",
+            words=[
+                TranscriptWord(text="second", start=0.6, end=1.0),
+                TranscriptWord(text="gone", start=4.1, end=4.4),
+                TranscriptWord(text="back", start=4.7, end=5.1),
+            ],
+        ),
+        Transcript(
+            track_id="guest",
+            source_id="take2",
+            words=[TranscriptWord(text="all", start=1.0, end=1.4, suppressed=True)],
+        ),
+    ]
+    from podcast_mcp.engines.utterance_runs import merge_project_transcripts
+
+    project.transcript_data.combined = merge_project_transcripts(project)
+    save_project(project, ws.path)
+    raw = project.transcript_data.combined.model_dump()
+
+    shell_tr = map_transcript_utterances_to_timeline(
+        project, raw, include_words=False, list_unheard=True
+    )
+    full_tr = map_transcript_utterances_to_timeline(
+        project, raw, include_words=True, list_unheard=False
+    )
+    assert shell_tr is not None and full_tr is not None
+    assert "words" not in shell_tr
+    assert "words" in full_tr
+
+    # Clean utterance 0: hello is heard, muted is in mute region, skip is ignored, zero is boundary word.
+    clean_row = next(
+        r for r in shell_tr["utterances"] if r["source_id"] == "clean" and r["start"] == 0.1
+    )
+    assert clean_row["ignored_word_indices"] == [2]
+    assert clean_row["text_without_ignored"] == "hello muted zero"
+    assert clean_row["heard_text"] == "hello zero"
+    assert clean_row["edge_suppressed_word_indices"] == [4]
+
+    locked_row = next(
+        r for r in shell_tr["utterances"] if r["source_id"] == "clean" and r["start"] == 2.1
+    )
+    assert locked_row["locked_word_indices"] == [5]
+
+    # take2 utterance spanning c2..c3 cutaway has heard_text ("second" or "back").
+    take2_row = next(
+        r for r in shell_tr["utterances"] if r["source_id"] == "take2" and r["start"] == 4.1
+    )
+    assert take2_row["heard_text"] == "back"
+
+    # Cut-away row on host clean outside c1 [0.0, 3.0) is unheard.
+    cut_row = next(
+        r for r in shell_tr["utterances"] if r["source_id"] == "clean" and r["start"] == 4.0
+    )
+    assert cut_row["unheard"] is True
+
+    # Suppressed-only muted guest track appears as synthetic row.
+    guest_rows = [r for r in shell_tr["utterances"] if r["track_id"] == "guest"]
+    assert len(guest_rows) == 1 and guest_rows[0]["suppressed_only"] is True
+
+    # FULL utterances match SHELL utterances on shared fields, with no guest-only unheard_word_indices.
+    for s_row, f_row in zip(shell_tr["utterances"], full_tr["utterances"], strict=True):
+        assert s_row == f_row
+        assert "unheard_word_indices" not in f_row
+
+    boundaries = map_edit_boundaries(project)
+    take2_join = next(b for b in boundaries if b["id"] == "eb:c2:c3")
+    assert take2_join["has_cutaway"] is True
+    assert [w["text"] for w in take2_join["cutaway_word_ids"]] == ["gone"]
+
+    shell_view = dump_project_projection(ws, projection=ViewProjection.SHELL)
+    full_view = dump_project_projection(ws, projection=ViewProjection.FULL)
+    assert shell_view["edit_boundaries"] == boundaries
+    assert full_view["edit_boundaries"] == boundaries
+    assert shell_view["transcript"]["utterances"] == shell_tr["utterances"]
+    assert "words" in full_view["transcript"]

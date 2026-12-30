@@ -214,6 +214,11 @@ class LaneRecordings:
             ends.append(b)
         return tuple(starts), tuple(ends)
 
+    def heard_spans(
+        self, recording: LaneRecording
+    ) -> tuple[tuple[float, ...], tuple[float, ...]] | None:
+        return self._spans_of(recording)
+
     def unheard(
         self, recording: LaneRecording, words: Sequence[TranscriptWord], indices: Sequence[int]
     ) -> list[int]:
@@ -227,7 +232,7 @@ class LaneRecordings:
             low, high = words[index].start, words[index].end
             at = bisect_right(ends, low)
             inside_one_span = at < len(starts) and starts[at] <= low < high <= ends[at]
-            if not inside_one_span and not self.hears(recording, low, high):
+            if not inside_one_span and not self.hears_in_spans(starts, ends, low, high):
                 out.append(index)
         return out
 
@@ -246,16 +251,18 @@ class LaneRecordings:
         self._heard_by_id[id(recording)] = (recording, found)
         return found
 
-    def hears(
-        self, recording: LaneRecording, start: float, end: float, *, whole: bool = False
+    @staticmethod
+    def hears_in_spans(
+        starts: tuple[float, ...],
+        ends: tuple[float, ...],
+        start: float,
+        end: float,
+        *,
+        whole: bool = False,
     ) -> bool:
-        found = self._spans_of(recording)
-        if found is None:
-            return True
         low = start if type(start) is float else float(start)
         raw_end = end if type(end) is float else float(end)
         high = raw_end if raw_end > low else low + ZERO_LENGTH_WORD_PAD_SEC
-        starts, ends = found
         n = len(starts)
         i = bisect_right(ends, low)
         if i >= n or starts[i] >= high:
@@ -271,6 +278,14 @@ class LaneRecordings:
         if whole:
             return covered >= high - low - 1e-6
         return covered * 2.0 > high - low
+
+    def hears(
+        self, recording: LaneRecording, start: float, end: float, *, whole: bool = False
+    ) -> bool:
+        found = self._spans_of(recording)
+        if found is None:
+            return True
+        return self.hears_in_spans(found[0], found[1], start, end, whole=whole)
 
     def heard_only(self) -> EpisodeProject:
         kept = []

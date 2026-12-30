@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from actors import HOST_PERSON
@@ -504,3 +505,126 @@ def test_two_hour_four_track_warm_state_latency_and_zero_word_validation(
     assert (
         snapshot_cache.get(DocumentSyncService.open(project_path)._snapshot_key("full")) is not None
     )
+
+
+def test_document_sync_service_reuses_workspace_stamp_and_reloads_on_external_writes(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    ws = ProjectWorkspace.open(minimal_project)
+    snapshot_cache._data.clear()
+    snapshot_cache._by_target.clear()
+    snapshot_cache._bytes = 0
+
+    loads = 0
+    real_load = ws._store.load
+
+    def counted_load() -> Any:
+        nonlocal loads
+        loads += 1
+        return real_load()
+
+    monkeypatch.setattr(ws._store, "load", counted_load)
+
+    # 1. Fresh DocumentSyncService(ws) after ProjectWorkspace.open() does not reload.
+    snap1 = DocumentSyncService(ws).document_snapshot(projection="shell")
+    assert loads == 0
+    assert snap1["project"]["meta"]["name"] == "test_episode"
+
+    # 2. Fresh DocumentSyncService(ws) after ws.mutate() does not reload.
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("rename", "Rename In-Proc", lambda p: setattr(p.meta, "name", "in_proc_edit"))
+    snap2 = DocumentSyncService(ws).document_snapshot(projection="shell")
+    assert loads == 0
+    assert snap2["project"]["meta"]["name"] == "in_proc_edit"
+
+    # 3. External disk write via another workspace invalidates stamp and triggers reload.
+    other = ProjectWorkspace.open(minimal_project)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        other.mutate("ext", "External Write", lambda p: setattr(p.meta, "name", "ext_disk_edit"))
+    snap3 = DocumentSyncService(ws).document_snapshot(projection="shell")
+    assert loads == 1
+    assert snap3["project"]["meta"]["name"] == "ext_disk_edit"
+
+    # 4. Same-inode / restored-mtime raw write (ctime_ns change only) still reloads on fresh service.
+    stat = minimal_project.stat()
+    raw = minimal_project.read_bytes()
+    changed = raw.replace(b"ext_disk_edit", b"raw_disk_edit")
+    assert changed != raw and len(changed) == len(raw)
+    with minimal_project.open("r+b") as handle:
+        handle.write(changed)
+    os.utime(minimal_project, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    snap4 = DocumentSyncService(ws).document_snapshot(projection="shell")
+    assert loads == 2
+    assert snap4["project"]["meta"]["name"] == "raw_disk_edit"
+
+
+def test_stage_snapshot_entry_skips_duplicate_projection_dependencies_on_read_snapshot(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.gui import assembler
+
+    snapshot_cache._data.clear()
+    snapshot_cache._by_target.clear()
+    snapshot_cache._bytes = 0
+
+    calls = 0
+    real_deps = assembler.projection_dependencies
+
+    def counted_deps(ws: ProjectWorkspace) -> Any:
+        nonlocal calls
+        calls += 1
+        return real_deps(ws)
+
+    monkeypatch.setattr(assembler, "projection_dependencies", counted_deps)
+    svc = DocumentSyncService.open(minimal_project)
+    snap = svc.document_snapshot(projection="shell")
+    assert "project" in snap
+    assert calls == 1
+
+
+def test_words_inputs_invalidates_on_timeline_clip_track_source_and_transcript_changes(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.models import ClipMuteRegion, SourceRecording
+    from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
+    from podcast_mcp.services.document_sync.word_views import words_inputs
+
+    project_path = _create_two_hour_episode(tmp_path / "ep_inputs", words_per_track=10)
+    ws = ProjectWorkspace.open(project_path)
+    ws.project.timeline.clips.append(
+        Clip(
+            id="clip-test-1",
+            track_id="spk1",
+            source_id="spk1",
+            source_start=0.0,
+            source_end=10.0,
+            timeline_start=0.0,
+        )
+    )
+    base = words_inputs(ws)
+
+    # Clip timing / bounds change invalidates.
+    ws.project.timeline.clips[0].timeline_start = 1.5
+    assert words_inputs(ws) != base
+
+    base2 = words_inputs(ws)
+    ws.project.timeline.clips[0].mute_regions.append(ClipMuteRegion(start_s=1.0, end_s=2.0))
+    assert words_inputs(ws) != base2
+
+    base3 = words_inputs(ws)
+    ws.project.timeline.clips[0].timing = ClipTiming(steps=[TimingStep(at=5.0, delta_sec=0.1)])
+    assert words_inputs(ws) != base3
+
+    base4 = words_inputs(ws)
+    ws.project.tracks[0].muted = True
+    assert words_inputs(ws) != base4
+
+    base5 = words_inputs(ws)
+    ws.project.sources.append(SourceRecording(id="extra", path="raw/spk1.wav", duration_sec=10.0))
+    assert words_inputs(ws) != base5
+
+    base6 = words_inputs(ws)
+    ws.project.transcripts[0].words[0].ignored = True
+    assert words_inputs(ws) != base6

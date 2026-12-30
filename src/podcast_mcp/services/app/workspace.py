@@ -13,7 +13,12 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.timeline_moves import keep_for_history, take_for_history
 from podcast_mcp.models.actor import must_ask
 from podcast_mcp.models.document_sync import SavedDocumentCommand
-from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
+from podcast_mcp.models.episode import (
+    EPISODE_PROJECT_FILENAME,
+    EpisodeProject,
+    project_file_path,
+    project_not_found,
+)
 from podcast_mcp.models.history import HISTORY_ROOT_ID, MERGED_HISTORY_LABEL, ProjectHistory
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.project.history import HistoryManager, HistoryStatus, run_mutation
@@ -58,7 +63,6 @@ from podcast_mcp.util.project_state import (
     FileRevision,
     file_revision,
     project_commit_lock,
-    project_file_revision,
     project_state_lock,
 )
 from podcast_mcp.util.workspace_admission import WorkspaceRef, creation, operation, project_ref
@@ -145,6 +149,7 @@ class ProjectWorkspace:
         self.share_author = share_author
         self._store = ProjectStore(path)
         self._loaded_file_signature: FileRevision | None = None
+        self._loaded_file_stamp: FileStamp | None = None
         self._merge_base: dict[str, Any] | None = None
         self._transaction_depth = 0
         #: Others read ``project`` too (``open_to_read``): it is replaced, never changed.
@@ -167,14 +172,14 @@ class ProjectWorkspace:
         with operation(resolved.parent):
             path = adopt_retired_entry_file(resolved) if adopt else _read_in_place(resolved)
             try:
-                before = file_revision(path)
+                before = file_stamp(path)
             except FileNotFoundError as exc:
                 raise project_not_found(path) from exc
             project = open_project(path)[1] if adopt else ProjectStore(path).load()
             ws = cls(path, project, share_author=share_author)
-            signature = file_revision(path)
-            if signature == before:
-                ws._loaded_file_signature = signature
+            stamp = file_stamp(path)
+            if stamp == before:
+                ws._record_loaded_stamp(stamp)
             get_quiescence_coordinator().reactivate_vacated(resolved.parent)
             return ws
 
@@ -205,19 +210,24 @@ class ProjectWorkspace:
                         _READING.put(key, ws.project)
                 else:
                     ws = cls(path, project, share_author=share_author)
-                    ws._loaded_file_signature = stamp.revision
+                    ws._record_loaded_stamp(stamp)
             ws._shares_project = True
             return ws
 
     def reload(self) -> EpisodeProject:
         with operation(project_ref(self.project)), project_state_lock(self.project):
-            signature = file_revision(self.path)
-            if signature == self._loaded_file_signature:
+            stamp = file_stamp(self.path)
+            if stamp.revision == self._loaded_file_signature:
                 return self.project
             self.project = self._store.load()
-            self._loaded_file_signature = (
-                signature if file_revision(self.path) == signature else None
-            )
+            after = file_stamp(self.path)
+            if after == stamp:
+                self._record_loaded_stamp(stamp)
+            else:
+                self._loaded_file_signature = (
+                    stamp.revision if after.revision == stamp.revision else None
+                )
+                self._loaded_file_stamp = None
             return self.project
 
     def effective_config(self) -> EffectiveConfig:
@@ -230,6 +240,22 @@ class ProjectWorkspace:
     def loaded_file_revision(self) -> FileRevision | None:
         """Identity of the saved file ``self.project`` matches; ``None`` when unknown."""
         return self._loaded_file_signature
+
+    @property
+    def loaded_file_stamp(self) -> FileStamp | None:
+        """Full stat stamp (including ``ctime_ns``) of the saved file ``self.project`` matches."""
+        return self._loaded_file_stamp
+
+    def _record_loaded_stamp(self, stamp: FileStamp | None) -> None:
+        self._loaded_file_signature = None if stamp is None else stamp.revision
+        self._loaded_file_stamp = stamp
+
+    def _refresh_project_stamp(self) -> None:
+        try:
+            stamp = file_stamp(project_file_path(self.project.workspace_path()))
+        except FileNotFoundError:
+            stamp = None
+        self._record_loaded_stamp(stamp)
 
     @contextmanager
     def transaction(
@@ -265,17 +291,17 @@ class ProjectWorkspace:
     def _adopt_saved_if_changed_locked(self, *, force: bool = False) -> None:
         """Under ``project_commit_lock``: adopt the saved file in place if another writer moved it."""
         try:
-            signature = file_revision(self.path)
+            stamp = file_stamp(self.path)
         except FileNotFoundError as exc:
             raise project_not_found(self.path) from exc
-        if not force and signature == self._loaded_file_signature:
+        if not force and stamp.revision == self._loaded_file_signature:
             return
         if self._shares_project:
             self.project = self._store.load()
         else:
             adopt_project_state(self.project, self._store.load())
-        # Writers are excluded by the lock, so this revision is exact.
-        self._loaded_file_signature = signature
+        # Writers are excluded by the lock, so this stamp is exact.
+        self._record_loaded_stamp(stamp)
 
     def save(self) -> None:
         """Commit ``self.project`` as is. Read-modify-save callers wrap this in ``transaction()``."""
@@ -284,10 +310,10 @@ class ProjectWorkspace:
             try:
                 self._store.commit(self.project)
             except BaseException:
-                self._loaded_file_signature = None
+                self._record_loaded_stamp(None)
                 raise
-            # Inside the lock no other writer can replace the file: this revision is exact.
-            self._loaded_file_signature = project_file_revision(self.project)
+            # Inside the lock no other writer can replace the file: this stamp is exact.
+            self._refresh_project_stamp()
 
     def _require_own_project(self) -> None:
         if self._shares_project:
@@ -306,13 +332,21 @@ class ProjectWorkspace:
         """
         self._require_own_project()
         with operation(project_ref(self.project)), project_state_lock(self.project):
-            before = file_revision(self.path)
+            before = file_stamp(self.path)
             saved = self._store.load()
-            stable = file_revision(self.path) == before
-            if not (stable and before == self._loaded_file_signature):
+            after = file_stamp(self.path)
+            if not (
+                after.revision == before.revision and before.revision == self._loaded_file_signature
+            ):
                 # The file changed since load (or while being read): adopt it.
                 self.project = saved
-                self._loaded_file_signature = before if stable else None
+                if after == before:
+                    self._record_loaded_stamp(before)
+                else:
+                    self._loaded_file_signature = (
+                        before.revision if after.revision == before.revision else None
+                    )
+                    self._loaded_file_stamp = None
             # Otherwise keep the in-memory copy: unsaved edits on it are this job's
             # changes. Either way the base is this one read of the saved file.
             self._merge_base = project_merge_data(saved)
@@ -326,7 +360,7 @@ class ProjectWorkspace:
         the failed work's partial state. ``save_merged()`` needs a new ``checkpoint()``.
         """
         with operation(project_ref(self.project)), project_state_lock(self.project):
-            self._loaded_file_signature = None
+            self._record_loaded_stamp(None)
             self._merge_base = None
             return self.reload()
 
@@ -403,7 +437,7 @@ class ProjectWorkspace:
                         checkpoint.start_commit(to_save)
                         self._store.commit(to_save)
                 finally:
-                    self._loaded_file_signature = None
+                    self._record_loaded_stamp(None)
                 self._adopt_saved(to_save)
                 try:
                     return file_revision(self.path)
@@ -513,9 +547,9 @@ class ProjectWorkspace:
                 )
             except BaseException:
                 # A failed save may have changed the in-memory project or the file.
-                self._loaded_file_signature = None
+                self._record_loaded_stamp(None)
                 raise
-            self._loaded_file_signature = project_file_revision(self.project)
+            self._refresh_project_stamp()
             return result
 
     def record_snapshot(self, label: str, *, force: bool = False) -> str:
@@ -538,9 +572,9 @@ class ProjectWorkspace:
                         self._store.commit(self.project)
             except BaseException:
                 # A failed commit may still have replaced the file; re-read before trusting it.
-                self._loaded_file_signature = None
+                self._record_loaded_stamp(None)
                 raise
-            self._loaded_file_signature = project_file_revision(self.project)
+            self._refresh_project_stamp()
         return f"{entry.id}: {entry.label}"
 
     @staticmethod

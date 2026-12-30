@@ -16,6 +16,7 @@ over one recording the union of their regions, so a mute the join crosses stays 
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from typing import Any, TypeVar
 
@@ -31,6 +32,7 @@ from podcast_mcp.models import (
     RoomToneFill,
 )
 from podcast_mcp.util.batch_scope import frozen
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 
 REGION_TOUCH_SEC = 1e-6
 
@@ -326,10 +328,41 @@ class IgnoredWordRegions:
 
     def for_clip(self, clip: Clip) -> list[ClipMuteRegion]:
         """Ignored spans for ``clip``'s transcript that overlap its source range."""
-        raw = self._raw_for(clip.track_id, clip.source_id)
-        if not raw:
+        lo = clip.source_start + 1e-9
+        hi = clip.source_end - 1e-9
+        indexed: (
+            dict[tuple[str, str | None], tuple[list[ClipMuteRegion], HalfOpenIntervalIndex | None]]
+            | None
+        ) = self.__dict__.get("_indexed")
+        if indexed is None:
+            indexed = self.__dict__["_indexed"] = {}
+        key = (clip.track_id, clip.source_id)
+        cached = indexed.get(key)
+        if cached is not None:
+            raw, idx = cached
+        else:
+            raw = self._raw_for(clip.track_id, clip.source_id)
+            idx = HalfOpenIntervalIndex.build((r.start_s, r.end_s) for r in raw) if raw else None
+            indexed[key] = (raw, idx)
+        if idx is None:
             return []
-        return mute_regions_overlapping(raw, clip.source_start, clip.source_end)
+        upper = bisect_left(idx.starts, hi)
+        if upper == 0 or idx.max_ends[upper - 1] <= lo:
+            return []
+        lower = bisect_right(idx.max_ends, lo, 0, upper)
+        if idx.ends_nondecreasing:
+            ordinals = idx.ordinals[lower:upper]
+        elif upper - lower == 1:
+            ordinals = (idx.ordinals[lower],)
+        else:
+            ends = idx.ends
+            idx_ordinals = idx.ordinals
+            ordinals = tuple(idx_ordinals[i] for i in range(lower, upper) if ends[i] > lo)
+        if not ordinals:
+            return []
+        if len(ordinals) == 1:
+            return [raw[ordinals[0]]]
+        return merge_mute_regions([raw[i] for i in ordinals])
 
 
 def ignored_word_regions(project: EpisodeProject) -> IgnoredWordRegions:

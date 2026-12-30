@@ -8,12 +8,14 @@ kept by ``state_token`` (``word_views``), and only ``page_views`` puts them back
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from threading import RLock
 from typing import Any, NamedTuple
 
+from podcast_mcp.models import Clip, TimelineSection
 from podcast_mcp.models.stored_transcripts import pack_transcript
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
@@ -85,6 +87,50 @@ def _without_words(transcript: Mapping[str, Any]) -> Mapping[str, Any]:
     return {key: value for key, value in transcript.items() if key != "words"}
 
 
+def _clip_words_key(clip: Clip) -> tuple[Any, ...]:
+    mutes = (
+        tuple(
+            (
+                r.start_s,
+                r.end_s,
+                r.fade_out_ms,
+                r.fade_in_ms,
+                r.gain_db,
+                None if r.fill is None else r.fill.model_dump(mode="json"),
+            )
+            for r in clip.mute_regions
+        )
+        if clip.mute_regions
+        else None
+    )
+    timing = None if clip.timing is None else clip.timing.model_dump(mode="json")
+    return (
+        clip.id,
+        clip.track_id,
+        clip.source_id,
+        clip.source_start,
+        clip.source_end,
+        clip.timeline_start,
+        clip.fade_in_ms,
+        clip.fade_out_ms,
+        clip.join_in_mode.value,
+        clip.gain_db,
+        clip.auto_reduction,
+        mutes,
+        timing,
+    )
+
+
+def _timeline_words_digest(timeline: TimelineSection) -> str:
+    payload = [
+        timeline.duration_sec,
+        timeline.join_fade_max_ms,
+        [track.model_dump(mode="json") for track in timeline.tracks],
+        [_clip_words_key(clip) for clip in timeline.clips],
+    ]
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
+
+
 def words_inputs(ws: ProjectWorkspace) -> str:
     """Everything the words, their flags and their clocks are read from."""
     project = ws.project
@@ -100,7 +146,9 @@ def words_inputs(ws: ProjectWorkspace) -> str:
         for row in project.editorial.session_suggestions
     ]
     unsure_below = TranscriptService(ws).unsure_threshold()
-    return json.dumps([versions, project.timeline.model_dump_json(), sources, staged, unsure_below])
+    return json.dumps(
+        [versions, _timeline_words_digest(project.timeline), sources, staged, unsure_below]
+    )
 
 
 def _reused_or_built(
