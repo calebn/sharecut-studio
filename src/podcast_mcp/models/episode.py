@@ -104,6 +104,7 @@ class ProjectMeta(BaseModel):
     agent_review: AgentReview = Field(
         default="required", exclude_if=lambda value: value == "required"
     )
+    room_tone_extract_bed: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def _without_absent_sections(

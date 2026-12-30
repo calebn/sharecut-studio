@@ -21,7 +21,7 @@ from podcast_mcp.pipeline.meta import set_by_path
 from podcast_mcp.pipeline.runner import select_pipeline_steps
 from podcast_mcp.pipeline.steps import export_qc_path, write_export_qc
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.pipeline.config import merge_pipeline_config, run_defaults_for
+from podcast_mcp.services.pipeline.config import merge_project_config, run_defaults_for
 from podcast_mcp.services.pipeline.held_export import held_audio_request
 from podcast_mcp.services.pipeline.run_result import format_export_qc_lines
 from podcast_mcp.services.pipeline.service import PipelineService
@@ -77,7 +77,7 @@ def split_agent_run(
         return None
     current = run_defaults_for(ws.path)
     config = copy.deepcopy(
-        dict(merge_pipeline_config(run_config) if run_config is not None else current)
+        dict(merge_project_config(ws.path, run_config) if run_config is not None else current)
     )
     for path in weakened_settings(current, config):
         # A large align move's threshold outlives the run, in the align artifact.

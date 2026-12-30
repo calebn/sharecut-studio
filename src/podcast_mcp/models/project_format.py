@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.timeline import TimelineSection, Track
     from podcast_mcp.models.transcript import TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.41"
+SUPPORTED_PROJECT_VERSION = "2.42"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -108,10 +108,6 @@ def _add_seam_sessions(data: dict[str, Any]) -> None:
     """2.32 to 2.33: ``ReinsertClips.anchors`` can hold a ``session``, which a 2.32 build rejects."""
 
 
-def _add_saved_snapshots(data: dict[str, Any]) -> None:
-    del data
-
-
 def _add_clip_timing_drift(data: dict[str, Any]) -> None:
     """2.14 to 2.15: ``ClipTiming.drift_ppm`` is new and absent means no clock drift (#5589)."""
 
@@ -161,7 +157,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.10": ("2.11", _add_edit_triage_metadata),
     "2.11": ("2.12", _add_chapter_anchor_audio),
     "2.12": ("2.13", _replace_legacy_bleed_with_precompression_debleed),
-    "2.13": ("2.14", _add_saved_snapshots),
+    "2.13": ("2.14", _additive_only),
     "2.14": ("2.15", _add_clip_timing_drift),
     "2.15": ("2.16", _add_clip_auto_reduction),
     "2.16": ("2.17", _add_deliver_skip_and_version_edit_head),
@@ -191,6 +187,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.38": ("2.39", _additive_only),
     "2.39": ("2.40", _additive_only),
     "2.40": ("2.41", _additive_only),
+    "2.41": ("2.42", _additive_only),
 }
 
 

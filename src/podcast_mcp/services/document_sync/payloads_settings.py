@@ -22,3 +22,17 @@ class SetAgentReviewPayload(BaseModel):
 class SetAgentReviewCommand(DocumentCommandEnvelope):
     type: Literal["SetAgentReview"] = "SetAgentReview"
     payload: SetAgentReviewPayload
+
+
+class SetRoomToneExtractPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(
+        description="true: pipeline runs cut a room-tone bed from each dialogue track. "
+        "false: they skip it."
+    )
+
+
+class SetRoomToneExtractCommand(DocumentCommandEnvelope):
+    type: Literal["SetRoomToneExtract"] = "SetRoomToneExtract"
+    payload: SetRoomToneExtractPayload

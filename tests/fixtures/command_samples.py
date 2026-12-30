@@ -313,6 +313,7 @@ SAMPLES: dict[str, Sample] = {
     "RippleDeleteText": _static(query="welcome"),
     "RenameProject": _static(name="Renamed"),
     "SetAgentReview": _static(mode="off"),
+    "SetRoomToneExtract": _static(enabled=False),
     "StampReviewGate": lambda p: {
         "gate": "refine",
         "status": "done",

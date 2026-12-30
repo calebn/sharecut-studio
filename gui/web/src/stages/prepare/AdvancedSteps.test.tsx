@@ -53,7 +53,7 @@ describe("AdvancedSteps", () => {
     render(<Host />);
     expect(
       screen.getByText(
-        "These switches affect runs started here for this episode until ShareCut restarts. After a restart, the steps return to their defaults. Use Skip in the plan to change one run.",
+        "The room-tone bed switch is saved with this episode. Other switches last until ShareCut restarts, then return to their defaults. Use Skip in the plan to change one run.",
       ),
     ).toBeVisible();
   });

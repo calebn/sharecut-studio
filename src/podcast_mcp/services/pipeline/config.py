@@ -36,6 +36,7 @@ from podcast_mcp.services.pipeline.config_results import (
     PipelineTuning,
 )
 from podcast_mcp.services.pipeline.loudness_limits import require_possible_loudness
+from podcast_mcp.services.pipeline.project_settings import project_defaults
 from podcast_mcp.services.pipeline.staged_limits import (
     refuse_agent_staged,
     validate_review_settings,
@@ -89,12 +90,19 @@ def merge_pipeline_config(
     return merged
 
 
+def merge_project_config(
+    project_path: Path | str, overrides: Mapping[str, Any] | None
+) -> Mapping[str, Any]:
+    return merge_pipeline_config(overrides, base=project_defaults(project_path))
+
+
 def transcribe_run_config(
     config: Mapping[str, Any] | None,
     *,
     force: bool,
     overwrite_edited: bool = False,
     retime_words: bool = False,
+    base: dict[str, Any] | None = None,
 ) -> Mapping[str, Any] | None:
     """Run-only config for one pipeline run (never persisted); ``config`` unchanged unless
     ``force`` or ``retime_words``.
@@ -119,7 +127,7 @@ def transcribe_run_config(
     if retime_words:
         transcribe["retime_words"] = True
         transcribe["forced_alignment"] = {"enabled": True}
-    return deep_merge(dict(merge_pipeline_config(config)), {"transcribe": transcribe})
+    return deep_merge(dict(merge_pipeline_config(config, base=base)), {"transcribe": transcribe})
 
 
 FOCUS_STEPS = ("analyze_focus_cuts", "focus_from_transcript")
@@ -449,7 +457,7 @@ class PipelineConfigStore:
         with self._lock:
             ws = self._current(key)
             if ws is None:
-                ws = _untouched(load_defaults())
+                ws = _untouched(project_defaults(key))
                 if stage:
                     self._by_path[key] = ws
             elif not stage:
@@ -483,7 +491,7 @@ class PipelineConfigStore:
         ws = self._by_path.get(key)
         if ws is None:
             return None
-        defaults = load_defaults()
+        defaults = project_defaults(key)
         if defaults == ws.defaults:
             return ws
         if ws.edited:
@@ -527,7 +535,7 @@ class PipelineConfigStore:
         reset: bool,
     ) -> WorkingSet:
         """``put`` body; caller holds ``self._lock``. Run-only transcribe keys are not kept."""
-        base = load_defaults()
+        base = project_defaults(key)
         merged = None if config is None else dict(merge_pipeline_config(config, base=base))
         if merged is not None and isinstance(transcribe := merged.get("transcribe"), dict):
             for name in ("track_ids", "reuse_asr_cache", "retime_words", "protect_edited"):
@@ -576,7 +584,7 @@ class PipelineConfigStore:
         key = self._key(project_path)
         with self._lock:
             current = self._current(key)
-            base = current.config if current is not None else load_defaults()
+            base = current.config if current is not None else project_defaults(key)
             return self._put_locked(
                 key,
                 config=merge_pipeline_config(patches, base=base),
@@ -612,7 +620,7 @@ def _staged_config(project_path: Path | str) -> Mapping[str, Any] | None:
 def run_defaults_for(project_path: Path | str) -> Mapping[str, Any]:
     """Config ``pipeline_run`` would use: the staged working set, else shipped defaults."""
     staged = _staged_config(project_path)
-    return copy.deepcopy(staged) if staged is not None else load_defaults()
+    return copy.deepcopy(staged) if staged is not None else project_defaults(project_path)
 
 
 def asr_options_for(project_path: Path | str) -> AsrOptions:

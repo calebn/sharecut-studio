@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
+from enum import StrEnum
 from pathlib import Path
 
 import typer
@@ -20,6 +21,11 @@ from podcast_mcp.services.media import storage_in_ledger
 from podcast_mcp.services.pipeline import WHISPER_MODEL_IDS
 
 episode_app = typer.Typer(help="Manage episode projects.")
+
+
+class OnOff(StrEnum):
+    on = "on"
+    off = "off"
 
 
 @episode_app.command("init")
@@ -198,6 +204,25 @@ def set_agent_review(
     if out.get("unchanged"):
         shown["unchanged"] = True
     typer.echo(json.dumps(shown))
+
+
+@episode_app.command(
+    "set-room-tone-extract",
+    help="Choose whether pipeline runs cut a room-tone bed for this episode.",
+)
+def set_room_tone_extract(
+    project: Path = typer.Option(..., "--project", help="episode.sharecut"),
+    mode: OnOff = typer.Option(
+        ...,
+        "--mode",
+        help="on: pipeline runs cut a room-tone bed from each dialogue track. off: they skip it. "
+        "Saved with the episode",
+    ),
+) -> None:
+    out = submit_host_command_result(
+        project, "SetRoomToneExtract", {"enabled": mode is OnOff.on}, client_id=cli_actor()
+    )
+    typer.echo(json.dumps(dict(out)))
 
 
 @episode_app.command("upgrade")

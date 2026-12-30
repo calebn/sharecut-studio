@@ -168,10 +168,12 @@ class PipelineService:
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
         on_step_reuse: StepReuseReporter | None = None,
     ) -> PipelineRunResult:
-        from podcast_mcp.services.pipeline.config import merge_pipeline_config
+        from podcast_mcp.services.pipeline.config import merge_project_config
 
         defaults = runnable_config(
-            merge_pipeline_config(config) if config is not None else self._run_defaults(),
+            merge_project_config(self.ws.path, config)
+            if config is not None
+            else self._run_defaults(),
             from_step=from_step,
             only_step=only_step,
             skip_steps=skip_steps,

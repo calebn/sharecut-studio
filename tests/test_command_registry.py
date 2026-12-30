@@ -412,6 +412,12 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "host",
         "refuse",
     ),
+    "SetRoomToneExtract": (
+        "SetRoomToneExtractPayload",
+        "settings.set_room_tone_extract",
+        "host",
+        "hold",
+    ),
     "StampReviewGate": ("StampReviewGatePayload", "gates.stamp_review_gate", "host", "hold"),
     "SetTranscriptVocabulary": (
         "SetTranscriptVocabularyPayload",
@@ -595,7 +601,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 157
+    assert len(SNAPSHOT) == 158
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

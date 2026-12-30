@@ -900,7 +900,7 @@ for (const profile of [
         await dismissFeedbackToast(page);
         await scrollSheetTop(sheet);
         const sessionScope = sheet.getByText(
-          /These switches affect runs started here.*until ShareCut restarts/,
+          /room-tone bed switch is saved with this episode.*until ShareCut restarts/,
         );
         await expect(sessionScope).toBeVisible();
         const session = await captureViewport(

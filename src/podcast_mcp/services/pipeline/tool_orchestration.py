@@ -41,7 +41,7 @@ from podcast_mcp.services.pipeline.config import (
     ensure_whisper_cached_for_run,
     ensure_word_aligner_for_run,
     ensure_word_aligner_override_supported_for_run,
-    merge_pipeline_config,
+    merge_project_config,
     run_defaults_for,
     skip_steps_from_enabled,
     transcribe_run_config,
@@ -49,12 +49,18 @@ from podcast_mcp.services.pipeline.config import (
 from podcast_mcp.services.pipeline.export_variant import ExportTarget
 from podcast_mcp.services.pipeline.held_export import held_audio_request, held_part_request
 from podcast_mcp.services.pipeline.models import OnnxOverrideUnsupportedError
+from podcast_mcp.services.pipeline.project_settings import (
+    project_defaults,
+    room_tone_switch,
+    shipped_room_tone_switch,
+)
 from podcast_mcp.services.pipeline.run_result import format_export_qc_lines, format_step_lines
 from podcast_mcp.services.pipeline.service import PipelineService, stale_stream_notices
 from podcast_mcp.util.coded_error import CodedError, CodedFileExistsError, CodedValueError
 from podcast_mcp.util.dicts import get_by_path
 from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing
+from podcast_mcp.util.progress.task import HandedOff
 
 if TYPE_CHECKING:
     from podcast_mcp.pipeline.working_set import WorkingSet
@@ -199,12 +205,16 @@ def prepare_agent_run_configs(
 
     staged: Mapping[str, Any] | None = None
     if request.config is not None and held:
-        staged = dict(held_agent_config(request.config, run_defaults_for(ws.path)))
+        staged = dict(
+            held_agent_config(
+                request.config, run_defaults_for(ws.path), base=project_defaults(ws.path)
+            )
+        )
     elif request.config is not None and working is not None and must_ask(Effect.STAGED_SETTINGS):
         merged = agent_staged_config(ws, request.config)
         staged = None if merged is None else dict(merged)
     elif request.config is not None:
-        staged = dict(merge_pipeline_config(request.config))
+        staged = dict(merge_project_config(ws.path, request.config))
     elif working is not None:
         staged = working.config
 
@@ -213,7 +223,10 @@ def prepare_agent_run_configs(
         skip_steps = skip_steps_from_enabled(working.enabled_steps)
 
     run_config = transcribe_run_config(
-        staged, force=request.force_transcribe, retime_words=request.retime_words
+        staged,
+        force=request.force_transcribe,
+        retime_words=request.retime_words,
+        base=project_defaults(ws.path),
     )
     if held:
         run_config = held_agent_run_config(
@@ -487,7 +500,8 @@ def update_working_pipeline_config(
     staged_config = dict(config) if config is not None else None
     if reset and must_ask(Effect.STAGED_SETTINGS):
         refuse_held_agent_run_settings(unattended=None, reset=True)
-    if agent_is_held(ws.project):
+    held = agent_is_held(ws.project)
+    if held:
         refuse_held_agent_run_settings(unattended=unattended)
         current = run_defaults_for(ws.path)
         if staged_config is not None:
@@ -495,14 +509,32 @@ def update_working_pipeline_config(
     if must_ask(Effect.STAGED_SETTINGS):
         merged = agent_staged_config(ws, staged_config)
         staged_config = None if merged is None else dict(merged)
-    config_store().put(
+    store = config_store()
+    if reset and ws.project.meta.room_tone_extract_bed is not None:
+        _save_room_tone_switch(ws, shipped_room_tone_switch())
+    before = store.get(ws.path, stage=False).config
+    after = store.put(
         ws.path,
         config=staged_config,
         enabled_steps=enabled_steps,
         unattended=unattended,
         reset=reset,
-    )
+    ).config
+    if not reset and room_tone_switch(after) != room_tone_switch(before):
+        try:
+            _save_room_tone_switch(ws, room_tone_switch(after))
+        except HandedOff:
+            raise
+        except Exception:
+            store.put(ws.path, config=before)
+            raise
     return build_config_payload(ws.path)
+
+
+def _save_room_tone_switch(ws: ProjectWorkspace, enabled: bool) -> None:
+    from podcast_mcp.services.document_sync import submit_host_command_result
+
+    submit_host_command_result(ws.path, "SetRoomToneExtract", {"enabled": enabled})
 
 
 def hold_audio_export_command(

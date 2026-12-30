@@ -879,7 +879,7 @@ it("does not claim a durable or confirmed On setting after a start-choice failur
     "Could not confirm this browser's choice for sound actions",
   );
   expect(useDawStore.getState().statusAnnouncement).toContain(
-    "reset when ShareCut restarts",
+    "sound actions switch resets when ShareCut restarts",
   );
   expect(useDawStore.getState().statusAnnouncement).not.toContain("It is on");
 });

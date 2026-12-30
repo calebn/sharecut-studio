@@ -152,6 +152,7 @@ DocumentCommandType = Literal[
     "RippleDeleteText",
     "RenameProject",
     "SetAgentReview",
+    "SetRoomToneExtract",
     "SetRecordSessionName",
     "AcceptSessionSuggestion",
     "SkipSessionSuggestion",
