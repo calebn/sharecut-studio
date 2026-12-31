@@ -537,11 +537,15 @@ def part_digests_commit(part_sha256: tuple[Sha256, ...]) -> Sha256:
 
 
 def body_key_for(ck: bytes, hash_of_header: Sha256, part_sha256: tuple[Sha256, ...]) -> bytes:
+    """Bound to the header and every part digest: changed content gets a new key, so no key and
+    nonce pair seals two plaintexts, and an exact retry is byte-identical."""
     info = LABEL_BODY + hash_of_header + part_digests_commit(part_sha256)
     return hkdf_sha256(fixed_bytes(ck, 32, "ck"), info)
 
 
 def manifest_salt_for(ck: bytes, hash_of_header: Sha256, manifest_bytes: bytes) -> bytes:
+    """Derived from the content, so two manifests under one ``ck`` and header never share a
+    keystream."""
     key = hkdf_sha256(fixed_bytes(ck, 32, "ck"), LABEL_MANIFEST_SALT)
     return _hmac(key, hash_of_header, manifest_bytes)
 
