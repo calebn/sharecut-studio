@@ -113,14 +113,14 @@ def test_typeddict_required_and_optional_keys() -> None:
     )
     assert AttributionFields.__optional_keys__ == frozenset()
 
-    assert len(SessionSnapshot.__required_keys__) == 25
+    assert len(SessionSnapshot.__required_keys__) == 26
     assert SessionSnapshot.__optional_keys__ == frozenset()
 
     assert SessionApiSnapshot.__required_keys__ == SessionSnapshot.__required_keys__ | {"available"}
     assert SessionApiSnapshot.__optional_keys__ == frozenset({"server_time_ns", "roster_version"})
 
     assert WireSnapshot.__required_keys__ == frozenset()
-    assert len(WireSnapshot.__optional_keys__) == 26
+    assert len(WireSnapshot.__optional_keys__) == 27
 
 
 def test_session_sync_leaf_modules_have_no_bare_dict_returns() -> None:
@@ -290,7 +290,7 @@ def test_presence_delta_and_hub_leaf_wire_parity() -> None:
 def test_snapshot_leaf_wire_parity() -> None:
     empty = snapshot_mod.empty_snapshot()
     assert type(empty) is dict
-    assert len(empty) == 25
+    assert len(empty) == 26
     _strict_validate(SessionSnapshot, empty)
 
     cmd_row = {
