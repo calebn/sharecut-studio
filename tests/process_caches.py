@@ -97,6 +97,10 @@ ISOLATED: dict[str, str] = {
         "Keyed by path and a stat revision; a different picture written at the same path inside one "
         "clock tick would read the earlier answer, so each test starts empty (#6037)."
     ),
+    "podcast_mcp.services.pipeline.project_settings:_saved_at": (
+        "Keyed by path and a FileStamp; a different project written at the same path inside one "
+        "clock tick would read the earlier saved room-tone switch, so each test starts empty (#7505)."
+    ),
     "podcast_mcp.engines.decode_memo:_MEMO": (
         "Keyed by path and a stat stamp; tests patch the decoder and rewrite fixtures at the same "
         "path inside one clock tick, so each test starts empty (#2359)."
