@@ -5,6 +5,7 @@ import { useTriggerEffect } from "../hooks/useTriggerEffect";
 import { SPACE_PLAYS } from "../keymap/typing";
 import { canRetimePendingEdit } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { pickDaw, useDaw } from "../state/useDaw";
 import type { ClipRow, PendingEditView } from "../types/project";
 import { tip } from "../ui/tip";
 import { describedBy } from "../ui/tipStore";
@@ -433,54 +434,55 @@ export function PendingEditOverlayView({
   onSelect,
   onCommitSpan,
 }: PendingEditOverlayViewProps) {
-  const projectEpoch = useDawStore((state) => state.projectEpoch);
-  const shareCapabilities = useDawStore((state) => state.shareCapabilities);
-  const shareAuthor = useDawStore((state) => state.shareAuthor);
-  const frozenReview = useDawStore((state) => state.frozenReview);
+  const { projectEpoch, shareCapabilities, shareAuthor, frozenReview } = useDaw(
+    pickDaw("projectEpoch", "shareCapabilities", "shareAuthor", "frozenReview"),
+  );
+  const trackEdits = useMemo(
+    () =>
+      edits.filter(
+        (edit) => edit.mappable && pendingEditTrackIds(edit).includes(trackId),
+      ),
+    [edits, trackId],
+  );
   return (
     <>
-      {edits
-        .filter(
-          (edit) =>
-            pendingEditTrackIds(edit).includes(trackId) && edit.mappable,
-        )
-        .flatMap((edit) =>
-          edit.timeline_spans.map((span, spanIndex) =>
-            onlySpan !== undefined && onlySpan !== spanIndex ? null : (
-              <PendingEditRegion
-                key={`${projectPath}:${projectEpoch}:${edit.id}-${spanIndex}`}
-                edit={edit}
-                span={span}
-                spanIndex={spanIndex}
-                hitArea={hitAreas?.get(`${edit.id}-${spanIndex}`)}
-                trackId={trackId}
-                zoomPxPerSec={zoomPxPerSec}
-                selected={selectedId === edit.id}
-                projectPath={projectPath}
-                timelineWidthPx={timelineWidthPx}
-                clipsByTrack={clipsByTrack}
-                canAdjust={
-                  canAdjust &&
-                  canRetimePendingEdit(
-                    projectPath,
-                    shareCapabilities,
-                    shareAuthor,
-                    edit.author,
-                    frozenReview,
-                  ) &&
-                  !edit.exact_range &&
-                  edit.timebase !== "timeline" &&
-                  !isPendingProposalOp(edit.type) &&
-                  edit.source_start != null &&
-                  edit.source_end != null
-                }
-                tabStop={tabStop}
-                onSelect={onSelect}
-                onCommitSpan={onCommitSpan}
-              />
-            ),
+      {trackEdits.flatMap((edit) =>
+        edit.timeline_spans.map((span, spanIndex) =>
+          onlySpan !== undefined && onlySpan !== spanIndex ? null : (
+            <PendingEditRegion
+              key={`${projectPath}:${projectEpoch}:${edit.id}-${spanIndex}`}
+              edit={edit}
+              span={span}
+              spanIndex={spanIndex}
+              hitArea={hitAreas?.get(`${edit.id}-${spanIndex}`)}
+              trackId={trackId}
+              zoomPxPerSec={zoomPxPerSec}
+              selected={selectedId === edit.id}
+              projectPath={projectPath}
+              timelineWidthPx={timelineWidthPx}
+              clipsByTrack={clipsByTrack}
+              canAdjust={
+                canAdjust &&
+                canRetimePendingEdit(
+                  projectPath,
+                  shareCapabilities,
+                  shareAuthor,
+                  edit.author,
+                  frozenReview,
+                ) &&
+                !edit.exact_range &&
+                edit.timebase !== "timeline" &&
+                !isPendingProposalOp(edit.type) &&
+                edit.source_start != null &&
+                edit.source_end != null
+              }
+              tabStop={tabStop}
+              onSelect={onSelect}
+              onCommitSpan={onCommitSpan}
+            />
           ),
-        )}
+        ),
+      )}
     </>
   );
 }

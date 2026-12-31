@@ -1,7 +1,7 @@
 import type { WaitingReply } from "../../comments/waitingPosts";
 import { waitingSlot } from "../../state/outboxStore";
 import type { CommentCardData } from "../../system/CommentCard";
-import type { TimelineComment } from "../../types/project";
+import type { CommentTimeMention, TimelineComment } from "../../types/project";
 
 const EPISODE_SLACK_SEC = 0.01;
 
@@ -22,7 +22,22 @@ export function commentCardOf(
   durationSec: number,
   waitingReplies: readonly WaitingReply[] = [],
 ): CommentCardData {
-  const rootMentions = c.time_mentions?.filter((m) => m.reply_id == null);
+  let rootMentions: CommentTimeMention[] | undefined;
+  let mentionsByReply: Map<string, CommentTimeMention[]> | undefined;
+  if (c.time_mentions?.length) {
+    for (const m of c.time_mentions) {
+      if (m.reply_id == null) {
+        (rootMentions ??= []).push(m);
+      } else {
+        let list = (mentionsByReply ??= new Map()).get(m.reply_id);
+        if (!list) {
+          list = [];
+          mentionsByReply.set(m.reply_id, list);
+        }
+        list.push(m);
+      }
+    }
+  }
   return {
     id: c.id,
     author: c.author,
@@ -31,21 +46,17 @@ export function commentCardOf(
       : { start: c.timeline_start, end: c.timeline_end ?? undefined },
     ...(c.audio_removed ? { audioRemoved: true } : {}),
     body: c.body,
-    ...(rootMentions && rootMentions.length > 0
-      ? { timeMentions: rootMentions }
-      : {}),
+    ...(rootMentions ? { timeMentions: rootMentions } : {}),
     resolved,
     resolvedBy: c.resolved_by ?? undefined,
     replies: [
       ...c.replies.map(({ id, author, body }) => {
-        const replyMentions = c.time_mentions?.filter((m) => m.reply_id === id);
+        const replyMentions = mentionsByReply?.get(id);
         return {
           id,
           author,
           body,
-          ...(replyMentions && replyMentions.length > 0
-            ? { timeMentions: replyMentions }
-            : {}),
+          ...(replyMentions ? { timeMentions: replyMentions } : {}),
         };
       }),
       ...waitingReplies.map(({ row, state }) => ({
