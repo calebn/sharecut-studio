@@ -6,6 +6,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +17,7 @@ from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient, get
 from tests.record_room_load import guest_commands, join, live_join
+from tests.polling import wait_for
 from tests.record_sdp import live_frame, publish, room_offer
 from tests.relay_live import live_relay
 from websockets.exceptions import ConnectionClosed
@@ -662,6 +664,90 @@ def test_guest_daw_ws_emits_ws_open(monkeypatch):
                 assert data_msg["type"] == "ws_data"
                 assert data_msg["id"] == stream_id
                 assert data_msg["text"] == '{"type":"ping"}'
+
+
+def _leave(guest) -> None:
+    guest.close(code=4100)
+
+
+def _close_tab(guest) -> None:
+    guest.close(code=1001)
+
+
+def _close_without_a_code(guest) -> None:  # the relay reads 1005
+    guest.close(code=None)
+
+
+def _drop_network(guest) -> None:  # no close frame: the relay reads 1006
+    guest.socket.shutdown(socket.SHUT_RDWR)
+
+
+@pytest.mark.parametrize(
+    ("kind", "leave", "code"),
+    [
+        ("rec", _leave, 4100),
+        ("rec", lambda guest: guest.close(), 1000),
+        ("rec", _close_tab, 1000),
+        ("rec", _close_without_a_code, 1000),
+        ("rec", _drop_network, 1000),
+        ("rec", lambda guest: guest.close(code=4403), 1000),
+        ("rec", lambda guest: guest.close(code=1013), 1000),
+        ("review", _leave, 1000),
+    ],
+    ids=["leave", "normal", "tab-close", "no-code", "drop", "forbidden", "retry", "review-leave"],
+)
+def test_the_host_hears_only_a_record_guests_leave(monkeypatch, kind, leave, code):
+    capabilities, path = {
+        "rec": (["join", "monitor"], "api/rec/tok/ws"),
+        "review": (["view"], "api/review/tok/daw/ws"),
+    }[kind]
+    with live_relay(monkeypatch) as base:
+        with _tunnel_hello_register(
+            base, host_id="host-leave", token="tok", capabilities=capabilities
+        ) as tunnel:
+            with ws_connect(f"{base}/{path}", open_timeout=5, close_timeout=5) as guest:
+                stream_id = _ws_recv(tunnel)["id"]
+                leave(guest)
+                closed = _ws_recv(tunnel)
+    assert closed == {"type": "ws_close", "id": stream_id, "code": code, "reason": ""}
+
+
+def test_healthz_counts_the_sockets_connected_through_recording_links(monkeypatch):
+    with live_relay(monkeypatch) as base:
+        url = base.replace("ws://", "http://") + "/healthz"
+
+        def connected() -> int:
+            return get(url).json()["recording_connections"]
+
+        with _tunnel_hello_register(
+            base, host_id="host-count", token="rtok", capabilities=["join", "monitor"]
+        ):
+            assert connected() == 0
+            with ws_connect(f"{base}/api/rec/nope/ws", open_timeout=5) as refused:
+                with pytest.raises(ConnectionClosed):
+                    refused.recv(timeout=5)
+            assert connected() == 0
+            with ws_connect(f"{base}/api/rec/rtok/ws", open_timeout=5) as ava:
+                assert wait_for(lambda: connected() == 1)
+                with ws_connect(f"{base}/api/rec/rtok/ws", open_timeout=5):
+                    assert wait_for(lambda: connected() == 2)
+                    body = get(url).json()
+                    assert sorted(body) == [
+                        "git_sha",
+                        "ok",
+                        "recording_connections",
+                        "shares",
+                        "tunnels",
+                        "version",
+                    ]
+                    assert "rtok" not in json.dumps(body)
+                assert wait_for(lambda: connected() == 1)
+                _drop_network(ava)
+                assert wait_for(lambda: connected() == 0)
+            with ws_connect(f"{base}/api/rec/rtok/ws", open_timeout=5):
+                assert wait_for(lambda: connected() == 1)
+        # The host is gone: the relay has closed the room sockets it was carrying.
+        assert wait_for(lambda: connected() == 0)
 
 
 def test_record_ws_bridged(monkeypatch):

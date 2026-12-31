@@ -33,6 +33,7 @@ from podcast_mcp.services.record import (
     RecordCommand,
     RecordSessionService,
 )
+from podcast_mcp.services.record import leave_grace
 from podcast_mcp.services.record.service import (
     next_record_client_seq,
     reset_record_runtime_for_tests,
@@ -46,6 +47,8 @@ from podcast_relay.recording import can_record
 from podcast_relay.state import TunnelSession
 
 CAP = 1000
+# Before conftest runs every reconnect hold inline.
+_REAL_SCHEDULE_LEAVE = leave_grace._schedule_leave
 
 
 @contextlib.contextmanager
@@ -184,6 +187,44 @@ def test_a_take_recorded_past_the_monthly_cap_lands_on_the_host(
                 status = http.get(f"/api/rec/{token}/upload", headers=headers)
                 assert status.json()["segments"][0]["file_ack"] is True
                 assert ledger.used(key) - before < len(pcm) // 10
+
+
+def test_a_guests_leave_over_the_relay_skips_the_hosts_reconnect_hold(
+    monkeypatch: pytest.MonkeyPatch, minimal_project: Path
+) -> None:
+    reset_record_runtime_for_tests()
+    monkeypatch.setattr(leave_grace, "_schedule_leave", _REAL_SCHEDULE_LEAVE)
+    workspace = ProjectWorkspace.open(minimal_project)
+    room = ShareService(workspace).create_record_room()
+    token = room["guest"]["token"]
+    monkeypatch.setenv("PODCAST_RELAY_HOST_TOKENS", "secret")
+    app = create_relay_app()
+
+    with live_relay(monkeypatch, app=app) as ws_base, _live_gui() as gui:
+        config = RelayConfig(
+            relay_url=f"{ws_base}/tunnel",
+            host_token="secret",
+            public_base_url=ws_base.replace("ws://", "http://"),
+            host_id="local-host-id",
+            local_gui_url=gui,
+        )
+        with _tunnel(TunnelClient(config, minimal_project)):
+            assert wait_for(lambda: app.state.relay.tunnel_for_token(token) is not None)
+            service = RecordSessionService(workspace.project, session_id=room["session_id"])
+            service.join(role="host", display_name="Host", client_id="host", connection_id="h1")
+
+            def person(participant: str) -> dict:
+                people = service.snapshot()["participants"]
+                return next(p for p in people if p["participant_id"] == participant)
+
+            with ws_connect(f"{ws_base}/api/rec/{token}/ws?client_id=ava") as guest:
+                _guest_command(guest, "Join", {"display_name": "Ava"}, 1)
+                participant = _until_frame(guest, lambda f: "lease" in f)["participant_id"]
+                _guest_command(guest, "Consent", {"accepted": True, "display_name": "Ava"}, 2)
+                assert wait_for(lambda: person(participant).get("consented") is True)
+                guest.close(code=4100)
+            # Without the close code the host holds a consented guest for 30 seconds.
+            assert wait_for(lambda: person(participant)["connected"] is False, timeout=10)
 
 
 @contextlib.contextmanager
