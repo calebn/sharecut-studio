@@ -137,7 +137,7 @@ function freedAtHost(
   row: VideoSegmentStatus | undefined,
   facts: SegmentFacts,
 ): FreedAtHost {
-  if (hostHolds(row, facts)) return "has";
+  if (hostHolds(row, facts) || hostKeeps(row, facts)) return "has";
   return row?.state === "discarded" ? "discarded" : "lost";
 }
 
@@ -568,9 +568,11 @@ export function createVideoSendQueue(deps: {
         if (entries.get(entry.key) !== entry) continue;
         const row = byKey.get(entry.key);
         const freed = entry.device === "removed";
-        const host = freed ? freedAtHost(row, entry) : entry.host;
+        const freedForRoom =
+          freed && (!entry.landed || entry.host !== undefined);
+        const host = freedForRoom ? freedAtHost(row, entry) : entry.host;
         if (row?.file_sha256 !== entry.sha256) {
-          if (host !== entry.host) put({ ...entry, host });
+          if (host !== entry.host) put({ ...entry, host, kept: false });
           continue;
         }
         const landed = entry.landed || row.state === "landed";
