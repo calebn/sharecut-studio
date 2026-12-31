@@ -314,7 +314,7 @@ def word_plays(run: TranscriptWordRun, placements: ReadablePlacements) -> list[l
     Of a word that is cut short everywhere, every part is here.
     """
     bounds = [(word.start, word.end) for word in run.words]
-    extent = min(a for a, _ in bounds), max(max(b) for b in bounds)
+    extent = min(a for a, _ in bounds), max((a if a > b else b) for a, b in bounds)
     by_word: list[list[WordPlay]] = [[] for _ in bounds]
     near = list(placements.near(run.track_id, run.source_id, *extent))
     if len(near) > 1:

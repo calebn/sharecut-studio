@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-import re
 from bisect import bisect_right, insort
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -25,6 +24,7 @@ from podcast_mcp.engines.video_caption_text import (
     vtt_cue_text,
     wrap_cue_lines,
 )
+from podcast_mcp.export.caption_match import cues_hold_every_word, parse_captions
 from podcast_mcp.export.caption_neighbours import (
     OtherTracks,
     split_at_pauses,
@@ -249,13 +249,14 @@ def readable_transcript_entries(project: EpisodeProject) -> tuple[ReadableEntry,
     if project.transcripts:
         timeline = SessionTimeline(project, frozen=True)
         placements = ReadablePlacements(timeline)
-        silences = MixSilences(timeline)
+        silences = MixSilences(timeline) if some_words_are_silent(project) else None
         breaks: dict[str, list[float]] = {}
         for run in transcript_word_runs(project):
             groups: dict[tuple[str, int], list[WordPlay]] = {}
             for play in chain.from_iterable(word_plays(run, placements)):
-                word = HeardWord(run.words[play.index], play.start, play.end)
-                if silences.covers(run.track_id, word):
+                if silences is not None and silences.covers(
+                    run.track_id, HeardWord(run.words[play.index], play.start, play.end)
+                ):
                     continue
                 key = "" if play.clip is None else play.clip.id
                 if key not in breaks:
@@ -639,107 +640,6 @@ def _timeline_cues(
     return cues
 
 
-_CAPTION_TIMING = re.compile(
-    r"^(?:\d+:)?\d{2}:\d{2}[,.]\d{3} --> (?:\d+:)?\d{2}:\d{2}[,.]\d{3}(?=\s|$)"
-)
-
-
-@dataclass(frozen=True)
-class _FileCue:
-    """One cue read back from an SRT or VTT body, times in whole milliseconds."""
-
-    start_ms: int
-    end_ms: int
-    text: str
-
-
-def _stamp_ms(stamp: str) -> int:
-    """``hh:mm:ss,mmm`` or ``[hh:]mm:ss.mmm`` to whole milliseconds."""
-    clock, ms = re.split(r"[,.]", stamp)
-    seconds = 0
-    for part in clock.split(":"):
-        seconds = seconds * 60 + int(part)
-    return seconds * 1000 + int(ms)
-
-
-def _time_ms(sec: float) -> int:
-    """A word time as the whole milliseconds its cue stamp would carry."""
-    return _stamp_ms(_format_srt_time(sec))
-
-
-def _parse_captions(text: str) -> list[_FileCue]:
-    """The cues of an SRT or VTT body, in file order."""
-    cues: list[_FileCue] = []
-    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
-        lines = block.strip("\n").split("\n")
-        for i, line in enumerate(lines):
-            if _CAPTION_TIMING.match(line):
-                start, rest = line.split(" --> ", 1)
-                cues.append(
-                    _FileCue(
-                        start_ms=_stamp_ms(start),
-                        end_ms=_stamp_ms(rest.split()[0]),
-                        text=spaced([" ".join(ln.split()) for ln in lines[i + 1 :] if ln.strip()]),
-                    )
-                )
-                break
-    return cues
-
-
-def _cue_slice_end(
-    words: list[_CueWord], used: list[bool], first: int, cue: _FileCue
-) -> int | None:
-    """Where ``cue`` ends if it is ``words[first:end]``: the same words in order, whole
-    words only, none already claimed by another cue, and the last word ending inside it."""
-    text, i = "", first
-    while text != cue.text:
-        if i >= len(words) or used[i] or not cue.text.startswith(text):
-            return None
-        text = spaced([text, words[i].text]) if text else words[i].text
-        i += 1
-    return i if _time_ms(words[i - 1].end) <= cue.end_ms else None
-
-
-def _claim_slices(
-    cues: list[_FileCue],
-    starts: dict[int, list[tuple[str, int]]],
-    streams: dict[str, list[_CueWord]],
-    used: dict[str, list[bool]],
-) -> bool:
-    """Give every cue its own word slice, in file order.
-
-    Two tracks (or one, with retimed words) can start the same word in one millisecond
-    (crosstalk, bleed), so the first slice that fits a cue may be the one a later cue
-    needs. When a cue finds none, earlier picks are undone and their next candidates
-    tried, within a bounded number of attempts; past it the file reads as stale.
-    """
-    candidates = [starts.get(cue.start_ms, []) for cue in cues]
-    if any(not options for options in candidates):
-        return False
-    tries = 1000 + 4 * len(cues)
-    picks: list[tuple[int, str, int, int]] = []  # (candidate index, track, first, end)
-    i, next_option = 0, 0
-    while i < len(cues):
-        for option in range(next_option, len(candidates[i])):
-            tries -= 1
-            if tries < 0:
-                return False
-            track_id, first = candidates[i][option]
-            end = _cue_slice_end(streams[track_id], used[track_id], first, cues[i])
-            if end is not None:
-                used[track_id][first:end] = [True] * (end - first)
-                picks.append((option, track_id, first, end))
-                i, next_option = i + 1, 0
-                break
-        else:
-            if not picks:
-                return False
-            option, track_id, first, end = picks.pop()
-            used[track_id][first:end] = [False] * (end - first)
-            i, next_option = i - 1, option + 1
-    return True
-
-
 def captions_match(text: str, project: EpisodeProject) -> bool:
     """Whether an SRT or VTT body still says what ``project`` says, at any cue limits.
 
@@ -756,15 +656,8 @@ def captions_match(text: str, project: EpisodeProject) -> bool:
     streams: dict[str, list[_CueWord]] = {}
     for track_id, words in timeline_word_runs(project):
         streams.setdefault(track_id, []).extend(words)
-    used = {track_id: [False] * len(words) for track_id, words in streams.items()}
-    starts: dict[int, list[tuple[str, int]]] = {}
-    for track_id, words in streams.items():
-        for i, word in enumerate(words):
-            starts.setdefault(_time_ms(word.start), []).append((track_id, i))
-    cues = _parse_captions(from_vtt_cues(text) if text.startswith("WEBVTT") else text)
-    if any(not cue.text for cue in cues):
-        return False
-    return _claim_slices(cues, starts, streams, used) and all(all(flags) for flags in used.values())
+    cues = parse_captions(from_vtt_cues(text) if text.startswith("WEBVTT") else text)
+    return cues_hold_every_word(cues, streams)
 
 
 def utterances_to_srt(

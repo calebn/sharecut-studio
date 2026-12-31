@@ -37,7 +37,8 @@ class ReadablePlacements:
         clips, extents, unclipped = found
         if unclipped:
             yield None
-        for ordinal in sorted(extents.overlapping_ordinals(start - _REACH_SEC, end + _REACH_SEC)):
+        ordinals = extents.overlapping_ordinals(start - _REACH_SEC, end + _REACH_SEC)
+        for ordinal in ordinals if len(ordinals) < 2 else sorted(ordinals):
             yield clips[ordinal]
 
     def _placements(self, track_id: str, source_id: str | None) -> _Placements:
