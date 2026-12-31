@@ -27,6 +27,7 @@
 
 ### Fixes
 
+* **Play works on a link pinned to a version (#7507).** A Viewer or Commenter on a published version could press Play and get no audio when the episode finished loading after the player did.
 * **A busy host is not called unreachable (#7447).** When a share-link guest's audio or first load times out but the host still answers, the page says the host is busy and tries again.
 * The `podcast` CLI and the stdio MCP server now find a Studio served with `--tls` (#2168). On loopback and all-interface (`0.0.0.0`, `::`) binds they treated it as absent and wrote the project behind it. They now hand it work, or refuse, as for a plain-HTTP Studio, after verifying its certificate.
 * A review link now gets each stored audio address from the host when it asks for it, and the address lasts at most 15 minutes (#6983). Track audio in object storage goes through the share's own chunk address, which redirects to storage, so a guest hears only already loaded audio while the host or relay is unavailable. On a live link the page then holds its place, says why, and goes on by itself when the host or link is back. A player that stays on a redirected `/audio` address has to reload `/audio` if a later request, such as a seek or further buffering, fails after 15 minutes. The share page names the `/audio` address. `PODCAST_REVIEW_CHUNK_RPM` and `PODCAST_REVIEW_CHUNK_BURST` limit chunk requests per link.

@@ -93,6 +93,35 @@ describe("useAudioTransport live timeline non-fallback", () => {
   });
 });
 
+describe("published copy whose project loads after the player mounts", () => {
+  beforeEach(() => {
+    FakeAudio.instances = [];
+    vi.stubGlobal("Audio", FakeAudio);
+    rememberFrozenReview("pinned-tok", true);
+    reviewVersionMock.current = { versionId: "v1" };
+  });
+  afterEach(() => {
+    act(() => useDawStore.getState().setIsPlaying(false));
+    reviewVersionMock.current = null;
+    rememberFrozenReview("pinned-tok", false);
+    vi.unstubAllGlobals();
+  });
+
+  it("creates one player when the project arrives and plays it", async () => {
+    const key = shareProjectKey("pinned-tok");
+    useDawStore.getState().hydrate(key, null);
+    renderHook(() => useAudioTransport());
+    expect(FakeAudio.instances).toEqual([]);
+
+    act(() => useDawStore.getState().hydrate(key, trackProject()));
+    await act(async () => useDawStore.getState().setIsPlaying(true));
+
+    expect(FakeAudio.instances).toHaveLength(1);
+    expect(at(FakeAudio.instances, 0).paused).toBe(false);
+    expect(useDawStore.getState().isPlaying).toBe(true);
+  });
+});
+
 describe("exact raw source preview", () => {
   beforeEach(() => {
     FakeAudio.instances = [];
