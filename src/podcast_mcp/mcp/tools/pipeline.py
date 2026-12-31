@@ -274,7 +274,8 @@ def apply_ducking_tool(
     """Duck music under speech: propose volume keyframes while people speak (dry_run previews).
 
     ``dry_run=true`` previews. Otherwise it submits ``ProposeDucking`` to queue a reviewable
-    pending proposal without mutating track envelopes; it waits in Studio when the host turned review on.
+    pending proposal without mutating track envelopes; it waits in Studio when the host turned
+    review on.
 
     ``timing`` optionally overrides ``attack_sec``, ``hold_sec``, ``release_sec``,
     ``min_gap_sec``, or ``min_speech_sec``. ``track_ids`` omitted ducks every unmuted music

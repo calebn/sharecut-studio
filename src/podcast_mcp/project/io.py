@@ -193,7 +193,7 @@ def rewrite_workspace_dir(
         if not isinstance(data, dict):
             raise ValueError(f"episode project must be a JSON object: {path}")
         if source is not None:
-            keep_chosen_review(data, source.parent)  # the copy has no journal
+            keep_chosen_review(data, source.parent)
         meta = data.setdefault("meta", {})
         meta["workspace_dir"] = str(path.parent.resolve())
         if name is not None:

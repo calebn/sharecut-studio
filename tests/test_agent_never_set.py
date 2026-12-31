@@ -28,7 +28,6 @@ def project(minimal_project: Path) -> Path:
     loaded.tracks = [Track(id="host", label="host", media=MediaAsset(path="raw/host.wav"))]
     loaded.clips = [Clip(id="c1", track_id="host", source_start=0, source_end=10, timeline_start=0)]
     save_project(loaded)
-    # Silence, so the audio check has no cut-through speech to hold the cut for.
     with wave.open(str(minimal_project.parent / "raw" / "host.wav"), "wb") as out:
         out.setparams((1, 2, 48000, 0, "NONE", ""))
         out.writeframes(bytes(48000 * 2 * 10))

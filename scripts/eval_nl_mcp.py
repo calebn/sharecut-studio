@@ -247,7 +247,7 @@ def prepare_disposable_workspace(
         ws = ProjectWorkspace.open(str(project_file))
 
         def _seed_music(project: EpisodeProject) -> None:
-            project.meta.agent_review = "required"  # the eval scores proposals that wait
+            project.meta.agent_review = "required"
             project.timeline.tracks.append(
                 Track(
                     id="music",

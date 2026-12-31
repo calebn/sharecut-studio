@@ -18,8 +18,9 @@ def add_chapter_tool(
     while review is on (check ``status``).
 
     Submits ``ProposeChapter`` to queue a reviewable pending proposal without mutating
-    ``project.chapters``; it waits in Studio's Review Queue when the host turned review on. ``image_url`` is the address of a picture to show during the chapter, never a link:
-    put links in the show notes.
+    ``project.chapters``; it waits in Studio's Review Queue when the host turned review on.
+    ``image_url`` is the address of a picture to show during the chapter, never a link: put links
+    in the show notes.
     Refuses a blank title (chapter_title_required) and a time in a printed second another
     chapter starts in (chapter_time_taken).
     """

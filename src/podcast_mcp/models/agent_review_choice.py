@@ -44,11 +44,10 @@ def _chose(data: dict[str, Any], workspace: Path) -> bool:
     last = sync.get("last_command") if isinstance(sync, dict) else None
     if isinstance(last, dict) and last.get("type") == "SetAgentReview":
         return True
-    from podcast_mcp.models.episode import workspace_artifacts_dir  # it imports this module
+    from podcast_mcp.models.episode import workspace_artifacts_dir
 
     journal = workspace_artifacts_dir(workspace) / "session" / "document.db"
     try:
-        # A damaged journal is set aside under this name, and its rows with it.
         if any(journal.parent.glob(f"{journal.name}.damaged-*")):
             return True
         return journal.exists() and _has_a_review_row(journal)
