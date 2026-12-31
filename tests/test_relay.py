@@ -232,6 +232,7 @@ def test_healthz_no_tunnels():
     assert data["ok"] is True
     assert data["tunnels"] == 0
     assert data["shares"] == 0
+    assert data["recording_connections"] == 0
 
 
 def test_llms_txt_present():
