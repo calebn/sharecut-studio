@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   memo,
+  useCallback,
   useLayoutEffect,
   useRef,
   useState,
@@ -42,6 +43,10 @@ export const StackChip = memo(function StackChip({
   selected,
   select,
   measureButton,
+  onFocusStack,
+  onBlurStack,
+  onHoverStack,
+  onOpenStack,
 }: {
   placed: PlacedStack;
   leftFraction: number;
@@ -53,11 +58,23 @@ export const StackChip = memo(function StackChip({
     count: number,
     size: Omit<StackButtonMetrics, "count"> | null,
   ) => void;
+  onFocusStack?: (stackKey: string) => void;
+  onBlurStack?: (stackKey: string, relatedTarget: EventTarget | null) => void;
+  onHoverStack?: (stackKey: string, entering: boolean) => void;
+  onOpenStack?: (stackKey: string, open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const count = placed.hidden.length;
   const id = placed.hidden[0]!.id;
+  const stackKey = `stack:${id}`;
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      onOpenStack?.(stackKey, next);
+    },
+    [stackKey, onOpenStack],
+  );
   const measure = useStableCallback(() => {
     const element = button.current;
     if (!element) return;
@@ -80,6 +97,10 @@ export const StackChip = memo(function StackChip({
     () => () => measureButton(id, count, null),
     [id, count, measureButton],
   );
+  useLayoutEffect(
+    () => () => onOpenStack?.(stackKey, false),
+    [stackKey, onOpenStack],
+  );
   useResizeObserver(button, measure);
   return (
     <span
@@ -96,7 +117,7 @@ export const StackChip = memo(function StackChip({
       {/* Intentionally omits hit target attrs and Space-plays marks so taps open its menu natively (#2960). */}
       <Menu
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={handleOpenChange}
         label="Markers here"
         className="sys-marker-menu"
         trigger={({ onClick, ref, ...aria }) => (
@@ -111,6 +132,10 @@ export const StackChip = memo(function StackChip({
             {...aria}
             aria-pressed={selected || undefined}
             onClick={onClick}
+            onFocus={() => onFocusStack?.(stackKey)}
+            onBlur={(event) => onBlurStack?.(stackKey, event.relatedTarget)}
+            onPointerEnter={() => onHoverStack?.(stackKey, true)}
+            onPointerLeave={() => onHoverStack?.(stackKey, false)}
           >
             <span aria-hidden="true">+{count}</span>
           </button>
@@ -120,7 +145,7 @@ export const StackChip = memo(function StackChip({
           <MenuItem
             key={marker.id}
             onSelect={() => {
-              setOpen(false);
+              handleOpenChange(false);
               select(marker.id);
             }}
           >

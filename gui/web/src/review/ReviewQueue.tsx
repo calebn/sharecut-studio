@@ -1,7 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ModelNeedRow } from "../models";
 import type { DecisionKind } from "../system/decisionKinds";
-import { QueueRow } from "../system/QueueRow";
+import { QueueRow, type QueueRowProps } from "../system/QueueRow";
 import { Skeleton } from "../system/Skeleton";
 import { StatusRow } from "../system/StatusRow";
 import { SystemIcon } from "../system/SystemIcon";
@@ -53,6 +60,35 @@ export type {
 };
 
 const REVEAL_MARGIN = 4;
+
+type DecidedRowProps = Omit<
+  QueueRowProps,
+  "decided" | "onSelect" | "onVerb" | "onKeep"
+> & {
+  id: string;
+  result: "applied" | "kept";
+  resultText: string;
+  selectable: boolean;
+  onPick: (id: string, kind: DecisionKind) => void;
+};
+
+const DecidedRow = memo(function DecidedRow({
+  id,
+  result,
+  resultText: text,
+  selectable,
+  onPick,
+  ...row
+}: DecidedRowProps) {
+  const decided = useMemo(() => ({ result, text }), [result, text]);
+  return (
+    <QueueRow
+      {...row}
+      decided={decided}
+      onSelect={selectable ? () => onPick(id, row.kind) : undefined}
+    />
+  );
+});
 
 export function ReviewQueue({
   items,
@@ -146,6 +182,12 @@ export function ReviewQueue({
   const verb = useStableCallback((id: string) => onVerb?.(id));
   const keep = useStableCallback((id: string) => onKeep?.(id));
 
+  const hasSelectedRow =
+    selectedId !== null &&
+    (shown.some(
+      (item) => item.id === selectedId && item.result === undefined,
+    ) ||
+      (showDecided && decided.some((item) => item.id === selectedId)));
   const queueRef = useRef<HTMLElement>(null);
   const revealedFor = useRef<string | null>(null);
   const revealKey = `${selectedId}|${effectiveFilter}|${speaker}|${sort}`;
@@ -166,7 +208,7 @@ export function ReviewQueue({
     const rect = row.getBoundingClientRect();
     if (rect.top < top) box.scrollTop -= top - rect.top;
     else if (rect.bottom > bottom) box.scrollTop += rect.bottom - bottom;
-  });
+  }, [state, revealKey, hasSelectedRow]);
 
   if (viewOpen && state !== "ready") setViewOpen(false);
   if (state !== "ready") {
@@ -499,20 +541,16 @@ export function ReviewQueue({
           </button>
           {showDecided
             ? decided.map((item) => (
-                <QueueRow
+                <DecidedRow
                   key={item.id}
+                  id={item.id}
                   kind={item.kind}
                   {...content(item).row}
-                  decided={{
-                    result: item.result ?? "kept",
-                    text: resultText(item),
-                  }}
+                  result={item.result ?? "kept"}
+                  resultText={resultText(item)}
                   selected={item.id === selectedId}
-                  onSelect={
-                    item.kind === "comment"
-                      ? () => pick(item.id, item.kind)
-                      : undefined
-                  }
+                  selectable={item.kind === "comment"}
+                  onPick={pick}
                 />
               ))
             : null}

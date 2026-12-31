@@ -637,4 +637,43 @@ describe("GuestScriptHost", () => {
       ).toBeNull();
     });
   });
+
+  it("mounts only the bounded window for a 400-turn guest transcript and follows playhead cleanly", () => {
+    const turns: CombinedUtterance[] = Array.from({ length: 400 }, (_, n) => {
+      const start = n * 2;
+      return {
+        track_id: n % 2 === 0 ? "t1" : "t2",
+        source_id: "s1",
+        speaker: n % 2 === 0 ? "Maya" : "Anneke",
+        start,
+        end: start + 1.5,
+        text: `w${n}`,
+        words: [
+          {
+            text: `w${n}`,
+            start,
+            end: start + 0.8,
+            timeline_start: start,
+            timeline_end: start + 0.8,
+            mappable: true,
+            word_index: n,
+            confidence: 0.95,
+          },
+        ],
+      };
+    });
+    as("comment", 0, turns);
+    render(<StoredGuestScriptHost />);
+    const initialTurns = document.querySelectorAll(".sys-script-turn").length;
+    expect(initialTurns).toBeLessThanOrEqual(150);
+    expect(initialTurns).toBeGreaterThan(0);
+
+    act(() => useDawStore.setState({ playheadSec: 700.4 }));
+    expect(
+      document.querySelectorAll(".sys-script-turn").length,
+    ).toBeLessThanOrEqual(150);
+    expect(
+      document.querySelector(".sys-script-word[data-playing]")?.textContent,
+    ).toBe("w350");
+  });
 });

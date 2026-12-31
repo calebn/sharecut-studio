@@ -16,16 +16,17 @@ import { useTranscriptDetail } from "../../document/useTranscriptDetail";
 import type { DebleedJob } from "../../hooks/useDebleedJob";
 import {
   checkEntryOf,
-  editIdOf,
   hasTakeSwitcher,
+  needsReview,
   type ReviewEntry,
-  reviewEntriesOf,
+  reviewEntryOf,
   reviewIdOf,
   sessionEntriesOf,
   sessionIdOf,
   sessionItemId,
   takeToPlace,
   unsureEntriesOf,
+  type WordTarget,
 } from "../../review/reviewItems";
 import { selectLowConfidenceStops } from "../../transcript/lowConfidence";
 import type { PipelineJobSnapshot } from "../../types/pipeline";
@@ -46,6 +47,78 @@ import {
   withHeld,
 } from "./reviewHeld";
 import { HOST_CHECKS_WORD, WORD_LOADING_REASON } from "./reviewQueueCopy";
+
+type CachedProposalBase = {
+  edit: PendingEditView;
+  tracks: readonly TrackView[] | undefined;
+  eligibleWords: ReadonlyMap<string, WordTarget> | undefined;
+  base: ReviewEntry;
+};
+
+type CachedProposalResolved = {
+  base: ReviewEntry;
+  canDecide: boolean;
+  guest: boolean;
+  held: Held | undefined;
+  debleedLive: DebleedJob["live"];
+  run: PipelineJobSnapshot | undefined;
+  wordDisabledReason: string | undefined;
+  entry: ReviewEntry;
+};
+
+type CachedPickup = {
+  session: SessionSuggestionView;
+  tracks: readonly TrackView[] | undefined;
+  takeDetail: SessionTakes | undefined;
+  confirmMessage: string | undefined;
+  wordDisabledReason: string | undefined;
+  entry: ReviewEntry;
+};
+
+type CachedTail = {
+  source: ReviewEntry;
+  guest: boolean;
+  wordDisabledReason: string | undefined;
+  entry: ReviewEntry;
+};
+
+type EntryCache = {
+  proposalBase: Map<string, CachedProposalBase>;
+  proposalResolved: Map<string, CachedProposalResolved>;
+  pickups: Map<string, CachedPickup>;
+  tail: Map<string, CachedTail>;
+};
+
+function emptyEntryCache(): EntryCache {
+  return {
+    proposalBase: new Map(),
+    proposalResolved: new Map(),
+    pickups: new Map(),
+    tail: new Map(),
+  };
+}
+
+function withWordDisabledReason(
+  entry: ReviewEntry,
+  guest: boolean,
+  wordDisabledReason: string | undefined,
+): ReviewEntry {
+  if (guest || !entry.content.card.unsure || !wordDisabledReason) {
+    return entry;
+  }
+  const unsure = { ...entry.content.card.unsure };
+  delete unsure.step;
+  return {
+    ...entry,
+    content: {
+      ...entry.content,
+      card: {
+        ...entry.content.card,
+        unsure: { ...unsure, disabledReason: wordDisabledReason },
+      },
+    },
+  };
+}
 
 export interface UseReviewQueueEntriesParams {
   guest: boolean;
@@ -168,61 +241,169 @@ export function useReviewQueueEntries({
         ? "The transcript didn't load. Try again."
         : WORD_LOADING_REASON;
 
-  const open = useMemo<ReviewEntry[]>(() => {
+  const checkEntry = useMemo(
+    () => (status ? checkEntryOf(status, activeWordCount, utterances) : null),
+    [status, activeWordCount, utterances],
+  );
+  const cacheRef = useRef<EntryCache>(emptyEntryCache());
+
+  const { open, nextCache } = useMemo(() => {
+    const prevCache = cacheRef.current;
+    const nextBaseMap = new Map<string, CachedProposalBase>();
+    const nextResolvedMap = new Map<string, CachedProposalResolved>();
+    const nextPickupsMap = new Map<string, CachedPickup>();
+    const nextTailMap = new Map<string, CachedTail>();
     const eligibleWords = guest ? undefined : words.targets;
-    const proposals = reviewEntriesOf(
-      pending ?? [],
-      tracks ?? [],
-      eligibleWords,
-    );
-    const entries = proposals.map(({ item: found, content }) => {
-      const item = canDecide ? found : { ...found, mine: true as const };
-      if (guest && item.unsure)
-        return {
-          item: { ...item, blocked: true, hostOnly: true },
-          content: {
-            ...content,
-            card: { ...content.card, why: HOST_CHECKS_WORD },
-          },
-        };
-      return withFailedRun(
-        withDebleed(withHeld({ item, content }, held.get(item.id)), debleed),
-        held.has(item.id) ? undefined : itemRuns.get(editIdOf(found.id) ?? ""),
-      );
-    });
-    const check = status && checkEntryOf(status, activeWordCount, utterances);
-    const pickups = sessionEntriesOf(
-      sessions ?? [],
-      tracks ?? [],
-      takeDetails,
-    ).map(({ item, content }) => {
-      const message = askedPickups.get(item.id);
-      return message
-        ? { item, content: { ...content, confirm: { message } } }
-        : { item, content };
-    });
-    return [
-      ...entries,
-      ...pickups,
+    const openEntries: ReviewEntry[] = [];
+
+    for (const edit of pending ?? []) {
+      if (!needsReview(edit)) continue;
+      const prevBase = prevCache.proposalBase.get(edit.id);
+      const base =
+        prevBase &&
+        prevBase.edit === edit &&
+        prevBase.tracks === tracks &&
+        (prevBase.eligibleWords === eligibleWords ||
+          !(edit.unsure_words?.length ?? 0))
+          ? prevBase.base
+          : reviewEntryOf(edit, tracks ?? [], eligibleWords);
+      nextBaseMap.set(edit.id, { edit, tracks, eligibleWords, base });
+
+      const id = base.item.id;
+      const heldForItem = held.get(id);
+      const debleedLive =
+        debleed.live?.item_id && reviewIdOf(debleed.live.item_id) === id
+          ? debleed.live
+          : null;
+      const run = heldForItem !== undefined ? undefined : itemRuns.get(edit.id);
+      const disabledForItem =
+        !guest && base.content.card.unsure && wordDisabledReason
+          ? wordDisabledReason
+          : undefined;
+      const prevResolved = prevCache.proposalResolved.get(id);
+      let entry: ReviewEntry;
+      if (
+        prevResolved &&
+        prevResolved.base === base &&
+        prevResolved.canDecide === canDecide &&
+        prevResolved.guest === guest &&
+        prevResolved.held === heldForItem &&
+        prevResolved.debleedLive === debleedLive &&
+        prevResolved.run === run &&
+        prevResolved.wordDisabledReason === disabledForItem
+      ) {
+        entry = prevResolved.entry;
+      } else {
+        const item = canDecide
+          ? base.item
+          : { ...base.item, mine: true as const };
+        const raw =
+          guest && item.unsure
+            ? {
+                item: { ...item, blocked: true, hostOnly: true },
+                content: {
+                  ...base.content,
+                  card: { ...base.content.card, why: HOST_CHECKS_WORD },
+                },
+              }
+            : withFailedRun(
+                withDebleed(
+                  withHeld({ item, content: base.content }, heldForItem),
+                  debleed,
+                ),
+                run,
+              );
+        entry = withWordDisabledReason(raw, guest, wordDisabledReason);
+      }
+      nextResolvedMap.set(id, {
+        base,
+        canDecide,
+        guest,
+        held: heldForItem,
+        debleedLive,
+        run,
+        wordDisabledReason: disabledForItem,
+        entry,
+      });
+      openEntries.push(entry);
+    }
+
+    for (const session of sessions ?? []) {
+      const id = sessionItemId(session.id);
+      const takeDetail = takeDetails.get(session.id);
+      const confirmMessage = askedPickups.get(id);
+      const prevPickup = prevCache.pickups.get(session.id);
+      let entry: ReviewEntry;
+      if (
+        prevPickup &&
+        prevPickup.session === session &&
+        prevPickup.tracks === tracks &&
+        prevPickup.takeDetail === takeDetail &&
+        prevPickup.confirmMessage === confirmMessage &&
+        prevPickup.wordDisabledReason === wordDisabledReason
+      ) {
+        entry = prevPickup.entry;
+      } else {
+        const built = sessionEntriesOf(
+          [session],
+          tracks ?? [],
+          takeDetails,
+        )[0]!;
+        const withConfirm = confirmMessage
+          ? {
+              item: built.item,
+              content: {
+                ...built.content,
+                confirm: { message: confirmMessage },
+              },
+            }
+          : built;
+        entry = withWordDisabledReason(withConfirm, guest, wordDisabledReason);
+      }
+      nextPickupsMap.set(session.id, {
+        session,
+        tracks,
+        takeDetail,
+        confirmMessage,
+        wordDisabledReason,
+        entry,
+      });
+      openEntries.push(entry);
+    }
+
+    const tailSources: ReviewEntry[] = [
       ...words.entries,
-      ...(check ? [check] : []),
+      ...(checkEntry ? [checkEntry] : []),
       ...commentEntries,
-    ].map((entry) => {
-      if (guest || !entry.content.card.unsure || !wordDisabledReason)
-        return entry;
-      const unsure = { ...entry.content.card.unsure };
-      delete unsure.step;
-      return {
-        ...entry,
-        content: {
-          ...entry.content,
-          card: {
-            ...entry.content.card,
-            unsure: { ...unsure, disabledReason: wordDisabledReason },
-          },
-        },
-      };
-    });
+    ];
+    for (const source of tailSources) {
+      const id = source.item.id;
+      const prevTail = prevCache.tail.get(id);
+      const entry =
+        prevTail &&
+        prevTail.source === source &&
+        prevTail.guest === guest &&
+        prevTail.wordDisabledReason === wordDisabledReason
+          ? prevTail.entry
+          : withWordDisabledReason(source, guest, wordDisabledReason);
+      nextTailMap.set(id, {
+        source,
+        guest,
+        wordDisabledReason,
+        entry,
+      });
+      openEntries.push(entry);
+    }
+
+    return {
+      open: openEntries,
+      nextCache: {
+        proposalBase: nextBaseMap,
+        proposalResolved: nextResolvedMap,
+        pickups: nextPickupsMap,
+        tail: nextTailMap,
+      },
+    };
   }, [
     guest,
     wordDisabledReason,
@@ -231,9 +412,7 @@ export function useReviewQueueEntries({
     held,
     debleed,
     itemRuns,
-    status,
-    utterances,
-    activeWordCount,
+    checkEntry,
     words,
     commentEntries,
     sessions,
@@ -241,6 +420,9 @@ export function useReviewQueueEntries({
     askedPickups,
     takeDetails,
   ]);
+  useLayoutEffect(() => {
+    cacheRef.current = nextCache;
+  }, [nextCache]);
 
   return {
     open,

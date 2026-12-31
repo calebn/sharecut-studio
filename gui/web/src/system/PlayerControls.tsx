@@ -319,12 +319,11 @@ export const LiveOverviewStrip = memo(function LiveOverviewStrip({
 }: Omit<OverviewStripProps, "playhead"> & {
   useLivePlayhead: () => number;
 }) {
-  const playheadSec = useLivePlayhead();
   return (
     <OverviewStrip
       {...rest}
       duration={duration}
-      playhead={duration > 0 ? playheadSec / duration : 0}
+      useLivePlayhead={useLivePlayhead}
     />
   );
 });

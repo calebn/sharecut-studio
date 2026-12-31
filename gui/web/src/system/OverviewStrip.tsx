@@ -3,6 +3,8 @@ import {
   type MouseEvent,
   memo,
   type ReactNode,
+  type RefObject,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -39,6 +41,8 @@ export type OverviewStripProps = {
   onScrub?: (phase: "start" | "cancel") => void;
   /** Episode length in seconds; sizes the arrow-key steps and the slider value. */
   duration?: number;
+  /** Optional live playhead hook so the playhead needle & ARIA value update at 60 Hz without re-rendering OverviewStrip. */
+  useLivePlayhead?: () => number;
 };
 
 const PAGE_STEP_SEC = 10;
@@ -146,12 +150,60 @@ const OverviewMarks = memo(function OverviewMarks({
   );
 });
 
+function syncSliderAria(
+  el: HTMLDivElement | null,
+  seekable: boolean,
+  playheadSec: number,
+  duration: number,
+): void {
+  if (!el) return;
+  if (!seekable) {
+    el.removeAttribute("aria-valuenow");
+    el.removeAttribute("aria-valuetext");
+    return;
+  }
+  const fraction = duration > 0 ? clamp(playheadSec / duration, 0, 1) : 0;
+  const seconds = Math.round(fraction * duration);
+  el.setAttribute("aria-valuenow", String(seconds));
+  el.setAttribute(
+    "aria-valuetext",
+    `${formatTimeShort(seconds)} of ${formatTimeShort(duration)}`,
+  );
+}
+
+const OverviewLivePlayhead = memo(function OverviewLivePlayhead({
+  useLivePlayhead,
+  duration,
+  sliderRef,
+  seekable,
+  liveSecRef,
+}: {
+  useLivePlayhead: () => number;
+  duration: number;
+  sliderRef: RefObject<HTMLDivElement | null>;
+  seekable: boolean;
+  liveSecRef: RefObject<number>;
+}) {
+  const playheadSec = useLivePlayhead();
+  const fraction = duration > 0 ? clamp(playheadSec / duration, 0, 1) : 0;
+  useLayoutEffect(() => {
+    liveSecRef.current = playheadSec;
+    syncSliderAria(sliderRef.current, seekable, playheadSec, duration);
+  }, [liveSecRef, playheadSec, sliderRef, seekable, duration]);
+  return (
+    <span
+      className="sys-overview-playhead"
+      style={{ insetInlineStart: `${fraction * 100}%` }}
+    />
+  );
+});
+
 /**
  * A whole-episode miniature. With `onSeek` it is a slider: a click or a drag
  * seeks, Escape puts a drag back, the arrows step by seconds.
  * Comments are dots, every other tick is a line.
  */
-export function OverviewStrip({
+export const OverviewStrip = memo(function OverviewStrip({
   height,
   peaks = EMPTY_ARR,
   playhead,
@@ -162,15 +214,23 @@ export function OverviewStrip({
   onSeek,
   onScrub,
   duration = 0,
+  useLivePlayhead,
 }: OverviewStripProps) {
   const root = useRef<HTMLDivElement>(null);
   const dragFrom = useRef(0);
+  const liveSecRef = useRef(0);
+  const currentPlayhead = () =>
+    useLivePlayhead
+      ? duration > 0
+        ? clamp(liveSecRef.current / duration, 0, 1)
+        : 0
+      : (playhead ?? 0);
   const grab = useGrab<"scrub">({
     canGrab: () => onSeek !== undefined,
     coalesceMoves: () => true,
     captureOnStart: () => root.current,
     onStart: () => {
-      dragFrom.current = playhead ?? 0;
+      dragFrom.current = currentPlayhead();
       onScrub?.("start");
       return true;
     },
@@ -206,7 +266,7 @@ export function OverviewStrip({
     }
     const target = playheadSliderTarget(
       event.key,
-      playhead ?? 0,
+      currentPlayhead(),
       1,
       playheadNudgeStepSec(event.shiftKey) / duration,
       PAGE_STEP_SEC / duration,
@@ -218,6 +278,13 @@ export function OverviewStrip({
   };
   const seconds = Math.round(clamp(playhead ?? 0, 0, 1) * duration);
   const seekable = onSeek !== undefined && duration > 0;
+  useLayoutEffect(() => {
+    if (!useLivePlayhead) {
+      if (!seekable) syncSliderAria(root.current, false, 0, 0);
+      return;
+    }
+    syncSliderAria(root.current, seekable, liveSecRef.current, duration);
+  }, [useLivePlayhead, seekable, duration]);
   const seekProps = seekable
     ? {
         role: "slider",
@@ -225,8 +292,12 @@ export function OverviewStrip({
         "aria-orientation": "horizontal" as const,
         "aria-valuemin": 0,
         "aria-valuemax": Math.round(duration),
-        "aria-valuenow": seconds,
-        "aria-valuetext": `${formatTimeShort(seconds)} of ${formatTimeShort(duration)}`,
+        ...(useLivePlayhead
+          ? {}
+          : {
+              "aria-valuenow": seconds,
+              "aria-valuetext": `${formatTimeShort(seconds)} of ${formatTimeShort(duration)}`,
+            }),
         onClick: click,
         onKeyDown: key,
         ...grab.handlers("scrub"),
@@ -256,7 +327,15 @@ export function OverviewStrip({
             }}
           />
         ) : null}
-        {playhead === undefined ? null : (
+        {useLivePlayhead ? (
+          <OverviewLivePlayhead
+            useLivePlayhead={useLivePlayhead}
+            duration={duration}
+            sliderRef={root}
+            seekable={seekable}
+            liveSecRef={liveSecRef}
+          />
+        ) : playhead === undefined ? null : (
           <span
             className="sys-overview-playhead"
             style={{ insetInlineStart: `${playhead * 100}%` }}
@@ -265,4 +344,4 @@ export function OverviewStrip({
       </div>
     </div>
   );
-}
+});
