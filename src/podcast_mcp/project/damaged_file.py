@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from podcast_mcp.models import EpisodeProject, load_project, save_project
-from podcast_mcp.models.agent_review_choice import review_to_restore
+from podcast_mcp.models.agent_review_choice import journal_unplugged, review_to_restore
 from podcast_mcp.models.history import HistoryEntry, ProjectHistory
 from podcast_mcp.models.project_errors import ProjectUnreadableError
 from podcast_mcp.models.storage import ProjectStorage
@@ -62,6 +62,7 @@ def restore_damaged_file(
 
     *storage_of* says where the originals are kept, which no step does.
     """
+    unplugged = journal_unplugged(project_file.parent)  # the lock makes the missing folder
     with project_commit_lock(_blank(project_file)):
         if not _is_damaged(project_file):
             raise CodedValueError(
@@ -80,7 +81,9 @@ def restore_damaged_file(
         kept = _free_path(project_file)
         try:
             damaged = project_file.read_bytes()
-            project.meta.agent_review = review_to_restore(damaged, project_file.parent)
+            project.meta.agent_review = (
+                "required" if unplugged else review_to_restore(damaged, project_file.parent)
+            )
             copy_file_atomic(project_file, kept)
             save_project(project, project_file)
         except OSError as exc:
