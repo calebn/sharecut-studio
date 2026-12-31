@@ -660,6 +660,7 @@ def test_measure_loudness_full_parses_summary(tmp_path: Path):
     cmd = run.call_args[0][0]
     af = cmd[cmd.index("-af") + 1]
     assert "peak=true" in af, "ebur128 must request peak=true or no True peak section is printed"
+    assert "astats" not in af
 
 
 @pytest.mark.parametrize("progress", [False, True])

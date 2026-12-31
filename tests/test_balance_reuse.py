@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 from unittest.mock import patch
 
@@ -425,3 +426,59 @@ def test_digest_still_computes_when_no_ffmpeg_pair_resolves(proj, monkeypatch):
     without = balance_mod.balance_basis_digest(proj, "host")
     assert without is not None
     assert without != with_ffmpeg
+
+
+def test_balance_tracks_measures_uncached_tracks_in_parallel_preserving_order(proj):
+    ws_raw = proj.workspace_path() / "raw"
+    (ws_raw / "guest2.wav").write_bytes((ws_raw / "guest.wav").read_bytes())
+    proj.tracks.append(
+        Track(
+            id="guest2",
+            label="guest2",
+            role=TrackRole.DIALOGUE,
+            speaker="guest2",
+            media=MediaAsset(path="raw/guest2.wav"),
+        )
+    )
+    proj.transcript_data.per_track.append(
+        Transcript(
+            track_id="guest2",
+            words=[
+                TranscriptWord(text=f"w{i}", start=1.0 * i, end=1.0 * i + 0.08) for i in range(15)
+            ],
+        )
+    )
+    ensure_dialogue_clips(proj)
+
+    first = _Measure({"host": -24.0, "guest": -18.0, "guest2": -22.0})
+    with patch.object(FFmpegEngine, "measure_loudness_blocks", side_effect=first):
+        steps.balance_tracks(proj, _defaults(-20.0))
+
+    # Invalidate host and guest2 via processing chains while keeping guest cached.
+    proj.processing_chains = [
+        ProcessingChain(
+            track_id=tid, effects=[ProcessingEffect(effect="highpass", params={"frequency": 80})]
+        )
+        for tid in ("host", "guest2")
+    ]
+    barrier = threading.Barrier(2, timeout=2.0)
+    seen: list[str] = []
+    lock = threading.Lock()
+    levels = {"host": -26.0, "guest": -18.0, "guest2": -21.0}
+
+    def concurrent_measure(path, af=None):
+        stem = Path(path).stem
+        barrier.wait()
+        with lock:
+            seen.append(stem)
+        return _blocks(levels[stem])
+
+    with patch.object(FFmpegEngine, "measure_loudness_blocks", side_effect=concurrent_measure):
+        summary = steps.balance_tracks(proj, _defaults(-20.0))
+
+    assert sorted(seen) == ["guest2", "host"]
+    assert "3 tracks gain-staged" in summary
+    assert summary.index("host ") < summary.index("guest ") < summary.index("guest2 ")
+    assert proj.track_by_id("host").gain_db == pytest.approx(6.0)
+    assert proj.track_by_id("guest").gain_db == pytest.approx(-2.0)
+    assert proj.track_by_id("guest2").gain_db == pytest.approx(1.0)
