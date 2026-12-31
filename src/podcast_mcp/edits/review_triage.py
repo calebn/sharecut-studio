@@ -58,6 +58,7 @@ class EditChecks:
     """What the slow audio checks found for the edits that they ran on."""
 
     held_reasons: Mapping[str, str] = field(default_factory=dict)
+    unvouched: Mapping[str, str] = field(default_factory=dict)
     join_qa: Mapping[str, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -427,7 +428,12 @@ def _collect_edit_items(
         acoustic = _acoustic_evidence(ctx, tid, tl_start, tl_end, word=word, aud_row=aud_row)
         model = _model_evidence(word)
         bucket, rec = classify_edit_item(
-            edit, unsure_words=unsure, held_reason=held_reason, acoustic=acoustic, model=model
+            edit,
+            unsure_words=unsure,
+            held_reason=held_reason,
+            unvouched=ctx.checks.unvouched.get(edit.id),
+            acoustic=acoustic,
+            model=model,
         )
         speech_cross = has_speech_cross_risk(edit, held_reason)
         flags = sorted(reason_flags(edit.reason))

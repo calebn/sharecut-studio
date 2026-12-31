@@ -334,7 +334,9 @@ def test_the_audio_checks_run_on_the_returned_edits_only(
     project_path = _make_triage_workspace(tmp_path)
     asked: list[list[str]] = []
 
-    def held_by_checks(_self: EditService, ids: list[str]) -> tuple[list[HeldEdit], list[object]]:
+    def held_by_checks(
+        _self: EditService, ids: list[str], **_: object
+    ) -> tuple[list[HeldEdit], list[object]]:
         asked.append(ids)
         return [HeldEdit(i, i, "This cut crosses speech.", "speech_crosses_cut") for i in ids], []
 

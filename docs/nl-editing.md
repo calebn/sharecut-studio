@@ -84,7 +84,7 @@ The automatic audio-quality and cut-position checks hold cuts from the CLI, host
 - `dropped`: an earlier suggestion cuts its audio, so approving removes it without applying it.
 - `not_checked`: the preview cannot run this agent command (an effect change, say), or it comes after one that it cannot run, so nothing is claimed about it.
 
-Play context gives `dropped` and `not_checked` rows no `audio_check`. A held agent command that the audio checks do not cover never reads `clean`.
+Play context gives `dropped` and `not_checked` rows no `audio_check`. Review triage never ranks them `auto_clearable`. A held agent command that the audio checks do not cover never reads `clean`.
 
 The ripple-delete and pending-edit tools keep the bounds exactly as given under the override (no snapping). The override does not skip project-integrity holds (source geometry, recording identity, pad placement), and each use is recorded in History and the edit log with who overrode and through which surface.
 

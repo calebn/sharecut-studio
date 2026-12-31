@@ -23,6 +23,7 @@ from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EpisodeService, PlayService
 from podcast_mcp.services.document.boundary import TrimBoundaryTarget, boundary_context
+from podcast_mcp.services.document.review_triage import ReviewTriageService
 from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
 from podcast_mcp.services.document_sync.held_preview import REPLAYABLE
 from podcast_mcp.util.coded_error import CodedValueError
@@ -372,3 +373,45 @@ def test_a_replay_that_fails_leaves_no_change_behind(tmp_path, monkeypatch):
 
     assert [(r["id"], r["status"]) for r in rows] == [(broken, "held"), (cut, "held")]
     assert "cuts Guest's speech" in rows[1]["reason"]
+
+
+def _pause_cut(path, start, end):
+    old = {e.id for e in load_project(path).edit_decisions}
+    _person(
+        path,
+        "StageTimeRangeCut",
+        {"track_id": "host", "start": start, "end": end, "reason": "pause:long"},
+    )
+    (new,) = {e.id for e in load_project(path).edit_decisions} - old
+    return new
+
+
+def _triage(path, **kw):
+    ws = ProjectWorkspace.open(path)
+    bundle, _ = ReviewTriageService(ws).triage(**kw)
+    return {row["edit"]["id"]: row for row in bundle["items"] if row["edit"] is not None}
+
+
+@pytest.mark.parametrize(
+    ("command_type", "payload", "says"),
+    [
+        ("AddEffect", {"track_id": "host", "preset": "dialogue_clean"}, "Not checked"),
+        ("CutRange", {"start": 2.0, "end": 2.95, "mode": "ripple"}, "Dropped"),
+    ],
+)
+def test_triage_never_clears_an_item_the_preview_could_not_vouch_for(
+    tmp_path, command_type, payload, says
+):
+    episode = Path(_applied(tmp_path))
+    alone = _pause_cut(episode, 2.2, 2.6)
+    assert _triage(episode)[alone]["bucket"] == "auto_clearable"
+    _person(episode, "RejectEdits", {"ids": [alone]})
+    _hold(episode, command_type, payload)
+    cut = _pause_cut(episode, 2.2, 2.6)
+
+    row = _triage(episode)[cut]
+
+    assert row["bucket"] == "agent_triage"
+    assert says in row["recommendation"]
+    assert "no safety holds" not in row["recommendation"]
+    assert cut not in _triage(episode, buckets=["auto_clearable"])
