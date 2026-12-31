@@ -225,9 +225,7 @@ def _dispatch(
                 req_id,
                 {
                     "content": [{"type": "text", "text": text}],
-                    "structuredContent": result
-                    if isinstance(result, (dict, list))
-                    else {"result": result},
+                    "structuredContent": result if isinstance(result, dict) else {"result": result},
                     "isError": False,
                 },
             )

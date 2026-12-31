@@ -945,6 +945,10 @@ Do not put `guest_*` names in the host manifest MCP column. Share agents never c
   Long work also reports on this share's WebSocket, which any holder of the share can read, `view` or not
   ([progress.md](progress.md)). Guest calls run on their own small thread pool
   ([`executor.py`](../src/podcast_mcp/services/remote_mcp/executor.py)), so busy guests queue instead of stalling the host.
+- `structuredContent` is always a JSON object, as MCP requires: a tool that answers with a list or a single value
+  sends it as `{"result": ...}`. Every tool's `inputSchema` is one object with no `oneOf`, `anyOf` or `allOf` at its
+  root: `guest_submit_document_command` lists the command names in `type` and each command's fields under `payload`,
+  and the host still validates the command as a whole.
 - A failed tool call is a tool result, not a JSON-RPC error: `isError: true` and, for a refusal,
   `structuredContent {ok: false, error, error_code}`, the shape the owner MCP server returns (a busy project lock is
   `project_busy`). A crash says only `Error executing tool <name>`. JSON-RPC errors are for the protocol: `-32601`
