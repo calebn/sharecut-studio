@@ -261,6 +261,20 @@ describe("reclaimVideoSegment", () => {
     await keeps(h, "later");
   });
 
+  it("keeps a piece the host could not add marked while its file cannot go", async () => {
+    const h = setup({ record: { ...sent, unplaced: true } });
+    h.fs.hold(MP4);
+    await expect(h.run({ freeing: true })).resolves.toBe("later");
+    expect(h.record()).toMatchObject({ unplaced: true });
+  });
+
+  it("drops the mark once the file is removed for room", async () => {
+    const h = setup({ record: { ...sent, unplaced: true } });
+    await expect(h.run({ freeing: true })).resolves.toBe("removed");
+    expect(h.record()).toMatchObject({ freed: true });
+    expect(h.record()).not.toHaveProperty("unplaced");
+  });
+
   it("is gone when the MP4 vanishes just before the delete", async () => {
     const h = setup();
     const openDir = async () =>

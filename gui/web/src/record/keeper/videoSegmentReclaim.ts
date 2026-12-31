@@ -65,15 +65,16 @@ async function reclaimLocked(deps: ReclaimDeps): Promise<ReclaimOutcome> {
       record.take === identity.take &&
       record.sha256 === facts.sha256 &&
       record.bytes === facts.bytes
-      ? record.state
+      ? record
       : null;
   };
-  let state = await recorded();
-  if (state === "sealed") {
+  let record = await recorded();
+  if (record?.state === "sealed") {
     await deps.recorder.sent(identity, facts);
-    state = await recorded();
+    record = await recorded();
   }
-  if (state !== "sent") return "fixed";
+  if (record?.state !== "sent") return "fixed";
+  const unplaced = record.unplaced === true;
 
   const name = `video-${String(identity.segment)}.mp4`;
   const fileNow = async () => (await dir.getFileHandle(name)).getFile();
@@ -98,14 +99,17 @@ async function reclaimLocked(deps: ReclaimDeps): Promise<ReclaimOutcome> {
   ) {
     return "later";
   }
-  const markFreed = async () => {
-    if (deps.freeing) await deps.recorder.sent(identity, facts, false, true);
+  const markFreed = async (stillUnplaced: boolean) => {
+    if (deps.freeing) {
+      await deps.recorder.sent(identity, facts, stillUnplaced, true);
+    }
   };
-  await markFreed();
+  // While the file is here, a piece the host could not add stays marked.
+  await markFreed(unplaced);
   try {
     await dir.removeEntry(name);
     // Again: on a full disk the first may not have been written.
-    await markFreed();
+    await markFreed(false);
   } catch (error) {
     if (isMissing(error)) return "gone";
     throw error;
