@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { SystemIcon } from "../../system/SystemIcon";
 import { CloseButton } from "../../ui";
 import { type DialogAnchor, useAnchoredPanel } from "../../ui/useAnchoredPanel";
+import { useModalOpen } from "../../ui/useModalOpen";
 import { useTopLayerPanel } from "../../ui/useTopLayerPanel";
 import { isImeKey } from "../../utils/imeKey";
 
@@ -30,7 +31,9 @@ export function CommentPanel({
   onEscape: (event: KeyboardEvent<HTMLElement>) => void;
   children: ReactNode;
 }) {
-  const { ref: topLayerRef, popover } = useTopLayerPanel();
+  const modalOpen = useModalOpen();
+  const hidden = away || modalOpen;
+  const { ref: topLayerRef, popover } = useTopLayerPanel(!hidden);
   const attach = useCallback(
     (el: HTMLDivElement | null) => {
       panelRef.current = el;
@@ -42,7 +45,7 @@ export function CommentPanel({
     },
     [panelRef, topLayerRef],
   );
-  useAnchoredPanel(panelRef, anchor, true);
+  useAnchoredPanel(panelRef, anchor, !hidden);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented || isImeKey(event))
       return;
@@ -57,7 +60,8 @@ export function CommentPanel({
       role="dialog"
       aria-modal="false"
       aria-label={label}
-      data-away={away || undefined}
+      data-away={hidden || undefined}
+      inert={hidden || undefined}
     >
       <div
         role="presentation"
