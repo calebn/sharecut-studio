@@ -1,6 +1,6 @@
 /**
  * Byte layouts of the guest inbox format, a port of
- * `guest_inbox_wire.py`. Contract: docs/guest-inbox.md.
+ * `guest_inbox_wire.py`.
  */
 
 export const MAGIC = "SCIB";

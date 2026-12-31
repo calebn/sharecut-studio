@@ -35,7 +35,7 @@ export function inboxSupported(scope: typeof globalThis = globalThis): boolean {
 
 /**
  * How long `openLink` waits for a suite 2 link's keys: the 30 s the broker
- * adapter allows any call (docs/guest-inbox.md, Broker contract).
+ * adapter allows any call (`CALL_TIMEOUT_MS` in httpBroker.ts).
  */
 export const KEYS_DEADLINE_MS = 30_000;
 
