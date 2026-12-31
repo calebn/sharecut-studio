@@ -590,6 +590,20 @@ _INTERJECTION_WORDS = (
 _NON_CONTENT_WORDS = _STOPWORDS | _INTERJECTION_WORDS
 
 
+def _index_phrases(
+    phrases: tuple[tuple[str, ...], ...],
+) -> dict[str, tuple[tuple[str, ...], ...]]:
+    """Group phrase tuples by first token for O(1) prefix lookup."""
+    grouped: dict[str, list[tuple[str, ...]]] = {}
+    for phrase in phrases:
+        grouped.setdefault(phrase[0], []).append(phrase)
+    return {first: tuple(items) for first, items in grouped.items()}
+
+
+_EXPLICIT_RETAKE_PHRASES_BY_FIRST = _index_phrases(_EXPLICIT_RETAKE_PHRASES)
+_BASE_CUE_PHRASES_BY_FIRST = _index_phrases(_BASE_CUE_PHRASES)
+
+
 def _ends_question(raw_text: str) -> bool:
     stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
     return bool(stripped) and (stripped[-1] == "?" or stripped.endswith("?!"))
@@ -613,8 +627,37 @@ def _ends_clause(raw_text: str) -> bool:
     return stripped.endswith((",", ":")) or ends_sentence(raw_text)
 
 
-def _contains_phrase(tokens: tuple[str, ...], phrases: tuple[tuple[str, ...], ...]) -> bool:
+def _unit_end_flags(raw_text: str) -> tuple[bool, bool, bool, bool]:
+    """Return ``(ends_question, ends_clean_sentence, ends_clause, ends_restart_marker)`` in one pass."""
+    stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
+    ends_question = bool(stripped) and (stripped[-1] == "?" or stripped.endswith("?!"))
+    ends_restart = bool(stripped and _RESTART_MARKER_RE.search(stripped))
+    if ends_restart:
+        return ends_question, False, False, True
+    ends_sent = ends_sentence(raw_text)
+    ends_clause = ends_sent or stripped.endswith((",", ":"))
+    return ends_question, ends_sent, ends_clause, False
+
+
+def _contains_phrase(
+    tokens: tuple[str, ...],
+    phrases: tuple[tuple[str, ...], ...],
+    *,
+    by_first: dict[str, tuple[tuple[str, ...], ...]] | None = None,
+) -> bool:
     n = len(tokens)
+    if n == 0:
+        return False
+    if by_first is not None:
+        for pos, tok in enumerate(tokens):
+            candidates = by_first.get(tok)
+            if candidates is None:
+                continue
+            for phrase in candidates:
+                plen = len(phrase)
+                if pos + plen <= n and tokens[pos : pos + plen] == phrase:
+                    return True
+        return False
     for phrase in phrases:
         plen = len(phrase)
         if plen > n:
@@ -626,13 +669,15 @@ def _contains_phrase(tokens: tuple[str, ...], phrases: tuple[tuple[str, ...], ..
 
 
 def _contains_explicit_retake_phrase(cue_tokens: tuple[str, ...]) -> bool:
-    return _contains_phrase(cue_tokens, _EXPLICIT_RETAKE_PHRASES)
+    return _contains_phrase(
+        cue_tokens, _EXPLICIT_RETAKE_PHRASES, by_first=_EXPLICIT_RETAKE_PHRASES_BY_FIRST
+    )
 
 
 def _contains_repair_cue(cue_tokens: tuple[str, ...], *, ends_question: bool) -> bool:
     if not cue_tokens:
         return False
-    if _contains_phrase(cue_tokens, _BASE_CUE_PHRASES):
+    if _contains_phrase(cue_tokens, _BASE_CUE_PHRASES, by_first=_BASE_CUE_PHRASES_BY_FIRST):
         return True
     repair_words = (
         _REPAIR_CUE_WORDS - _NEGATIVE_ANSWER_WORDS if ends_question else _REPAIR_CUE_WORDS
@@ -655,11 +700,16 @@ def _is_semantic_replace_token(token: str) -> bool:
 
 
 def _expand_contractions(tokens: Sequence[str]) -> tuple[str, ...]:
-    out: list[str] = []
-    for tok in tokens:
-        expanded = _CONTRACTION_EXPANSIONS.get(tok.replace("\u2019", "'"))
+    out: list[str] | None = None
+    for idx, tok in enumerate(tokens):
+        key = tok.replace("\u2019", "'") if "\u2019" in tok else tok
+        expanded = _CONTRACTION_EXPANSIONS.get(key)
         if expanded is not None:
+            if out is None:
+                out = list(tokens[:idx])
             out.extend(expanded)
-        else:
+        elif out is not None:
             out.append(tok)
+    if out is None:
+        return tokens if isinstance(tokens, tuple) else tuple(tokens)
     return tuple(out)
