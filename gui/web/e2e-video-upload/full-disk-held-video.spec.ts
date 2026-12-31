@@ -396,7 +396,6 @@ for (const [way, relayed] of [
         expect(order).toEqual(order.map((_, index) => index));
 
         await expect(guest.getByText(AUDIO_NOT_SAVED)).toHaveCount(0);
-        const rewritten = (await reserveFills(guest)) - fillsBefore;
 
         const takeSeconds = (Date.now() - takeStarted) / 1000;
         await stopHostTake(host, roomDlg, projectPath);
@@ -439,9 +438,6 @@ for (const [way, relayed] of [
           expect(row.file_sha256).toBe(parts[row.segment_index]!.sha256);
           expect(saved.has(row.file_sha256)).toBe(true);
         }
-        console.log(
-          `${way}: ${String(rows.length)} parts landed, ${String(inTake.length)} freed in the take, ${String(rewritten)} times the audio's room was written again, ${audioSeconds.toFixed(1)} s of audio for a ${takeSeconds.toFixed(1)} s take`,
-        );
       });
     }, switchE2eProject);
   });
