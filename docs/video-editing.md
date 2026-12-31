@@ -716,10 +716,10 @@ length (by more than a frame, or 0.1 s), shape or timecode is another recording 
 one that lost its sound or that a camera already has. Two recordings that agree in all of that can't be
 told apart, so the panel says to press **Sync** if the picture is off. Its previews play on. Where one is missing, the video status says **A camera file is
 only in your bucket** and leads to Storage (`file_state`: `present`, `missing`, `changed` or `released`). The list compares
-only the size, and an answer that this process already has, because reading the file could
-download it from a cloud drive. A changed file gets no previews. One kept outside the project
-folder doesn't export either. A copy inside it does, since a tool that writes a title or a
-location changes the file too.
+the size, and reads the file only when its stat stamp is not the one last found to match, which
+the preview cache entry keeps (`verified.json`), because reading could download it from a cloud
+drive. With no kept stamp it goes by the size and what this process has read. A changed file gets
+no previews and doesn't export.
 
 **Find** and **Use changed file** tell most wrong files by their size, header and three samples of
 1 MB, which takes no time for a file of any size. The one that fits is then read in full, once, for
@@ -1879,9 +1879,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   fit it (`adjust-conform`); OTIO has no field that editors read for it.
 - **Originals kept in place (#6038):** a camera imported with its file left where it is
   (storage mode `reference`) exports, hands off and auto-frames from there
-  (`camera_source_path`). It has to be the imported file by its `quick_fp`: one that moved or
-  changed counts as missing, so a project from someone else can't put another file of the
-  computer into a video.
+  (`camera_source_path`). A camera file in any storage mode has to be the imported one by its
+  `quick_fp`: one that moved or changed counts as missing, so a project from someone else can't
+  put another file of the computer into a video.
 - **Missing camera files (#6038):** an export needs only the files that its part of the show
   has on screen (`find_camera_files`). A camera that no shot uses can be on a disk that isn't
   connected, and a clip needs only its own cameras. Readiness lists what stops the episode

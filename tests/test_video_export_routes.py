@@ -18,6 +18,7 @@ from tests.video_master_fixtures import trust_planted_master
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.engines.video_export_presets import FrameRate
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.gui.routes import video_export as ve_routes
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -161,7 +162,12 @@ def _save_project_fixture(
                 duration_sec=135.0,
                 sample_rate=48000,
                 channels=2,
-                storage=MediaStorage(mode="copy", quick_fp="qfp_cam1"),
+                storage=MediaStorage(
+                    mode="copy",
+                    quick_fp="qfp_cam1"
+                    if with_missing_media
+                    else compute_quick_fp(cam1_file).digest,
+                ),
                 video=VideoStreamInfo(
                     codec="h264",
                     width=1920,

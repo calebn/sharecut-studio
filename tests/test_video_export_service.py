@@ -16,6 +16,7 @@ from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.engines.video_export_presets import PresetId
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -165,7 +166,7 @@ def _make_workspace(
                     fps_den=1,
                     duration_sec=vid_dur,
                 ),
-                storage=MediaStorage(mode="copy", quick_fp="fp-cam1"),
+                storage=MediaStorage(mode="copy", quick_fp=compute_quick_fp(cam1_file).digest),
             )
         )
         project.sources.append(

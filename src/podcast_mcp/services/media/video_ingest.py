@@ -68,6 +68,7 @@ from podcast_mcp.services.media._camera_files import (
     ready_files,
     refuse_changed,
 )
+from podcast_mcp.services.media._video_file_check import is_another_file
 from podcast_mcp.services.media._video_new_person import (
     NAME_NEEDED,
     add_person,
@@ -750,6 +751,8 @@ def import_video_camera(
         if failed := project_write_failed(exc, ws.path.parent):
             raise failed from exc
         raise
+    for row in result.media:
+        is_another_file(ws.path.parent / row.path, row.quick_fp, ws.path.parent)
     if checked.sounds:
         prepare_new_track(ws, result.follows_track_id)
     return result

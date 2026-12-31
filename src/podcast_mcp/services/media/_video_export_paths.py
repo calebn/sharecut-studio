@@ -90,9 +90,9 @@ def _resolve_contained_path(
 def camera_source_path(ws_root: Path, source: SourceRecording, camera_id: str) -> Path:
     """The file of a camera source, wherever its import left it.
 
-    An original kept in place (storage mode ``reference``) sits outside the project folder. It
-    has to be the file that was imported, by its fingerprint, so a project from someone else
-    can't put another file of this computer into a video.
+    It has to be the file that was imported, by its fingerprint. An original kept in place
+    (storage mode ``reference``) sits outside the project folder, so a project from someone
+    else can't put another file of this computer into a video.
     """
     label = f"camera {camera_id}"
     storage = source.storage
@@ -102,7 +102,9 @@ def camera_source_path(ws_root: Path, source: SourceRecording, camera_id: str) -
         freed = storage is not None and storage.remote is not None and storage.remote.released
         try:
             if resolved.is_file() and not (freed and empty_claim(resolved)):
-                return resolved
+                if storage is None or storage.quick_fp is None:
+                    return resolved
+                return _require_imported(resolved, storage.quick_fp, label)
         except OSError as exc:
             raise _invalid(f"The file of {label} can't be read.", "missing_media") from exc
         if freed:
@@ -117,10 +119,13 @@ def camera_source_path(ws_root: Path, source: SourceRecording, camera_id: str) -
             raise _invalid(
                 f"The original of {label} is not where it was imported from.", "missing_media"
             )
-        unchanged = storage.quick_fp == file_quick_fp(path)
+        return _require_imported(path, storage.quick_fp, label)
     except OSError as exc:
         raise _invalid(f"The original of {label} can't be read.", "missing_media") from exc
-    if not unchanged:
+
+
+def _require_imported(path: Path, quick_fp: str | None, label: str) -> Path:
+    if file_quick_fp(path) != quick_fp:
         raise _invalid(
             f"The original of {label} changed since it was imported. Press Use changed file in "
             "Cameras if it is the same recording, or find the original there.",

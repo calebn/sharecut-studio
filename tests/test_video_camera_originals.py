@@ -83,7 +83,7 @@ def test_only_the_imported_file_counts(kept_in_place: tuple[ProjectWorkspace, Pa
     refusal()
 
 
-def test_a_copy_in_the_project_still_exports_after_a_tool_wrote_into_it(
+def test_a_copy_in_the_project_that_a_tool_wrote_into_does_not_export(
     kept_in_place: tuple[ProjectWorkspace, Path],
 ) -> None:
     ws, original = kept_in_place
@@ -92,9 +92,11 @@ def test_a_copy_in_the_project_still_exports_after_a_tool_wrote_into_it(
     source.path, source.storage.mode = "raw/video/cam1.mp4", "copy"
     copy = ws.path.parent / source.path
     copy.write_bytes(original.read_bytes())
-    copy.write_bytes(original.read_bytes() + b"title=Take 3")
-    assert _missing(ws) == 0
     assert camera_source_path(ws.path.parent, source, "cam1") == copy
+    copy.write_bytes(original.read_bytes() + b"title=Take 3")
+    assert _missing(ws) == 1
+    with pytest.raises(CodedValueError, match="changed since it was imported"):
+        camera_source_path(ws.path.parent, source, "cam1")
 
 
 def test_an_original_that_cannot_be_reached_counts_as_missing(

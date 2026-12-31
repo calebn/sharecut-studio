@@ -23,6 +23,7 @@ from podcast_mcp.models import EpisodeProject, MediaStorage, SourceRecording
 from podcast_mcp.models.video import VideoStreamInfo, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._camera_files import reading
+from podcast_mcp.services.media._video_file_check import is_another_file
 from podcast_mcp.services.media._whole_read import whole_read
 from podcast_mcp.services.media.camera_relink import RelinkVideoMediaResult
 from podcast_mcp.services.media.camera_sync import (
@@ -170,6 +171,7 @@ def use_changed_file(
         apply,
         operation="use_changed_camera_file",
     )
+    is_another_file(path, changed.quick_fp, ws.path.parent)
     return RelinkVideoMediaResult(
         camera_id, media_id, source.id, source.path, source.path, "recording"
     )

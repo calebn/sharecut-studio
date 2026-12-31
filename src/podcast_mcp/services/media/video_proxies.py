@@ -376,7 +376,7 @@ class VideoProxyService:
                 raise CodedValueError(
                     "This camera file is only in your bucket.", code="source_released"
                 )
-            require_same_file(source.source_path, source.quick_fp)
+            require_same_file(source.source_path, source.quick_fp, self._workspace)
             try:
                 self._runner(argv)
             except (process.CalledProcessError, process.TimeoutExpired, OSError):
