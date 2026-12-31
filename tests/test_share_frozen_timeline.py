@@ -1287,13 +1287,26 @@ def test_editor_guest_receives_rebuilding_flag_over_http_and_ws_while_frozen_gue
         "podcast_mcp.services.pipeline.PipelineService.render_preview", fake_preview
     )
 
-    def _rebuilding_is(frame: dict[str, Any], value: bool) -> bool:
+    def _premix_of(frame: dict[str, Any]) -> dict[str, Any] | None:
         if not _is_document(frame):
-            return False
-        proj = (frame.get("snapshot") or {}).get("project")
-        if not isinstance(proj, dict):
-            return False
-        return (proj.get("render_status") or {}).get("premix", {}).get("rebuilding") is value
+            return None
+        snap = frame.get("snapshot") or {}
+        proj = snap.get("project")
+        if isinstance(proj, dict):
+            premix = (proj.get("render_status") or {}).get("premix")
+            return premix if isinstance(premix, dict) else None
+        delta = snap.get("delta")
+        if isinstance(delta, dict):
+            for op in delta.get("operations") or ():
+                if op.get("section") == "render_status" and isinstance(op.get("value"), dict):
+                    premix = op["value"].get("premix")
+                    if isinstance(premix, dict):
+                        return premix
+        return None
+
+    def _rebuilding_is(frame: dict[str, Any], value: bool) -> bool:
+        premix = _premix_of(frame)
+        return premix is not None and premix.get("rebuilding") is value
 
     with world.client.websocket_connect(_api(world, "editor", "daw/ws")) as socket:
         _frames_until(socket, lambda f: _is_document(f) and "snapshot" in f)
@@ -1301,7 +1314,8 @@ def test_editor_guest_receives_rebuilding_flag_over_http_and_ws_while_frozen_gue
         try:
             assert entered.wait(timeout=5)
             started_frames = _frames_until(socket, lambda f: _rebuilding_is(f, True))
-            pushed = started_frames[-1]["snapshot"]["project"]["render_status"]["premix"]
+            pushed = _premix_of(started_frames[-1])
+            assert pushed is not None
             assert pushed["rebuilding"] is True
             assert pushed["rebuilding_until"] > time.time()
 
@@ -1319,6 +1333,7 @@ def test_editor_guest_receives_rebuilding_flag_over_http_and_ws_while_frozen_gue
 
         shared_job_manager().wait(job, timeout=5)
         ended_frames = _frames_until(socket, lambda f: _rebuilding_is(f, False))
-        ended = ended_frames[-1]["snapshot"]["project"]["render_status"]["premix"]
+        ended = _premix_of(ended_frames[-1])
+        assert ended is not None
         assert ended["rebuilding"] is False
         assert "rebuilding_until" not in ended
