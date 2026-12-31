@@ -10,6 +10,7 @@ import {
   stubWaveformLayerDom,
   WAVEFORM_LAYER_PROPS,
 } from "../test/waveform";
+import type { BitmapEntry } from "../waveform/bitmapCache";
 import { bitmapCache } from "../waveform/bitmapCache";
 import {
   recordLongTaskForTests,
@@ -33,6 +34,7 @@ const state = vi.hoisted(() => ({
   pcmRequests: [] as number[][],
   pcmRequestCalls: 0,
   listeners: new Set<() => void>(),
+  done: new Set<(key: string, entry?: BitmapEntry) => void>(),
   dropped: new Set<(key: string) => void>(),
   failed: new Set<(key: string) => void>(),
 }));
@@ -101,7 +103,10 @@ vi.mock("../waveform/pcmStore", () => ({
 }));
 vi.mock("../waveform/rasterClient", () => ({
   requestRaster: (req: unknown) => state.rasters.push(req),
-  subscribeRasterDone: () => () => {},
+  subscribeRasterDone: (fn: (key: string, entry?: BitmapEntry) => void) => {
+    state.done.add(fn);
+    return () => state.done.delete(fn);
+  },
   subscribeRasterDropped: (fn: (key: string) => void) => {
     state.dropped.add(fn);
     return () => state.dropped.delete(fn);
@@ -552,5 +557,32 @@ describe("WaveformLayer", () => {
       mapSetSpy.mockRestore();
       mapDeleteSpy.mockRestore();
     }
+  });
+
+  it("ignores subscribeRasterDone events for unrelated off-clip tiles sharing mediaKey", () => {
+    const view = mount();
+    const req = rasters()[0]!;
+    view.onRender.mockClear();
+
+    const unrelatedEntry: BitmapEntry = {
+      bitmap: { close: vi.fn() } as unknown as ImageBitmap,
+      width: 512,
+      height: 50,
+      group: req.group,
+      zoom: req.zoom,
+      tile: 99,
+      provisional: false,
+    };
+    act(() => {
+      for (const fn of state.done)
+        fn("k-track-host|99|offclip", unrelatedEntry);
+    });
+    expect(view.onRender).not.toHaveBeenCalled();
+
+    const wantedEntry: BitmapEntry = { ...unrelatedEntry, tile: req.tile };
+    act(() => {
+      for (const fn of state.done) fn(req.key, wantedEntry);
+    });
+    expect(view.onRender).toHaveBeenCalledTimes(1);
   });
 });

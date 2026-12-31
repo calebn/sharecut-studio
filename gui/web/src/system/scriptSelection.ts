@@ -407,54 +407,93 @@ export function marginStep(
   }
 }
 
+function summarizeMatchedSelection(
+  turnPieces: readonly (readonly ScriptPiece[])[],
+  ranges: readonly { lo: number; hi: number }[] | null,
+  selection: ScriptSelection | null | undefined,
+): string {
+  if (!selection) return "";
+  if (selection.kind === "cut") {
+    for (let t = 0; t < turnPieces.length; t += 1) {
+      for (const piece of turnPieces[t]!) {
+        if (piece.kind === "cut" && piece.id === selection.id) {
+          return `Cut selected, ${piece.removed} removed`;
+        }
+      }
+    }
+    return "";
+  }
+  if (selection.kind === "suggestion") {
+    for (let t = 0; t < turnPieces.length; t += 1) {
+      for (const piece of turnPieces[t]!) {
+        if (piece.kind === "suggestion" && piece.id === selection.id) {
+          return `Suggested cut selected: ${piece.text}`;
+        }
+      }
+    }
+    return "";
+  }
+  const span = spanOf(selection);
+  if (!span) return "";
+  let seamStops = 0;
+  const words: string[] = [];
+  for (let t = 0; t < turnPieces.length; t += 1) {
+    if (ranges) {
+      const r = ranges[t];
+      if (!r || r.hi < span.start || r.lo > span.end) continue;
+    }
+    const pieces = turnPieces[t]!;
+    for (let p = 0; p < pieces.length; p += 1) {
+      const piece = pieces[p]!;
+      if (pieceEnd(piece) < span.start || pieceStart(piece) > span.end)
+        continue;
+      switch (piece.kind) {
+        case "word":
+          words.push(piece.word.text);
+          break;
+        case "muted":
+          for (const w of piece.words) {
+            if (w.index >= span.start && w.index <= span.end) {
+              words.push(w.text);
+            }
+          }
+          break;
+        case "cut":
+          if (piece.seamOnly) {
+            seamStops += 1;
+          } else {
+            words.push(`cut ${piece.words}`);
+          }
+          break;
+        case "suggestion":
+          words.push(piece.text);
+          break;
+        case "editing":
+          break;
+      }
+    }
+  }
+  const shown = words.length > 12 ? [...words.slice(0, 12), "..."] : words;
+  const count = span.end - span.start + 1 - seamStops;
+  if (count === 0) return "";
+  return `${count} ${count === 1 ? "word" : "words"} selected: ${joinWords(shown)}`;
+}
+
 /** What a polite live region says when the selection changes. Empty for nothing selected. */
 export function selectionSummary(
   pieces: readonly ScriptPiece[],
   selection: ScriptSelection | null | undefined,
 ): string {
-  if (!selection) return "";
-  if (selection.kind === "cut") {
-    const cut = pieces.find(
-      (piece) => piece.kind === "cut" && piece.id === selection.id,
-    );
-    return cut?.kind === "cut" ? `Cut selected, ${cut.removed} removed` : "";
-  }
-  if (selection.kind === "suggestion") {
-    const run = pieces.find(
-      (piece) => piece.kind === "suggestion" && piece.id === selection.id,
-    );
-    return run?.kind === "suggestion"
-      ? `Suggested cut selected: ${run.text}`
-      : "";
-  }
-  const span = spanOf(selection);
-  if (!span) return "";
-  let seamStops = 0;
-  const words = pieces.flatMap((piece) => {
-    if (pieceEnd(piece) < span.start || pieceStart(piece) > span.end) return [];
-    switch (piece.kind) {
-      case "word":
-        return [piece.word.text];
-      case "muted":
-        return piece.words
-          .filter((w) => w.index >= span.start && w.index <= span.end)
-          .map((w) => w.text);
-      case "cut":
-        if (piece.seamOnly) {
-          seamStops += 1;
-          return [];
-        }
-        return [`cut ${piece.words}`];
-      case "suggestion":
-        return [piece.text];
-      case "editing":
-        return [];
-    }
-  });
-  const shown = words.length > 12 ? [...words.slice(0, 12), "..."] : words;
-  const count = span.end - span.start + 1 - seamStops;
-  if (count === 0) return "";
-  return `${count} ${count === 1 ? "word" : "words"} selected: ${joinWords(shown)}`;
+  return summarizeMatchedSelection([pieces], null, selection);
+}
+
+/** Turn-partitioned variant of `selectionSummary` avoiding `piecesByTurn.flat()`. */
+export function selectionSummaryInTurns(
+  piecesByTurn: readonly (readonly ScriptPiece[])[],
+  ranges: readonly { lo: number; hi: number }[],
+  selection: ScriptSelection | null | undefined,
+): string {
+  return summarizeMatchedSelection(piecesByTurn, ranges, selection);
 }
 
 /**

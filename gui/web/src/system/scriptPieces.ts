@@ -353,13 +353,63 @@ export function stopsOf(pieces: readonly ScriptPiece[]): ScriptStop[] {
   });
 }
 
+type StopIndexEntry = {
+  readonly length: number;
+  readonly first: ScriptStop | undefined;
+  readonly last: ScriptStop | undefined;
+  readonly sortedDisjoint: boolean;
+};
+
+const stopIndexCache = new WeakMap<readonly ScriptStop[], StopIndexEntry>();
+
+function isSortedDisjointStops(stops: readonly ScriptStop[]): boolean {
+  const cached = stopIndexCache.get(stops);
+  const n = stops.length;
+  if (
+    cached &&
+    cached.length === n &&
+    cached.first === stops[0] &&
+    cached.last === stops[n - 1]
+  ) {
+    return cached.sortedDisjoint;
+  }
+  let sortedDisjoint = true;
+  let prevEnd = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < n; i += 1) {
+    const s = stops[i]!;
+    if (!(s.start > prevEnd && s.end >= s.start)) {
+      sortedDisjoint = false;
+      break;
+    }
+    prevEnd = s.end;
+  }
+  stopIndexCache.set(stops, {
+    length: n,
+    first: stops[0],
+    last: stops[n - 1],
+    sortedDisjoint,
+  });
+  return sortedDisjoint;
+}
+
 /** The place that holds word `index`, if the pane shows it. */
 export function stopContaining(
   stops: readonly ScriptStop[],
   index: number | undefined,
 ): ScriptStop | undefined {
-  if (index === undefined) return undefined;
-  return stops.find((stop) => stop.start <= index && index <= stop.end);
+  if (index === undefined || stops.length === 0) return undefined;
+  if (stops.length <= 16 || !isSortedDisjointStops(stops)) {
+    return stops.find((stop) => stop.start <= index && index <= stop.end);
+  }
+  let lo = 0;
+  let hi = stops.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (stops[mid]!.start <= index) lo = mid + 1;
+    else hi = mid;
+  }
+  const candidate = lo > 0 ? stops[lo - 1] : undefined;
+  return candidate && index <= candidate.end ? candidate : undefined;
 }
 
 /** Whether the turn repeats the previous speaker closely enough to drop the name. */

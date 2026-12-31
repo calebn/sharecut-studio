@@ -16,7 +16,7 @@ import {
 } from "./scriptPieces";
 import {
   type MarginControl,
-  selectionSummary,
+  selectionSummaryInTurns,
   spanOf,
 } from "./scriptSelection";
 
@@ -104,8 +104,9 @@ export function useScriptTurnModel({
           : null,
     };
   }, [piecesByTurn, editStart, editEnd]);
-  const { stops, stopPos, ranges, markTurns } = useMemo(() => {
-    const all = piecesByTurn.flatMap(stopsOf);
+  const { stopsPerTurn, stops, stopPos, ranges, markTurns } = useMemo(() => {
+    const perTurn = piecesByTurn.map(stopsOf);
+    const all = perTurn.flat();
     const marks = new Map<string, Set<number>>();
     piecesByTurn.forEach((pieces, turnIndex) => {
       for (const piece of pieces) {
@@ -116,6 +117,7 @@ export function useScriptTurnModel({
       }
     });
     return {
+      stopsPerTurn: perTurn,
       stops: all,
       stopPos: new Map(all.map((stop, at) => [stop.start, at])),
       ranges: piecesByTurn.map(pieceRange),
@@ -131,7 +133,7 @@ export function useScriptTurnModel({
         ...(canSpeaker ? (["speaker"] as const) : []),
         ...(canSeekTurn ? (["time"] as const) : []),
       ];
-      const first = stopsOf(piecesByTurn[turnIndex] ?? [])[0]?.start;
+      const first = stopsPerTurn[turnIndex]?.[0]?.start;
       if (controls.length === 0 || first === undefined) return;
       const at = stopPos.get(first) ?? 0;
       byTurn.set(turn.id, {
@@ -142,7 +144,7 @@ export function useScriptTurnModel({
       byStop.set(first, turn.id);
     });
     return { margin: byTurn, marginAt: byStop };
-  }, [turns, piecesByTurn, stops, stopPos, canSpeaker, canSeekTurn]);
+  }, [turns, stopsPerTurn, stops, stopPos, canSpeaker, canSeekTurn]);
   const unsure = useMemo(() => {
     if (skipUnsure) return 0;
     let sum = 0;
@@ -219,8 +221,8 @@ export function useScriptTurnModel({
     [matches, currentMatch, ranges],
   );
   const summary = useMemo(
-    () => selectionSummary(piecesByTurn.flat(), selection),
-    [piecesByTurn, selection],
+    () => selectionSummaryInTurns(piecesByTurn, ranges, selection),
+    [piecesByTurn, ranges, selection],
   );
 
   return {

@@ -1,8 +1,11 @@
-import type {
-  CSSProperties,
-  ReactNode,
-  PointerEvent as ReactPointerEvent,
-  RefObject,
+import {
+  type CSSProperties,
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useLayoutEffect,
+  useMemo,
+  useRef,
 } from "react";
 import type { ClipBleedSnapshot } from "../edit/clipBleedSession";
 import {
@@ -32,6 +35,10 @@ import { CommentPlaybackBubble } from "./CommentPlaybackBubble";
 import { CommentSelectionOverlay } from "./CommentSelectionOverlay";
 import { FixedPlayheadNeedle } from "./FixedPlayheadNeedle";
 import { HitRouterProvider } from "./hitRouterContext";
+import {
+  sliceSelectionByTrack,
+  type TrackSelectionSlice,
+} from "./laneSelection";
 import { LiveMarkerLane } from "./MarkerLaneHost";
 import { PictureLanes } from "./PictureLanes";
 import { Playhead } from "./Playhead";
@@ -282,6 +289,48 @@ export function TimelineStageContent({
     noteZoomPointerClientX(e.clientX);
   };
 
+  const trackIds = useMemo(
+    () => project.tracks.map((track) => track.id),
+    [project.tracks],
+  );
+  const committedSelectionSlices = useRef<
+    Readonly<Record<string, TrackSelectionSlice>>
+  >({});
+  const selectionSlices = useMemo(
+    () =>
+      sliceSelectionByTrack(
+        trackIds,
+        project.clips.tracks,
+        laneSelection,
+        selectedClipIds,
+        committedSelectionSlices.current,
+        lanePreviewsByTrack,
+        pendingEditSlices,
+      ),
+    [
+      trackIds,
+      project.clips.tracks,
+      laneSelection,
+      selectedClipIds,
+      lanePreviewsByTrack,
+      pendingEditSlices,
+    ],
+  );
+  useLayoutEffect(() => {
+    committedSelectionSlices.current = selectionSlices;
+  }, [selectionSlices]);
+  const dialogueIds = useMemo(
+    () => dialogueTrackIds(project.tracks),
+    [project.tracks],
+  );
+  const cutTrackIds = useMemo(
+    () =>
+      selectedTrackIds.length > 0
+        ? bladeTrackIds(selectedTrackIds, dialogueIds)
+        : dialogueIds,
+    [selectedTrackIds, dialogueIds],
+  );
+
   const lockClass = headerSlot
     ? "timeline-lock-inner timeline-lock-inner--headers"
     : "timeline-lock-inner";
@@ -453,10 +502,7 @@ export function TimelineStageContent({
                       />
                       <SplitGuide
                         tracks={project.tracks}
-                        cutTrackIds={bladeTrackIds(
-                          selectedTrackIds,
-                          dialogueTrackIds(project.tracks),
-                        )}
+                        cutTrackIds={cutTrackIds}
                         zoomPxPerSec={zoomPxPerSec}
                       />
                       {project.tracks.map((track, idx) => {
@@ -464,6 +510,7 @@ export function TimelineStageContent({
                           project.clips.tracks[track.id] ?? EMPTY_CLIPS;
                         const lanePreview =
                           lanePreviewsByTrack[track.id] ?? IDLE_LANE_PREVIEW;
+                        const trackSelection = selectionSlices[track.id]!;
                         return (
                           <TrackLane
                             key={track.id}
@@ -474,7 +521,7 @@ export function TimelineStageContent({
                             laneHeight={laneHeight}
                             zoomPxPerSec={zoomPxPerSec}
                             projectPath={projectPath}
-                            selection={laneSelection}
+                            selection={trackSelection.selection}
                             showLevels={showLevels}
                             envelopes={envelopeSlices[track.id] ?? EMPTY_ARR}
                             appliedRecords={
@@ -488,7 +535,7 @@ export function TimelineStageContent({
                             canMoveClips={canMoveClips}
                             tabStop={track.id === activeLaneId}
                             onLaneFocus={onLaneFocus}
-                            selectedClipIds={selectedClipIds}
+                            selectedClipIds={trackSelection.selectedClipIds}
                             previewStartById={lanePreview.previewStartById}
                             hideClipIds={lanePreview.hideIds}
                             moveGhosts={lanePreview.ghosts}

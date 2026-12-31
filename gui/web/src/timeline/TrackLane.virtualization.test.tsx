@@ -12,6 +12,7 @@ import {
   sampleTrack,
 } from "../test/fixtures";
 import type { Selection } from "../types/project";
+import * as clipLabelFitModule from "./clipLabelFit";
 import * as joinPairsModule from "./joinPairs";
 import * as laneEntriesModule from "./laneEntries";
 import {
@@ -20,6 +21,7 @@ import {
   pendingLaneEntries,
 } from "./laneEntries";
 import * as lanePropsModule from "./laneProps";
+import { sliceSelectionByTrack } from "./laneSelection";
 import * as lodLaneItemsModule from "./lodLaneItems";
 import * as pendingLabelModule from "./pendingOverlayLabel";
 import { TrackLane } from "./TrackLane";
@@ -630,5 +632,306 @@ describe("TrackLane horizontal viewport virtualization", () => {
     expect(visibleJoinsSpy).toHaveBeenCalledTimes(1);
     expect(laneEntriesSpy).toHaveBeenCalledTimes(1);
     expect(drawnEntriesSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps joinPairs, lodClipPlan, visibleJoinPairs, and laneEntries cached across 60fps rollPreview ticks", () => {
+    const { track, clips } = makeLongLane();
+    const width = CLIP_COUNT * CLIP_SEC * ZOOM_PX_PER_SEC;
+    useDawStore.setState({
+      projectPath: "/tmp/p.json",
+      project: minimalProject({
+        tracks: [track],
+        clips: { tracks: { host: clips }, clip_count: clips.length },
+        edit_boundaries: editBoundaries(clips),
+      }),
+      timelineViewportWidth: 1000,
+      scrollLeft: 0,
+    });
+
+    const joinPairsSpy = vi.spyOn(joinPairsModule, "joinPairs");
+    const lodPlanSpy = vi.spyOn(lodLaneItemsModule, "lodClipPlan");
+    const visibleJoinsSpy = vi.spyOn(lodLaneItemsModule, "visibleJoinPairs");
+    const laneEntriesSpy = vi.spyOn(laneEntriesModule, "laneEntries");
+    const drawnEntriesSpy = vi.spyOn(laneEntriesModule, "drawnLaneEntries");
+
+    render(
+      <TrackLane
+        track={track}
+        trackIndex={0}
+        clips={clips}
+        width={width}
+        laneHeight={104}
+        zoomPxPerSec={ZOOM_PX_PER_SEC}
+        projectPath="/tmp/p.json"
+        selection={null}
+        showLevels={false}
+        envelopes={[]}
+        appliedRecords={[]}
+        pendingEdits={[]}
+        onSeek={vi.fn()}
+        onSelectClip={vi.fn()}
+        onSelectPending={vi.fn()}
+        onSelectSeam={vi.fn()}
+      />,
+    );
+
+    const rollHandle = document.querySelector<HTMLElement>(
+      '[data-lane-seam-id="eb:c0:c1"] .sys-seam-hit',
+    )!;
+    expect(rollHandle).toBeTruthy();
+
+    fireEvent.pointerDown(rollHandle, {
+      pointerId: 1,
+      button: 0,
+      clientX: 500,
+      clientY: 12,
+    });
+    // First drag move selects the rolling join (c0, c1) once.
+    fireEvent.pointerMove(rollHandle, {
+      pointerId: 1,
+      clientX: 510,
+      clientY: 12,
+    });
+    joinPairsSpy.mockClear();
+    lodPlanSpy.mockClear();
+    visibleJoinsSpy.mockClear();
+    laneEntriesSpy.mockClear();
+    drawnEntriesSpy.mockClear();
+
+    for (let step = 1; step <= 20; step += 1) {
+      fireEvent.pointerMove(rollHandle, {
+        pointerId: 1,
+        clientX: 510 + step * 2,
+        clientY: 12,
+      });
+    }
+
+    expect(joinPairsSpy).not.toHaveBeenCalled();
+    expect(lodPlanSpy).not.toHaveBeenCalled();
+    expect(visibleJoinsSpy).not.toHaveBeenCalled();
+    expect(laneEntriesSpy).not.toHaveBeenCalled();
+    expect(drawnEntriesSpy).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(rollHandle, {
+      pointerId: 1,
+      clientX: 550,
+      clientY: 12,
+    });
+  });
+
+  it("keeps preceding clip nextClip unrolled and memoized during live rollPreview", () => {
+    const { track, clips } = makeLongLane();
+    const width = CLIP_COUNT * CLIP_SEC * ZOOM_PX_PER_SEC;
+    useDawStore.setState({
+      projectPath: "/tmp/p.json",
+      project: minimalProject({
+        tracks: [track],
+        clips: { tracks: { host: clips }, clip_count: clips.length },
+        edit_boundaries: editBoundaries(clips),
+      }),
+      timelineViewportWidth: 1000,
+      scrollLeft: 0,
+    });
+
+    const fittedLabelSpy = vi.spyOn(clipLabelFitModule, "fittedClipLabel");
+
+    render(
+      <TrackLane
+        track={track}
+        trackIndex={0}
+        clips={clips}
+        width={width}
+        laneHeight={104}
+        zoomPxPerSec={ZOOM_PX_PER_SEC}
+        projectPath="/tmp/p.json"
+        selection={null}
+        showLevels={false}
+        envelopes={[]}
+        appliedRecords={[]}
+        pendingEdits={[]}
+        onSeek={vi.fn()}
+        onSelectClip={vi.fn()}
+        onSelectPending={vi.fn()}
+        onSelectSeam={vi.fn()}
+      />,
+    );
+
+    const rollHandle12 = document.querySelector<HTMLElement>(
+      '[data-lane-seam-id="eb:c1:c2"] .sys-seam-hit',
+    )!;
+    expect(rollHandle12).toBeTruthy();
+    fireEvent.pointerDown(rollHandle12, {
+      pointerId: 2,
+      button: 0,
+      clientX: 1000,
+      clientY: 12,
+    });
+    fittedLabelSpy.mockClear();
+    fireEvent.pointerMove(rollHandle12, {
+      pointerId: 2,
+      clientX: 1015,
+      clientY: 12,
+    });
+    // Only c1 and c2 receive rollPreview; c0 (join_left_clip_id === null, nextClip === c1)
+    // stays memoized with unrolled nextClip so seamAtEdge never flips mid-roll.
+    expect(fittedLabelSpy).toHaveBeenCalledTimes(2);
+    fireEvent.pointerUp(rollHandle12, {
+      pointerId: 2,
+      clientX: 1015,
+      clientY: 12,
+    });
+  });
+
+  it("scopes selection per track so unrelated script/marker/other-track selections keep untouched lanes memoized", () => {
+    const t1Clips = [clipRow({ id: "t1-a", track_id: "t1" })];
+    const t2Clips = [clipRow({ id: "t2-a", track_id: "t2" })];
+    const clipsByTrack = { t1: t1Clips, t2: t2Clips };
+    const trackIds = ["t1", "t2"];
+
+    const s1 = sliceSelectionByTrack(
+      trackIds,
+      clipsByTrack,
+      { kind: "clip", id: "t1-a", trackId: "t1" },
+      ["t1-a"],
+    );
+    expect(s1.t1!.selection).toEqual({
+      kind: "clip",
+      id: "t1-a",
+      trackId: "t1",
+    });
+    expect(s1.t1!.selectedClipIds).toEqual(["t1-a"]);
+    expect(s1.t2!.selection).toBeNull();
+    expect(s1.t2!.selectedClipIds).toEqual([]);
+
+    const s2 = sliceSelectionByTrack(
+      trackIds,
+      clipsByTrack,
+      {
+        kind: "transcriptRange",
+        trackId: "t1",
+        startWordIndex: 1,
+        endWordIndex: 3,
+      },
+      [],
+      s1,
+    );
+    expect(s2.t2).toBe(s1.t2);
+
+    const s3 = sliceSelectionByTrack(
+      trackIds,
+      clipsByTrack,
+      { kind: "clip", id: "t1-a", trackId: "t1", ids: ["t1-a", "t2-a"] },
+      ["t1-a", "t2-a"],
+      s2,
+    );
+    expect(s3.t2!.selectedClipIds).toEqual(["t2-a"]);
+
+    // Adding another clip on t1 preserves t2's exact slice identity.
+    const t1More = [...t1Clips, clipRow({ id: "t1-b", track_id: "t1" })];
+    const s4 = sliceSelectionByTrack(
+      trackIds,
+      { t1: t1More, t2: t2Clips },
+      {
+        kind: "clip",
+        id: "t1-b",
+        trackId: "t1",
+        ids: ["t1-a", "t1-b", "t2-a"],
+      },
+      ["t1-a", "t1-b", "t2-a"],
+      s3,
+    );
+    expect(s4.t2).toBe(s3.t2);
+
+    // Cross-track MoveGhost on t2 preserves t1-a in t2's selectedClipIds and renders .clip-block.selected.
+    const ghostClip = clipRow({ id: "t1-a", track_id: "t1" });
+    const withGhost = sliceSelectionByTrack(
+      trackIds,
+      { t1: t1More, t2: t2Clips },
+      { kind: "clip", id: "t1-a", trackId: "t1" },
+      ["t1-a"],
+      s4,
+      {
+        t2: {
+          previewStartById: {},
+          hideIds: new Set(),
+          ghosts: [{ clip: ghostClip, originTrackId: "t1", trackIndex: 0 }],
+        },
+      },
+    );
+    expect(withGhost.t2!.selectedClipIds).toEqual(["t1-a"]);
+
+    const ghostTrack = sampleTrack({ id: "t2", label: "Guest" });
+    const { container } = render(
+      <TrackLane
+        track={ghostTrack}
+        trackIndex={1}
+        clips={t2Clips}
+        width={1000}
+        laneHeight={104}
+        zoomPxPerSec={10}
+        projectPath="/tmp/p.json"
+        selection={withGhost.t2!.selection}
+        selectedClipIds={withGhost.t2!.selectedClipIds}
+        moveGhosts={[{ clip: ghostClip, originTrackId: "t1", trackIndex: 0 }]}
+        showLevels={false}
+        envelopes={[]}
+        appliedRecords={[]}
+        pendingEdits={[]}
+        onSeek={vi.fn()}
+        onSelectClip={vi.fn()}
+        onSelectPending={vi.fn()}
+        onSelectSeam={vi.fn()}
+      />,
+    );
+    const ghostNode = container.querySelector(
+      '[data-clip-id="t1-a"].clip-move-ghost',
+    );
+    expect(ghostNode).toBeTruthy();
+    expect(ghostNode).toHaveClass("selected");
+
+    // Multi-track & wire-synced trackId:"" pending edits keep selection on every lane holding the edit.
+    const multiPending = pendingEditView({ id: "e-multi", track_id: "t1" });
+    const wirePending = pendingEditView({ id: "e-wire", track_id: "t1" });
+    const pendingSlices = {
+      t1: [multiPending, wirePending],
+      t2: [multiPending],
+      t3: [],
+    };
+    const allThree = ["t1", "t2", "t3"];
+    const multiSel: Selection = {
+      kind: "pending",
+      id: "e-multi",
+      trackId: "t1",
+    };
+    const slicedMulti = sliceSelectionByTrack(
+      allThree,
+      clipsByTrack,
+      multiSel,
+      [],
+      undefined,
+      undefined,
+      pendingSlices,
+    );
+    expect(slicedMulti.t1!.selection).toBe(multiSel);
+    expect(slicedMulti.t2!.selection).toBe(multiSel);
+    expect(slicedMulti.t3!.selection).toBeNull();
+
+    const wireSel: Selection = {
+      kind: "pending",
+      id: "e-wire",
+      trackId: "",
+    };
+    const slicedWire = sliceSelectionByTrack(
+      allThree,
+      clipsByTrack,
+      wireSel,
+      [],
+      slicedMulti,
+      undefined,
+      pendingSlices,
+    );
+    expect(slicedWire.t1!.selection).toBe(wireSel);
+    expect(slicedWire.t2!.selection).toBeNull();
+    expect(slicedWire.t3).toBe(slicedMulti.t3);
   });
 });
