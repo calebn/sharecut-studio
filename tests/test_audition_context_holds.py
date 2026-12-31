@@ -48,9 +48,9 @@ def test_only_the_window_rows_get_a_check_and_the_check_covers_approve_all(tmp_p
     asked_for: list[list[str]] = []
     real = EditService.held_by_checks
 
-    def spy(self, ids=None):
+    def spy(self, ids=None, **kw):
         asked_for.append(list(ids or []))
-        return real(self, ids)
+        return real(self, ids, **kw)
 
     monkeypatch.setattr(EditService, "held_by_checks", spy)
 
@@ -76,7 +76,7 @@ def test_a_window_with_no_pending_edit_runs_no_check(tmp_path, monkeypatch):
 def test_an_unreadable_check_leaves_the_rows_without_a_claim(tmp_path, monkeypatch):
     ws = _open(tmp_path, [_review("held", 1.2, 1.6)])
 
-    def boom(self, ids=None):
+    def boom(self, ids=None, **_):
         raise OSError("audio unreadable")
 
     monkeypatch.setattr(EditService, "held_by_checks", boom)

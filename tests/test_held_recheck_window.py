@@ -143,9 +143,9 @@ def test_the_propose_check_lists_every_hold_in_one_pass(tmp_path, monkeypatch):
     real = EditService.held_by_checks
     calls: list[list[str]] = []
 
-    def spy(self, ids=None):
+    def spy(self, ids=None, **kw):
         calls.append(list(ids))
-        return real(self, ids)
+        return real(self, ids, **kw)
 
     monkeypatch.setattr(EditService, "held_by_checks", spy)
     service = EditService(ws)
@@ -165,7 +165,7 @@ def test_the_propose_check_lists_every_hold_in_one_pass(tmp_path, monkeypatch):
 def test_verify_mode_fails_when_approving_the_rest_holds_more(tmp_path, monkeypatch):
     ws = _workspace(_project(tmp_path, _cut("a", 20, 20.4), _cut("b", 30, 30.4)))
 
-    def listing(self, ids=None):
+    def listing(self, ids=None, **_):
         return [HeldEdit(ids[0], "cut", "held for the test")], []
 
     monkeypatch.setattr(EditService, "held_by_checks", listing)

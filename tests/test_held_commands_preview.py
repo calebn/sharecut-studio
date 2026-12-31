@@ -29,6 +29,14 @@ from test_cut_range_wire import _applied, _build, _held
 pytestmark = pytest.mark.refine_gate
 
 
+def _review_episode(path: str) -> Path:
+    episode = Path(path)
+    project = load_project(episode)
+    project.meta.agent_review = "required"
+    save_project(project)
+    return episode
+
+
 def _queue(path, start, end):
     with acting_as(HOST_AGENT), pytest.raises(HeldForHost) as held:
         submit_host_command_result(path, "CutRange", {"start": start, "end": end, "mode": "ripple"})
@@ -55,7 +63,7 @@ def _approve_all(path):
 
 
 def test_edit_held_lists_the_held_commands_that_approval_holds(tmp_path):
-    episode = Path(_held(tmp_path))
+    episode = _review_episode(_held(tmp_path))
     ids = [_queue(episode, 0.2, 0.65), _queue(episode, 0.75, 0.95)]
 
     with _writes_nothing(episode):
@@ -67,7 +75,7 @@ def test_edit_held_lists_the_held_commands_that_approval_holds(tmp_path):
 
 
 def test_edit_held_follows_an_earlier_queued_cut_as_approval_does(tmp_path):
-    episode = Path(_applied(tmp_path))
+    episode = _review_episode(_applied(tmp_path))
     ids = [_queue(episode, 0.2, 0.65), _queue(episode, 2.5, 2.95)]
 
     assert _held_json(episode) == []
@@ -77,11 +85,9 @@ def test_edit_held_follows_an_earlier_queued_cut_as_approval_does(tmp_path):
 
 
 def test_edit_held_names_the_commands_it_does_not_check(tmp_path):
-    episode = Path(_applied(tmp_path))
+    episode = _review_episode(_applied(tmp_path))
     with acting_as(HOST_AGENT), pytest.raises(HeldForHost) as held:
-        submit_host_command_result(
-            episode, "AddEffect", {"track_id": "host", "preset": "dialogue_clean"}
-        )
+        submit_host_command_result(episode, "AddEffect", {"track_id": "host", "preset": "eq_warm"})
     edit_id = held.value.envelope["proposal_ids"][0]
 
     out = CliRunner().invoke(app, ["edit", "held", "--project", str(episode)])
@@ -92,7 +98,7 @@ def test_edit_held_names_the_commands_it_does_not_check(tmp_path):
 
 
 def test_play_context_claims_no_check_for_a_command_it_does_not_check(tmp_path):
-    episode = Path(_held(tmp_path))
+    episode = _review_episode(_held(tmp_path))
     cut = _queue(episode, 0.2, 0.65)
     with acting_as(HOST_AGENT), pytest.raises(HeldForHost) as held:
         submit_host_command_result(
@@ -254,7 +260,7 @@ def test_every_replayable_command_has_a_case():
 
 @pytest.mark.parametrize("command_type", sorted(_CASES))
 def test_a_replayed_command_writes_nothing_and_matches_approval(tmp_path, command_type):
-    episode = Path(_applied(tmp_path))
+    episode = _review_episode(_applied(tmp_path))
     command = _hold(episode, command_type, _CASES[command_type](episode))
 
     with _writes_nothing(episode):
@@ -266,7 +272,7 @@ def test_a_replayed_command_writes_nothing_and_matches_approval(tmp_path, comman
 
 
 def test_a_pending_cut_that_an_earlier_held_cut_takes_out_is_dropped(tmp_path):
-    episode = Path(_applied(tmp_path))
+    episode = _review_episode(_applied(tmp_path))
     _queue(episode, 2.0, 2.95)
     cut = _pending_cut(episode, 2.2, 2.6)
 
@@ -284,9 +290,9 @@ def test_a_pending_cut_that_an_earlier_held_cut_takes_out_is_dropped(tmp_path):
 
 
 def test_items_after_a_command_that_is_not_replayed_are_not_checked(tmp_path):
-    episode = Path(_held(tmp_path))
+    episode = _review_episode(_held(tmp_path))
     before = _queue(episode, 0.2, 0.65)
-    effect = _hold(episode, "AddEffect", {"track_id": "host", "preset": "dialogue_clean"})
+    effect = _hold(episode, "AddEffect", {"track_id": "host", "preset": "eq_warm"})
     after = _queue(episode, 0.75, 0.95)
     pending = _pending_cut(episode, 2.0, 2.4)
 
@@ -306,7 +312,7 @@ def test_items_after_a_command_that_is_not_replayed_are_not_checked(tmp_path):
 
 
 def test_a_cut_after_a_replayed_track_removal_is_judged_without_the_track(tmp_path):
-    episode = Path(_held(tmp_path))
+    episode = _review_episode(_held(tmp_path))
     removal = _hold(episode, "RemoveTrack", {"track_id": "guest"})
     cut = _queue(episode, 0.2, 0.65)
 
@@ -316,7 +322,7 @@ def test_a_cut_after_a_replayed_track_removal_is_judged_without_the_track(tmp_pa
 
 
 def test_batch_play_context_claims_what_the_single_window_does(tmp_path):
-    episode = Path(_held(tmp_path))
+    episode = _review_episode(_held(tmp_path))
     cut = _queue(episode, 0.2, 0.65)
     envelope = _hold(episode, "SetEnvelope", _CASES["SetEnvelope"](episode))
     service = PlayService(ProjectWorkspace.open(episode))
@@ -329,7 +335,7 @@ def test_batch_play_context_claims_what_the_single_window_does(tmp_path):
 
 
 def test_a_later_cut_follows_what_an_earlier_replayed_command_moved(tmp_path):
-    episode = Path(_held(tmp_path))
+    episode = _review_episode(_held(tmp_path))
     gap = _hold(episode, "InsertGap", {"at_time": 0.0, "duration_sec": 2.0})
     cut = _queue(episode, 0.2, 0.65)
 
@@ -341,7 +347,7 @@ def test_a_later_cut_follows_what_an_earlier_replayed_command_moved(tmp_path):
 
 
 def test_a_replay_that_fails_leaves_no_change_behind(tmp_path, monkeypatch):
-    episode = Path(_held(tmp_path))
+    episode = _review_episode(_held(tmp_path))
 
     def torn(self, name):
         self.ws.project.clips = []
@@ -369,7 +375,7 @@ def _pause_cut(path, start, end):
 
 
 def _long_pause(tmp_path):
-    return Path(_build(tmp_path, ([(0, 0.2), (5, 5.2)], [(0, 0.2), (5, 5.2)]), "quiet"))
+    return _review_episode(_build(tmp_path, ([(0, 0.2), (5, 5.2)], [(0, 0.2), (5, 5.2)]), "quiet"))
 
 
 def _triage(path, **kw):
@@ -381,7 +387,7 @@ def _triage(path, **kw):
 @pytest.mark.parametrize(
     ("command_type", "payload", "says"),
     [
-        ("AddEffect", {"track_id": "host", "preset": "dialogue_clean"}, "Not checked"),
+        ("AddEffect", {"track_id": "host", "preset": "eq_warm"}, "Not checked"),
         ("CutRange", {"start": 0.9, "end": 3.6, "mode": "ripple"}, "Dropped"),
     ],
 )
@@ -434,7 +440,7 @@ def test_a_pending_cut_approval_refuses_is_held_and_nothing_after_it_is_checked(
 
 
 def test_a_pending_cut_on_a_stale_refine_is_held_without_any_held_command(tmp_path):
-    episode = Path(_applied(tmp_path))
+    episode = _review_episode(_applied(tmp_path))
     cut = _pause_cut(episode, 2.2, 2.6)
     _person(episode, "RemoveTrack", {"track_id": "guest"})
 
@@ -446,7 +452,7 @@ def test_a_pending_cut_on_a_stale_refine_is_held_without_any_held_command(tmp_pa
 
 
 def test_edit_held_lists_a_cut_bulk_approval_leaves_for_an_unsure_word(tmp_path):
-    episode = Path(_applied(tmp_path))
+    episode = _review_episode(_applied(tmp_path))
     project = load_project(episode)
     for transcript in project.transcripts:
         if transcript.track_id == "host":
@@ -464,7 +470,7 @@ def test_edit_held_lists_a_cut_bulk_approval_leaves_for_an_unsure_word(tmp_path)
 
 
 def test_edit_held_keeps_a_command_that_overrides_the_audio_checks(tmp_path):
-    episode = Path(_held(tmp_path))
+    episode = _review_episode(_held(tmp_path))
     cut = _hold(
         episode,
         "CutRange",
@@ -476,7 +482,7 @@ def test_edit_held_keeps_a_command_that_overrides_the_audio_checks(tmp_path):
 
 
 def test_triage_never_clears_a_pause_cut_that_approval_holds(tmp_path):
-    episode = Path(_applied(tmp_path))
+    episode = _review_episode(_applied(tmp_path))
     cut = _pause_cut(episode, 2.2, 2.6)
 
     (held,) = _held_json(episode)
