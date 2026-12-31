@@ -290,7 +290,10 @@ export interface SubmitSide {
   /** Remove the history reservation in `finally` (host) vs `catch`-only after enqueue (guest). */
   removeHistoryInFinally: boolean;
   requestDrain: () => void;
-  post(body: Record<string, unknown>): Promise<DocumentCommandReply>;
+  post(
+    body: Record<string, unknown>,
+    clientRetries?: boolean,
+  ): Promise<DocumentCommandReply>;
   /** Post the queued head's payload when an earlier send left it ahead of us. */
   adoptQueuedPayload: boolean;
   /** A replayed send that did not land is rethrown instead of reported queued. */
@@ -305,10 +308,12 @@ export interface CommandTransport {
   postGuest(
     token: string,
     body: Record<string, unknown>,
+    clientRetries?: boolean,
   ): Promise<DocumentCommandReply>;
   postHost(
     projectPath: string,
     body: Record<string, unknown>,
+    clientRetries?: boolean,
   ): Promise<DocumentCommandReply>;
 }
 
@@ -336,7 +341,7 @@ function guestSide(
     requireHistoryInQueue: true,
     removeHistoryInFinally: false,
     requestDrain: () => requestGuestDrainLazy(token),
-    post: (body) => postGuest(token, body),
+    post: (body, clientRetries) => postGuest(token, body, clientRetries),
     adoptQueuedPayload: false,
     rethrowUnlandedReplay: true,
     ownsQueueRow: true,
@@ -388,7 +393,8 @@ function hostSide(
     requireHistoryInQueue: false,
     removeHistoryInFinally: true,
     requestDrain: () => requestHostDrainLazy(namespace.path),
-    post: (body) => postHost(namespace.path, body),
+    post: (body, clientRetries) =>
+      postHost(namespace.path, body, clientRetries),
     adoptQueuedPayload: true,
     rethrowUnlandedReplay: false,
     ownsQueueRow: false,

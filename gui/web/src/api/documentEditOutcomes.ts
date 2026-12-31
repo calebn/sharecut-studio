@@ -9,6 +9,17 @@ export function isSuggestionRecord(
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** A queued reply that will still be answered, read the way an immediate one is. */
+export function landingOutcome<T>(
+  result: Record<string, unknown>,
+  read: (data: Record<string, unknown>) => T,
+): Promise<T | null> | undefined {
+  const landing = result.landing as
+    | Promise<Record<string, unknown> | null>
+    | undefined;
+  return landing?.then((data) => (data ? read(data) : null));
+}
+
 /**
  * The history entry a command's own reply says it left at the head, read under
  * the server's lock with the change. Null when the command moved no history, or
@@ -68,8 +79,16 @@ export function droppedChapterTitlesList(value: unknown): string[] {
 }
 
 export function reviewOutcome(result: Record<string, unknown>): ReviewOutcome {
-  if (result.queued === true)
-    return { queued: true, count: null, historyHead: null, held: [] };
+  if (result.queued === true) {
+    const landing = landingOutcome(result, reviewOutcome);
+    return {
+      queued: true,
+      count: null,
+      historyHead: null,
+      held: [],
+      ...(landing ? { landing } : {}),
+    };
+  }
   const review = result.review_result;
   const count = isSuggestionRecord(review) ? review.count : null;
   if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)

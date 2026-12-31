@@ -470,8 +470,13 @@ class DocumentSyncService:
         audience: str = "host",
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
         include_snapshot: bool = True,
+        client_retries: bool = False,
     ) -> sr.DocumentSubmitResult:
-        """Apply ``command``; a disk-full, read-only or I/O failure raises ``ProjectWriteFailedError``."""
+        """Apply ``command``; a disk-full, read-only or I/O failure raises ``ProjectWriteFailedError``.
+
+        ``client_retries``: the caller sends the command again itself on
+        ``room_tone_measuring``, so it is refused without the long wait.
+        """
         try:
             with operation(project_ref(self.project)), acting_as(actor):
                 return self._submit(
@@ -481,6 +486,7 @@ class DocumentSyncService:
                     audience=audience,
                     trusted_context=trusted_context,
                     include_snapshot=include_snapshot,
+                    client_retries=client_retries,
                 )
         except (OSError, sqlite3.OperationalError) as exc:
             if (failure := write_failure_of(exc, self.ws.path, command.command_id)) is not None:
@@ -622,6 +628,7 @@ class DocumentSyncService:
         trusted_context: TrustedCommandContext,
         include_snapshot: bool = True,
         wait_for_room_tone: bool = True,
+        client_retries: bool = False,
         credit: str | None = None,
     ) -> sr.DocumentSubmitResult:
         from podcast_mcp.services.document_sync.projections import projection_for_command
@@ -631,7 +638,12 @@ class DocumentSyncService:
         )
         held, held_gate = proposals.hold_rewrite(command, gate)
         prepare_guest_submit(actor, command, self.ws.project)
-        await_room_tone_pool_if_needed(held, self.ws.project, wait_for_room_tone=wait_for_room_tone)
+        await_room_tone_pool_if_needed(
+            held,
+            self.ws.project,
+            wait_for_room_tone=wait_for_room_tone,
+            client_retries=client_retries,
+        )
         validate_submit_payload(command)
         existing_store = self._existing_store()
         if (

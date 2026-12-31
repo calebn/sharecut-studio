@@ -563,13 +563,17 @@ def post_daw_boundary_context(token: str, body: BoundaryContextInput) -> rr.Boun
     response_model=rr.GuestDocumentCommandResponse,
     response_model_exclude_unset=True,
 )
-def post_daw_document_command(token: str, body: DocumentCommandRequest) -> Mapping[str, Any]:
+def post_daw_document_command(
+    token: str, body: DocumentCommandRequest, client_retries: bool = Query(False)
+) -> Mapping[str, Any]:
     """Guest document commands - capability-gated Pass 1-2 / suggest set."""
     _check_token(token)
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
         row, ws = require_share_cap(token, CAP_VIEW)
-        return submit_guest_document_command(row, ws, body, deps=_media_deps())
+        return submit_guest_document_command(
+            row, ws, body, deps=_media_deps(), client_retries=client_retries
+        )
 
 
 @router.post("/api/review/{token}/daw/media/upload", response_model=rr.MediaUploadResponse)

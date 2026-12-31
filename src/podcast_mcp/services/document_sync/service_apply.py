@@ -153,14 +153,19 @@ def prepare_guest_submit(
 
 
 def await_room_tone_pool_if_needed(
-    held: DocumentCommand, project: EpisodeProject, *, wait_for_room_tone: bool
+    held: DocumentCommand,
+    project: EpisodeProject,
+    *,
+    wait_for_room_tone: bool,
+    client_retries: bool,
 ) -> None:
     """Wait briefly for extracted room-tone pools before cut-applying commands."""
     if not (wait_for_room_tone and proposals.applies_cuts(held, project)):
         return
     from podcast_mcp.engines import room_tone_pool as pool
 
-    pool.await_room_tone_pools(project, wait_sec=pool.APPROVE_POOL_WAIT_SEC)
+    wait_sec = pool.APPROVE_POOL_RETRYING_WAIT_SEC if client_retries else pool.APPROVE_POOL_WAIT_SEC
+    pool.await_room_tone_pools(project, wait_sec=wait_sec)
 
 
 def validate_submit_payload(command: DocumentCommand) -> None:

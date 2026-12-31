@@ -40,6 +40,7 @@ import {
   droppedChapterTitlesList,
   duckingPlan,
   isSuggestionRecord,
+  landingOutcome,
   type RippleDeleteClipsOutcome,
   type RoomToneBedOutcome,
   replyDroppedChapters,
@@ -103,10 +104,18 @@ export async function approveEdits(
       },
       refineRecoveryInline ? { refineRecoveryInline } : undefined,
     );
-    const outcome = reviewOutcome(result);
-    if (outcome.held?.some((h) => h.code === RUNNING_HELD_CODE))
-      await followHeldRun(projectPath, ids);
-    return outcome;
+    const followHeld = async (outcome: ReviewOutcome) => {
+      if (outcome.held?.some((h) => h.code === RUNNING_HELD_CODE))
+        await followHeldRun(projectPath, ids);
+      return outcome;
+    };
+    const outcome = await followHeld(reviewOutcome(result));
+    return outcome.queued && outcome.landing
+      ? {
+          ...outcome,
+          landing: outcome.landing.then((o) => o && followHeld(o)),
+        }
+      : outcome;
   } finally {
     release?.();
   }
@@ -124,6 +133,8 @@ export interface SuggestedActionsOutcome {
   /** Ids the server could not apply; they stay pending. */
   held?: string[];
   droppedChapterTitles?: readonly string[];
+  /** See `ReviewOutcome.landing`. */
+  landing?: Promise<SuggestedActionsOutcome | null>;
 }
 
 /**
@@ -145,8 +156,21 @@ export async function applySuggestedActions(
       ...(revise ? { revise: true } : {}),
     },
   );
-  if (result.queued === true)
-    return { queued: true, summary: null, historyHead: null };
+  return suggestedActionsOutcome(result);
+}
+
+function suggestedActionsOutcome(
+  result: Record<string, unknown>,
+): SuggestedActionsOutcome {
+  if (result.queued === true) {
+    const landing = landingOutcome(result, suggestedActionsOutcome);
+    return {
+      queued: true,
+      summary: null,
+      historyHead: null,
+      ...(landing ? { landing } : {}),
+    };
+  }
   const command = result.command;
   const payload = isSuggestionRecord(command) ? command.payload : null;
   const done = isSuggestionRecord(payload) ? payload.result : null;

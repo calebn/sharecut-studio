@@ -157,6 +157,7 @@ def post_document_command(
     body: DocumentCommandRequest,
     request: Request,
     path: str = Query(...),
+    client_retries: bool = Query(False),
 ) -> DocumentSubmitResult:
     require_authz(
         request,
@@ -180,6 +181,7 @@ def post_document_command(
             actor=actor,
             intent=intent_from_wire(body.structural_mode, "apply"),
             trusted_context=command_context_for_role(cmd.role),
+            client_retries=client_retries,
         )
     except DocumentConflictError as exc:
         raise document_conflict_error(exc) from exc

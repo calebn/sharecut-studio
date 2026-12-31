@@ -589,6 +589,8 @@ PREVIEW_POOL_WAIT_SEC = 8.0
 ``room_tone_measuring`` (the caller shows "Measuring room tone…" and asks again)."""
 APPROVE_POOL_WAIT_SEC = 60.0
 """How long Approve waits for missing room-tone pools before it refuses with ``room_tone_measuring``."""
+APPROVE_POOL_RETRYING_WAIT_SEC = 1.0
+"""The same wait for a client that sends the approval again itself, so it can say so at once."""
 MEASURING_RETRY_AFTER_SEC = 2
 
 
