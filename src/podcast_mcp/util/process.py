@@ -464,6 +464,17 @@ def _spawn(
     cmd = _with_niceness(cmd)
 
     def popen_(*, detach: bool) -> subprocess.Popen[Any]:
+        owner = _owner.get()
+        if owner is None:
+            return launch(detach=detach)
+        with _detach_lock:
+            if owner._closed:
+                raise SpawnUnavailableError(errno.ECANCELED, "The job is shutting down.")
+            proc = launch(detach=detach)
+            owner._children[proc] = detach or start_new_session
+            return proc
+
+    def launch(*, detach: bool) -> subprocess.Popen[Any]:
         return subprocess.Popen(  # nosec B603
             cmd,
             stdin=DEVNULL if detach and stdin is None else stdin,
@@ -478,19 +489,14 @@ def _spawn(
             **_text_options(text),
         )
 
-    owner = _owner.get()
-    if not _detach_depth and owner is None:
+    if not _detach_depth:
         return popen_(detach=False)
     # Spawn and register under the lock so a concurrent kill never misses this child.
     with _detach_lock:
-        if owner is not None and owner._closed:
-            raise SpawnUnavailableError(errno.ECANCELED, "The job is shutting down.")
         detach = _detach_depth > 0
         proc = popen_(detach=detach)
         if detach:
             _detached.add(proc)
-        if owner is not None:
-            owner._children[proc] = detach or start_new_session
     return proc
 
 
