@@ -182,6 +182,7 @@ def test_background_viewer_checks_the_address_it_hands_out(
     proc.poll.return_value = None
     with (
         patch("podcast_mcp.services.app.gui_launch._port_in_use", return_value=False),
+        patch("podcast_mcp.services.app.gui_launch.port_is_taken", return_value=False),
         patch("podcast_mcp.services.app.gui_launch.popen", return_value=proc) as popen,
         patch("podcast_mcp.services.app.gui_launch.is_viewer_up", side_effect=[False, True]) as up,
     ):
@@ -220,8 +221,9 @@ def _background(project: Path, bind: str, *, up: list[bool], answers_network: bo
         patch("podcast_mcp.services.app.gui_launch.is_viewer_up", side_effect=up),
         patch(
             "podcast_mcp.services.app.gui_launch.running_page_session",
-            return_value=RunningPageSession(token="running-token", tls=False),
+            return_value=RunningPageSession(token="running-token", tls=False, bind_host=bind),
         ),
+        patch("podcast_mcp.services.app.gui_launch.port_is_taken", return_value=False),
     ):
         return ensure_viewer(project, host=bind, open_browser=False)
 
@@ -236,8 +238,12 @@ def test_background_viewer_returns_the_network_address(
     assert result.ok, result.error
     network = urlsplit(json.loads(result.to_json())["network_url"])
     assert network.netloc == _netloc(named)
-    assert network.query == urlsplit(result.url).query
-    assert ("session_token=running-token" in network.query) == (up == [True])
+    loopback = urlsplit(result.url).query
+    if up == [True]:
+        # A running Studio's token goes on the network link only; a loopback one needs none.
+        assert network.query == f"{loopback}&session_token=running-token"
+    else:
+        assert network.query == loopback
 
 
 @pytest.mark.parametrize("bind", ["127.0.0.1", OWN_ADDRESS])

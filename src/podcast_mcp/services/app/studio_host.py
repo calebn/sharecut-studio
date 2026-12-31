@@ -596,10 +596,11 @@ def locate_studio(project_path: Path | str) -> StudioHost | None:
 
 @dataclass(frozen=True)
 class RunningPageSession:
-    """What a link to a running network Studio needs: its session token and scheme."""
+    """What a link to a running network Studio needs: its token, scheme and bind host."""
 
     token: str
     tls: bool
+    bind_host: str
 
 
 def running_page_session(project_path: Path | str, *, port: int) -> RunningPageSession | None:
@@ -624,10 +625,10 @@ def running_page_session(project_path: Path | str, *, port: int) -> RunningPageS
         return None
     if status != 200 or not isinstance(body, dict) or body.get("instance") != host.instance:
         return None
-    token = body.get("session_token")
-    if not isinstance(token, str) or not token:
+    token, bind_host = body.get("session_token"), body.get("bind_host")
+    if not isinstance(token, str) or not token or not isinstance(bind_host, str):
         return None
-    return RunningPageSession(token=token, tls=host.tls)
+    return RunningPageSession(token=token, tls=host.tls, bind_host=bind_host)
 
 
 def handoff_env(environ: Mapping[str, str]) -> Mapping[str, str]:

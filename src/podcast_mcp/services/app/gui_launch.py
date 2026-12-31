@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import http.client
 import json
 import ssl
@@ -13,10 +14,12 @@ from pathlib import Path
 from typing import Protocol
 
 from podcast_mcp import settings
+from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path, resolve_project_path
 from podcast_mcp.services.app.local_tls import LocalTlsCert, ensure_local_tls_cert
-from podcast_mcp.services.app.studio_host import running_page_session
-from podcast_mcp.util.bind_address import local_address, network_address
+from podcast_mcp.services.app.studio_handoff import own_page_session
+from podcast_mcp.services.app.studio_host import RunningPageSession, running_page_session
+from podcast_mcp.util.bind_address import bind_covers, local_address, network_address
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import DEVNULL, popen
 
@@ -164,6 +167,25 @@ def _port_in_use(host: str, port: int) -> bool:
         return False
 
 
+_ADDRESS_TAKEN = {
+    code
+    for name in ("EADDRINUSE", "WSAEADDRINUSE", "WSAEACCES")
+    if (code := getattr(errno, name, None)) is not None
+}
+
+
+def port_is_taken(host: str, port: int) -> bool:
+    """Whether a server's own bind of ``host`` and ``port`` would find the port already held."""
+    from podcast_mcp.gui.bind import exclusive_listen_socket, resolved_bind_port
+
+    try:
+        exclusive_listen_socket(host, resolved_bind_port(port)).close()
+    except OSError as exc:
+        # Any other failure (no such address, no IPv6) is the server's own bind's to report.
+        return exc.errno in _ADDRESS_TAKEN
+    return False
+
+
 @dataclass(frozen=True)
 class _ViewerLaunchContext:
     host: str
@@ -284,17 +306,32 @@ def _without_session_token(ctx: _ViewerLaunchContext) -> str:
     return viewer_url(ctx.host, ctx.port, Path(ctx.project_path), tls=ctx.tls)
 
 
-def studio_on_port_links(project_path: Path, host: str, port: int) -> tuple[str, str | None] | None:
+def _session_on_port(project: Path, port: int, *, tls: bool) -> RunningPageSession | None:
+    own = own_page_session(port)
+    if own is None:
+        return running_page_session(project, port=port)
+    if own.session_token is None:
+        return None
+    return RunningPageSession(token=own.session_token, tls=tls, bind_host=own.bind_host)
+
+
+def studio_on_port_links(
+    project_path: Path, host: str, port: int, *, tls: bool
+) -> tuple[str, str | None] | None:
     """The links that open the Studio already on ``port``: this computer's, then the network's.
 
-    None when that Studio does not give this launch its session token.
+    A loopback link needs no token and gets none, so a loopback ``host`` asks no Studio for one.
+    None when ``host`` is a network address and no Studio there is shown to cover it with a token.
     """
-    session = running_page_session(project_path, port=port)
-    if session is None:
+    if is_loopback_host(host):
+        return viewer_url(host, port, project_path, tls=tls), None
+    session = _session_on_port(project_path, port, tls=tls)
+    if session is None or not bind_covers(session.bind_host, host):
         return None
 
     def link(address: str) -> str:
-        return viewer_url(address, port, project_path, session_token=session.token, tls=session.tls)
+        token = None if is_loopback_host(address) else session.token
+        return viewer_url(address, port, project_path, session_token=token, tls=session.tls)
 
     lan = network_address(host)
     return link(local_address(host)), None if lan is None else link(lan)
@@ -378,6 +415,19 @@ def _await_viewer_ready(
     )
 
 
+def _no_link_failure(ctx: _ViewerLaunchContext) -> GuiLaunchResult:
+    return _launch_failure(
+        ctx.host,
+        ctx.port,
+        ctx.project_path,
+        no_link_message(ctx.port),
+        static_built=ctx.static_built,
+        hint=ctx.hint,
+        tls=ctx.tls,
+        tls_cert=ctx.tls_cert,
+    )
+
+
 def _reuse_running_viewer(ctx: _ViewerLaunchContext, project: Path) -> GuiLaunchResult:
     """The result for a port that a healthy Studio already answers on."""
     # A viewer on loopback alone also passes the health check, so ask at the network address.
@@ -397,19 +447,9 @@ def _reuse_running_viewer(ctx: _ViewerLaunchContext, project: Path) -> GuiLaunch
     url, network_url = ctx.url, ctx.network_url
     if ctx.session_token is not None:
         # The token minted here is not the running Studio's, so only its own will open.
-        links = studio_on_port_links(project, ctx.host, ctx.port)
+        links = studio_on_port_links(project, ctx.host, ctx.port, tls=ctx.tls)
         if links is None:
-            failure = _launch_failure(
-                ctx.host,
-                ctx.port,
-                ctx.project_path,
-                no_link_message(ctx.port),
-                static_built=ctx.static_built,
-                hint=ctx.hint,
-                tls=ctx.tls,
-                tls_cert=ctx.tls_cert,
-            )
-            return replace(failure, already_running=True)
+            return replace(_no_link_failure(ctx), already_running=True)
         url, network_url = links
     return GuiLaunchResult(
         ok=True,
@@ -469,6 +509,10 @@ def ensure_viewer(
             tls=ctx.tls,
             tls_cert=ctx.tls_cert,
         )
+
+    # A Studio on one network address answers no wildcard check, yet holds the port.
+    if ctx.session_token is not None and port and port_is_taken(host, port):
+        return _no_link_failure(ctx)
 
     from podcast_mcp.gui.bind import gui_server_deps_available
 
