@@ -1,7 +1,8 @@
-import type {
-  FindHit,
-  ScriptTurn,
-  ScriptWord,
+import {
+  canonicalScriptWordTurns,
+  type FindHit,
+  type ScriptTurn,
+  type ScriptWord,
 } from "../../system/scriptPieces";
 import { isUnspaced, lettersOnly } from "../../utils/wordSpacing";
 
@@ -131,6 +132,11 @@ type TranscriptIndex = {
 };
 type TurnsIndex = {
   transcripts: TranscriptIndex[];
+  lastSearch?: {
+    query: string;
+    caseSensitive: boolean;
+    hits: FindHit[];
+  };
 };
 type TurnMeta = {
   minIndex: number;
@@ -296,7 +302,8 @@ function findWordInLookup(
 
 /** Every findable word's bare and folded comparison keys, grouped by transcript. Built once per turns array. */
 function turnsIndexOf(turns: readonly ScriptTurn[]): TurnsIndex {
-  const known = turnsIndexCache.get(turns);
+  const keyTurns = canonicalScriptWordTurns(turns);
+  const known = turnsIndexCache.get(keyTurns);
   if (known) return known;
   const byOwner = new Map<string, TranscriptIndex>();
   const transcripts: TranscriptIndex[] = [];
@@ -304,8 +311,8 @@ function turnsIndexOf(turns: readonly ScriptTurn[]): TurnsIndex {
   let lastOwner = "\0";
   let lastTx: TranscriptIndex | null = null;
 
-  for (let t = 0; t < turns.length; t++) {
-    const ct = cachedTurnOf(turns[t]!);
+  for (let t = 0; t < keyTurns.length; t++) {
+    const ct = cachedTurnOf(keyTurns[t]!);
     for (let i = 0; i < ct.length; i++) {
       const canonical = ct.canonicals[i]!;
       if (canonical !== null) {
@@ -342,7 +349,7 @@ function turnsIndexOf(turns: readonly ScriptTurn[]): TurnsIndex {
     }
   }
   const index: TurnsIndex = { transcripts };
-  turnsIndexCache.set(turns, index);
+  turnsIndexCache.set(keyTurns, index);
   return index;
 }
 
@@ -434,6 +441,16 @@ export function findMatches(
   query: string,
   caseSensitive: boolean,
 ): FindHit[] {
+  if (query.trim() === "") return [];
+  const index = turnsIndexOf(turns);
+  const cachedSearch = index.lastSearch;
+  if (
+    cachedSearch &&
+    cachedSearch.query === query &&
+    cachedSearch.caseSensitive === caseSensitive
+  ) {
+    return cachedSearch.hits.slice();
+  }
   const needle = query
     .split(/\s+/)
     .filter((token) => token !== "")
@@ -441,7 +458,6 @@ export function findMatches(
   const letters = lettersOnly(needle.join(""));
   const unspaced = isUnspaced(letters);
   if (letters === "" || (!unspaced && needle.includes(""))) return [];
-  const index = turnsIndexOf(turns);
   const hits: FindHit[] = [];
   let prevFirstIndex = Number.NEGATIVE_INFINITY;
   let alreadySorted = true;
@@ -469,9 +485,11 @@ export function findMatches(
         }
       }
     }
-    return alreadySorted
+    const result = alreadySorted
       ? hits
       : hits.sort((a, b) => a.indices[0] - b.indices[0]);
+    index.lastSearch = { query, caseSensitive, hits: result };
+    return result.slice();
   }
 
   const firstToken = needle[0]!;
@@ -520,9 +538,11 @@ export function findMatches(
       }
     }
   }
-  return alreadySorted
+  const result = alreadySorted
     ? hits
     : hits.sort((a, b) => a.indices[0] - b.indices[0]);
+  index.lastSearch = { query, caseSensitive, hits: result };
+  return result.slice();
 }
 
 /**

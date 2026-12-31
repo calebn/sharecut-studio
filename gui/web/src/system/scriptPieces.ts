@@ -476,6 +476,34 @@ function waitingNote(word: ScriptWord): string | null {
     : "muted, waiting to send";
 }
 
+const structureSourceByTurns = new WeakMap<
+  readonly ScriptTurn[],
+  readonly ScriptTurn[]
+>();
+
+/**
+ * Record that `toTurns` preserves every word's `(turnAt, wordAt, index, key,
+ * text, mark, muted)` from `fromTurns` (e.g. `applyWaitingMarks` or
+ * `withTrackMute`), allowing find/playback indexes to reuse `fromTurns`'s cache.
+ */
+export function inheritScriptWordStructure(
+  fromTurns: readonly ScriptTurn[],
+  toTurns: readonly ScriptTurn[],
+): void {
+  if (fromTurns === toTurns) return;
+  structureSourceByTurns.set(
+    toTurns,
+    structureSourceByTurns.get(fromTurns) ?? fromTurns,
+  );
+}
+
+/** Root turns array whose structural word data `(mark, muted, text, key, index)` matches `turns`. */
+export function canonicalScriptWordTurns(
+  turns: readonly ScriptTurn[],
+): readonly ScriptTurn[] {
+  return structureSourceByTurns.get(turns) ?? turns;
+}
+
 export const within = (span: ScriptSpan | null, index: number) =>
   span !== null && index >= span.start && index <= span.end;
 

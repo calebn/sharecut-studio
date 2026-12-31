@@ -10,6 +10,7 @@ import {
 import type { ScriptPaneHandle } from "../../../system/ScriptPane";
 import type { ScriptTurn } from "../../../system/scriptPieces";
 import type { ScriptModel } from "./scriptModel";
+import { firstWordIndicesOf } from "./scriptModelIndex";
 
 /** Up to this many turns the pane gets them all, and never more are drawn at once: a widening that would pass it drops the far end. */
 export const WINDOW_LIMIT = 150;
@@ -62,10 +63,7 @@ export function useScriptWindow(
 ): ScriptWindow {
   const total = model.turns.length;
   const windowed = total > WINDOW_LIMIT;
-  const firsts = useMemo(
-    () => model.turns.map((turn) => turn.words[0]?.index ?? -1),
-    [model.turns],
-  );
+  const firsts = useMemo(() => firstWordIndicesOf(model.turns), [model.turns]);
   const turnOf = useCallback(
     (index: number) => {
       let lo = 0;

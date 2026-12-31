@@ -56,19 +56,57 @@ const wordSlotsByTurns = new WeakMap<
 >();
 const turnsAlias = new WeakMap<readonly ScriptTurn[], readonly ScriptTurn[]>();
 
-/** Share the lazy word-key index when a turn transform keeps `(turnAt, wordAt, key, index)` intact. */
+const firstWordIndicesCache = new WeakMap<
+  readonly ScriptTurn[],
+  readonly number[]
+>();
+
+/** Share the lazy word-key index and turn-first indices across word-index-preserving transforms. */
 export function inheritTurnsWordIndex(
   fromTurns: readonly ScriptTurn[],
   toTurns: readonly ScriptTurn[],
 ): void {
   if (fromTurns === toTurns) return;
-  const known = wordSlotsByTurns.get(fromTurns);
-  if (known) {
-    wordSlotsByTurns.set(toTurns, known);
-    return;
-  }
   const root = turnsAlias.get(fromTurns) ?? fromTurns;
   turnsAlias.set(toTurns, root);
+  const known = wordSlotsByTurns.get(fromTurns) ?? wordSlotsByTurns.get(root);
+  if (known) wordSlotsByTurns.set(toTurns, known);
+  const knownFirsts =
+    firstWordIndicesCache.get(fromTurns) ?? firstWordIndicesCache.get(root);
+  if (knownFirsts) firstWordIndicesCache.set(toTurns, knownFirsts);
+}
+
+/** O(1) lookup for an already-built word-key index without forcing a full-transcript build. */
+export function getCachedTurnsWordIndex(
+  turns: readonly ScriptTurn[],
+): ReadonlyMap<string, number | number[]> | null {
+  const direct = wordSlotsByTurns.get(turns);
+  if (direct) return direct;
+  const root = turnsAlias.get(turns);
+  if (!root) return null;
+  const fromRoot = wordSlotsByTurns.get(root);
+  if (fromRoot) wordSlotsByTurns.set(turns, fromRoot);
+  return fromRoot ?? null;
+}
+
+/** Cached array of `turn.words[0]?.index ?? -1`, inherited across transforms that keep turn/word indices. */
+export function firstWordIndicesOf(
+  turns: readonly ScriptTurn[],
+): readonly number[] {
+  const cached = firstWordIndicesCache.get(turns);
+  if (cached) return cached;
+  const root = turnsAlias.get(turns);
+  if (root) {
+    const fromRoot = firstWordIndicesCache.get(root);
+    if (fromRoot) {
+      firstWordIndicesCache.set(turns, fromRoot);
+      return fromRoot;
+    }
+  }
+  const built = turns.map((turn) => turn.words[0]?.index ?? -1);
+  if (root) firstWordIndicesCache.set(root, built);
+  firstWordIndicesCache.set(turns, built);
+  return built;
 }
 
 function buildTurnsWordIndex(

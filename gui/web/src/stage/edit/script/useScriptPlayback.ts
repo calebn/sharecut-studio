@@ -1,6 +1,10 @@
 import { useCallback, useMemo } from "react";
 import { seekTransport } from "../../../commands/seek";
 import { useDawStore } from "../../../state/dawStore";
+import {
+  canonicalScriptWordTurns,
+  type ScriptTurn,
+} from "../../../system/scriptPieces";
 import { useStableCallback } from "../../../utils/useStableCallback";
 import type { ScriptModel } from "./scriptModel";
 
@@ -9,47 +13,168 @@ type Timed = { index: number; start: number; end: number };
 /** The words the playhead can sit in, by start; `reach[i]` is the latest end among entries 0..i. */
 export type PlayIndex = { entries: Timed[]; reach: number[] };
 
+type TurnTimed = {
+  entries: readonly Timed[];
+  sorted: boolean;
+  firstStart: number;
+  firstIndex: number;
+  lastStart: number;
+  lastIndex: number;
+};
+
+const EMPTY_TURN_TIMED: TurnTimed = {
+  entries: [],
+  sorted: true,
+  firstStart: 0,
+  firstIndex: 0,
+  lastStart: 0,
+  lastIndex: 0,
+};
+
+const playIndexByTimeOf = new WeakMap<
+  ScriptModel["timeOf"],
+  WeakMap<ReadonlySet<number>, WeakMap<readonly ScriptTurn[], PlayIndex>>
+>();
+
+const turnTimedByTimeOf = new WeakMap<
+  ScriptModel["timeOf"],
+  WeakMap<ReadonlySet<number>, WeakMap<ScriptTurn, TurnTimed>>
+>();
+
+function getOrCreateCache<K extends object, V>(
+  map: WeakMap<K, V>,
+  key: K,
+  create: () => V,
+): V {
+  const existing = map.get(key);
+  if (existing !== undefined) return existing;
+  const created = create();
+  map.set(key, created);
+  return created;
+}
+
+function buildTurnTimed(
+  turn: ScriptTurn,
+  model: Pick<ScriptModel, "timeOf">,
+  silent: ReadonlySet<number>,
+): TurnTimed {
+  const entries: Timed[] = [];
+  let sorted = true;
+  let prevStart = 0;
+  let prevIndex = 0;
+  for (const word of turn.words) {
+    if (silent.has(word.index) || word.mark?.kind === "muted") continue;
+    const time = model.timeOf(word.index);
+    if (!time) continue;
+    if (
+      sorted &&
+      entries.length > 0 &&
+      !(
+        prevStart < time.start ||
+        (prevStart === time.start && prevIndex <= word.index)
+      )
+    ) {
+      sorted = false;
+    }
+    prevStart = time.start;
+    prevIndex = word.index;
+    entries.push({ index: word.index, start: time.start, end: time.end });
+  }
+  if (entries.length === 0) return EMPTY_TURN_TIMED;
+  const first = entries[0]!;
+  const last = entries[entries.length - 1]!;
+  return {
+    entries,
+    sorted,
+    firstStart: first.start,
+    firstIndex: first.index,
+    lastStart: last.start,
+    lastIndex: last.index,
+  };
+}
+
 /** Audible, timed words only: a cut, muted or bleed-row word never takes the highlight. */
 export function playIndexOf(
   model: ScriptModel,
   silent: ReadonlySet<number>,
 ): PlayIndex {
-  const entries: Timed[] = [];
-  const reach: number[] = [];
+  const keyTurns = canonicalScriptWordTurns(model.turns);
+  const bySilent = getOrCreateCache(
+    playIndexByTimeOf,
+    model.timeOf,
+    () => new WeakMap(),
+  );
+  const byTurns = getOrCreateCache(bySilent, silent, () => new WeakMap());
+  const cached = byTurns.get(keyTurns);
+  if (cached) return cached;
+
+  const turnsBySilent = getOrCreateCache(
+    turnTimedByTimeOf,
+    model.timeOf,
+    () => new WeakMap(),
+  );
+  const turnCache = getOrCreateCache(
+    turnsBySilent,
+    silent,
+    () => new WeakMap(),
+  );
+
+  const turnSlices: TurnTimed[] = [];
+  let total = 0;
   let sorted = true;
-  let latest = Number.NEGATIVE_INFINITY;
-  for (const turn of model.turns) {
-    for (const word of turn.words) {
-      if (silent.has(word.index) || word.mark?.kind === "muted") continue;
-      const time = model.timeOf(word.index);
-      if (!time) continue;
-      const prev = entries[entries.length - 1];
-      if (
-        sorted &&
-        prev !== undefined &&
+  let prevLastStart = 0;
+  let prevLastIndex = 0;
+  let hasPrev = false;
+
+  for (let t = 0; t < keyTurns.length; t += 1) {
+    const turn = keyTurns[t]!;
+    let slice = turnCache.get(turn);
+    if (!slice) {
+      slice = buildTurnTimed(turn, model, silent);
+      turnCache.set(turn, slice);
+    }
+    if (slice.entries.length === 0) continue;
+    if (sorted) {
+      if (!slice.sorted) {
+        sorted = false;
+      } else if (
+        hasPrev &&
         !(
-          prev.start < time.start ||
-          (prev.start === time.start && prev.index <= word.index)
+          prevLastStart < slice.firstStart ||
+          (prevLastStart === slice.firstStart &&
+            prevLastIndex <= slice.firstIndex)
         )
       ) {
         sorted = false;
       }
-      entries.push({ index: word.index, start: time.start, end: time.end });
-      if (sorted) {
-        latest = Math.max(latest, time.end);
-        reach.push(latest);
-      }
+      prevLastStart = slice.lastStart;
+      prevLastIndex = slice.lastIndex;
+      hasPrev = true;
+    }
+    turnSlices.push(slice);
+    total += slice.entries.length;
+  }
+
+  const entries = new Array<Timed>(total);
+  const reach = new Array<number>(total);
+  let writeAt = 0;
+  for (let s = 0; s < turnSlices.length; s += 1) {
+    const list = turnSlices[s]!.entries;
+    for (let i = 0; i < list.length; i += 1) {
+      entries[writeAt++] = list[i]!;
     }
   }
   if (!sorted) {
     entries.sort((a, b) => a.start - b.start || a.index - b.index);
-    latest = Number.NEGATIVE_INFINITY;
-    for (let i = 0; i < entries.length; i++) {
-      latest = Math.max(latest, entries[i]!.end);
-      reach[i] = latest;
-    }
   }
-  return { entries, reach };
+  let latest = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < entries.length; i += 1) {
+    latest = Math.max(latest, entries[i]!.end);
+    reach[i] = latest;
+  }
+  const built = { entries, reach };
+  byTurns.set(keyTurns, built);
+  return built;
 }
 
 function lastStarted(entries: readonly Timed[], sec: number): number {

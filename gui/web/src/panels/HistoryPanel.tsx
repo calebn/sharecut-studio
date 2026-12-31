@@ -193,10 +193,14 @@ export function HistoryPanel() {
         );
     target?.focus();
   }, [preview, headId]);
+  const tracks = project?.tracks;
+  const stepCtx = useMemo(
+    () => historyStepContext(tracks ? { tracks } : null),
+    [tracks],
+  );
   const rows = useMemo<HistoryRowModel[]>(() => {
-    const ctx = historyStepContext(project);
     const listed = groups.flatMap((group, index) => {
-      const step = historyStep(group, ctx);
+      const step = historyStep(group, stepCtx);
       if (step.hidden) return [];
       return [
         {
@@ -222,15 +226,15 @@ export function HistoryPanel() {
         : START_ROW,
       ...listed,
     ];
-  }, [groups, history, project]);
+  }, [groups, history, stepCtx]);
   const hereKey = useMemo(() => {
     if (!history) return null;
-    const here = historyHereIndex(history, historyStepContext(project));
+    const here = historyHereIndex(history, stepCtx);
     if (here !== null) {
       return rows.find((row) => row.index === here)?.key ?? null;
     }
     return rows.find((row) => row.root)?.key ?? null;
-  }, [history, project, rows]);
+  }, [history, stepCtx, rows]);
   const stepCount = rows.filter((row) => !row.root).length;
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
   const selectedIndex = selectedKey === null ? -1 : keys.indexOf(selectedKey);
