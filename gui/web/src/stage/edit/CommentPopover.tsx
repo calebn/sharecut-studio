@@ -6,6 +6,7 @@ import {
   useRef,
 } from "react";
 import type { AnchorExclusion, DialogAnchor } from "../../ui/useAnchoredPanel";
+import { useModalOpen } from "../../ui/useModalOpen";
 import { CommentPanel } from "./CommentPanel";
 import { CommentThread } from "./CommentThread";
 
@@ -57,16 +58,18 @@ export function CommentPopover({
     }),
     [anchor.ref, anchor.moves, anchor.clearTop, exclusion],
   );
+  const modalOpen = useModalOpen();
+  const hidden = away || modalOpen;
   const focused = useRef(false);
   useEffect(() => {
     const panel = panelRef.current;
-    if (away || focused.current || !panel) return;
+    if (hidden || focused.current || !panel) return;
     focused.current = true;
     (
       panel.querySelector<HTMLElement>("textarea") ??
       panel.querySelector<HTMLElement>(".dialog-close")
     )?.focus({ preventScroll: true });
-  }, [away, panelRef]);
+  }, [hidden, panelRef]);
   const onEscape = (event: KeyboardEvent<HTMLElement>) => {
     const field = event.target;
     if (field instanceof HTMLTextAreaElement && field.value.trim()) {
