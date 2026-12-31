@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from podcast_mcp.gui.bind import build_gui_server, exclusive_listen_socket
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.services.jobs import job_threads
+from podcast_mcp.services.jobs import JobSlotBusyError, job_threads
 from podcast_mcp.services.jobs.manager import JobManager
 from podcast_mcp.util import process
 from podcast_mcp.util.progress import CancelledProgress
@@ -100,3 +100,55 @@ def test_server_stop_cancels_the_job_an_open_event_stream_waits_for(minimal_proj
         server.should_exit = True
         serving.join(30)
         sock.close()
+
+
+def test_shutdown_refuses_submissions_while_waiting_for_a_job(minimal_project, monkeypatch):
+    jobs = JobManager()
+    cancelling = threading.Event()
+    finish = threading.Event()
+
+    def until_cancelled(job, _reporter):
+        while not job.cancel_requested:
+            threading.Event().wait(0.01)
+        cancelling.set()
+        finish.wait(5)
+        raise CancelledProgress("cancelled")
+
+    monkeypatch.setattr(jobs, "_execute_job", until_cancelled)
+    jobs.start_analyze(minimal_project, apply=False)
+    closer = threading.Thread(target=jobs.close)
+    closer.start()
+    try:
+        assert cancelling.wait(5)
+        with pytest.raises(JobSlotBusyError):
+            jobs.start_analyze(minimal_project, apply=False)
+    finally:
+        finish.set()
+        closer.join(5)
+    assert not closer.is_alive()
+    monkeypatch.setattr(jobs, "_execute_job", lambda *_: ("Done", None))
+    with pytest.raises(JobSlotBusyError):
+        jobs.start_analyze(minimal_project, apply=False)
+
+
+def test_close_cancels_bootstrap_and_rejects_another_download(monkeypatch):
+    jobs = JobManager()
+    downloading = threading.Event()
+    stop = threading.Event()
+
+    def download(_components, *, cancel_check, **_kwargs):
+        downloading.set()
+        while not cancel_check() and not stop.wait(0.01):
+            pass
+        return {"ok": True}
+
+    monkeypatch.setattr(jobs, "_invoke_bootstrap", download)
+    job, _ = jobs.start_bootstrap(components=["whisper"])
+    try:
+        assert downloading.wait(5)
+        jobs.close()
+        assert job.status == "cancelled"
+        with pytest.raises(JobSlotBusyError):
+            jobs.start_bootstrap(components=["whisper"])
+    finally:
+        stop.set()
