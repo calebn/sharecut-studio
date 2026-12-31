@@ -863,6 +863,26 @@ describe("Review host decisions", () => {
     );
     const ids = wire.post.mock.calls.map((c) => c[1].command_id);
     expect(new Set(ids).size).toBe(1);
+    await waitFor(() => expect(decided()).toMatch(/Decided\s*1/));
+    expect(toast()).toMatch(/^Cut/);
+    await undoButton();
+  });
+
+  it("marks an approval queued behind a waiting one, and lands both", async () => {
+    server.measuring = true;
+    mount();
+    press("Enter");
+    await waitFor(() => expect(toast()).toMatch(/^Measuring room tone/));
+    press("ArrowDown");
+    press("Enter");
+    await waitFor(() =>
+      expect(screen.getAllByText("Measuring room tone")).toHaveLength(2),
+    );
+    expect(decided()).not.toMatch(/Decided/);
+    server.measuring = false;
+    await waitFor(() => expect(decided()).toMatch(/Decided\s*2/), {
+      timeout: 6_000,
+    });
   });
 
   it("shows no toast for a reply that arrives after a project switch", async () => {

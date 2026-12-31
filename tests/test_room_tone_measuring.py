@@ -170,3 +170,57 @@ def test_a_host_approve_refused_while_measuring_carries_the_code(tmp_path, monke
     assert res.status_code == 503, res.text
     assert res.headers[ERROR_CODE_HEADER] == "room_tone_measuring"
     assert "Approve again in a moment" in res.json()["detail"]
+
+
+@pytest.mark.parametrize(("query", "short"), [({}, False), ({"client_retries": "true"}, True)])
+def test_only_a_client_that_retries_is_refused_quickly(tmp_path, monkeypatch, query, short):
+    from podcast_mcp.models import save_project
+
+    waits: list[float] = []
+
+    def measuring(_project, *_args, wait_sec: float, **_kwargs):
+        waits.append(wait_sec)
+        return ["host"]
+
+    monkeypatch.setattr(room_tone_pool, "await_room_tone_pools", measuring)
+    path = save_project(EpisodeProject.create("measuring", str(tmp_path)))
+    res = TestClient(create_app()).post(
+        "/api/document/command",
+        params={"path": str(path), **query},
+        json={
+            "type": "ApproveEdits",
+            "payload": {"ids": ["x"]},
+            "client_id": "c1",
+            "client_seq": 1,
+            "role": "viewer",
+        },
+    )
+
+    assert res.status_code == 503, res.text
+    expected = (
+        room_tone_pool.APPROVE_POOL_RETRYING_WAIT_SEC
+        if short
+        else room_tone_pool.APPROVE_POOL_WAIT_SEC
+    )
+    assert waits[0] == expected
+
+
+def test_the_guest_command_route_hands_on_that_its_client_retries(monkeypatch):
+    from podcast_mcp.gui.routes import review_share
+
+    seen: list[bool] = []
+    monkeypatch.setattr(review_share, "_check_token", lambda _t: None)
+    monkeypatch.setattr(review_share, "_rate_limit", lambda *_a: None)
+    monkeypatch.setattr(review_share, "require_share_cap", lambda *_a: ({}, None))
+
+    def submit(_row, _ws, _body, *, deps, client_retries):
+        seen.append(client_retries)
+        return {}
+
+    monkeypatch.setattr(review_share, "submit_guest_document_command", submit)
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    body = {"type": "ApproveEdits", "payload": {"ids": ["x"]}, "client_id": "c", "client_seq": 1}
+    for query in ({}, {"client_retries": "true"}):
+        client.post("/api/review/tok/daw/document/command", params=query, json=body)
+
+    assert seen == [False, True]
