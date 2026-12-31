@@ -141,22 +141,25 @@ test.describe("Clip inspector fade controls", () => {
     expect(undo.postDataJSON()).toMatchObject({ type: "UndoHistory" });
     const undoResponse = await undo.response();
     expect(undoResponse?.ok()).toBe(true);
-    const undoResult = (await undoResponse?.json()) as {
-      snapshot: {
-        project: {
-          clips: { tracks: Record<string, (typeof clip)[]> };
-        };
-      };
-    };
-    const restoredClip = Object.values(undoResult.snapshot.project.clips.tracks)
-      .flat()
-      .find((row) => row.id === clip.id);
-    if (restoredClip === undefined)
-      throw new Error("Undo response omitted the clip");
-    expect(restoredClip).toMatchObject({
-      fade_in_ms: clip.fade_in_ms,
-      fade_out_ms: clip.fade_out_ms,
-    });
+    // Undo answers with a delta (#7465): the saved project and the page hold the result.
+    expect(await undoResponse?.json()).toHaveProperty("snapshot.delta");
+    await expect
+      .poll(async () => {
+        const restored = (await savedJoinClips(page, e2eProjectPath)).find(
+          (row) => row.id === clip.id,
+        );
+        return (
+          restored && {
+            fade_in_ms: restored.fade_in_ms,
+            fade_out_ms: restored.fade_out_ms,
+          }
+        );
+      })
+      .toEqual({
+        fade_in_ms: clip.fade_in_ms,
+        fade_out_ms: clip.fade_out_ms,
+      });
+    await expect(fadeIn).toHaveAttribute("aria-valuenow", String(before));
   });
 });
 
