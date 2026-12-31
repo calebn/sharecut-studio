@@ -337,7 +337,6 @@ export function useReviewQueue(guestShare = false) {
       });
       if (!current()) return;
       if (reply?.queued && reply.landing) {
-        // Still open until it lands, then settled like any other reply.
         back(plan.decidedIds);
         if (group) setBulkRunning(null);
         say(ROOM_TONE_WAIT_MESSAGE);

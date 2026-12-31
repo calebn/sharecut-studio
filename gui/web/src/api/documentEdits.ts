@@ -133,7 +133,6 @@ export interface SuggestedActionsOutcome {
   /** Ids the server could not apply; they stay pending. */
   held?: string[];
   droppedChapterTitles?: readonly string[];
-  /** See `ReviewOutcome.landing`. */
   landing?: Promise<SuggestedActionsOutcome | null>;
 }
 
