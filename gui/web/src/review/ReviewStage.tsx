@@ -89,7 +89,7 @@ export type ReviewStageProps = {
   guest?: boolean;
   /** Who may Cut or Keep: the host and Editor guests. Defaults to everyone but a guest. */
   canDecide?: boolean;
-  assistantsApply?: { onOpenSettings: () => void };
+  assistantsWait?: { onOpenSettings: () => void };
   layout?: "desktop" | "phone";
   state?: "ready" | "loading" | "error";
   attention?: ReviewAttention;
@@ -156,7 +156,7 @@ export function ReviewStage({
   guest = false,
   attention,
   canDecide = !guest,
-  assistantsApply,
+  assistantsWait,
   layout = "desktop",
   state = "ready",
   job,
@@ -565,7 +565,7 @@ export function ReviewStage({
         bulkRunning={bulkRunning}
         guest={guest}
         canDecide={canDecide}
-        assistantsApply={assistantsApply}
+        assistantsWait={assistantsWait}
         emptyInCard={!guestColumn && !phone}
         detailKind={wordDetail?.kind}
         attention={attention}

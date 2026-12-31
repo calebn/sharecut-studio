@@ -63,7 +63,7 @@ describe("the cross-surface notice", () => {
       surface: "cli",
     });
     expect(toast()).toBe(
-      "AI assistants can now apply edits without asking. Changed from the command line.",
+      "AI assistants now apply edits right away. Changed from the command line.",
     );
   });
 
@@ -76,7 +76,7 @@ describe("the cross-surface notice", () => {
       surface: "studio",
     });
     expect(toast()).toBe(
-      "AI assistants now wait for your review again. Changed from Studio or another app.",
+      "AI assistants now wait for your review. Changed from Studio or another app.",
     );
   });
 
@@ -85,7 +85,7 @@ describe("the cross-surface notice", () => {
     show("required");
     show("off", { at: null, actor_kind: "unknown", surface: "file" });
     expect(toast()).toBe(
-      "AI assistants can now apply edits without asking. Changed outside ShareCut.",
+      "AI assistants now apply edits right away. Changed outside ShareCut.",
     );
   });
 
@@ -98,7 +98,7 @@ describe("the cross-surface notice", () => {
     show("required", { at: null, actor_kind: "unknown", surface: "file" });
     show("off", { at: null, actor_kind: "unknown", surface: "file" });
     expect(toast()).toBe(
-      "AI assistants can now apply edits without asking. Changed outside ShareCut.",
+      "AI assistants now apply edits right away. Changed outside ShareCut.",
     );
   });
 
@@ -120,7 +120,7 @@ describe("the cross-surface notice", () => {
     markAgentReviewSentHere(PATH, "off");
     show("off");
     show("required", { at: null, actor_kind: "unknown", surface: "file" });
-    expect(toast()).toContain("wait for your review again");
+    expect(toast()).toContain("wait for your review");
   });
 
   it("stays silent for a guest, whose view has no value, and for an unchanged value", () => {

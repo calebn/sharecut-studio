@@ -3246,9 +3246,9 @@
     },
     {
       "id": "daw.settings.agentReview",
-      "label": "Let AI assistants apply edits without asking",
+      "label": "Review AI assistants' edits before they apply",
       "effect": "project",
-      "tooltip": "Switch whether connected assistants apply edits right away or wait in the Review Queue until you approve them",
+      "tooltip": "Switch whether connected assistants' edits wait in the Review Queue until you approve them or apply right away",
       "service": "ShareCut Studio \u2192 SetAgentReview document command",
       "industry_standard_key": false,
       "gates": [
