@@ -34,6 +34,7 @@ from podcast_mcp.services.jobs.job import (
     short_fail_message,
 )
 from podcast_mcp.services.jobs.job_results import JobSnapshot
+from podcast_mcp.services.jobs.job_threads import JobThreads
 from podcast_mcp.services.jobs.kind_runners import KIND_RUNNERS
 from podcast_mcp.services.jobs.mix_rebuild import MixRebuild
 from podcast_mcp.services.jobs.pipeline_retry import check_retry_still_valid
@@ -117,6 +118,7 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
         self._host_tool_lock = threading.Lock()
         self._host_tool_calls: set[object] = set()
         self._removing_model = False
+        self._job_threads = JobThreads()
         self.auto_copy = AutoCopy(self, lambda: self._catalog.served_project)
 
     @property
@@ -476,6 +478,12 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
             job = self._catalog.slot_job_by_id_locked(job_id) or self._catalog._job
             return self._cancel_slot(job, job_id)
 
+    def close(self) -> None:
+        """Cancel this manager's jobs and wait for their threads to end."""
+        for job in self.slot_jobs():
+            self.interrupt(job.id)
+        self._job_threads.join()
+
     @contextmanager
     def host_tool_call(self) -> Iterator[None]:
         operation = object()
@@ -620,12 +628,7 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
 
             try:
                 with lease_worker(workspace, self._run_job) as run:
-                    threading.Thread(
-                        target=run,
-                        args=(job,),
-                        daemon=True,
-                        name=f"pipeline-job-{job.id}",
-                    ).start()
+                    self._job_threads.start(run, job)
             except Exception:
                 with job._lock:
                     job.status = "error"

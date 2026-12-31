@@ -320,6 +320,7 @@ async def _gui_lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with AsyncExitStack() as stack:
             await stack.enter_async_context(heap_trim.trimming())
             if getattr(app.state, "jobs", None) is not None:
+                stack.push_async_callback(asyncio.to_thread, app.state.jobs.close)
                 await stack.enter_async_context(app.state.jobs.auto_copy.running())
             if app.state.setup_runs_enabled:
                 await stack.enter_async_context(app.state.setup_runs.running())
