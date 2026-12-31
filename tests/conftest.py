@@ -609,6 +609,19 @@ def _room_tone_pool_threads(
 
 
 @pytest.fixture(autouse=True)
+def _job_threads_end_with_their_test(_isolate_share_registry: None) -> Iterator[None]:
+    """A job thread ends while its test's paths and patches still apply, or the test fails."""
+    yield
+    alive = []
+    for thread in threading.enumerate():
+        if thread.name.startswith("pipeline-job-"):
+            thread.join(30)
+            if thread.is_alive():
+                alive.append(thread.name)
+    assert not alive, f"job threads outlived the test: {alive}"
+
+
+@pytest.fixture(autouse=True)
 def _isolate_process_caches() -> Iterator[None]:
     """No cached answer (Silero unavailable, a mocked probe) outlives the test that made it."""
     reset_isolated_caches()
