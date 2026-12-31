@@ -4,16 +4,23 @@ Those formats read a missing ``meta.agent_review`` as ``required`` and never wro
 so the key alone can't tell a chosen ``required`` from no choice. The edit journal can: it has
 a row for every time the host used the setting. This reads the files and writes nothing, so it
 answers the same until the first save writes the value into the project file.
+
+A project file that is restored from History has no choice in it, so it gets one here too.
 """
 
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from podcast_mcp.models.agent_policy import AgentReview
 from podcast_mcp.util.sqlite_open import open_untouched_sqlite
+
+_REQUIRED_TEXT = re.compile(rb'"agent_review"\s*:\s*"required"')
 
 _SINCE_REVIEW = range(24, 45)
 """Minor versions of format 2 that had ``agent_review`` and left ``required`` out."""
@@ -32,6 +39,42 @@ def keep_chosen_review(data: dict[str, Any], workspace: Path) -> None:
         meta["agent_review"] = "required"
 
 
+def review_to_restore(damaged: bytes, workspace: Path) -> AgentReview:
+    """The choice for a project file that is restored from History, which holds none.
+
+    *damaged* is the file that could not be read, and only a ``required`` in it is believed.
+    Else the last ``SetAgentReview`` row of the journal says. Where that can't be known, the
+    episode waits for the host.
+    """
+    if _REQUIRED_TEXT.search(damaged):
+        return "required"
+    journal = _journal(workspace)
+    try:
+        if journal.exists():
+            with closing(open_untouched_sqlite(journal)) as connection:
+                row = connection.execute(
+                    "SELECT payload FROM commands WHERE type = 'SetAgentReview' "
+                    "ORDER BY server_seq DESC LIMIT 1"
+                ).fetchone()
+            if row is not None:
+                chosen = json.loads(row[0])["result"]["agent_review"]
+                return "off" if chosen == "off" else "required"
+        return "required" if _set_aside(journal) else "off"
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+        return "required"
+
+
+def _journal(workspace: Path) -> Path:
+    from podcast_mcp.models.episode import workspace_artifacts_dir
+
+    return workspace_artifacts_dir(workspace) / "session" / "document.db"
+
+
+def _set_aside(journal: Path) -> bool:
+    """Whether the store moved a damaged journal away, with the rows it had."""
+    return any(journal.parent.glob(f"{journal.name}.damaged-*"))
+
+
 def _left_required_out(version: object) -> bool:
     if not isinstance(version, str):
         return False
@@ -44,11 +87,9 @@ def _chose(data: dict[str, Any], workspace: Path) -> bool:
     last = sync.get("last_command") if isinstance(sync, dict) else None
     if isinstance(last, dict) and last.get("type") == "SetAgentReview":
         return True
-    from podcast_mcp.models.episode import workspace_artifacts_dir
-
-    journal = workspace_artifacts_dir(workspace) / "session" / "document.db"
+    journal = _journal(workspace)
     try:
-        if any(journal.parent.glob(f"{journal.name}.damaged-*")):
+        if _set_aside(journal):
             return True
         return journal.exists() and _has_a_review_row(journal)
     except (OSError, sqlite3.Error):
