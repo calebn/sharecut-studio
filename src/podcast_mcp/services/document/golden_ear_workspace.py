@@ -103,7 +103,7 @@ def _reuse_workspace(src_file: Path, prev_ws: Path, dest_ws: Path) -> Path | Non
     if dest_ws.exists():
         shutil.rmtree(dest_ws)
     shutil.copytree(prev_ws, dest_ws)
-    return rewrite_workspace_dir(dest_file)
+    return rewrite_workspace_dir(dest_file, source=src_file)
 
 
 def _prepare_workspace(src_file: Path, out: Path, staging: Path) -> Path:
