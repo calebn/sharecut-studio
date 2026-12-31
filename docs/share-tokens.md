@@ -440,7 +440,7 @@ leaks no share credential. The id belongs to one share, not its slug: revoking a
 recreating a link, or a coolname recycled after cooldown, gets a new id, and the
 old suggestions belong to no guest. Host edits, and edits saved before
 authorship, have no author and belong to no guest. An agent's edit carries `agent:<slug>` and
-is held for the host at `agent_review` `required` ( at `off` it applies as the agent's own step); a guest never receives agent-authored held rows. A Commenter retimes only
+is held for the host at `agent_review` `required` (at `off` it applies as the agent's own step); a guest never receives agent-authored held rows. A Commenter retimes only
 edits whose author is its own share, and coalescing never merges pending edits
 with different authors (`transcript_cuts.coalesce_edits`). Every pending-edit row
 in the projection carries its `author`, the same row for every guest, and the guest

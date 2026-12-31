@@ -47,7 +47,7 @@ but remain pending implementation in #1403. A pending proposal or its
 
 ## CLI
 
-`join-label` and `join-train` are the host's: they are refused from an agent's terminal at either agent review setting (`join-train` runs there at `off`), and `join_label_tool` refuses an agent. The other edits below are judged like their MCP tools. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal.
+`join-label` is the host's: it is refused from an agent's terminal at either agent review setting, and `join_label_tool` refuses an agent. `join-train` is refused from an agent's terminal only at `required`. The other edits below are judged like their MCP tools. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal.
 
 ```bash
 podcast edit preview-cut --project episode.sharecut --track host --start 1.0 --end 2.0
