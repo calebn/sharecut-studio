@@ -7,13 +7,13 @@ import { agentSlugOf } from "../utils/agentDisplayName";
 import { whenText } from "../utils/whenText";
 
 export const AGENT_REVIEW_LABEL =
-  "Let AI assistants apply edits without asking";
-const AGENT_REVIEW_ON =
-  "Edits from connected assistants take effect right away and show who made them. You can undo them in History. Anything already waiting in the Review Queue stays there until you decide it.";
-const AGENT_REVIEW_OFF =
+  "Review AI assistants' edits before they apply";
+const AGENT_EDITS_APPLY =
+  "Edits from connected assistants take effect right away and show who made them. You can undo them in History. Assistants still ask before anything Undo can't reverse, like replacing an export. Anything already in the Review Queue waits for you.";
+const AGENT_EDITS_WAIT =
   "Most edits from connected assistants wait in the Review Queue until you approve them.";
 export const AGENT_REVIEW_ALWAYS =
-  "Assistants can still ask for your review, and they can't approve, reject or undo edits you or a guest made in the Review Queue or History.";
+  "Assistants can't approve, reject or undo edits you or a guest made.";
 
 export const AGENT_REVIEW_QUEUED =
   "Not saved yet: ShareCut sends the change when it reconnects. Until then the switch shows the saved setting.";
@@ -26,7 +26,7 @@ const SURFACE_PHRASE: Record<AgentReviewChanged["surface"], string> = {
 };
 
 export function agentReviewStateCopy(mode: AgentReviewMode): string {
-  return mode === "off" ? AGENT_REVIEW_ON : AGENT_REVIEW_OFF;
+  return mode === "off" ? AGENT_EDITS_APPLY : AGENT_EDITS_WAIT;
 }
 
 export function waitingAssistantEdits(
@@ -60,8 +60,8 @@ export function agentReviewToast(
 ): string {
   const state =
     mode === "off"
-      ? "AI assistants can now apply edits without asking."
-      : "AI assistants now wait for your review again.";
+      ? "AI assistants now apply edits right away."
+      : "AI assistants now wait for your review.";
   const where =
     changed === undefined
       ? ""

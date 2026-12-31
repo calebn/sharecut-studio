@@ -305,8 +305,8 @@ export function SettingsHost() {
       }
     });
   };
-  const commitAgentReview = (apply: boolean) => {
-    const mode: AgentReviewMode = apply ? "off" : "required";
+  const commitAgentReview = (review: boolean) => {
+    const mode: AgentReviewMode = review ? "required" : "off";
     setReviewDraft({ path: projectPath, mode });
     markAgentReviewSentHere(projectPath, mode);
     void assistants.run(async () => {
@@ -386,7 +386,7 @@ export function SettingsHost() {
       agentReview={
         inProject && agentReview !== undefined
           ? {
-              applying: (reviewDraft?.mode ?? agentReview) === "off",
+              reviewing: (reviewDraft?.mode ?? agentReview) === "required",
               onChange: commitAgentReview,
               saving: assistants.busy,
               error: assistants.error,

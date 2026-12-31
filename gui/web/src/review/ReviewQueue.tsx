@@ -102,7 +102,7 @@ export function ReviewQueue({
   guest = false,
   canDecide = !guest,
   emptyInCard = true,
-  assistantsApply,
+  assistantsWait,
   state = "ready",
   detailKind,
   attention,
@@ -382,11 +382,11 @@ export function ReviewQueue({
   return (
     <section className="rv-queue" aria-label="Review queue" ref={queueRef}>
       {header}
-      {assistantsApply ? (
+      {assistantsWait ? (
         <p className="rv-assistants">
-          <span>Assistants apply edits directly</span>
+          <span>Assistant edits wait for your review</span>
           <span aria-hidden="true">·</span>
-          <Button variant="link" onClick={assistantsApply.onOpenSettings}>
+          <Button variant="link" onClick={assistantsWait.onOpenSettings}>
             Settings
           </Button>
         </p>

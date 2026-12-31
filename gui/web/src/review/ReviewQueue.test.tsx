@@ -28,8 +28,8 @@ vi.mock("../api", async (original) => ({
   waiveTranscriptRefine: waive,
 }));
 
-describe("the assistants-apply chip", () => {
-  const queue = (assistantsApply?: ReviewQueueProps["assistantsApply"]) => (
+describe("the assistant-edits-wait line", () => {
+  const queue = (assistantsWait?: ReviewQueueProps["assistantsWait"]) => (
     <ReviewQueue
       items={QUEUE_WITHOUT_CHECKS}
       content={reviewContent}
@@ -37,20 +37,24 @@ describe("the assistants-apply chip", () => {
       filter="all"
       onFilter={vi.fn()}
       onSelect={vi.fn()}
-      assistantsApply={assistantsApply}
+      assistantsWait={assistantsWait}
     />
   );
 
-  it("is absent unless assistants apply edits directly", () => {
+  it("is absent unless assistant edits wait", () => {
     render(queue());
-    expect(screen.queryByText("Assistants apply edits directly")).toBeNull();
+    expect(
+      screen.queryByText("Assistant edits wait for your review"),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
   });
 
   it("names the setting and opens Settings", async () => {
     const onOpenSettings = vi.fn();
     const { container } = render(queue({ onOpenSettings }));
-    expect(screen.getByText("Assistants apply edits directly")).toBeVisible();
+    expect(
+      screen.getByText("Assistant edits wait for your review"),
+    ).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
     await expectNoA11yViolations(container);
@@ -65,10 +69,12 @@ describe("the assistants-apply chip", () => {
         filter="all"
         onFilter={vi.fn()}
         onSelect={vi.fn()}
-        assistantsApply={{ onOpenSettings: vi.fn() }}
+        assistantsWait={{ onOpenSettings: vi.fn() }}
       />,
     );
-    expect(screen.getByText("Assistants apply edits directly")).toBeVisible();
+    expect(
+      screen.getByText("Assistant edits wait for your review"),
+    ).toBeVisible();
   });
 });
 

@@ -27,7 +27,7 @@ vi.mock("../commands/pointer", async (importOriginal) => ({
 }));
 
 const PROJECT_PATH = "/Users/ada/Episodes/ep-12/episode.sharecut";
-const LABEL = "Let AI assistants apply edits without asking";
+const LABEL = "Review AI assistants' edits before they apply";
 
 function withReview(
   mode: "off" | "required" | undefined,
@@ -65,8 +65,8 @@ beforeEach(() => {
 });
 
 describe("AI assistants in Settings", () => {
-  it("shows the switch, off by default, with the waiting copy and the always copy", async () => {
-    withReview("required");
+  it("shows the switch off by default, with the copy for edits that apply", async () => {
+    withReview("off");
     render(<SettingsHost />);
     const sheet = await openSettings();
     const toggle = assistantSwitch(sheet);
@@ -75,18 +75,18 @@ describe("AI assistants in Settings", () => {
       within(sheet).getByRole("heading", { name: "AI assistants", level: 3 }),
     ).toBeVisible();
     expect(toggle).toHaveAccessibleDescription(
-      "Most edits from connected assistants wait in the Review Queue until you approve them. Assistants can still ask for your review, and they can't approve, reject or undo edits you or a guest made in the Review Queue or History.",
+      "Edits from connected assistants take effect right away and show who made them. You can undo them in History. Assistants still ask before anything Undo can't reverse, like replacing an export. Anything already in the Review Queue waits for you. Assistants can't approve, reject or undo edits you or a guest made.",
     );
     await expectNoA11yViolations(sheet);
   });
 
-  it("describes the applying state in its own words", async () => {
-    withReview("off");
+  it("describes waiting edits in its own words when review is on", async () => {
+    withReview("required");
     render(<SettingsHost />);
     const sheet = await openSettings();
     expect(assistantSwitch(sheet)).toBeChecked();
     expect(assistantSwitch(sheet)).toHaveAccessibleDescription(
-      /^Edits from connected assistants take effect right away and show who made them\. You can undo them in History\. Anything already waiting in the Review Queue stays there until you decide it\. Assistants can still ask/,
+      /^Most edits from connected assistants wait in the Review Queue until you approve them\. Assistants can't approve/,
     );
     await expectNoA11yViolations(sheet);
   });
@@ -111,32 +111,32 @@ describe("AI assistants in Settings", () => {
   });
 
   it("sends SetAgentReview with the mode in both directions", async () => {
-    withReview("required");
+    withReview("off");
     render(<SettingsHost />);
     const sheet = await openSettings();
-    await userEvent.click(assistantSwitch(sheet));
-    expect(setAgentReviewCommand).toHaveBeenLastCalledWith(PROJECT_PATH, "off");
-    act(() => {
-      const project = useDawStore.getState().project as ProjectView;
-      useDawStore.setState({
-        project: {
-          ...project,
-          meta: { ...project.meta, agent_review: "off" },
-        },
-      });
-    });
-    expect(assistantSwitch(sheet)).toBeChecked();
     await userEvent.click(assistantSwitch(sheet));
     expect(setAgentReviewCommand).toHaveBeenLastCalledWith(
       PROJECT_PATH,
       "required",
     );
+    act(() => {
+      const project = useDawStore.getState().project as ProjectView;
+      useDawStore.setState({
+        project: {
+          ...project,
+          meta: { ...project.meta, agent_review: "required" },
+        },
+      });
+    });
+    expect(assistantSwitch(sheet)).toBeChecked();
+    await userEvent.click(assistantSwitch(sheet));
+    expect(setAgentReviewCommand).toHaveBeenLastCalledWith(PROJECT_PATH, "off");
   });
 
   it("disables the switch while the change is saving", async () => {
     const pending = deferred<Record<string, unknown>>();
     vi.mocked(setAgentReviewCommand).mockReturnValue(pending.promise);
-    withReview("required");
+    withReview("off");
     render(<SettingsHost />);
     const sheet = await openSettings();
     await userEvent.click(assistantSwitch(sheet));
@@ -157,7 +157,7 @@ describe("AI assistants in Settings", () => {
     const sheet = await openSettings();
     await userEvent.click(assistantSwitch(sheet));
     expect(await within(sheet).findByText(/Not saved yet/)).toBeVisible();
-    expect(assistantSwitch(sheet)).toBeChecked();
+    expect(assistantSwitch(sheet)).not.toBeChecked();
     expect(assistantSwitch(sheet)).toBeEnabled();
   });
 
@@ -168,7 +168,7 @@ describe("AI assistants in Settings", () => {
     render(<SettingsHost />);
     const sheet = await openSettings();
     await userEvent.click(assistantSwitch(sheet));
-    expect(assistantSwitch(sheet)).not.toBeChecked();
+    expect(assistantSwitch(sheet)).toBeChecked();
     act(() => {
       const project = useDawStore.getState().project as ProjectView;
       useDawStore.setState({
@@ -176,7 +176,7 @@ describe("AI assistants in Settings", () => {
         project: { ...project, meta: { ...project.meta, agent_review: "off" } },
       });
     });
-    expect(assistantSwitch(sheet)).toBeChecked();
+    expect(assistantSwitch(sheet)).not.toBeChecked();
     await act(async () => pending.resolve({}));
   });
 
@@ -188,7 +188,7 @@ describe("AI assistants in Settings", () => {
         403,
       ),
     );
-    withReview("required");
+    withReview("off");
     render(<SettingsHost />);
     const sheet = await openSettings();
     await userEvent.click(assistantSwitch(sheet));

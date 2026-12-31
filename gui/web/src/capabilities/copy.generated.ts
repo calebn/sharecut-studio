@@ -398,9 +398,9 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip: "Open your saved segments and kits",
   },
   "daw.settings.agentReview": {
-    label: "Let AI assistants apply edits without asking",
+    label: "Review AI assistants' edits before they apply",
     tooltip:
-      "Switch whether connected assistants apply edits right away or wait in the Review Queue until you approve them",
+      "Switch whether connected assistants' edits wait in the Review Queue until you approve them or apply right away",
   },
   "daw.pipeline.setRoomToneExtract": {
     label: "Cut a room-tone bed from each track's quiet stretch",

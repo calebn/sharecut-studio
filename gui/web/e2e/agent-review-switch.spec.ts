@@ -9,7 +9,8 @@ type HostMeta = {
   agent_review_changed?: { surface: string; actor_kind: string };
 };
 
-const LABEL = "Let AI assistants apply edits without asking";
+const LABEL = "Review AI assistants' edits before they apply";
+const CHIP = "Assistant edits wait for your review";
 
 async function hostMeta(page: Page): Promise<HostMeta> {
   const response = await page.request.get(
@@ -47,13 +48,13 @@ function recordCommands(page: Page) {
 }
 
 test.afterEach(async ({ page }) => {
-  await setFromCommandLine(page, "required");
+  await setFromCommandLine(page, "off");
 });
 
 test.describe("AI assistants switch", () => {
   test("the Review chip spaces its separator on desktop", async ({ page }) => {
     await openProject(page, e2eProjectPath);
-    await setFromCommandLine(page, "off");
+    await setFromCommandLine(page, "required");
     await goToStage(page, "review");
     const chip = page.locator(".rv-assistants");
     await expect(chip).toBeVisible();
@@ -67,7 +68,7 @@ test.describe("AI assistants switch", () => {
     expect(link.x - (dot.x + dot.width)).toBeGreaterThan(4);
   });
 
-  test("the Settings switch lets assistants apply edits, shows the reminder in Review and turns back", async ({
+  test("the Settings switch turns review on, shows the reminder in Review and turns back", async ({
     page,
   }) => {
     await openProject(page, e2eProjectPath);
@@ -77,9 +78,7 @@ test.describe("AI assistants switch", () => {
     const toggle = sheet.getByRole("switch", { name: LABEL });
     await expect(toggle).not.toBeChecked();
     await expect(
-      sheet.getByText(
-        "Most edits from connected assistants wait in the Review Queue",
-      ),
+      sheet.getByText("Edits from connected assistants take effect right away"),
     ).toBeVisible();
     await expectPageAxeClean(page, ".settings-sheet");
 
@@ -87,22 +86,20 @@ test.describe("AI assistants switch", () => {
     await expect(toggle).toBeChecked();
     await expect
       .poll(async () => (await hostMeta(page)).agent_review)
-      .toBe("off");
+      .toBe("required");
     expect(commands.filter((c) => c.type === "SetAgentReview")).toEqual([
-      expect.objectContaining({ payload: { mode: "off" } }),
+      expect.objectContaining({ payload: { mode: "required" } }),
     ]);
     await expect(
       sheet.getByText(/^Last changed from Studio or another app, /),
     ).toBeVisible();
-    await expect(
-      page.getByText("AI assistants can now apply edits"),
-    ).toHaveCount(0);
+    await expect(page.getByText("AI assistants now wait")).toHaveCount(0);
     await expectPageAxeClean(page, ".settings-sheet");
 
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await goToStage(page, "review");
-    const chip = page.getByText("Assistants apply edits directly");
+    const chip = page.getByText(CHIP);
     await expect(chip).toBeVisible();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(sheet).toBeVisible();
@@ -111,7 +108,7 @@ test.describe("AI assistants switch", () => {
     await expect(sheet.getByRole("switch", { name: LABEL })).not.toBeChecked();
     await expect
       .poll(async () => (await hostMeta(page)).agent_review)
-      .toBe("required");
+      .toBe("off");
     await page.keyboard.press("Escape");
     await expect(chip).toBeHidden();
   });
@@ -125,13 +122,13 @@ test.describe("AI assistants switch", () => {
     const toggle = sheet.getByRole("switch", { name: LABEL });
     await expect(toggle).not.toBeChecked();
 
-    await setFromCommandLine(page, "off");
+    await setFromCommandLine(page, "required");
     await expect(toggle).toBeChecked();
     await expect(
       page
         .getByRole("region", { name: "Status messages" })
         .getByText(
-          "AI assistants can now apply edits without asking. Changed from the command line.",
+          "AI assistants now wait for your review. Changed from the command line.",
         ),
     ).toBeVisible();
     await expect(
