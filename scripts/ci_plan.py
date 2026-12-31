@@ -15,8 +15,8 @@ browser suites), `pytest` (`full`, `web`, `docs`, `web-docs`, `changed`, `quick`
 `skip-native-*` proofs from `ci_native` (digit `1` skips a native family; `0` runs it).
 An ordinary pull request never gets `pytest=full`, so it does not enforce the coverage
 floor: its `changed` scope runs `SMOKE_TESTS` (plus, when `src/` changes, the fast src tree
-scans and `SRC_CATALOG_TESTS`) and the reached files that fit `REACHED_BUDGET_SECONDS`. The promotion run
-(`workflow_dispatch`) runs the full suite and the floor.
+scans and `NAMED_SRC_SCANS`) and the reached files that fit `REACHED_BUDGET_SECONDS`. The
+promotion run (`workflow_dispatch`) runs the full suite and the floor.
 `REQUIRED_CHECKS` is the one list of required status contexts: `required-checks` renders
 it into docs/testing.md and docs/contributing.md, the merge gate reads it, and
 `tests/test_ci_plan.py` diffs it against `make ci-body` and the workflows.
@@ -143,12 +143,14 @@ SMOKE_TESTS = (
     "tests/e2e/test_fixture_social.py",
 )
 # The `changed` scope runs these, and every src tree scan recorded at FAST_SCAN_SECONDS or
-# less, on every src/ change, outside the budget: any source file can break a repo-wide scan.
-# These two are named because a scan this important must not depend on its recorded time.
+# less, on every src/ change, on top of the budget's picks: any source file can break a repo-wide scan.
+# The named ones (route inventory, persistent store catalog, process cache classification)
+# have broken develop, so they must not depend on their recorded time.
 FAST_SCAN_SECONDS = 5.0
-SRC_CATALOG_TESTS = (
+NAMED_SRC_SCANS = (
     "tests/test_gui_route_inventory.py",
     "tests/test_persistent_store_catalog.py",
+    "tests/test_process_caches.py",
 )
 # Recorded seconds a pull request spends on the other test files its diff reaches.
 REACHED_BUDGET_SECONDS = 500
@@ -958,9 +960,9 @@ def _test_sources(root: Path) -> dict[str, str]:
 
 
 def _src_scans(guards: set[str], durations: Mapping[str, float]) -> set[str]:
-    """The src tree scans every src/ change runs: the fast *guards* and SRC_CATALOG_TESTS."""
+    """The src tree scans every src/ change runs: the fast *guards* and NAMED_SRC_SCANS."""
     fast = {t for t in guards if durations.get(t, UNRECORDED_SECONDS) <= FAST_SCAN_SECONDS}
-    return fast.union(SRC_CATALOG_TESTS)
+    return fast.union(NAMED_SRC_SCANS)
 
 
 def _reach_queues(
@@ -1010,7 +1012,7 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
     """The pytest files the `changed` scope runs, sorted.
 
     `SMOKE_TESTS`, every changed test file and, for a `src/` change, the src tree scans of
-    `_src_scans` always run. The files the diff reaches (naming a changed path, its dotted module or a
+    `_src_scans` always run; those scans are added on top of the budget's picks. The files the diff reaches (naming a changed path, its dotted module or a
     script that imports a changed script, reading a changed docs or gui/web path, or walking
     the src tree) share `REACHED_BUDGET_SECONDS`, one per group per round, so a broad change
     cannot crowd out a narrow one. The promotion run keeps the full suite, so it still runs a
@@ -1030,13 +1032,10 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
         return durations.get(test, UNRECORDED_SECONDS)
 
     sources = _test_sources(root)
-    always = set(SMOKE_TESTS)
-    guards: set[str] = set()
-    if any(path.startswith("src/") for path in changed):
-        guards = _src_tree_guards(sources)
-        always |= _src_scans(guards, durations)
-    selected = always | edited
-    budget = REACHED_BUDGET_SECONDS - sum(seconds(test) for test in edited - always)
+    src_changed = any(path.startswith("src/") for path in changed)
+    guards = _src_tree_guards(sources) if src_changed else set()
+    selected = {*SMOKE_TESTS, *edited}
+    budget = REACHED_BUDGET_SECONDS - sum(seconds(test) for test in edited - set(SMOKE_TESTS))
     pending = [iter(queue) for queue in _reach_queues(changed, sources, guards, root)]
     while pending:
         for queue in list(pending):
@@ -1047,6 +1046,10 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
                     break
             else:
                 pending.remove(queue)
+    # Added after the budget's picks: preselecting them would move the guard group on to the
+    # slow scans, which would push reached files out of the budget.
+    if src_changed:
+        selected |= _src_scans(guards, durations)
     return sorted(selected)
 
 

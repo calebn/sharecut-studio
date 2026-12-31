@@ -13,8 +13,9 @@ Do not commit or push directly to `main` unless the user explicitly overrides.
    with CI extras, and `gui/web` dependencies. `make hooks` installs `.githooks`.
    Format staged files through lint-staged. Keep pre-commit hooks check-only.
 3. Implement code, relevant tests, and docs together. CI on a PR runs only related
-   tests, a smoke set and, when `src/` changes, the fast src tree scans, route inventory
-   and store catalog tests; the nightly promotion runs the rest, so test locally before opening it:
+   tests, a smoke set and, when `src/` changes, the fast src tree scans and the route
+   inventory, store catalog and process cache tests; the nightly promotion runs the rest,
+   so test locally before opening it:
    - Always: `make test-related` after committing, plus focused checks for web changes.
    - Risky changes (shared UI, phone layout, recording, project files): `make ci-full`,
      the whole Python and browser suites on your own machine. CI alone covers Windows,
