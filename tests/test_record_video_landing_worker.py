@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from tests.fake_s3_server import FakeS3Server, put_url
+from tests.polling import wait_for
 from tests.test_record_landing import (
     _ack_pcm,
     _cmd,
@@ -2470,10 +2471,7 @@ def test_leaving_while_a_download_is_blocked_ends_the_thread_and_keeps_its_parti
 
     def first_range_written() -> None:
         assert blocking.entered.wait(60)
-        deadline = time.monotonic() + 60
-        while partial.stat().st_size < RANGE:
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
+        wait_for(lambda: partial.stat().st_size >= RANGE, timeout=60)
 
     async def run() -> None:
         async with worker.running():
