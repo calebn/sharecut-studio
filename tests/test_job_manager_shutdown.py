@@ -83,7 +83,8 @@ def test_server_stop_cancels_the_job_an_open_event_stream_waits_for(minimal_proj
         deadline = time.monotonic() + 30
         while not server.started:
             assert time.monotonic() < deadline
-            time.sleep(0.02)
+            serving.join(0.02)
+            assert serving.is_alive()
         job = app.state.jobs.start_analyze(minimal_project, apply=False)
         url = f"http://127.0.0.1:{sock.getsockname()[1]}/api/pipeline/events?job_id={job.id}"
         with httpx.stream("GET", url, timeout=30) as events:
