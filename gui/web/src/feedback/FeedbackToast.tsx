@@ -380,6 +380,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
     entries: readonly HistoryEntryId[],
     onUndone: (() => void) | undefined,
   ) => {
+    const beforeToastId = useDawStore.getState().feedbackToast?.id;
     setUndoing(true);
     let undone = 0;
     try {
@@ -391,7 +392,17 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
         undone += 1;
       }
       if (undone === entries.length) {
-        useDawStore.getState().announceStatus(undoneText(message));
+        const currentToast = useDawStore.getState().feedbackToast;
+        const preserveActionToast =
+          currentToast != null &&
+          currentToast.id !== beforeToastId &&
+          currentToast.action != null;
+        useDawStore
+          .getState()
+          .announceStatus(
+            undoneText(message),
+            preserveActionToast ? { toast: false } : undefined,
+          );
         onUndone?.();
       } else if (undone > 0) {
         useDawStore

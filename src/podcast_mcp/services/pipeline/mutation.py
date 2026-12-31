@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.pipeline.run_dependencies import DependencyFacet
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.project_state import FileRevision
 
@@ -46,11 +47,17 @@ def submit_pipeline_save_merged(
     label: str,
     *,
     history_label: str | None = None,
+    required_facets: frozenset[DependencyFacet] | None = None,
 ) -> FileRevision | None:
     """Commit checkpointed in-memory pipeline changes through the document dispatcher."""
     from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 
     committed: list[FileRevision | None] = []
+    history = (
+        SystemHistorySpec(after=history_label, required_facets=required_facets)
+        if history_label is not None or required_facets is not None
+        else None
+    )
     submit_system_mutation(
         ws,
         label,
@@ -58,7 +65,7 @@ def submit_pipeline_save_merged(
         mode="save_merged",
         client_id="system:pipeline",
         projection="full",
-        history=SystemHistorySpec(after=history_label) if history_label is not None else None,
+        history=history,
         on_committed=committed.append,
     )
     return committed[0] if committed else None

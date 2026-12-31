@@ -95,6 +95,8 @@ def undo_cmd(
         f"Undo → [{status['cursor']}] {status['current_label']} "
         f"({status['total']} snapshots, redo={'yes' if status['can_redo'] else 'no'})"
     )
+    if isinstance(inv := status.get("invalidated_run"), dict) and inv.get("message"):
+        typer.echo(str(inv["message"]))
 
 
 def redo_cmd(
@@ -122,6 +124,8 @@ def redo_cmd(
         f"Redo → [{status['cursor']}] {status['current_label']} "
         f"({status['total']} snapshots, undo={'yes' if status['can_undo'] else 'no'})"
     )
+    if isinstance(inv := status.get("invalidated_run"), dict) and inv.get("message"):
+        typer.echo(str(inv["message"]))
 
 
 def history_status_cmd(

@@ -69,6 +69,7 @@ logger = logging.getLogger(__name__)
 EXPORT_PREVIEW_WAIT_S = 120.0
 RECONCILE_POLL_S = 0.1
 TRANSCRIPT_STILL_UPDATING = "The transcript is still updating. Try again when it finishes."
+_ACTIVE_RUN_KINDS: frozenset[JobKind] = frozenset({"pipeline", "render_preview", "export"})
 
 
 def _says_cancelled(exc: Exception) -> bool:
@@ -163,6 +164,24 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
         """Cancel this server's live export job for *project_path*, if any."""
         job = self._catalog.live_export_job(project_path)
         return self.cancel(job.id) if job is not None else None
+
+    def active_run_for_project(self, project_path: Path) -> Job | None:
+        """Return the live pipeline, preview-render or export job for *project_path*, if any."""
+        return self._catalog.live_run_job(project_path, kinds=_ACTIVE_RUN_KINDS)
+
+    def cancel_for_dependency(self, job_id: str, reason: str) -> Job | None:
+        """Cancel *job_id* because an undo/redo changed an input it depends on."""
+        with self._catalog._lock:
+            job = self._catalog.slot_job_by_id_locked(job_id) or self._catalog._job
+            if job is None or job.id != job_id:
+                return None
+            with job._lock:
+                if job.status not in LIVE_JOB_STATUSES:
+                    return None
+                job.invalidated_reason = reason
+                job.cancel_requested = True
+                job.message = reason
+            return job
 
     def recent_snapshots(self, *, limit: int = 10) -> list[JobSnapshot]:
         return self._catalog.recent_snapshots(limit=limit)

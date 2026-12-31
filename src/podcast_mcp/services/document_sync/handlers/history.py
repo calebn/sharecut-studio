@@ -29,8 +29,8 @@ UNGUARDED_HISTORY_MOVES: frozenset[str] = frozenset(
 
 
 def _host_only_fields(ws: ProjectWorkspace) -> set[str]:
-    """``guest_step`` tells the host a guest's step moved; a guest's own reply never carries it."""
-    return {"guest_step"} if ws.share_author is not None else set()
+    """Host-only move hints; a guest's reply never carries them."""
+    return {"guest_step", "invalidated_run"} if ws.share_author is not None else set()
 
 
 def resolve_unguarded_history_command(

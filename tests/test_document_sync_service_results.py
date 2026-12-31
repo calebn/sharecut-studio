@@ -183,6 +183,7 @@ def test_typeddict_required_and_optional_keys() -> None:
             "review_result",
             "split_outcome",
             "guest_step",
+            "invalidated_run",
             "outcome",
             "proposal_ids",
         }

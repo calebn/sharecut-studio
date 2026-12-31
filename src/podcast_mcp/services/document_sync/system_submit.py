@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
 from podcast_mcp.models.actor import System
+from podcast_mcp.pipeline.run_dependencies import DependencyFacet
 from podcast_mcp.project.history.author import share_history_author
 from podcast_mcp.project.history.rollback import RollbackOutcome
 from podcast_mcp.project.merge import project_merge_data
@@ -93,6 +94,7 @@ class SystemHistorySpec:
     operation: str | None = None
     params: dict[str, Any] | None = None
     on_failure: Callable[[RollbackOutcome], None] | None = None
+    required_facets: frozenset[DependencyFacet] | None = None
 
 
 def _project_data_without_last_command(project: EpisodeProject) -> Mapping[str, Any]:
@@ -220,9 +222,11 @@ def _run_write_mode(
             if mode == "save_merged":
                 result = fn(ws.project)
                 after_label = history.after if history is not None else None
+                required_facets = history.required_facets if history is not None else None
                 merged_rev = ws.save_merged(
                     history_label=after_label,
                     last_command=saved_command,
+                    required_facets=required_facets,
                 )
                 return result, merged_rev
             raise CodedValueError(

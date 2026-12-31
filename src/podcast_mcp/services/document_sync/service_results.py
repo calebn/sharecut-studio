@@ -225,6 +225,7 @@ class DocumentSubmitAppliedReply(DocumentAppliedEvent):
     review_result: NotRequired[DocumentReviewResult]
     split_outcome: NotRequired[DocumentSplitOutcome]
     guest_step: NotRequired[Literal[True]]
+    invalidated_run: NotRequired[dict[str, Any]]
     outcome: NotRequired[Literal["held"]]
     proposal_ids: NotRequired[list[str]]
 

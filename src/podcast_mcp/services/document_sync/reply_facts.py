@@ -281,6 +281,8 @@ def build_applied_reply(
     moved = {"history_head_id": head_after if head_after != head_before else None}
     if result_payload.get("guest_step") is True:
         asks["guest_step"] = True
+    if audience == "host" and (inv := result_payload.get("invalidated_run")) is not None:
+        asks["invalidated_run"] = inv
     if audience == "guest":
         from podcast_mcp.services.collaboration import sanitize_guest_document_event
 

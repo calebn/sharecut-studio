@@ -222,6 +222,7 @@ export const TOAST_COPY = {
         ? " Some originals are only in your bucket. Press Copy now in Storage to find them again."
         : ""
     }`,
+  "history.runAgainAction": "Run again",
   "history.snapshotAlreadySaved": (name: string) =>
     `This point is already saved as "${name}".`,
   "history.snapshotBack": (name: string) => `Snapshot "${name}" is back.`,

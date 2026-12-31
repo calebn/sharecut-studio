@@ -20,9 +20,7 @@ from podcast_mcp.services.record import (
     SessionVideo,
     VideoStatus,
 )
-from podcast_mcp.services.record import (
-    RemovedPerson as SessionRemovedPerson,
-)
+from podcast_mcp.services.record import RemovedPerson as SessionRemovedPerson
 from podcast_mcp.services.session_sync import CommandAuditWire
 
 
@@ -720,6 +718,7 @@ class DocumentCommandResponse(BaseModel):
     guest_step: bool | None = None
     outcome: Literal["held"] | None = None
     proposal_ids: list[str] | None = None
+    invalidated_run: dict[str, Any] | None = None
 
 
 __all__ = [

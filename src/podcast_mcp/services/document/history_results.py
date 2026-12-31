@@ -18,14 +18,28 @@ class HistoryStatusResult(_HistoryResult):
     head_id: str
 
 
+class InvalidatedRunNotice(_HistoryResult):
+    kind: Literal["pipeline", "render_preview", "export"]
+    job_id: str | None = None
+    from_step: str | None = None
+    only_step: str | None = None
+    skip_steps: list[str] = Field(default_factory=list)
+    unattended: bool = True
+    can_rerun: bool = True
+    message: str
+
+
 class _GuestStepMarked(HistoryStatusResult):
     guest_step: bool = False
+    invalidated_run: InvalidatedRunNotice | None = None
 
     @model_serializer(mode="wrap")
     def _omit_false_guest_step(self, handler: SerializerFunctionWrapHandler) -> Any:
         out = handler(self)
         if not self.guest_step:
             out.pop("guest_step", None)
+        if self.invalidated_run is None:
+            out.pop("invalidated_run", None)
         return out
 
 

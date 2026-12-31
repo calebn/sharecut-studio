@@ -293,12 +293,16 @@ class JobCatalog:
 
     def live_export_job(self, project_path: Path | str) -> Job | None:
         """Return the live server export job for *project_path*, if any."""
+        return self.live_run_job(project_path, kinds=frozenset({"export"}))
+
+    def live_run_job(self, project_path: Path | str, *, kinds: frozenset[JobKind]) -> Job | None:
+        """Return the live main-slot job of one of *kinds* for *project_path*, if any."""
         scope = str(Path(project_path).resolve())
         with self._lock:
             job = self._job
             if (
                 job is not None
-                and job.kind == "export"
+                and job.kind in kinds
                 and job.status in LIVE_JOB_STATUSES
                 and job.project_path == scope
             ):

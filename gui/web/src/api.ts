@@ -190,6 +190,7 @@ export {
 export type {
   HistoryPreview,
   HistoryTarget,
+  InvalidatedRunNotice,
   SavedSnapshotReply,
 } from "./api/history";
 export {
@@ -198,6 +199,7 @@ export {
   loadHistoryPreview,
   redoHistory,
   renameSnapshot,
+  rerunInvalidatedRun,
   saveSnapshot,
   undeleteSnapshot,
   undoHistory,

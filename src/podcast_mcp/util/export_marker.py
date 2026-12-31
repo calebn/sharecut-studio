@@ -10,19 +10,22 @@ on each other: every one has its own file.
 from __future__ import annotations
 
 import functools
+import json
 import logging
 import os
 import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Concatenate, ParamSpec, TypeVar
+from typing import Any, Concatenate, Literal, ParamSpec, TypeVar
 
 from filelock import Timeout
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.episode import workspace_artifacts_dir
+from podcast_mcp.util.atomic_file import atomic_write, read_text_shared
 from podcast_mcp.util.file_locks import exclusive_file_lock
 
 EXPORT_MARKER_ACQUIRE_SEC = 5.0
@@ -57,10 +60,81 @@ def export_marker(project: EpisodeProject) -> Iterator[None]:
         yield
 
 
+ActiveRunKind = Literal["pipeline", "render_preview", "export", "render_final"]
+
+
+@dataclass
+class ActiveRunScope:
+    """Scope metadata written beside a held merge-base marker for cross-process visibility."""
+
+    kind: ActiveRunKind
+    steps: list[str] | None = None
+    completed_steps: int = 0
+    job_id: str | None = None
+    from_step: str | None = None
+    only_step: str | None = None
+    skip_steps: list[str] = field(default_factory=list)
+    unattended: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "steps": list(self.steps) if self.steps is not None else None,
+            "completed_steps": self.completed_steps,
+            "job_id": self.job_id,
+            "from_step": self.from_step,
+            "only_step": self.only_step,
+            "skip_steps": list(self.skip_steps),
+            "unattended": self.unattended,
+        }
+
+
+class ActiveRunHandle:
+    """Live handle yielded by :func:`merge_base_marker` to update run progress."""
+
+    def __init__(self, meta_path: Path | None, scope: ActiveRunScope | None) -> None:
+        self._meta_path = meta_path
+        self.scope = scope
+
+    def refresh(self) -> None:
+        if self._meta_path is None or self.scope is None:
+            return
+        payload = json.dumps(self.scope.to_dict()).encode("utf-8")
+        with suppress(OSError):
+            atomic_write(self._meta_path, lambda handle: handle.write(payload))
+
+    def mark_step_completed(self) -> None:
+        if self.scope is None:
+            return
+        self.scope.completed_steps += 1
+        self.refresh()
+
+
 @contextmanager
-def merge_base_marker(project: EpisodeProject) -> Iterator[None]:
-    with _held_marker(merge_base_markers_dir(project.workspace_path().resolve()), "merge base"):
-        yield
+def merge_base_marker(
+    project: EpisodeProject, *, scope: ActiveRunScope | None = None
+) -> Iterator[ActiveRunHandle]:
+    folder = merge_base_markers_dir(project.workspace_path().resolve())
+    marker = folder / f"{os.getpid()}-{uuid.uuid4().hex}.lock"
+    meta_path = marker.with_suffix(".json")
+    try:
+        lock = exclusive_file_lock(marker)
+        lock.acquire(timeout=EXPORT_MARKER_ACQUIRE_SEC)
+    except (OSError, Timeout):
+        log.warning("could not mark the merge base of %s for other processes", folder.parent.parent)
+        yield ActiveRunHandle(None, scope)
+        return
+    handle = ActiveRunHandle(meta_path if scope is not None else None, scope)
+    try:
+        if scope is not None:
+            handle.refresh()
+        yield handle
+    finally:
+        with suppress(OSError):
+            meta_path.unlink(missing_ok=True)
+        lock.release()
+        with suppress(OSError):
+            marker.unlink(missing_ok=True)
 
 
 def merge_base_markers_dir(workspace: Path) -> Path:
@@ -126,6 +200,8 @@ def _marker_held(marker: Path, now: float) -> bool:
         if old:
             with suppress(OSError):
                 marker.unlink()
+            with suppress(OSError):
+                marker.with_suffix(".json").unlink(missing_ok=True)
     finally:
         probe.release()
     return False
@@ -141,6 +217,30 @@ def export_in_progress(workspace: Path) -> bool:
 
 def merge_base_in_progress(workspace: Path) -> bool:
     return _any_marker_held(merge_base_markers_dir(workspace.resolve()))
+
+
+def active_merge_runs(workspace: Path) -> list[dict[str, Any]]:
+    """Return metadata dicts for every currently held merge-base marker in *workspace*."""
+    folder = merge_base_markers_dir(workspace.resolve())
+    try:
+        markers = sorted(folder.glob("*.lock"))
+    except OSError:
+        return []
+    now = time.time()
+    active: list[dict[str, Any]] = []
+    for marker in markers:
+        if not _marker_held(marker, now):
+            continue
+        meta_path = marker.with_suffix(".json")
+        entry: dict[str, Any] | None = None
+        try:
+            raw = json.loads(read_text_shared(meta_path))
+            if isinstance(raw, dict) and isinstance(raw.get("kind"), str):
+                entry = raw
+        except (OSError, ValueError):
+            entry = None
+        active.append(entry if entry is not None else {"kind": "pipeline", "steps": None})
+    return active
 
 
 def video_pieces_in_use(workspace: Path) -> bool:

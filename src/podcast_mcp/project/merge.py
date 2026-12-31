@@ -297,6 +297,14 @@ def _cursor_id(history: dict[str, Any]) -> str | None:
     return entries[cursor]["id"] if 0 <= cursor < len(entries) else None
 
 
+def history_has_base_id(base: dict[str, Any], side: dict[str, Any]) -> bool:
+    """True when ``base``'s cursor entry still exists in ``side`` (not pruned or truncated)."""
+    base_id = _cursor_id(base)
+    if base_id is None:
+        return True
+    return base_id in {e["id"] for e in side.get("entries") or []}
+
+
 def descends_from_base(base: dict[str, Any], side: dict[str, Any]) -> bool:
     """True when ``side``'s current state still builds on base's: base's cursor entry
     is kept and sits at or before ``side``'s cursor (no undo past it, no truncation)."""
@@ -305,6 +313,55 @@ def descends_from_base(base: dict[str, Any], side: dict[str, Any]) -> bool:
         return True
     ids = [e["id"] for e in side.get("entries") or []]
     return base_id in ids and ids.index(base_id) <= side.get("cursor", -1)
+
+
+def history_moved_by_undo_or_redo(base: dict[str, Any], side: dict[str, Any]) -> bool:
+    """True when ``side`` undid past ``base`` or redid into ``base``'s redo tail."""
+    if not descends_from_base(base, side):
+        return True
+    base_entries = base.get("entries") or []
+    base_cursor = base.get("cursor", -1)
+    side_entries = side.get("entries") or []
+    side_cursor = side.get("cursor", -1)
+    if side_cursor == base_cursor:
+        return False
+    if 0 <= base_cursor + 1 < len(base_entries):
+        next_redo_id = base_entries[base_cursor + 1]["id"]
+        active_ids = {e["id"] for e in side_entries[: max(side_cursor + 1, 0)]}
+        if next_redo_id in active_ids:
+            return True
+    base_ids = {e["id"] for e in base_entries}
+    return not any(e["id"] not in base_ids for e in side_entries)
+
+
+def _active_entries(history: dict[str, Any]) -> list[dict[str, Any]]:
+    entries = history.get("entries") or []
+    cursor = history.get("cursor", -1)
+    return list(entries[: max(cursor + 1, 0)])
+
+
+def _preserve_redone_tail(
+    base_entries: list[dict[str, Any]],
+    base_tail_ids: set[str],
+    writer_entries: list[dict[str, Any]],
+    other_active: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Keep base redo-tail entries that the other side redid when this side truncated them."""
+    writer_ids = {e["id"] for e in writer_entries}
+    redone_by_id = {
+        e["id"]: e for e in other_active if e["id"] in base_tail_ids and e["id"] not in writer_ids
+    }
+    if not redone_by_id:
+        return writer_entries
+    base_ids = {e["id"] for e in base_entries}
+    writer_by_id = {e["id"]: e for e in writer_entries}
+    kept_in_base_order = [
+        writer_by_id[e["id"]] if e["id"] in writer_by_id else redone_by_id[e["id"]]
+        for e in base_entries
+        if e["id"] in writer_by_id or e["id"] in redone_by_id
+    ]
+    added = [e for e in writer_entries if e["id"] not in base_ids]
+    return kept_in_base_order + added
 
 
 def _merge_history(
@@ -319,27 +376,53 @@ def _merge_history(
     records the merged state right after); otherwise it follows whichever side
     moved it.
 
-    Conflicts (``history.lineage``) when one side added entries while the other undid
-    past, or truncated, the base cursor entry.
+    Conflicts (``history.lineage``) when one side added entries while the other
+    pruned or truncated the base cursor entry. Pure cursor moves (undo/redo that
+    keep the base entry) truncate any undone redo tail before appending new entries
+    and keep any base redo-tail entries the other side redid.
     """
     base_entries = base.get("entries") or []
+    ours_entries = ours.get("entries") or []
+    theirs_entries = theirs.get("entries") or []
     base_ids = {e["id"] for e in base_entries}
-    ours_added = any(e["id"] not in base_ids for e in ours.get("entries") or [])
-    theirs_added = any(e["id"] not in base_ids for e in theirs.get("entries") or [])
-    if (ours_added and not descends_from_base(base, theirs)) or (
-        theirs_added and not descends_from_base(base, ours)
+    ours_added = any(e["id"] not in base_ids for e in ours_entries)
+    theirs_added = any(e["id"] not in base_ids for e in theirs_entries)
+    if (ours_added and not history_has_base_id(base, theirs)) or (
+        theirs_added and not history_has_base_id(base, ours)
     ):
-        # One side undid/redid back past the base state while the other recorded on
-        # top of it: interleaving the entries would put undone edits back in the lineage.
         conflicts.append(HISTORY_LINEAGE_CONFLICT)
+
+    base_cursor = base.get("cursor", -1)
+    base_prefix_ids = {e["id"] for e in base_entries[: max(base_cursor + 1, 0)]}
+    base_tail_ids = base_ids - base_prefix_ids
+    ours_active = _active_entries(ours)
+    theirs_active = _active_entries(theirs)
+
+    ours_for_merge = (
+        _preserve_redone_tail(base_entries, base_tail_ids, ours_entries, theirs_active)
+        if ours_added and history_has_base_id(base, theirs)
+        else ours_entries
+    )
+    theirs_for_merge = (
+        _preserve_redone_tail(base_entries, base_tail_ids, theirs_entries, ours_active)
+        if theirs_added and history_has_base_id(base, ours)
+        else theirs_entries
+    )
+
     entries = _merge(
         base_entries,
-        ours.get("entries") or [],
-        theirs.get("entries") or [],
+        ours_for_merge,
+        theirs_for_merge,
         "history.entries",
         conflicts,
     )
     kept = [e for e in entries if e["id"] in base_ids]
+    if ours_added and not descends_from_base(base, theirs) and history_has_base_id(base, theirs):
+        theirs_active_ids = {e["id"] for e in theirs_active}
+        kept = [e for e in kept if e["id"] in theirs_active_ids]
+    if theirs_added and not descends_from_base(base, ours) and history_has_base_id(base, ours):
+        ours_active_ids = {e["id"] for e in ours_active}
+        kept = [e for e in kept if e["id"] in ours_active_ids]
     new = sorted(
         (e for e in entries if e["id"] not in base_ids), key=lambda e: e.get("created_at") or ""
     )
