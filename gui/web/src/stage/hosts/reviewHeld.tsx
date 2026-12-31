@@ -11,6 +11,10 @@ import {
   heldCopy,
   RUNNING_HELD_CODE,
 } from "../../utils/debleedCopy";
+import {
+  ROOM_TONE_WAIT_LABEL,
+  ROOM_TONE_WAIT_MESSAGE,
+} from "../../utils/pendingEditLabels";
 import { type HeldCut, heldReasonText } from "../../utils/pendingReviewPass";
 import { pipelineProgressPercent } from "../../utils/pipelineProgress";
 
@@ -107,6 +111,27 @@ export function withFailedRun(
   const reason = endedRunCopy(job);
   if (!reason) return entry;
   return { item: entry.item, content: noted(entry.content, reason) };
+}
+
+/** An approval the server is still measuring room tone for: the row stays open and waits. */
+export function withRoomToneWait(
+  entry: ReviewEntry,
+  waiting: boolean,
+): ReviewEntry {
+  if (!waiting) return entry;
+  const content = noted(entry.content, ROOM_TONE_WAIT_MESSAGE);
+  return {
+    item: { ...entry.item, running: true },
+    content: {
+      ...content,
+      row: { ...content.row, value: ROOM_TONE_WAIT_LABEL },
+      card: {
+        ...content.card,
+        running: true,
+        keepDisabledReason: ROOM_TONE_WAIT_LABEL,
+      },
+    },
+  };
 }
 
 export function withDebleed(

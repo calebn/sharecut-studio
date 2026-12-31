@@ -16,6 +16,7 @@ import { useTranscriptDetail } from "../../document/useTranscriptDetail";
 import type { DebleedJob } from "../../hooks/useDebleedJob";
 import {
   checkEntryOf,
+  editIdOf,
   hasTakeSwitcher,
   needsReview,
   type ReviewEntry,
@@ -28,6 +29,7 @@ import {
   unsureEntriesOf,
   type WordTarget,
 } from "../../review/reviewItems";
+import { useRoomToneWaitIds } from "../../state/roomToneWait";
 import { selectLowConfidenceStops } from "../../transcript/lowConfidence";
 import type { PipelineJobSnapshot } from "../../types/pipeline";
 import type {
@@ -45,6 +47,7 @@ import {
   withDebleed,
   withFailedRun,
   withHeld,
+  withRoomToneWait,
 } from "./reviewHeld";
 import { HOST_CHECKS_WORD, WORD_LOADING_REASON } from "./reviewQueueCopy";
 
@@ -424,8 +427,19 @@ export function useReviewQueueEntries({
     cacheRef.current = nextCache;
   }, [nextCache]);
 
+  const waiting = useRoomToneWaitIds(projectPath);
+  const marked = useMemo(
+    () =>
+      waiting.size === 0
+        ? open
+        : open.map((entry) =>
+            withRoomToneWait(entry, waiting.has(editIdOf(entry.item.id) ?? "")),
+          ),
+    [open, waiting],
+  );
+
   return {
-    open,
+    open: marked,
     setHeld,
     setAskedPickups,
     setTakeDetails,

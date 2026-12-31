@@ -31,6 +31,7 @@ import {
   noteSaveLanded,
   trackEditSave,
 } from "../state/documentSendOrder";
+import { endRoomToneWait, noteRoomToneWait } from "../state/roomToneWait";
 import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
 import {
   ApiError,
@@ -39,6 +40,7 @@ import {
   isEditHeld,
   isRetryLater,
   projectUnavailableReason,
+  ROOM_TONE_MEASURING_CODE,
   refusalReason,
   STALE_CLIP_CODES,
   TRANSCRIPT_REFINE_REQUIRED_CODE,
@@ -414,6 +416,7 @@ async function submitThroughQueue(
     throw posted.failure;
   }
   if (posted.kind === "transport-error") {
+    endRoomToneWait(projectPath, command_id);
     // The request never reached the server, or its reply did not arrive in
     // time.
     const cmd = queued();
@@ -432,6 +435,22 @@ async function submitThroughQueue(
     throw posted.error;
   }
   const reply = posted.reply;
+  if (!reply.ok && reply.failure.code === ROOM_TONE_MEASURING_CODE) {
+    // Nothing was written and nothing failed: the command waits in the queue.
+    await settleCommandOutcome(ns, queued(), null, false);
+    if (admitted.persisted) {
+      noteRoomToneWait(
+        projectPath,
+        command_id,
+        bodyBase.payload.ids,
+        reply.failure.retryAfterSec,
+        side.requestDrain,
+      );
+    }
+    if (staysQueued) return queuedResult(command_id, client_seq);
+    throw reply.failure;
+  }
+  endRoomToneWait(projectPath, command_id);
   if (!reply.ok) {
     const { failure, status } = reply;
     const cmd = queued();

@@ -844,17 +844,20 @@ describe("Review host decisions", () => {
     mount();
     press("Enter");
     await waitFor(() =>
-      expect(screen.getByRole("region", { name: "Review queue" })).toHaveTextContent(
-        "Measuring room tone",
-      ),
+      expect(
+        screen.getByRole("region", { name: "Review queue" }),
+      ).toHaveTextContent("Measuring room tone"),
     );
     expect(decided()).not.toMatch(/Decided\s*1/);
     expect(heading()).toBe("filler f1");
     expect(toast()).toMatch(/^Measuring room tone/);
     server.measuring = false;
-    await waitFor(() => expect(order).toEqual(["ApproveEdits", "ApproveEdits"]), {
-      timeout: 6_000,
-    });
+    await waitFor(
+      () => expect(order).toEqual(["ApproveEdits", "ApproveEdits"]),
+      {
+        timeout: 6_000,
+      },
+    );
     await waitFor(() =>
       expect(screen.queryByText("Measuring room tone")).toBeNull(),
     );

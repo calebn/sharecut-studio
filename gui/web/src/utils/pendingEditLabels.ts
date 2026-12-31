@@ -215,3 +215,7 @@ export function pendingRetimeRefusal(
       return `That edit's ${edge} was not saved, so it is back where it was. Move the edge again or pick a different range.`;
   }
 }
+
+export const ROOM_TONE_WAIT_LABEL = "Measuring room tone";
+export const ROOM_TONE_WAIT_MESSAGE =
+  "Measuring room tone. The approval lands when it's done.";
