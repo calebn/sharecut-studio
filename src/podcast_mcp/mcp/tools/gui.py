@@ -17,6 +17,7 @@ def open_gui_tool(
     Idempotent: if a healthy viewer is already listening on host:port, reuses it
     and optionally opens the browser to this project. Requires the ``gui`` extra
     (``uv sync --extra gui``) and a built ``gui/web`` dist for the HTML UI.
+    A network ``host`` fails instead when the running viewer cannot give a link for it.
 
     Pass ``tls=True`` to serve HTTPS using a local self-signed TLS certificate
     covering ``host`` (required for iPhone/Safari audio playback on a LAN IP).

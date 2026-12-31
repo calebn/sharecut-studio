@@ -436,6 +436,7 @@ def listening(
     state = _host_state(app_state)
     state.port = port
     state.listen_host = host
+    _LISTENING.add(state)
     announce_served_project(app_state, hooks=hooks)
 
 
@@ -481,6 +482,24 @@ class PageSessionAnswer:
 
     instance: str
     session_token: str | None
+    bind_host: str
+
+
+#: The Studios serving from this process, which hold their session token already.
+_LISTENING: weakref.WeakSet[StudioHostState] = weakref.WeakSet()
+
+
+def _answer(state: StudioHostState) -> PageSessionAnswer:
+    token = None if is_bind_loopback(state.bind_host) else settings.text("PODCAST_SESSION_TOKEN")
+    return PageSessionAnswer(state.instance, token or None, state.bind_host)
+
+
+def own_page_session(port: int) -> PageSessionAnswer | None:
+    """The answer of the Studio this process serves on ``port``, if it serves one there."""
+    for state in list(_LISTENING):
+        if state.port == port:
+            return _answer(state)
+    return None
 
 
 def page_session(
@@ -489,8 +508,7 @@ def page_session(
     """This run's answer to a second launch; None for another project."""
     if match_served_project(served, project) is None:
         return None
-    token = None if is_bind_loopback(state.bind_host) else settings.text("PODCAST_SESSION_TOKEN")
-    return PageSessionAnswer(state.instance, token or None)
+    return _answer(state)
 
 
 def busy_notice(jobs: Any, project: str) -> str | None:

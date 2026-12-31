@@ -34,7 +34,7 @@ podcast gui --project /path/to/episode.sharecut
 
 ## Workflow
 
-1. Call `open_gui_tool(project_path=…)` — idempotent; reuses a healthy server on `:8765`.
+1. Call `open_gui_tool(project_path=…)` — idempotent; reuses a healthy server on `:8765`. On a network bind it fails instead when the running viewer cannot give a link for it; use the link the first launch printed.
 2. Tell the user the returned `url` (includes `?project=`); on a loopback, `0.0.0.0` or `::` bind it opens on this computer. An assistant's launch returns no session token, so another device is refused by its `network_url`. For a link another device can open, use `deliver_review_share_tool`; the stdio server refuses it while Studio serves this episode on a network address.
 3. After edits (cut/approve/pipeline), the viewer live-reloads from project mtime (an agent's held edits show as pending items for the host to approve); use session tools to seek/highlight what changed.
 4. To drive the open episode from Cursor/Claude **without stdio**, connect Streamable HTTP to `http://127.0.0.1:8765/mcp` (home or Menu → **Connect agent…**; loopback bind only). Keep the GUI running. Skill/docs: [gui-integration.md](../../../docs/gui-integration.md) § Local host MCP.

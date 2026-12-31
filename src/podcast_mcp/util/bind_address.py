@@ -16,6 +16,33 @@ def is_wildcard_bind(host: str) -> bool:
         return False
 
 
+def is_own_address(address: str) -> bool:
+    """True when the IP literal ``address`` is one of this computer's; a name is never looked up."""
+    try:
+        parsed = ipaddress.ip_address(address)
+        family = socket.AF_INET6 if parsed.version == 6 else socket.AF_INET
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            sock.bind((address, 0))
+    except (OSError, ValueError):
+        return False
+    return not parsed.is_multicast
+
+
+def bind_covers(bind_host: str, address: str) -> bool:
+    """True when a server bound to ``bind_host`` is the one this computer serves ``address`` with.
+
+    ``address`` is the host a launch asked for. A wildcard covers a wildcard of its own family
+    and this computer's addresses of that family; any other bind covers only itself.
+    """
+    bound = bind_host.strip().strip("[]").lower()
+    wanted = address.strip().strip("[]").lower()
+    if not is_wildcard_bind(bound):
+        return wanted == bound
+    if (":" in bound) != (":" in wanted):
+        return False
+    return is_wildcard_bind(wanted) or is_own_address(wanted)
+
+
 def local_address(bind_host: str) -> str:
     """The host this computer opens to reach a server bound to ``bind_host``.
 

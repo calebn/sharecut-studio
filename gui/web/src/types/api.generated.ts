@@ -1717,6 +1717,7 @@ export interface HandoffCancelResponse {
 export interface HandoffPageTokenResponse {
   instance: string;
   session_token: string | null;
+  bind_host: string;
 }
 
 /** Wire payload for ``GET /api/handoff/ping``. */

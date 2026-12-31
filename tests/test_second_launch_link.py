@@ -244,7 +244,10 @@ def test_a_loopback_studio_has_no_session_token_to_give(
 @pytest.mark.skipif(sys.platform != "linux", reason="127.0.0.2 is a loopback address on Linux only")
 def test_an_assistant_gets_no_token_for_a_loopback_address(tmp_path: Path, lan: str) -> None:
     project = _project(tmp_path / "episode")
-    with _network_studio(project) as port, acting_as(HostAgent(AgentSlug("assistant"))):
+    with (
+        _network_studio(project) as port,
+        acting_as(HostAgent(AgentSlug("assistant"), "mcp:assistant")),
+    ):
         result = launch_viewer_for_sharing(
             project, host="127.0.0.2", port=port, open_browser=False, surface="mcp"
         )

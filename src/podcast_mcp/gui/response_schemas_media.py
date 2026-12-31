@@ -390,6 +390,7 @@ class HandoffPageTokenResponse(BaseModel):
 
     instance: str
     session_token: str | None
+    bind_host: str
 
 
 class HandoffCancelResponse(BaseModel):
