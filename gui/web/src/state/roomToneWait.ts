@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-/** Queued approvals the server refused with `room_tone_measuring`, by project key, then command. */
+/** Edit ids of queued approvals waiting for room tone, by project key, then command. */
 const waits = new Map<string, Map<string, readonly string[]>>();
 type Landing = {
   promise: Promise<Record<string, unknown> | null>;

@@ -394,7 +394,6 @@ async function submitThroughQueue(
   const appliesCuts =
     type === DocumentCommand.ApproveEdits ||
     type === DocumentCommand.ApplySuggestedActions;
-  /** Mark the edits as waiting; `landing` settles when the server answers for good. */
   const waitForRoomTone = (retryAfterSec: number | null) => ({
     ...queuedResult(command_id, client_seq),
     landing: noteRoomToneWait(
@@ -417,7 +416,6 @@ async function submitThroughQueue(
       // Nothing in this call will send it, so make sure a drain does.
       side.requestDrain();
       opts.onDispatched?.();
-      // Queued behind a waiting approval: this one waits for room tone too.
       return appliesCuts && roomToneWaitIds(projectPath).size > 0
         ? waitForRoomTone(null)
         : queuedResult(command_id, client_seq);
@@ -469,7 +467,6 @@ async function submitThroughQueue(
   }
   const reply = posted.reply;
   if (!reply.ok && reply.failure.code === ROOM_TONE_MEASURING_CODE) {
-    // Nothing was written and nothing failed: the command waits in the queue.
     await settleCommandOutcome(ns, queued(), null, false);
     const waiting = admitted.persisted
       ? waitForRoomTone(reply.failure.retryAfterSec)

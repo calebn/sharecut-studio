@@ -819,10 +819,11 @@ changes. A preview and an approval must use the same sample, so while a pool is
 missing they wait for it: the host's preview up to 8 s and a guest's not at all
 before answering "Measuring room tone…", Approve up to 60 s before refusing. Both
 refusals are `room_tone_measuring` (HTTP 503, `Retry-After: 2`). The player asks
-again for up to 3 minutes. Studio sends Approve with `client_retries=true`, which is
-refused after 1 s instead: it keeps the approval queued, shows it as waiting and
-resends it after `Retry-After`. The CLI waits as long as ingest does. A
-pool that cannot be queued or recorded leaves the pick live.
+again for up to 3 minutes. When Studio can queue an approval, it sends it with
+`client_retries=true`, and the server waits 1 s instead. On that refusal Studio keeps
+the approval queued, shows it as waiting and resends it after `Retry-After`. The CLI
+waits as long as ingest does. A pool that cannot be queued or recorded leaves the pick
+live.
 
 ### Decision: Room tone is the default fill
 

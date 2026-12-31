@@ -45,7 +45,6 @@ function commandTimeoutMs(body: Record<string, unknown>): number {
     : DOCUMENT_COMMAND_TIMEOUT_MS;
 }
 
-/** Tells the server this send is queued and retried, so it need not wait for room tone. */
 const retriesQuery = (clientRetries: boolean) =>
   clientRetries ? "client_retries=true" : "";
 
