@@ -370,18 +370,31 @@ export async function enqueueHostCommand(
   });
 }
 
-const marked = (queue: QueuedCommand[], commandId: string): QueuedCommand[] =>
-  queue.map((row) =>
-    row.command_id === commandId ? { ...row, waiting_room_tone: true } : row,
-  );
+/**
+ * `waiting` marks the row. Otherwise the marks on it and on every row behind it are dropped: the
+ * server answered something else, so none of them is known to wait for room tone.
+ */
+function marked(
+  queue: QueuedCommand[],
+  commandId: string,
+  waiting: boolean,
+): QueuedCommand[] {
+  const at = queue.findIndex((row) => row.command_id === commandId);
+  return queue.map((row, i) => {
+    if (at < 0 || i < at || (waiting && i > at)) return row;
+    const { waiting_room_tone: _, ...rest } = row;
+    return waiting ? { ...rest, waiting_room_tone: true } : rest;
+  });
+}
 
 export async function markHostRoomToneWait(
   projectPath: string,
   commandId: string,
+  waiting: boolean,
 ): Promise<void> {
   await withHostQueueLock(projectPath, async () => {
     await updateHostQueue(projectPath, (existing) => ({
-      queue: marked(existing, commandId),
+      queue: marked(existing, commandId, waiting),
       result: undefined,
     }));
   });
@@ -390,11 +403,15 @@ export async function markHostRoomToneWait(
 export async function markGuestRoomToneWait(
   token: string,
   commandId: string,
+  waiting: boolean,
 ): Promise<void> {
   await updateStoredList<QueuedCommand, void>(
     queueKey(token),
     parseCommandList,
-    (queue) => ({ items: marked(queue, commandId), result: undefined }),
+    (queue) => ({
+      items: marked(queue, commandId, waiting),
+      result: undefined,
+    }),
   );
 }
 

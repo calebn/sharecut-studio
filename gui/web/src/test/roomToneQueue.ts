@@ -24,12 +24,18 @@ const settle = async (
   outcome: OfflineConflict | null,
   remove: boolean,
 ) => {
+  const at = filed.findIndex((c) => c.command.command_id === id);
+  if (at >= 0) filed.splice(at, 1);
   if (outcome) filed.push(outcome);
   if (remove) drop([id]);
 };
-const mark = async (_key: string, id: string) => {
+const mark = async (_key: string, id: string, waiting: boolean) => {
   const at = rows.findIndex((row) => row.command_id === id);
-  if (at >= 0) rows[at] = { ...rows[at]!, waiting_room_tone: true };
+  if (at < 0) return;
+  for (let i = at; i < (waiting ? at + 1 : rows.length); i += 1) {
+    const { waiting_room_tone: _, ...rest } = rows[i]!;
+    rows[i] = waiting ? { ...rest, waiting_room_tone: true } : rest;
+  }
 };
 const load = async () => [...rows];
 const attention = async () => ({

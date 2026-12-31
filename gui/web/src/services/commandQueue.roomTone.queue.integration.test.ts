@@ -74,16 +74,40 @@ describe.each([
     expect(roomToneWaitingIds(rows)).toEqual(["f1", "f2"]);
   });
 
-  it("files nothing when the resend fails offline", async () => {
+  it.each([
+    {
+      name: "a full disk",
+      fail: () =>
+        post.mockResolvedValue({
+          ok: false,
+          status: 507,
+          failure: new ApiError("Disk full.", "disk_full", 507),
+        }),
+    },
+    {
+      name: "no connection",
+      fail: () => post.mockRejectedValue(new TypeError("Failed to fetch")),
+    },
+  ])("stops waiting and files $name on a resend", async ({ fail }) => {
     await approve("f1");
-    post.mockRejectedValue(new TypeError("Failed to fetch"));
+    await approve("f2");
+    fail();
     const drain = await import("./offlineQueue/drainOfflineQueue");
     await (side === "host"
       ? drain.requestHostDrain(path)
       : drain.requestGuestDrain(path.slice("share:".length)));
-    expect(post).toHaveBeenCalledTimes(2);
-    expect(filed).toEqual([]);
-    expect(rows).toHaveLength(1);
+    expect(filed).toMatchObject([
+      { kind: "unknown", recovery: "retry-same-command" },
+    ]);
+    expect(rows).toHaveLength(2);
+    const { roomToneWaitingIds } = await import(
+      "./offlineQueue/offlineStoreTypes"
+    );
+    expect(roomToneWaitingIds(rows)).toEqual([]);
+    const sent = post.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.dynamicImportSettled();
+    expect(post).toHaveBeenCalledTimes(sent);
   });
 
   it.runIf(side === "guest")(
