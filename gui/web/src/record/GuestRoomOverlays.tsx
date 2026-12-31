@@ -26,7 +26,7 @@ export type GuestRoomOverlaysProps = {
     | "storageBlocker"
     | "lostTake"
     | "spokenVideoLine"
-    | "spokenUnplacedLine"
+    | "spokenSettledLine"
     | "leaveAsk"
   >;
   sheetOpen: boolean;
@@ -179,10 +179,10 @@ export function GuestRoomOverlays({
         {keeperActions.notice ? <p>{keeperActions.notice}</p> : null}
         {view.lostTake ? <p>{view.lostTake}</p> : null}
         {view.spokenVideoLine &&
-        view.spokenVideoLine !== view.spokenUnplacedLine ? (
+        view.spokenVideoLine !== view.spokenSettledLine ? (
           <p>{view.spokenVideoLine}</p>
         ) : null}
-        {view.spokenUnplacedLine ? <p>{view.spokenUnplacedLine}</p> : null}
+        {view.spokenSettledLine ? <p>{view.spokenSettledLine}</p> : null}
         {announcement.text ? (
           <p key={`roster-${announcement.seq}`}>{announcement.text}</p>
         ) : null}

@@ -266,6 +266,8 @@ function RecordRoomLiveVideoActive({
     onDevice,
     inProject,
     deviceCopy,
+    freedForRoom,
+    freedLost,
   } = sendSummary;
   useLayoutEffect(() => {
     sendReportRef.current = { summary: sendSummary, onSendSummary };
@@ -284,6 +286,8 @@ function RecordRoomLiveVideoActive({
     onDevice,
     inProject,
     deviceCopy,
+    freedForRoom,
+    freedLost,
   ]);
   useLayoutEffect(
     () => () => {

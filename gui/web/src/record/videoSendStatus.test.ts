@@ -102,6 +102,48 @@ describe("a sent piece the host could not add", () => {
   });
 });
 
+describe("a removed copy that the host no longer has", () => {
+  const freed = (host?: "has" | "lost"): SendEntry => ({
+    ...(sent() as SendEntry & { state: "sent" }),
+    device: "removed",
+    host,
+  });
+  const LOST =
+    "Some of your video is no longer on Sam's computer as you sent it, and this device removed its copy to make room. Let Sam know.";
+  const left = {
+    children:
+      "Your recording is saved to Sam's project. You can close this page.",
+  };
+
+  it("never reads as saved or says the page may close", () => {
+    const summary = of([freed("lost")]);
+    expect(videoAllowsClose(summary)).toBe(false);
+    expect(videoRoomPhase({ kind: "saved" }, summary).kind).toBe(
+      "recording-ended",
+    );
+    expect(videoDockLine(summary, "Sam")).toBe(
+      "Some of your video is lost · let Sam know",
+    );
+    expect(videoCover(left, summary, "Sam", true).children).toBe(
+      `Your audio is saved to Sam's project. ${LOST}`,
+    );
+  });
+
+  it("is said beside video that is still unsent", () => {
+    const summary = of([freed("lost"), held()]);
+    expect(videoCover(left, summary, "Sam", true).children).toBe(
+      `Your audio is saved to Sam's project. Some of your video is still on this device and hasn't been sent. ${LOST}`,
+    );
+  });
+
+  it("is not ruled out until the host has been asked", () => {
+    const summary = of([freed()]);
+    expect(summary.phase).toBe("checking");
+    expect(videoAllowsClose(summary)).toBe(false);
+    expect(videoAllowsClose(of([freed("has")]))).toBe(true);
+  });
+});
+
 describe("videoSendSummary", () => {
   it.each<[string, SendEntry[], boolean, "all" | "some" | "none"]>([
     ["nothing", [], false, "all"],

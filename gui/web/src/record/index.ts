@@ -373,5 +373,6 @@ export {
   NO_VIDEO_SEND,
   parkedVideoSend,
   type VideoSendSummary,
+  videoLostLine,
   videoSendSummary,
 } from "./videoSendStatus";
