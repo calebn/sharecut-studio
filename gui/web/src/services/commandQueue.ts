@@ -484,9 +484,11 @@ async function submitThroughQueue(
     throw reply.failure;
   }
   if (!reply.ok) {
-    if (!isRetryLater(reply.failure) && reply.status < 500)
-      settleRoomToneLanding(projectPath, command_id, null);
     const { failure, status } = reply;
+    const held = ns.isShare && isEditHeld(failure) && admitted.persisted;
+    // A held or retry-later command stays queued, so it can still land.
+    if (!held && !isRetryLater(failure) && status < 500)
+      settleRoomToneLanding(projectPath, command_id, null);
     const cmd = queued();
     const unavailable = projectUnavailableReason(failure, ns.isShare);
     if (unavailable) {
@@ -498,7 +500,7 @@ async function submitThroughQueue(
       );
       throw failure;
     }
-    if (ns.isShare && isEditHeld(failure) && admitted.persisted) {
+    if (held) {
       noteEditHeld(projectPath, failure);
       await settleCommandOutcome(ns, cmd, null, false);
       if (staysQueued) return queuedResult(command_id, client_seq);
