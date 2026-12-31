@@ -9,7 +9,12 @@ import {
   takeCoverage,
   takeLengthMs,
 } from "./takeCoverage";
-import type { RecordParticipant, RecordSnapshot, TakeState } from "./types";
+import {
+  discardedTakes,
+  type RecordParticipant,
+  type RecordSnapshot,
+  type TakeState,
+} from "./types";
 import type { LocalKeeper } from "./upload/useLocalKeeper";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
 
@@ -115,6 +120,17 @@ function uploadStuck(upload: RecordUploadProgress): boolean {
   );
 }
 
+function withoutTakes(
+  local: LocalKeeper,
+  dropped: ReadonlySet<number>,
+): LocalKeeper {
+  if (local.kind !== "read" || dropped.size === 0) return local;
+  return {
+    ...local,
+    takes: new Map([...local.takes].filter(([take]) => !dropped.has(take))),
+  };
+}
+
 const PENDING = Symbol("pending");
 
 type TakeResult = OwnTakeOutcome | typeof PENDING;
@@ -179,10 +195,13 @@ export function ownTakeOutcome(input: {
   captureSettled: boolean;
   accessEnded: boolean;
 }): OwnTakeOutcome | null {
-  const { snapshot, me, upload, local, captureSettled, accessEnded } = input;
+  const { snapshot, me, upload, captureSettled, accessEnded } = input;
   if (!snapshot || snapshot.state !== "stopped" || !me || !upload) {
     return null;
   }
+  // A discarded take is owed nothing: its files stay on the device, unsent.
+  const discarded = discardedTakes(snapshot);
+  const local = withoutTakes(input.local, discarded);
   const takes = snapshot.takes ?? [];
   const rostered = takes
     .filter(
@@ -195,8 +214,12 @@ export function ownTakeOutcome(input: {
   const unlisted = takes.every(
     (entry) => entry.consented_participant_ids.length === 0,
   );
-  const indices =
+  const owed =
     rostered.length > 0 ? rostered : unlisted ? [snapshot.take_index] : [];
+  const indices = owed.filter((index) => !discarded.has(index));
+  if (owed.length > 0 && indices.length === 0) {
+    return null;
+  }
   const allAcked = [...upload.takes.values()].every((ack) => ack.acked);
   if (indices.length === 0) {
     return upload.takes.size > 0 &&

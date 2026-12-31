@@ -59,7 +59,8 @@ export function takeInputs(
   const roster = new Map(
     snapshot.participants.map((person) => [person.participant_id, person]),
   );
-  return (snapshot.takes ?? []).map((take) => {
+  const kept = (snapshot.takes ?? []).filter((take) => !take.discarded);
+  return kept.map((take) => {
     const open =
       take.take_index === snapshot.take_index && snapshot.state !== "stopped";
     const rows = segments.filter((row) => row.take_index === take.take_index);

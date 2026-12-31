@@ -141,6 +141,7 @@ export function guestTakes(
   );
   const takes: TakeInput[] = [];
   for (const take of snapshot.takes ?? []) {
+    if (take.discarded) continue;
     const clipping = clippings[take.take_index];
     const open =
       take.take_index === snapshot.take_index && snapshot.state !== "stopped";
