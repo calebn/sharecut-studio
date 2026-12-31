@@ -1,9 +1,8 @@
 """What the project saves without a History step, kept apart from edits.
 
 An export notes down where a social clip's file is and the episode's identity in its feed, and
-an approved suggestion that writes outside the project (a word-list entry, a file, a pipeline
-run) is only marked done here. Undo does not take any of these back, so a move through History
-carries them along.
+an approved suggestion that writes outside the project (a file, a pipeline run) is only marked
+done here. Undo does not take any of these back, so a move through History carries them along.
 """
 
 from __future__ import annotations
