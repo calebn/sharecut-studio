@@ -1,3 +1,14 @@
+r"""AAF export tests.
+
+To run the LibAAF interop check locally, build the reader in a new scratch
+directory (the build script refuses to reuse its source or build directories)
+and set ``SHARECUT_AAFTOOL``::
+
+    bash scripts/build_libaaf_test_tool.sh /tmp/sharecut-libaaf-aaf
+    SHARECUT_AAFTOOL=/tmp/sharecut-libaaf-aaf/build/bin/aaftool \
+      uv run --extra aaf pytest -q --no-cov tests/test_aaf_export.py
+"""
+
 from __future__ import annotations
 
 import os

@@ -196,7 +196,7 @@ See [Screen inventory](#/screens), [Guest journeys](#/journeys), [Domain glossar
 - [communication-philosophy.md](https://github.com/calebn/sharecut-studio/blob/main/docs/communication-philosophy.md) — voice, terminology, control placement, mobile ergonomics checklist
 - [gui-mobile.md](https://github.com/calebn/sharecut-studio/blob/main/docs/gui-mobile.md) — responsive shells (implementation)
 - [episode-format-v2.md](https://github.com/calebn/sharecut-studio/blob/main/docs/episode-format-v2.md) — project file truth
-- [daw-editing.md](https://github.com/calebn/sharecut-studio/blob/main/docs/daw-editing.md) — modifier / document-command model
+- [daw-editing.md](https://github.com/calebn/sharecut-studio/blob/main/docs/daw-editing.md) — document-command model
 - [host-online-relay.md](https://github.com/calebn/sharecut-studio/blob/main/docs/host-online-relay.md) — review links, proxy media, Spaces, MCP URLs
 - [session-sync.md](https://github.com/calebn/sharecut-studio/blob/main/docs/session-sync.md) — live sync, presence, guest offline queue
 - [ROADMAP.md](https://github.com/calebn/sharecut-studio/blob/main/ROADMAP.md) — shipping backlog

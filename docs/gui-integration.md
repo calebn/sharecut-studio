@@ -423,7 +423,7 @@ The web client is `loadTranscriptCheck` / `markTranscriptChecked` in `api/transc
 
 ### Transcript find and replace
 
-The host Transcript toolbar and Commands and shortcuts open a form to review literal replacements across source recordings. `POST /api/transcript/replacement-preview` delegates to `TranscriptService`; the `ReplaceTranscriptMatches` document command revalidates the preview and applies the complete set as one Undo action. See [the find-and-replace guide](daw-editing.md#transcript-find-and-replace) for matching rules, source scope, timing warnings, and queued delivery.
+The host Transcript toolbar and Commands and shortcuts open a form to review literal replacements across source recordings. `POST /api/transcript/replacement-preview` delegates to `TranscriptService`; the `ReplaceTranscriptMatches` document command revalidates the preview and applies the complete set as one Undo action. See [the find-and-replace guide](daw-editing.md#transcript-find-and-replace) for matching rules, source scope, retiming, and queued delivery.
 
 ### Exact-source word timing adapters
 
@@ -574,7 +574,7 @@ There is no confirmation-flag retry. Programmatic document commands, CLI and MCP
 retain fresh acoustic assessment. The domain completes cuts privately; the existing
 workspace mutation owns their single publication and History entry.
 
-Moving a clip without dragging, and the panel size controls, are described in [daw-editing.md § Move clips without dragging](daw-editing.md#move-clips-without-dragging).
+Moving a clip without dragging is described in [daw-editing.md § Move clips without dragging](daw-editing.md#move-clips-without-dragging).
 
 ## Current-occurrence automatic reduction
 
