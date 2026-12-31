@@ -124,7 +124,7 @@ def _replay(scratch: _MemoryWorkspace, item: EditDecision) -> tuple[str, str] | 
             "the command changed nothing, so the item stays to be rejected",
             "replay_not_applied",
         )
-    settle_command(scratch.project, item.id)
+    settle_command(scratch.project, item)
     return None
 
 
