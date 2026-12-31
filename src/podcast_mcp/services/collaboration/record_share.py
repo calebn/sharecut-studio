@@ -50,6 +50,7 @@ def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayloa
     from podcast_mcp.services.record import (
         RecordUploadService,
         display_labels,
+        guest_inbox_origin,
         owed_segments,
         recording_ms_at,
         take_consent_bounds,
@@ -118,6 +119,9 @@ def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayloa
         "uploads": uploads,
         "expires_at": row.get("expires_at"),
     }
+    origin = guest_inbox_origin()
+    if origin is not None:
+        payload["inbox"] = {"broker_origin": origin}
     return drop_absolute_path_strings(payload)
 
 

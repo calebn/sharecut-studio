@@ -2929,6 +2929,7 @@ export interface RecordBootstrapRecoveryResponse {
   takes: Array<RecordRecoveryBootstrapTakeResponse>;
   uploads: RecordUploadStatusResponse;
   expires_at: string | null;
+  inbox?: RecordRecoveryInboxResponse | null;
 }
 
 /** Room participant capacity limits. */
@@ -3112,6 +3113,11 @@ export interface RecordRecoveryBootstrapTakeResponse {
 export interface RecordRecoveryDeclinedSpanResponse {
   start_ms: number;
   duration_ms: number;
+}
+
+/** Upload service a recovery page may use. */
+export interface RecordRecoveryInboxResponse {
+  broker_origin: string;
 }
 
 /** Minted or existing recovery link descriptor. */

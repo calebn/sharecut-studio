@@ -486,6 +486,12 @@ class RecordRecoveryBootstrapTakeResponse(BaseModel):
     declined_spans: list[RecordRecoveryDeclinedSpanResponse] = Field(default_factory=list)
 
 
+class RecordRecoveryInboxResponse(BaseModel):
+    """Upload service a recovery page may use."""
+
+    broker_origin: str
+
+
 class IceServerResponse(BaseModel):
     """Single WebRTC ``RTCIceServer`` configuration entry."""
 
@@ -538,6 +544,7 @@ class RecordBootstrapRecoveryResponse(BaseModel):
     takes: list[RecordRecoveryBootstrapTakeResponse]
     uploads: RecordUploadStatusResponse
     expires_at: str | None
+    inbox: RecordRecoveryInboxResponse | None = None
 
 
 RecordBootstrapResponse = Annotated[
