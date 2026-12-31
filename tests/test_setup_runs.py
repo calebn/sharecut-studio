@@ -840,12 +840,14 @@ def test_only_shutdown_preserves_an_interrupted_setup_run(
     queue.enqueue(imported_project)
     monkeypatch.setattr(queue_module, "_models_ready", lambda _run: True)
     monkeypatch.setattr(jobs, "_execute_job", transcribe)
-    dispatch = threading.Thread(target=queue._dispatch, args=(threading.Event(),))
+    stop = threading.Event()
+    dispatch = threading.Thread(target=queue._dispatch, args=(stop,))
     dispatch.start()
     try:
         assert started.wait(5)
         if person_stopped:
             jobs.cancel(runs[0])
+            stop.set()
     finally:
         jobs.close()
         dispatch.join(5)
