@@ -29,7 +29,7 @@ import type {
 import type { ProsodyOverlayTrack } from "../types/prosody";
 import { trackOutputGainDb } from "../utils/audio";
 import type { RollPreview } from "../utils/clipEdgePreview";
-import { clipIdentityTrack, clipSpeakerLabel } from "../utils/clipLabels";
+import { clipSpeakerLabel } from "../utils/clipLabels";
 import { EMPTY_ARR, EMPTY_OBJ, EMPTY_SET } from "../utils/empty";
 import { originTrackId } from "../utils/timebase";
 import { trimNeighborBounds } from "../utils/trimLimits";
@@ -42,7 +42,7 @@ import { ClipBlock } from "./ClipBlock";
 import { useHitRouter } from "./hitRouterContext";
 import { HIT_SURFACE_PROPS } from "./hitTargets";
 import { JoinEditor } from "./JoinEditor";
-import { joinPairs } from "./joinPairs";
+import { joinPairs, movingClipIdsKey, patchJoinsWithRoll } from "./joinPairs";
 import { LaneEnvelope } from "./LaneEnvelope";
 import { LaneRippleLayer } from "./LaneRippleLayer";
 import { laneColor, laneColorIndex } from "./laneColors";
@@ -74,34 +74,6 @@ const NOOP = () => undefined;
  * where the saved trim puts them: the commit's round trip plus the slide.
  */
 const RIPPLE_SETTLE_MS = 1000;
-
-/**
- * Canonical injective key for the set of currently moving clip IDs so
- * `pointermove` frames updating preview start coordinates keep `isMoving`
- * and `retainClipIds` stable.
- */
-function movingClipIdsKey(
-  hideClipIds: ReadonlySet<string> | undefined,
-  previewStartById: Readonly<Record<string, number>>,
-): string {
-  const ids: string[] = [];
-  if (hideClipIds && hideClipIds.size > 0) {
-    for (const id of hideClipIds) ids.push(id);
-  }
-  for (const key in previewStartById) {
-    if (
-      Object.hasOwn(previewStartById, key) &&
-      previewStartById[key] != null &&
-      !hideClipIds?.has(key)
-    ) {
-      ids.push(key);
-    }
-  }
-  if (ids.length === 0) return "";
-  if (ids.length === 1) return JSON.stringify(ids);
-  ids.sort();
-  return JSON.stringify(ids);
-}
 
 interface TrackLaneProps {
   onRangeGesture?: RangeGesture;
@@ -311,18 +283,26 @@ export function TrackLaneView({
     [movingClipIds],
   );
   const joins = useMemo(
-    () => joinPairs(clips, rollPreview, isMoving),
-    [clips, rollPreview, isMoving],
+    () => joinPairs(clips, null, isMoving),
+    [clips, isMoving],
   );
+  const rollLeftId = rollPreview?.leftClipId ?? null;
+  const rollRightId = rollPreview?.rightClipId ?? null;
   const selectedClipId = selection?.kind === "clip" ? selection.id : null;
+  const selectedClipIdSet = useMemo<ReadonlySet<string>>(
+    () => (selectedClipIds.length === 0 ? EMPTY_SET : new Set(selectedClipIds)),
+    [selectedClipIds],
+  );
+  const tracksById = useMemo(
+    () => new Map(tracks.map((t) => [t.id, t])),
+    [tracks],
+  );
   const retainClipIds = useMemo(() => {
     const ids = new Set<string>(selectedClipIds);
     if (selectedClipId !== null) ids.add(selectedClipId);
     for (const id of movingClipIds) ids.add(id);
-    if (rollPreview) {
-      ids.add(rollPreview.leftClipId);
-      ids.add(rollPreview.rightClipId);
-    }
+    if (rollLeftId !== null) ids.add(rollLeftId);
+    if (rollRightId !== null) ids.add(rollRightId);
     if (bleedInspection?.occurrence.trackId === track.id) {
       ids.add(bleedInspection.occurrence.clipId);
     }
@@ -333,7 +313,8 @@ export function TrackLaneView({
     selectedClipIds,
     selectedClipId,
     movingClipIds,
-    rollPreview,
+    rollLeftId,
+    rollRightId,
     bleedInspection,
     track.id,
     focusedClipId,
@@ -349,7 +330,14 @@ export function TrackLaneView({
       }),
     [clips, zoomPxPerSec, viewWindow, retainClipIds],
   );
-  const visibleJoins = useMemo(
+  const rollWindowRef = useMemo(
+    () =>
+      rollLeftId !== null && rollRightId !== null
+        ? { leftClipId: rollLeftId, rightClipId: rollRightId }
+        : null,
+    [rollLeftId, rollRightId],
+  );
+  const visibleBaseJoins = useMemo(
     () =>
       visibleJoinPairs({
         joins,
@@ -357,7 +345,7 @@ export function TrackLaneView({
         window: viewWindow,
         retainClipIds,
         activeJoinRightClipId: joinDraftClipId,
-        rollPreview,
+        rollPreview: rollWindowRef,
       }),
     [
       joins,
@@ -365,8 +353,12 @@ export function TrackLaneView({
       viewWindow,
       retainClipIds,
       joinDraftClipId,
-      rollPreview,
+      rollWindowRef,
     ],
+  );
+  const visibleJoins = useMemo(
+    () => patchJoinsWithRoll(visibleBaseJoins, rollPreview),
+    [visibleBaseJoins, rollPreview],
   );
 
   const pendingEntries = useMemo(
@@ -572,7 +564,12 @@ export function TrackLaneView({
             const next = clips[i + 1];
             const trimBounds = trimNeighborBounds(clips, i, TRIM_MODE);
             const originId = originTrackId(clip);
-            const identityTrack = clipIdentityTrack({ clip, tracks }) ?? track;
+            const identityTrack =
+              (clip.origin_track_id != null
+                ? tracksById.get(clip.origin_track_id)
+                : undefined) ??
+              tracksById.get(clip.track_id) ??
+              track;
             return (
               <ClipBlock
                 key={clip.id}
@@ -588,8 +585,7 @@ export function TrackLaneView({
                 zoomPxPerSec={zoomPxPerSec}
                 color={laneColor(track.role, trackIndex)}
                 selected={
-                  selectedClipIds.includes(clip.id) ||
-                  selectedClipId === clip.id
+                  selectedClipIdSet.has(clip.id) || selectedClipId === clip.id
                 }
                 mediaRef={mediaRefs[i]!}
                 nextClip={next ?? null}
@@ -706,7 +702,7 @@ export function TrackLaneView({
               zoomPxPerSec={zoomPxPerSec}
               color={laneColor(track.role, ghost.trackIndex)}
               gainDb={trackOutputGainDb(track)}
-              selected={selectedClipIds.includes(ghost.clip.id)}
+              selected={selectedClipIdSet.has(ghost.clip.id)}
               mediaRef={clipMediaRef(ghost.clip, track, "raw")}
               nextClip={null}
               neighborSourceLo={0}

@@ -11,7 +11,7 @@ import { clipRow } from "../test/fixtures";
 import { SRC_ROOT } from "../test/sourceFiles";
 import type { ClipRow } from "../types/project";
 import type { EditMode, TrimEdge } from "./clipEdgePreview";
-import { hasTrimRange, trimEdgeLimits } from "./trimLimits";
+import { hasTrimRange, trimEdgeLimits, trimNeighborBounds } from "./trimLimits";
 
 type Contract = {
   tracks: ContractTrack[];
@@ -226,5 +226,113 @@ describe("large-lane gap and ripple parity", () => {
       lo: 10.05,
       hi: 20,
     });
+  });
+
+  it("matches naive O(N) gap scans across randomized sorted, overlapping, tied, and unsorted lanes", () => {
+    function refGapLimits(
+      lane: readonly ClipRow[],
+      index: number,
+      edge: "in" | "out",
+    ) {
+      const clip = lane[index]!;
+      const EPS = 1e-6;
+      if (edge === "out") {
+        let minFollowing = Number.POSITIVE_INFINITY;
+        let hasFollowing = false;
+        for (let i = 0; i < lane.length; i += 1) {
+          if (i === index) continue;
+          const c = lane[i]!;
+          if (c.timeline_start >= clip.timeline_end - EPS) {
+            if (!hasFollowing || c.timeline_start < minFollowing) {
+              minFollowing = c.timeline_start;
+              hasFollowing = true;
+            }
+          }
+        }
+        return hasFollowing ? minFollowing : null;
+      }
+      let maxPreceding = 0;
+      for (let i = 0; i < lane.length; i += 1) {
+        if (i === index) continue;
+        const c = lane[i]!;
+        if (
+          c.timeline_end <= clip.timeline_start + EPS &&
+          c.timeline_end > maxPreceding
+        ) {
+          maxPreceding = c.timeline_end;
+        }
+      }
+      return maxPreceding;
+    }
+
+    let seed = 0x1234567;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+
+    for (let trial = 0; trial < 20; trial += 1) {
+      const n = 25;
+      const lane: ClipRow[] = [];
+      let t = 0;
+      for (let i = 0; i < n; i += 1) {
+        const len = 0.5 + Math.floor(rand() * 10) * 0.25;
+        const tlStart = trial % 2 === 0 ? t : Math.floor(rand() * 30) * 0.5;
+        const tlEnd = tlStart + len;
+        t = tlEnd + (rand() < 0.4 ? 0 : 0.2);
+        lane.push(
+          clipRow({
+            id: `t${trial}-${i}`,
+            source_id: `src-${i}`,
+            recording_key: `rec-${i}`,
+            source_start: 10,
+            source_end: 10 + len,
+            source_duration_sec: 40,
+            timeline_start: tlStart,
+            timeline_end: tlEnd,
+          }),
+        );
+      }
+      for (let i = 0; i < n; i += 1) {
+        const bounds = trimNeighborBounds(lane, i, "gap");
+        const inRef = refGapLimits(lane, i, "in");
+        const outRef = refGapLimits(lane, i, "out");
+        const expectedLo = Math.max(
+          0,
+          lane[i]!.source_start -
+            Math.max(0, lane[i]!.timeline_start - (inRef ?? 0)),
+        );
+        const expectedHi = Math.min(
+          lane[i]!.source_duration_sec ?? lane[i]!.source_end,
+          outRef === null
+            ? Number.POSITIVE_INFINITY
+            : lane[i]!.source_end + Math.max(0, outRef - lane[i]!.timeline_end),
+        );
+        expect(bounds.neighborLo).toBeCloseTo(expectedLo, 9);
+        expect(bounds.neighborHi).toBeCloseTo(expectedHi, 9);
+      }
+    }
+
+    const hugeLane: ClipRow[] = Array.from({ length: 1000 }, (_, i) =>
+      clipRow({
+        id: `b-${i}`,
+        source_id: `s-${i}`,
+        recording_key: `r-${i}`,
+        source_start: 5,
+        source_end: 10,
+        source_duration_sec: 30,
+        timeline_start: i * 6,
+        timeline_end: i * 6 + 5,
+      }),
+    );
+    const t0 = performance.now();
+    let checksum = 0;
+    for (let i = 0; i < hugeLane.length; i += 1) {
+      const b = trimNeighborBounds(hugeLane, i, "gap");
+      checksum += b.neighborLo + b.neighborHi;
+    }
+    const elapsedMs = performance.now() - t0;
+    expect(Number.isFinite(checksum)).toBe(true);
+    expect(elapsedMs).toBeLessThan(200);
   });
 });

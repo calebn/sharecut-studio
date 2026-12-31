@@ -125,7 +125,10 @@ export const SeamLayer = memo(function SeamLayer({
 }: SeamLayerProps) {
   const project = useDaw((s) => s.project);
   const selectedId = useDaw((s) =>
-    s.selection?.kind === "seam" ? s.selection.id : null,
+    s.selection?.kind === "seam" &&
+    (!s.selection.trackId || s.selection.trackId === trackId)
+      ? s.selection.id
+      : null,
   );
   const canEdit = useDaw((s) =>
     canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities),

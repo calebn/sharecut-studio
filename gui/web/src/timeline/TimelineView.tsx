@@ -415,6 +415,39 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     appliedRecordTrackIds,
   );
 
+  const handlers = useMemo(
+    () => ({
+      seekFromRuler,
+      fitFromRuler,
+      onSeek,
+      onClipBodyStart,
+      onClipBodyEnd,
+      onClipMovePreview,
+      onClipMoveCommit,
+      onClipMoveCancel,
+      onSelectBleed,
+      onSelectClip,
+      onSelectPending,
+      onSelectSeam,
+      onSelectAppliedMute,
+    }),
+    [
+      seekFromRuler,
+      fitFromRuler,
+      onSeek,
+      onClipBodyStart,
+      onClipBodyEnd,
+      onClipMovePreview,
+      onClipMoveCommit,
+      onClipMoveCancel,
+      onSelectBleed,
+      onSelectClip,
+      onSelectPending,
+      onSelectSeam,
+      onSelectAppliedMute,
+    ],
+  );
+
   if (!project) {
     return (
       <TimelineLoadingShell
@@ -470,21 +503,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
       bleedInspection={bleedInspection}
       split={split}
       rangeGesture={rangeGesture}
-      handlers={{
-        seekFromRuler,
-        fitFromRuler,
-        onSeek,
-        onClipBodyStart,
-        onClipBodyEnd,
-        onClipMovePreview,
-        onClipMoveCommit,
-        onClipMoveCancel,
-        onSelectBleed,
-        onSelectClip,
-        onSelectPending,
-        onSelectSeam,
-        onSelectAppliedMute,
-      }}
+      handlers={handlers}
     />
   );
 }

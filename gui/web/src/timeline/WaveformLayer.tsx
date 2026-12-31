@@ -307,6 +307,11 @@ function WaveformLayerView({
     ),
   );
   const wanted = useRef(new Set<string>());
+  const wantedSpan = useRef<{
+    group: string;
+    minSec: number;
+    maxSec: number;
+  } | null>(null);
   const [dataRev, bumpData] = useReducer((n: number) => n + 1, 0);
   // Bumps when this media's pyramid tiles land: the only data the quiet wash
   // reads (PCM and raster-done events re-render the layer but reuse it).
@@ -325,8 +330,22 @@ function WaveformLayerView({
     const offs = [
       subscribePyramid(mediaKey, bumpPyramid),
       subscribePcm(mediaKey, bumpData),
-      subscribeRasterDone((key) => {
-        if (key.startsWith(prefix)) {
+      subscribeRasterDone((key, entry) => {
+        if (wanted.current.has(key)) {
+          bumpData();
+          return;
+        }
+        if (!entry) {
+          if (key.startsWith(prefix)) bumpData();
+          return;
+        }
+        const span = wantedSpan.current;
+        if (
+          span &&
+          entry.group === span.group &&
+          ((entry.tile + 1) * RENDER_TILE_CSS_PX) / entry.zoom > span.minSec &&
+          (entry.tile * RENDER_TILE_CSS_PX) / entry.zoom < span.maxSec
+        ) {
           bumpData();
         }
       }),
@@ -401,6 +420,7 @@ function WaveformLayerView({
   useLayoutEffect(() => {
     if (!meta || !style || !identity) {
       wanted.current = new Set();
+      wantedSpan.current = null;
       replaceTileRequests(fetchOwner, []);
       replacePcmRequests(fetchOwner, []);
       return;
@@ -412,6 +432,14 @@ function WaveformLayerView({
     const tileRequests: TileQueueRequest[] = [];
     const pcmRequests: PcmQueueRequest[] = [];
     const group = tileGroup(identity);
+    wantedSpan.current =
+      tiles.length > 0 && zoom > 0
+        ? {
+            group,
+            minSec: (tiles[0]!.k * RENDER_TILE_CSS_PX) / zoom,
+            maxSec: ((tiles.at(-1)!.k + 1) * RENDER_TILE_CSS_PX) / zoom,
+          }
+        : null;
     const { scrollLeft, timelineViewportWidth } = useDawStore.getState();
     const viewL = scrollLeft - clipLeftCss;
     const viewR = viewL + timelineViewportWidth;
