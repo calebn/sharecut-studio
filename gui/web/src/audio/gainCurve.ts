@@ -90,7 +90,8 @@ const TOUCH_SEC = 1e-6;
 export function muteSpansOf(
   regions: readonly MuteRegionLike[] | undefined,
 ): MuteSpan[] {
-  const sorted = [...(regions ?? [])]
+  if (!regions?.length) return [];
+  const sorted = [...regions]
     .sort((a, b) => a.start_s - b.start_s || a.end_s - b.end_s)
     .map((region) => ({
       start: region.start_s,
@@ -144,7 +145,8 @@ export function muteSpansOf(
 export function automaticSpansOf(
   regions: readonly AutomaticMuteRegionLike[] | undefined,
 ): AutomaticMuteSpan[] {
-  return (regions ?? []).map((region) => ({
+  if (!regions?.length) return [];
+  return regions.map((region) => ({
     start: region.start_s,
     end: region.end_s,
     fadeOutSec: (region.fade_out_ms ?? MUTE_FADE_MS) / 1000,
@@ -239,6 +241,37 @@ function clipFadesSec(clip: ClipFade): [number, number] {
   ];
 }
 
+const sortedPointsCache = new WeakMap<readonly VolumePoint[], boolean>();
+
+function isSortedPoints(points: readonly VolumePoint[]): boolean {
+  const cached = sortedPointsCache.get(points);
+  if (cached !== undefined) return cached;
+  let sorted = points.length === 0 || Number.isFinite(points[0]!.time);
+  if (sorted) {
+    for (let i = 1; i < points.length; i += 1) {
+      const curr = points[i]!.time;
+      if (!Number.isFinite(curr) || !(curr >= points[i - 1]!.time)) {
+        sorted = false;
+        break;
+      }
+    }
+  }
+  sortedPointsCache.set(points, sorted);
+  return sorted;
+}
+
+/** First index in sorted `points` with `points[i].time > sec`. */
+function firstPointAfter(points: readonly VolumePoint[], sec: number): number {
+  let lo = 0;
+  let hi = points.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (points[mid]!.time <= sec) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** The volume envelope at `sec`, the line `FFmpegEngine._volume_expression` renders. */
 export function envelopeGainAt(
   points: readonly VolumePoint[],
@@ -247,6 +280,18 @@ export function envelopeGainAt(
   const first = points[0];
   if (!first) return 1;
   if (points.length === 1 || sec < first.time) return first.value;
+  if (points.length > 8 && Number.isFinite(sec) && isSortedPoints(points)) {
+    const at = firstPointAfter(points, sec);
+    if (at === 0) return first.value;
+    if (at >= points.length) return points[points.length - 1]!.value;
+    const left = points[at - 1]!;
+    const right = points[at]!;
+    return (
+      left.value +
+      ((sec - left.time) * (right.value - left.value)) /
+        (right.time - left.time)
+    );
+  }
   for (let index = 1; index < points.length; index++) {
     const left = points[index - 1]!;
     const right = points[index]!;
@@ -318,14 +363,33 @@ export function gainBreakpoints(
   toSec: number,
 ): number[] {
   const [fadeIn, fadeOut] = clipFadesSec(clip);
-  const times = [
-    clip.timelineStartSec + fadeIn,
-    clip.timelineEndSec - fadeOut,
-    ...points.map((point) => point.time),
-    ...points
-      .filter((point, index) => points[index + 1]?.time === point.time)
-      .map((point) => point.time - STEP_HOLD_SEC),
-  ];
+  const times = [clip.timelineStartSec + fadeIn, clip.timelineEndSec - fadeOut];
+  if (
+    points.length > 16 &&
+    Number.isFinite(fromSec) &&
+    Number.isFinite(toSec) &&
+    isSortedPoints(points)
+  ) {
+    let i = firstPointAfter(points, fromSec);
+    const limit = toSec + STEP_HOLD_SEC;
+    for (; i < points.length && points[i]!.time <= limit; i += 1) {
+      const point = points[i]!;
+      if (point.time > fromSec && point.time < toSec) times.push(point.time);
+      if (points[i + 1]?.time === point.time) {
+        const hold = point.time - STEP_HOLD_SEC;
+        if (hold > fromSec && hold < toSec) times.push(hold);
+      }
+    }
+  } else {
+    for (let i = 0; i < points.length; i += 1) {
+      const point = points[i]!;
+      if (point.time > fromSec && point.time < toSec) times.push(point.time);
+      if (points[i + 1]?.time === point.time) {
+        const hold = point.time - STEP_HOLD_SEC;
+        if (hold > fromSec && hold < toSec) times.push(hold);
+      }
+    }
+  }
   const curved = (curve: FadeCurve | undefined) =>
     curve !== undefined && curve !== "linear";
   const edgeStep = (fadeSec: number, curve: FadeCurve | undefined) =>

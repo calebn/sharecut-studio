@@ -1,5 +1,6 @@
-import { type RefObject, useLayoutEffect } from "react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 import { lastPressedRect } from "../ui/pressedControl";
+import { useResizeObserver } from "../ui/useResizeObserver";
 
 const ROOM_DOCK = ".sys-room-view-dock";
 const SHEET_SCROLL =
@@ -90,16 +91,21 @@ function hostingDialog(region: HTMLElement): HTMLElement | null {
 /** Own only the temporary inset, not a scroll offset or the sheet's layout. */
 function insetWriter(property: string) {
   let current: HTMLElement | null = null;
-  return (target: HTMLElement | null, rem = 0) => {
+  return (target: HTMLElement | null, rem = 0): boolean => {
+    let changed = false;
     if (target !== current) {
-      current?.style.removeProperty(property);
+      if (current?.style.getPropertyValue(property)) {
+        current.style.removeProperty(property);
+        changed = true;
+      }
       current = target;
     }
-    if (!current) return;
+    if (!current) return changed;
     const value = rem > 0 ? `${rem}rem` : "";
-    if (current.style.getPropertyValue(property) === value) return;
+    if (current.style.getPropertyValue(property) === value) return changed;
     if (value) current.style.setProperty(property, value);
     else current.style.removeProperty(property);
+    return true;
   };
 }
 
@@ -281,19 +287,43 @@ function pressedExtent(): DOMRect | null {
   return rect && rect.height > 0 && rect.width > 0 ? rect : null;
 }
 
-/** Keeps the region's --toast-dock-bottom (rem) on toastDockBottomPx, re-measured every frame. */
+const NOOP_SCHEDULE = () => {};
+
+/** Keeps the region's --toast-dock-bottom (rem) on toastDockBottomPx, re-measuring when layout inputs change. */
 export function useToastDock(
   regionRef: RefObject<HTMLElement | null>,
   active: boolean,
 ): void {
+  const scheduleRef = useRef<() => void>(NOOP_SCHEDULE);
+  useResizeObserver(
+    [
+      regionRef,
+      () => {
+        const region = regionRef.current;
+        if (!region) return [];
+        const phone = document.documentElement.dataset.shell === "phone";
+        const rest =
+          (phone ? document.querySelector(".stage-frame-tabs") : null) ??
+          document.querySelector(".stage-frame-player");
+        return [
+          region.firstElementChild,
+          rest,
+          document.querySelector(".bottom-sheet:not(.bottom-sheet--column)"),
+          document.querySelector(".sys-inspector--phone"),
+        ].filter((el): el is Element => el instanceof Element);
+      },
+    ],
+    () => scheduleRef.current(),
+    active,
+  );
   useLayoutEffect(() => {
     const region = regionRef.current;
     if (!active || !region) return;
     let frame = 0;
+    let disposed = false;
     const writeSheetClearance = insetWriter(SHEET_CLEARANCE);
     const writeDialogRoom = insetWriter(DIALOG_ROOM);
-    const layout = () => {
-      frame = window.requestAnimationFrame(layout);
+    const measure = (): boolean => {
       const phone = document.documentElement.dataset.shell === "phone";
       // A phone guest has no tab bar: the Player is the chrome at the bottom.
       const rest =
@@ -306,17 +336,21 @@ export function useToastDock(
       // The same gap the CSS placement uses: var(--space-3), in rem.
       const gapRem =
         Number.parseFloat(rootStyle.getPropertyValue("--space-3")) || 0.5;
-      const reserveDialogRoom = () =>
+      const reserveDialogRoom = (): boolean =>
         writeDialogRoom(
           dialog,
           (window.innerHeight - region.getBoundingClientRect().top) / rootPx +
             gapRem,
         );
       if (!(rest instanceof HTMLElement) || !card) {
-        region.style.removeProperty("--toast-dock-bottom");
-        writeSheetClearance(null);
-        reserveDialogRoom();
-        return;
+        let changed = false;
+        if (region.style.getPropertyValue("--toast-dock-bottom")) {
+          region.style.removeProperty("--toast-dock-bottom");
+          changed = true;
+        }
+        changed = writeSheetClearance(null) || changed;
+        changed = reserveDialogRoom() || changed;
+        return changed;
       }
       const cardRect = card.getBoundingClientRect();
       const pressed = phone ? pressedExtent() : null;
@@ -345,8 +379,10 @@ export function useToastDock(
         protectPx: spansAcrossCard(visibleRects(reachableProtected), cardRect),
       });
       const value = `${bottomPx / rootPx}rem`;
+      let changed = false;
       if (region.style.getPropertyValue("--toast-dock-bottom") !== value) {
         region.style.setProperty("--toast-dock-bottom", value);
+        changed = true;
       }
       const scroll =
         phone && !region.closest("[inert]") ? shownSheetScroll() : null;
@@ -365,12 +401,81 @@ export function useToastDock(
             gapRem * rootPx,
           )
         : 0;
-      writeSheetClearance(scroll, clearance / rootPx);
-      reserveDialogRoom();
+      changed = writeSheetClearance(scroll, clearance / rootPx) || changed;
+      changed = reserveDialogRoom() || changed;
+      return changed;
     };
-    layout();
+    const runPass = () => {
+      const changed = measure();
+      mo?.takeRecords();
+      if (changed) schedule();
+    };
+    const schedule = () => {
+      if (disposed || frame !== 0) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        if (!disposed) runPass();
+      });
+    };
+    const mo =
+      typeof MutationObserver === "function"
+        ? new MutationObserver(() => schedule())
+        : null;
+    mo?.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        "class",
+        "style",
+        "hidden",
+        "inert",
+        "open",
+        "data-row",
+        "data-detent",
+        "data-dragging",
+        "data-bar-form",
+        "data-drawer-motion",
+        "data-detent-motion",
+        "data-hosts-toast",
+        "data-modal-action-origin",
+      ],
+    });
+    mo?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-shell", "style", "class", "data-theme"],
+    });
+    const vv = window.visualViewport;
+    window.addEventListener("resize", schedule, { passive: true });
+    window.addEventListener("scroll", schedule, {
+      capture: true,
+      passive: true,
+    });
+    vv?.addEventListener("resize", schedule, { passive: true });
+    document.addEventListener("transitionrun", schedule, { passive: true });
+    document.addEventListener("transitionend", schedule, { passive: true });
+    document.addEventListener("transitioncancel", schedule, { passive: true });
+    document.addEventListener("animationend", schedule, { passive: true });
+    document.addEventListener("animationcancel", schedule, { passive: true });
+    document.addEventListener("focusin", schedule, { passive: true });
+    window.addEventListener("click", schedule, { passive: true });
+    scheduleRef.current = schedule;
+    runPass();
     return () => {
-      window.cancelAnimationFrame(frame);
+      disposed = true;
+      scheduleRef.current = NOOP_SCHEDULE;
+      if (frame !== 0) window.cancelAnimationFrame(frame);
+      mo?.disconnect();
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
+      vv?.removeEventListener("resize", schedule);
+      document.removeEventListener("transitionrun", schedule);
+      document.removeEventListener("transitionend", schedule);
+      document.removeEventListener("transitioncancel", schedule);
+      document.removeEventListener("animationend", schedule);
+      document.removeEventListener("animationcancel", schedule);
+      document.removeEventListener("focusin", schedule);
+      window.removeEventListener("click", schedule);
       region.style.removeProperty("--toast-dock-bottom");
       writeSheetClearance(null);
       writeDialogRoom(null);

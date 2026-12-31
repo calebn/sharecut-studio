@@ -61,27 +61,32 @@ export function withWaitingPosts(
         }
       : {}),
   }));
-  const slots = new Set(landed.map((c) => c.id));
+  const landedById = new Map<string, TimelineComment>();
+  for (const c of landed) {
+    if (!landedById.has(c.id)) landedById.set(c.id, c);
+  }
   const waiting = new Map<string, { row: OutboxRow; state: WaitingState }>();
   const kept: TimelineComment[] = [];
   const waitingReplies = new Map<string, WaitingReply[]>();
   for (const row of view.rows) {
     if (row.kind === "comment") {
       const slot = waitingSlot(row.id);
-      if (slots.has(slot)) continue;
+      if (landedById.has(slot)) continue;
       waiting.set(slot, { row, state: stateOf(view, row.id) });
       kept.push(keptComment(row));
       continue;
     }
     const parent = row.parent_comment_id ? slotOf(row.parent_comment_id) : "";
-    const answered = landed
-      .find((c) => c.id === parent)
+    const answered = landedById
+      .get(parent)
       ?.replies.some((r) => r.id === waitingSlot(row.id));
     if (answered) continue;
-    waitingReplies.set(parent, [
-      ...(waitingReplies.get(parent) ?? []),
-      { row, state: stateOf(view, row.id) },
-    ]);
+    let list = waitingReplies.get(parent);
+    if (!list) {
+      list = [];
+      waitingReplies.set(parent, list);
+    }
+    list.push({ row, state: stateOf(view, row.id) });
   }
   const comments = [...landed, ...kept].sort(
     (a, b) =>

@@ -27,8 +27,12 @@ import { toastCopy } from "../utils/toastCatalog";
 import { useStableCallback } from "../utils/useStableCallback";
 import type { ClippingFlag } from "./clippingFlags";
 import { hitTargetProps } from "./hitTargets";
+import { windowedIntervals } from "./intervalWindow";
 import { chapterMarkerId, laneMarkers, movedMarker } from "./laneMarkers";
 import { useLaneViewportWindow } from "./useLaneViewportWindow";
+
+const flagStartOf = (flag: ClippingFlag): number => flag.start;
+const flagEndOf = (flag: ClippingFlag): number => flag.end;
 
 type HeldMove = {
   origin: Extract<LaneMarker, { kind: "chapter" | "clip" }>;
@@ -157,22 +161,73 @@ export function MarkerLaneHost({
   const [focusedClippingId, setFocusedClippingId] = useState<string | null>(
     null,
   );
+  const clippingIndexById = useMemo(
+    () => new Map(clippingFlags.map((flag, idx) => [flag.id, idx])),
+    [clippingFlags],
+  );
   const visibleClippingFlags = useMemo(() => {
     if (!visibleRangePx) return clippingFlags;
     const { startPx, endPx } = visibleRangePx;
-    return clippingFlags.filter((flag) => {
-      if (flag.id === focusedClippingId) return true;
-      const left = flag.start * zoomPxPerSec;
-      const right = Math.max(left, flag.end * zoomPxPerSec);
-      return right >= startPx && left <= endPx;
-    });
-  }, [clippingFlags, visibleRangePx, zoomPxPerSec, focusedClippingId]);
+    if (zoomPxPerSec <= 0) {
+      return clippingFlags.filter((flag) => {
+        if (flag.id === focusedClippingId) return true;
+        const left = flag.start * zoomPxPerSec;
+        const right = Math.max(left, flag.end * zoomPxPerSec);
+        return right >= startPx && left <= endPx;
+      });
+    }
+    const retainedIndex =
+      focusedClippingId != null
+        ? (clippingIndexById.get(focusedClippingId) ?? -1)
+        : -1;
+    return windowedIntervals(
+      clippingFlags,
+      flagStartOf,
+      flagEndOf,
+      startPx / zoomPxPerSec,
+      endPx / zoomPxPerSec,
+      (flag) => {
+        const left = flag.start * zoomPxPerSec;
+        const right = Math.max(left, flag.end * zoomPxPerSec);
+        return right >= startPx && left <= endPx;
+      },
+      retainedIndex,
+    );
+  }, [
+    clippingFlags,
+    clippingIndexById,
+    visibleRangePx,
+    zoomPxPerSec,
+    focusedClippingId,
+  ]);
+  const chaptersById = useMemo(() => {
+    const map = new Map<string, ChapterMarker>();
+    for (const c of chapters) {
+      const id = chapterMarkerId(c);
+      if (!map.has(id)) map.set(id, c);
+    }
+    return map;
+  }, [chapters]);
+  const socialClipsById = useMemo(() => {
+    const map = new Map<string, SocialClipView>();
+    for (const c of socialClips) {
+      if (!map.has(c.id)) map.set(c.id, c);
+    }
+    return map;
+  }, [socialClips]);
+  const commentsById = useMemo(() => {
+    const map = new Map<string, TimelineComment>();
+    for (const c of comments) {
+      if (!map.has(c.id)) map.set(c.id, c);
+    }
+    return map;
+  }, [comments]);
   const onSelect = useStableCallback((id: string) => {
-    const chapter = chapters.find((c) => chapterMarkerId(c) === id);
+    const chapter = chaptersById.get(id);
     if (chapter) return onSelectChapter(chapter);
-    const clip = socialClips.find((c) => c.id === id);
+    const clip = socialClipsById.get(id);
     if (clip) return onSelectSocial(clip);
-    const comment = comments.find((c) => c.id === id);
+    const comment = commentsById.get(id);
     if (comment) onSelectComment(comment);
   });
 
