@@ -2,7 +2,7 @@ import { memo, useMemo } from "react";
 import { dbToY, gainToDb } from "../system/envelopeMath";
 import { clampLaneHeight } from "../system/laneMath";
 import type { AutomationPoint, ClipRow } from "../types/project";
-import { type ClipGainDip, clipGainDips } from "./clipGainOverlay";
+import { type ClipGainDip, clipGainDipsInWindow } from "./clipGainOverlay";
 
 type Props = {
   clips: readonly ClipRow[];
@@ -75,26 +75,24 @@ export const ClipGainDips = memo(function ClipGainDips({
   floorPx,
 }: Props) {
   const lane = clampLaneHeight(height, floorPx);
-  const dips = useMemo(() => clipGainDips(clips, points), [clips, points]);
   const end = start + width / pxPerSecond;
   const shown = useMemo(() => {
+    const visibleDips = clipGainDipsInWindow(clips, points, start, end);
+    if (visibleDips.length === 0) return [];
     const occurrences = new Map<string, number>();
-    return dips
-      .map((dip) => {
-        const from = dip.points[0]!.time;
-        const to = dip.points[dip.points.length - 1]!.time;
-        const basis = JSON.stringify([dip.clipId, from, to]);
-        const occurrence = occurrences.get(basis) ?? 0;
-        occurrences.set(basis, occurrence + 1);
-        return { dip, from, to, key: `${basis}:${occurrence}` };
-      })
-      .filter(({ from, to }) => to >= start && from <= end)
-      .map(({ dip, key, from }) => ({
-        key,
+    return visibleDips.map((dip) => {
+      const from = dip.points[0]!.time;
+      const to = dip.points[dip.points.length - 1]!.time;
+      const basis = `${dip.clipId}\0${from}\0${to}`;
+      const occurrence = occurrences.get(basis) ?? 0;
+      occurrences.set(basis, occurrence + 1);
+      return {
+        key: `${basis}:${occurrence}`,
         x: (from - start) * pxPerSecond,
         path: dipPath(dip, start, pxPerSecond, lane),
-      }));
-  }, [dips, start, end, pxPerSecond, lane]);
+      };
+    });
+  }, [clips, points, start, end, pxPerSecond, lane]);
   if (shown.length === 0) return null;
   return (
     <svg

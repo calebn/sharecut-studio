@@ -1,14 +1,22 @@
 import { memo, useMemo } from "react";
 import { runPointerCommand } from "../commands/pointer";
-import { appliedMuteLabel, appliedMutesOnTrack } from "../edit/appliedMute";
+import {
+  type AppliedMuteTarget,
+  appliedMuteLabel,
+  appliedMutesOnTrack,
+} from "../edit/appliedMute";
 import { SPACE_PLAYS } from "../keymap/typing";
 import { SystemIcon } from "../system/SystemIcon";
 import type { AppliedEditRecord, ClipRow } from "../types/project";
 import { tip } from "../ui/tip";
 import { appliedEditTitle } from "../utils/appliedRecords";
 import { hitTargetProps } from "./hitTargets";
+import { windowedIntervals } from "./intervalWindow";
 import type { LaneViewportWindow } from "./useLaneViewportWindow";
 import "./AppliedMuteLayer.css";
+
+const muteStartOf = (mute: AppliedMuteTarget): number => mute.timelineStart;
+const muteEndOf = (mute: AppliedMuteTarget): number => mute.timelineEnd;
 
 interface AppliedMuteLayerProps {
   records: readonly AppliedEditRecord[];
@@ -38,19 +46,29 @@ export const AppliedMuteLayer = memo(function AppliedMuteLayer({
     () => appliedMutesOnTrack(records, trackId, clips),
     [records, trackId, clips],
   );
+  const muteIndexById = useMemo(
+    () => new Map(mutes.map((mute, idx) => [mute.record.id, idx])),
+    [mutes],
+  );
   const visibleMutes = useMemo(() => {
     if (!viewWindow || zoomPxPerSec <= 0) {
       return mutes;
     }
-    return mutes.filter((mute) => {
-      if (mute.record.id === selectedId) {
-        return true;
-      }
-      const leftPx = mute.timelineStart * zoomPxPerSec;
-      const rightPx = mute.timelineEnd * zoomPxPerSec;
-      return rightPx >= viewWindow.leftPx && leftPx <= viewWindow.rightPx;
-    });
-  }, [mutes, viewWindow, zoomPxPerSec, selectedId]);
+    const { leftPx, rightPx } = viewWindow;
+    const retainedIndex =
+      selectedId != null ? (muteIndexById.get(selectedId) ?? -1) : -1;
+    return windowedIntervals(
+      mutes,
+      muteStartOf,
+      muteEndOf,
+      leftPx / zoomPxPerSec,
+      rightPx / zoomPxPerSec,
+      (mute) =>
+        mute.timelineEnd * zoomPxPerSec >= leftPx &&
+        mute.timelineStart * zoomPxPerSec <= rightPx,
+      retainedIndex,
+    );
+  }, [mutes, muteIndexById, viewWindow, zoomPxPerSec, selectedId]);
 
   if (visibleMutes.length === 0) {
     return null;
