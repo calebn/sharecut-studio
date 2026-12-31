@@ -434,7 +434,9 @@ the camera file and the recording it follows are the same (`edits/camera_places.
   with **Open Cameras**. For assistants `cameras_to_sync` does.
 - Attaching audio records its `quick_fp` in `sources[].storage`. A track's file that was overwritten in place no longer
   matches that record, so nothing says what its cameras followed and they need a sync. That holds whichever track the
-  file is attached to first. The same goes for a file with no record.
+  file is attached to first. A file with no record, such as one attached before ShareCut kept one, is not
+  trusted either: the cameras that follow it need a sync when it is attached again, to its own track or another, even
+  unchanged, and when a copy replaces it. Attaching a different file to another track leaves them alone.
 - The comparison runs before the edit holds the project (`services/media/copy_sound.py`), and only where a camera
   follows the old file. Two files of two hours take up to 8 seconds. After a cancel, after a minute on a slow disk or with a
   file that can't be read, the audio is replaced all the same and its cameras need a sync.
