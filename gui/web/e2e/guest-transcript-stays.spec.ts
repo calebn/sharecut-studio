@@ -37,6 +37,7 @@ for (const role of ROLES) {
         await guest.page.reload();
         await expect(words).toHaveText(applied);
         await settled(guest.page);
+        await guest.dropSocket();
         const seen = await frames(guest, page, "undo", 1);
         expectNoBlankFrame(
           seen.frames,
@@ -103,6 +104,7 @@ test("a commenter keeps the transcript on screen through two quick host cuts", a
       await guest.page.reload();
       await expect(words).toHaveText(applied);
       await settled(guest.page);
+      await guest.dropSocket();
       const seen = await frames(guest, page, "undo", 2);
       expectNoBlankFrame(
         seen.frames,
@@ -190,6 +192,7 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
       const picked = await selectedWords();
       expect(picked.length).toBeGreaterThan(0);
       const before = await seconds(view);
+      await guest.dropSocket();
       const { from } = await startWatch(view);
       guest.detail.delayMs = 1_500;
       await hostEdit(page, guest.projectPath, "undo", 0);
@@ -316,6 +319,7 @@ for (const size of SIZES) {
         if (!survivorKey) throw new Error("The surviving word has no key");
         await expect(selected).toHaveAttribute("data-word-key", survivorKey);
 
+        await guest.dropSocket();
         const detail = deferred<void>();
         guest.detail.waitFor = detail.promise;
         try {
@@ -401,6 +405,7 @@ test("the guest Script keeps a cross-speaker selection announcement during refre
       await painted(view);
       expect(await status.textContent()).toBe(announcement);
 
+      await guest.dropSocket();
       const held = deferred<void>();
       guest.detail.waitFor = held.promise;
       try {
@@ -438,6 +443,7 @@ for (const size of SIZES) {
     await withGuest(browser, page, { role: "viewer", size }, async (guest) => {
       const { page: view } = guest;
       await cutInPlace(guest, page);
+      await guest.dropSocket();
       const { from } = await startWatch(view);
       guest.detail.status = 500;
       guest.detail.delayMs = 400;
@@ -482,6 +488,7 @@ test("a failed word detail leaves the focused comment field alone", async ({
       await comment.fill("Keep this draft");
       await expect(comment).toBeFocused();
 
+      await guest.dropSocket();
       detail.status = 500;
       detail.delayMs = 400;
       await hostEdit(page, projectPath, "undo", 0);
