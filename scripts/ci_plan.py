@@ -143,9 +143,9 @@ SMOKE_TESTS = (
     "tests/e2e/test_fixture_social.py",
 )
 # The `changed` scope runs these, and every src tree scan recorded at FAST_SCAN_SECONDS or
-# less, on every src/ change, on top of the budget's picks: any source file can break a repo-wide scan.
-# The named ones (route inventory, persistent store catalog, process cache classification)
-# have broken develop, so they must not depend on their recorded time.
+# less, on every src/ change: any source file can break a repo-wide scan. The named ones
+# (route inventory, persistent store catalog, process cache classification) have broken
+# develop, so they must not depend on their recorded time.
 FAST_SCAN_SECONDS = 5.0
 NAMED_SRC_SCANS = (
     "tests/test_gui_route_inventory.py",
@@ -1012,10 +1012,11 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str]:
     """The pytest files the `changed` scope runs, sorted.
 
     `SMOKE_TESTS`, every changed test file and, for a `src/` change, the src tree scans of
-    `_src_scans` always run; those scans are added on top of the budget's picks. The files the diff reaches (naming a changed path, its dotted module or a
-    script that imports a changed script, reading a changed docs or gui/web path, or walking
-    the src tree) share `REACHED_BUDGET_SECONDS`, one per group per round, so a broad change
-    cannot crowd out a narrow one. The promotion run keeps the full suite, so it still runs a
+    `_src_scans` always run. The files the diff reaches (naming a changed path, its dotted
+    module or a script that imports a changed script, reading a changed docs or gui/web path,
+    or walking the src tree) share `REACHED_BUDGET_SECONDS`, one per group per round, so a
+    broad change cannot crowd out a narrow one. A scan the budget picks counts against it;
+    any it left out is added on top. The promotion run keeps the full suite, so it still runs a
     test that was missed or did not fit, before the release.
     """
     edited = {
