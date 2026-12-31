@@ -134,4 +134,4 @@ def bootstrap_events(
     job = _jobs(request).get_bootstrap_job(job_id)
     if job is None:
         raise coded_http_error(404, "No bootstrap job", code="bootstrap_job_not_found")
-    return job_events_response(job)
+    return job_events_response(request, job)

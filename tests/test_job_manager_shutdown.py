@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -153,3 +154,23 @@ def test_close_cancels_bootstrap_and_rejects_another_download(monkeypatch):
             jobs.start_bootstrap(components=["whisper"])
     finally:
         stop.set()
+
+
+def test_interpreter_waits_for_pipeline_cleanup_after_the_server_stops():
+    script = """
+import threading
+from podcast_mcp.services.jobs import Job, job_threads
+
+def transcribe(job):
+    threading.main_thread().join()
+    print("decoder returned", flush=True)
+
+job_threads.SHUTDOWN_WAIT_S = job_threads.KILLED_WAIT_S = 0
+threads = job_threads.JobThreads()
+threads.start(transcribe, Job(id="transcribe", kind="pipeline"))
+threads.join()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=30, check=True
+    )
+    assert "decoder returned" in result.stdout

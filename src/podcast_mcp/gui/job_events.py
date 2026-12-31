@@ -46,9 +46,12 @@ def _frame(payload: dict[str, Any]) -> str:
 
 
 async def stream_job_events(
-    job: StreamableJob, *, keepalive_sec: float = JOB_EVENT_KEEPALIVE_SEC
+    job: StreamableJob,
+    *,
+    keepalive_sec: float = JOB_EVENT_KEEPALIVE_SEC,
+    is_closing: Callable[[], bool] | None = None,
 ) -> AsyncIterator[str]:
-    """SSE frames for one subscriber: connect snapshot, live events, keepalive snapshots, ``done``."""
+    """Send snapshots and events until the job finishes or Studio starts closing."""
     hub = job_events_hub()
     queue = hub.subscribe(job.id, asyncio.get_running_loop())
     try:
@@ -57,7 +60,7 @@ async def stream_job_events(
         if snap["status"] in TERMINAL_JOB_STATUSES:
             yield _frame({"type": "done", "job": snap})
             return
-        while True:
+        while is_closing is None or not is_closing():
             try:
                 item = await asyncio.wait_for(queue.get(), timeout=keepalive_sec)
             except TimeoutError:

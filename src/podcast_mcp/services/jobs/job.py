@@ -400,6 +400,7 @@ class Job:
     skip_steps: list[str] = field(default_factory=list)
     config: dict[str, Any] | None = None
     cancel_requested: bool = False
+    interrupted_by_shutdown: bool = False
     stopped_by_person: bool = False
     invalidated_reason: str | None = None
     download: dict[str, Any] | None = None

@@ -11,7 +11,7 @@ from typing import Generic, TypeVar
 from podcast_mcp.util.batch_scope import BatchState, carried, snapshot
 from podcast_mcp.util.hardware import available_ram_bytes, cpu_budget
 from podcast_mcp.util.heap import return_large_frees_to_os
-from podcast_mcp.util.process import current_niceness, low_priority
+from podcast_mcp.util.process import ChildProcesses, current_niceness, low_priority
 from podcast_mcp.util.workspace_admission import borrow_workspace_operations
 
 T = TypeVar("T")
@@ -100,6 +100,12 @@ def ram_bounded_workers(items: int, bytes_per_worker: int) -> int:
     return workers
 
 
+def _pool_worker(fn: Callable[[T], R]) -> Callable[[T], R]:
+    worker = borrow_workspace_operations(fn)
+    owner = ChildProcesses.current()
+    return owner.track()(worker) if owner is not None else worker
+
+
 def run_parallel(
     items: list[T],
     fn: Callable[[T], R],
@@ -123,11 +129,9 @@ def run_parallel(
     if workers <= 1:
         return [fn(item) for item in items]
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        # A lower process priority and the caller's batch scope reach the pool's threads; the
-        # rest of the caller's context (a job's progress reporter) stays with the caller.
         niceness = current_niceness()
         shared = snapshot()
-        worker = borrow_workspace_operations(fn)
+        worker = _pool_worker(fn)
         futures = [pool.submit(_at_niceness, niceness, shared, worker, item) for item in items]
         return [f.result() for f in futures]
 
@@ -142,7 +146,7 @@ def map_in_order(
     """``fn`` over ``items`` on a pool, results in input order, at most ~2x workers in flight.
 
     ``on_result`` runs on the CALLING thread, once per result, in input order, as results become
-    available (progress and cancel checks live there). Niceness and batch scope reach the workers
+    available (progress and cancel checks live there). Process ownership, niceness and batch scope reach workers
     as in ``run_parallel``. The first exception (a task's, or one raised by ``on_result``, such as
     a cancel) cancels the tasks not yet started, waits for the running ones, then re-raises.
     max_workers<=1 after resolution, or a single item, runs serially in-process with no pool.
@@ -161,7 +165,7 @@ def map_in_order(
         return results
     niceness = current_niceness()
     shared = snapshot()
-    worker = borrow_workspace_operations(fn)
+    worker = _pool_worker(fn)
     in_flight: deque[Future[R]] = deque()
     with ThreadPoolExecutor(max_workers=workers) as pool:
         try:
@@ -253,7 +257,7 @@ class Ahead(Generic[K, R]):
             _at_niceness,
             current_niceness(),
             snapshot(),
-            borrow_workspace_operations(lambda key: self._fn(key, self._stopped)),
+            _pool_worker(lambda key: self._fn(key, self._stopped)),
             item,
         )
         try:

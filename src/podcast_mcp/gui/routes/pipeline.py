@@ -270,4 +270,4 @@ def pipeline_events(
     request: Request,
     job_id: str | None = Query(None),
 ) -> StreamingResponse:
-    return job_events_response(find_job(_jobs(request), job_id))
+    return job_events_response(request, find_job(_jobs(request), job_id))
