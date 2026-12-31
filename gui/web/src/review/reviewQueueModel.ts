@@ -8,6 +8,7 @@ import { KIND_META } from "../system/decisionKinds";
 import { hasCutsSaved } from "../system/seconds";
 import { verbOf } from "../system/verbDisplay";
 import type { VerbId } from "../system/verbs";
+import { DocumentCommand } from "../types/documentCommands.generated";
 import { TRANSCRIPT_REFINE_REFUSAL } from "../utils/apiError";
 import { plural } from "../utils/format";
 import { formatSpan } from "../utils/formatSpan";
@@ -446,6 +447,8 @@ export type AttentionRow = {
   inspectHistory?: boolean;
   /** A guest cut a newer host edit overlaps; shown as three actions once they are wired. */
   suggestion?: ConflictSuggestion;
+  /** Text typed into a refused edit, kept here so it can be copied. */
+  typed?: string;
 };
 
 type ReturnedPostRow = {
@@ -486,6 +489,7 @@ export type ReviewAttention = {
   onRetry: () => void;
   onSendNow?: () => void;
   onInspectHistory?: () => void;
+  onCopyTyped?: (text: string) => void;
   /**
    * What the three buttons of a cut suggestion row do. A row with a suggestion shows them only
    * when this is set, so no button is ever shown without something behind it.
@@ -513,6 +517,19 @@ const COMMAND_NOUNS: Readonly<Record<string, string>> = {
 export const commandNoun = (type: string): string =>
   COMMAND_NOUNS[type] ?? "Your change";
 
+/** The words a person typed into a listing value or a track's name, which a refusal would lose. */
+function typedTextOf({ kind, command }: OfflineConflict): string | undefined {
+  if (kind !== "refused") return undefined;
+  const { type, payload } = command;
+  const typed =
+    type === DocumentCommand.SetFeedField
+      ? payload.value
+      : type === DocumentCommand.SetTrackMeta
+        ? (payload.label ?? payload.speaker)
+        : undefined;
+  return typeof typed === "string" ? typed : undefined;
+}
+
 export const attentionRowsOf = (
   conflicts: readonly OfflineConflict[],
   guest: boolean,
@@ -533,6 +550,7 @@ export const attentionRowsOf = (
           conflict.recovery === "inspect-history") ||
         undefined,
       suggestion: suggestionOf(conflict),
+      typed: typedTextOf(conflict),
     };
   });
 

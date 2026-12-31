@@ -22,6 +22,7 @@ from podcast_mcp.edits.edit_reasons import (
     NL_ENVELOPE_REASON,
 )
 from podcast_mcp.edits.envelopes import (
+    ENVELOPE_CHANGED_CODE,
     apply_envelopes,
     envelope_matches_baseline,
     validate_envelope_point_times,
@@ -212,7 +213,7 @@ def _check_ducking_expected_points(
             raise CodedValueError(
                 f"Envelope on track {track_id!r} changed since this ducking was planned, "
                 f"so {action_noun}.",
-                code="document_conflict",
+                code=ENVELOPE_CHANGED_CODE,
             )
 
 
@@ -311,7 +312,7 @@ def propose_envelope(
         raise CodedValueError(
             f"Envelope on track {proposal.track_id!r} changed since this edit started, so the "
             "proposal was not created.",
-            code="document_conflict",
+            code=ENVELOPE_CHANGED_CODE,
         )
     if proposal.points:
         span_start = min(point.time for point in proposal.points)
@@ -437,7 +438,7 @@ def _apply_envelope_op(
         raise CodedValueError(
             f"Envelope on track {proposal.track_id!r} changed since this edit started, so the "
             "edit was not applied.",
-            code="document_conflict",
+            code=ENVELOPE_CHANGED_CODE,
         )
     apply_envelopes(
         project,

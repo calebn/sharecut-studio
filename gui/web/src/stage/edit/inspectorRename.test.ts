@@ -39,9 +39,12 @@ describe("inspectorRename", () => {
     vi.mocked(setTrackMetaCommand).mockResolvedValue({});
     const rename = inspectorRename(track, hydrateHost());
     rename?.("Narrator");
-    expect(setTrackMetaCommand).toHaveBeenCalledExactlyOnceWith(PATH, "host", {
-      label: "Narrator",
-    });
+    expect(setTrackMetaCommand).toHaveBeenCalledExactlyOnceWith(
+      PATH,
+      "host",
+      { label: "Narrator" },
+      { label: "Host" },
+    );
   });
 
   it("is withheld from a viewer share, two tracks and a missing track", () => {

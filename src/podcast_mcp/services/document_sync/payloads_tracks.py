@@ -120,11 +120,26 @@ class SetTrackMediaPayload(BaseModel):
     rel_path: str
 
 
+class TrackNamesBaseline(BaseModel):
+    """The names shown when the edit began. One that is left out isn't compared."""
+
+    model_config = {"extra": "forbid"}
+
+    label: str | None = None
+    speaker: str | None = None
+
+
 class SetTrackMetaPayload(BaseModel):
     track_id: str
     label: str | None = None
     role: str | None = None
     speaker: str | None = None
+    expected: TrackNamesBaseline | None = Field(
+        default=None,
+        exclude_if=lambda expected: expected is None,
+        description="The names read before this edit ('' for no speaker). If a name being set is "
+        "another one by now, the edit is refused with track_names_changed and nothing changes.",
+    )
 
 
 class SetTrackFaderPayload(BaseModel):

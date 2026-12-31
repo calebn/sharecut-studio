@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { runPointerCommand } from "../../commands/pointer";
 import { PLAY_DENIED_REASON } from "../../commands/rangeActions";
+import { copyText } from "../../record";
 import {
   attentionRowsOf,
   type ReviewAttention,
@@ -18,6 +19,7 @@ import {
 } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { HOLD_TEXT, useEditHold } from "../../state/editHold";
+import { toastCopy } from "../../utils/toastCatalog";
 import { conflictRowActions } from "./conflictRowActions";
 import { useGuestPostsAttention } from "./useGuestPostsAttention";
 
@@ -60,6 +62,16 @@ export function useReviewAttention(
         : undefined,
       onDismissAll: () => dismissAllConflicts(projectPath),
       onRetry: () => refreshOfflineAttention(projectPath),
+      onCopyTyped: (text) => {
+        const say = useDawStore.getState().announceStatus;
+        copyText(text).then(
+          () => say(toastCopy("deliver.copied", "your text")),
+          () =>
+            say(toastCopy("deliver.copyFailed", "your text"), {
+              tone: "error",
+            }),
+        );
+      },
       onSendNow: share
         ? undefined
         : () => {

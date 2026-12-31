@@ -13,6 +13,8 @@ from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import AutomationEnvelope, AutomationPoint, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 
+ENVELOPE_CHANGED_CODE = "envelope_changed"
+
 
 def volume_envelope_baseline(project: EpisodeProject, track_id: str) -> list[dict[str, Any]]:
     """Current volume points as a ``SetEnvelope`` ``expected_points`` baseline."""

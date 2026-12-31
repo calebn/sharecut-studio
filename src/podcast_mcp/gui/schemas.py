@@ -22,6 +22,7 @@ from podcast_mcp.services.document import FeedEdit, ProgramView
 from podcast_mcp.services.document_sync import (
     COMMENT_BODY_MAX,
     DocumentCommandBody,
+    FeedFieldBaseline,
     TranscriptReplacementOptions,
     WordTimingTargetPayload,
 )
@@ -263,6 +264,8 @@ class FeedEditRequest(BaseModel):
     edit: FeedEdit
     by: PinAuthor = "person"
     """Who the pin is stamped as. An undo sends the original author back."""
+    expected: FeedFieldBaseline | None = None
+    """What the listing showed when an episode value's edit began."""
 
 
 class FeedWriteRequest(BaseModel):

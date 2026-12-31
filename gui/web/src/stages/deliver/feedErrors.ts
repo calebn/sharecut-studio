@@ -1,6 +1,10 @@
 import { ApiError } from "../../utils/apiError";
 import { type FeedAccess, fieldOf, isHostFeed } from "./feedLogic";
 
+/** Someone set or cleared the value after this edit of it began, so the host kept the newer one. */
+export const isFieldChanged = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.code === "feed_field_changed";
+
 /** The service's coded refusals that need words of their own; the rest carry a sentence the service already wrote. */
 const WORDS: Readonly<Record<string, string>> = {
   feed_blocked: "Fix the blockers in Checks first, then write the feed file.",

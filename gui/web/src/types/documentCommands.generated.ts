@@ -572,6 +572,8 @@ export interface ClearExtractedRoomToneBedPayload {
 /** Drop an episode's pin so the listing value goes back to automatic. */
 export interface ClearFeedFieldPayload {
   key: string;
+  /** What the listing showed before this edit. If someone set or cleared the value since, the edit is refused with feed_field_changed and nothing changes. */
+  expected?: FeedFieldBaseline | null;
 }
 
 export interface ClearReviewApprovalPayload {
@@ -880,6 +882,14 @@ export interface FadeJoinsPayload {
   fade_ms?: number | null;
   /** A preview is not a command: only false or omitted. */
   dry_run?: false | null;
+}
+
+/** What the listing showed when the edit began. */
+export interface FeedFieldBaseline {
+  /** The value set by hand, or null while it was automatic. */
+  value?: string | number | boolean | Array<string> | null;
+  /** Stands for value once the server has read it; leave it out. */
+  digest?: string | null;
 }
 
 /** Client's last observed ``episode.sharecut`` file stamp (``{mtime_ns, size}``). */
@@ -1516,6 +1526,8 @@ export interface SetFeedFieldPayload {
   key: string;
   value: string | number | boolean | Array<string>;
   by?: "person" | "agent" | "guest";
+  /** What the listing showed before this edit. If someone set or cleared the value since, the edit is refused with feed_field_changed and nothing changes. */
+  expected?: FeedFieldBaseline | null;
 }
 
 /** Link to an existing, resolved show id, or unlink with null. */
@@ -1599,6 +1611,8 @@ export interface SetTrackMetaPayload {
   label?: string | null;
   role?: string | null;
   speaker?: string | null;
+  /** The names read before this edit ('' for no speaker). If a name being set is another one by now, the edit is refused with track_names_changed and nothing changes. */
+  expected?: TrackNamesBaseline | null;
 }
 
 export interface SetTrackMutePayload {
@@ -1805,6 +1819,12 @@ export interface TimingStep {
 export interface TrackCount {
   track: string;
   words: number;
+}
+
+/** The names shown when the edit began. One that is left out isn't compared. */
+export interface TrackNamesBaseline {
+  label?: string | null;
+  speaker?: string | null;
 }
 
 export type TrackRole = "dialogue" | "music" | "sfx" | "intro" | "outro";

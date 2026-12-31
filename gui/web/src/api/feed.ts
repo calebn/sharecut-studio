@@ -1,6 +1,11 @@
 import { isShareProjectKey } from "../shareMode";
 import { DocumentCommand } from "../types/documentCommands.generated";
-import type { FeedEdit, PinAuthor, Served } from "../types/feedView";
+import type {
+  FeedEdit,
+  FieldValue,
+  PinAuthor,
+  Served,
+} from "../types/feedView";
 import type {
   GroundedCopyCheckResponse,
   GroundedCopyDecideResponse,
@@ -50,18 +55,26 @@ export async function loadFeed(
  * another author's value. A guest's episode values are document commands, so they undo like any
  * edit; its show values go through the feed route. A guest command that the queue holds for
  * later has not landed, so the answer is null and the caller keeps its preview.
+ *
+ * `seen` is the value set by hand when the edit began, or null while it was automatic. The host
+ * refuses an episode value with `feed_field_changed` when it is another one by now.
  */
 export async function sendFeedEdit(
   projectPath: string,
   edit: FeedEdit,
   by: PinAuthor = "person",
+  seen?: FieldValue | null,
 ): Promise<Served | null> {
+  const baseline =
+    seen === undefined || !edit.key.startsWith("item.")
+      ? {}
+      : { expected: { value: seen } };
   if (!isShareProjectKey(projectPath))
     return served(
       await apiFetch(
         HOST_KEY,
         { host: "/api/feed/edit" },
-        post({ path: projectPath, edit, by }),
+        post({ path: projectPath, edit, by, ...baseline }),
       ),
     );
   if (!edit.key.startsWith("item."))
@@ -73,11 +86,12 @@ export async function sendFeedEdit(
       ? await submitDocumentCommand(projectPath, DocumentCommand.SetFeedField, {
           key: edit.key,
           value: edit.value,
+          ...baseline,
         })
       : await submitDocumentCommand(
           projectPath,
           DocumentCommand.ClearFeedField,
-          { key: edit.key },
+          { key: edit.key, ...baseline },
         );
   return reply.queued === true ? null : loadFeed(projectPath);
 }

@@ -716,7 +716,7 @@ def test_service_stale_token(build):
         lambda: service.trim_clip_edge("h1", "out", 6.0, mode=RIPPLE, expected_token="bad")
     )
     assert type(raised.value).__name__ == "DocumentConflictError"
-    assert raised.value.code == "document_conflict"
+    assert raised.value.code == "boundary_changed"
     assert str(raised.value) == STALE
 
 
@@ -727,7 +727,7 @@ def test_service_empty_token_is_stale(build):
         lambda: service.trim_clip_edge("h1", "out", 6.0, mode=RIPPLE, expected_token="")
     )
     assert type(raised.value).__name__ == "DocumentConflictError"
-    assert raised.value.code == "document_conflict"
+    assert raised.value.code == "boundary_changed"
     assert str(raised.value) == STALE
 
 
@@ -741,7 +741,7 @@ def test_service_token_goes_stale_after_the_edit(build):
         lambda: service.trim_clip_edge("h1", "out", 5.0, mode=RIPPLE, expected_token=token)
     )
     assert type(raised.value).__name__ == "DocumentConflictError"
-    assert raised.value.code == "document_conflict"
+    assert raised.value.code == "boundary_changed"
     assert str(raised.value) == STALE
     assert _geometry(path) == before
 
@@ -757,7 +757,7 @@ def test_service_token_of_another_edge_or_mode_is_stale(build):
                 "h1", e, 6.0, mode=m, expected_token=t
             )
         )
-        assert raised.value.code == "document_conflict"
+        assert raised.value.code == "boundary_changed"
         assert str(raised.value) == STALE
 
 
@@ -952,7 +952,7 @@ def test_handler_stale_token(build):
     path = build()
     params = _payload(path, "h1", "out", 6.0, RIPPLE) | {"expected_token": "bad"}
     raised = _raised(lambda: handlers.trim_clip_edge(ProjectWorkspace.open(path), params))
-    assert raised.value.code == "document_conflict"
+    assert raised.value.code == "boundary_changed"
     assert str(raised.value) == STALE
 
 
@@ -1008,7 +1008,7 @@ def test_document_command_stale_token(build):
     payload = _payload(path, "h1", "out", 6.0, RIPPLE) | {"expected_token": "bad"}
     raised = _raised(lambda: _submit(path, "TrimClipEdge", payload))
     assert type(raised.value).__name__ == "DocumentConflictError"
-    assert raised.value.code == "document_conflict"
+    assert raised.value.code == "boundary_changed"
     assert str(raised.value) == STALE
 
 

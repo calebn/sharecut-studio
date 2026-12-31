@@ -12,7 +12,7 @@ from podcast_mcp.edits.edit_reasons import (
     NL_DUCKING_REASON,
     NL_ENVELOPE_REASON,
 )
-from podcast_mcp.edits.envelopes import envelope_matches_baseline
+from podcast_mcp.edits.envelopes import ENVELOPE_CHANGED_CODE, envelope_matches_baseline
 from podcast_mcp.models import EditDecision
 from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.services.app import ProjectWorkspace
@@ -134,12 +134,14 @@ def set_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> SetEnvelopeResult:
     if ws.project.track_by_id(track_id) is None:
         raise DocumentConflictError(
             f"Volume envelope track {track_id!r} no longer exists. "
-            "Select an existing track before retrying."
+            "Select an existing track before retrying.",
+            code="track_not_found",
         )
     if not envelope_matches_baseline(ws.project, track_id, p["expected_points"]):
         raise DocumentConflictError(
             f"Envelope on track {track_id!r} changed since this edit started, so the edit "
-            "was not applied. Redo it against the current envelope."
+            "was not applied. Redo it against the current envelope.",
+            code=ENVELOPE_CHANGED_CODE,
         )
     points = list(p.get("points") or [])
     n = _mutate_envelopes(ws, {track_id: points})[track_id]
@@ -261,8 +263,8 @@ def handle_propose_ducking(ws: ProjectWorkspace, p: dict[str, Any]) -> ProposePe
             **options,
         )
     except CodedValueError as exc:
-        if exc.code == "document_conflict":
-            raise DocumentConflictError(str(exc)) from exc
+        if exc.code in {"document_conflict", ENVELOPE_CHANGED_CODE}:
+            raise DocumentConflictError.wrapping(exc, code=exc.code) from exc
         raise
     proposal = decision.ducking_proposal
     out = _pending_op_result(
@@ -285,8 +287,9 @@ def handle_propose_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> ProposeP
             apply_now=_waived(p),
         )
     except CodedValueError as exc:
-        if exc.code in {"document_conflict", "envelope_track_missing"}:
-            raise DocumentConflictError(str(exc)) from exc
+        if exc.code in {ENVELOPE_CHANGED_CODE, "envelope_track_missing"}:
+            code = exc.code if exc.code == ENVELOPE_CHANGED_CODE else "track_not_found"
+            raise DocumentConflictError.wrapping(exc, code=code) from exc
         raise
     proposal = decision.envelope_proposal
     out = _pending_op_result(

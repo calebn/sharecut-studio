@@ -95,6 +95,7 @@ def set_track_meta(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]
             label=str(p["label"]) if p.get("label") is not None else None,
             role=str(p["role"]) if p.get("role") is not None else None,
             speaker=str(p["speaker"]) if p.get("speaker") is not None else None,
+            expected=p.get("expected"),
         )
         .model_dump()
     )

@@ -2,13 +2,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { loadFeed, sendFeedEdit, sendFeedWrite } from "../../api";
 import type {
   FeedEdit,
+  FieldKey,
+  FieldValue,
   Fix,
   PinAuthor,
   Served,
   WriteRequest,
 } from "../../types/feedView";
-import { feedErrorText } from "./feedErrors";
+import { feedErrorText, isFieldChanged } from "./feedErrors";
 import { type FeedAccess, fixBlock, previewEdit } from "./feedLogic";
+
+/** Text the host refused because the value is a newer one. It stays until it is sent or dismissed. */
+export type KeptText = { key: FieldKey; text: string; reason: string };
+
+/** By project path, so that leaving Deliver and coming back loses no typed text. */
+const keptTexts = new Map<string, readonly KeptText[]>();
 
 export type FeedLoad = "loading" | "ready" | "error";
 
@@ -25,6 +33,8 @@ export type FeedData = {
   /** Replaces the listing atomically with a fresh response returned by a sibling route. */
   applyServed?: (next: Served) => void;
   dismissProblem: () => void;
+  kept?: readonly KeptText[];
+  dropKept?: (key: FieldKey) => void;
 };
 
 type Options = {
@@ -64,6 +74,9 @@ export function useFeed(
   const [served, setServed] = useState<Served | null>(null);
   const [request, setRequest] = useState<WriteRequest | undefined>();
   const [problem, setProblem] = useState<string | null>(null);
+  const [kept, setKept] = useState<readonly KeptText[]>(
+    () => keptTexts.get(projectPath ?? "") ?? [],
+  );
   const truth = useRef<Served | null>(null);
   const waiting = useRef<Preview[]>([]);
   /** Edits the command queue accepted but has not applied: they keep showing until the history head moves. */
@@ -89,6 +102,42 @@ export function useFeed(
         ),
       },
     );
+  }, []);
+
+  const keep = useCallback(
+    (key: FieldKey, one: KeptText | null) => {
+      if (projectPath === null) return;
+      const others = (keptTexts.get(projectPath) ?? []).filter(
+        (other) => other.key !== key,
+      );
+      const next = one ? [...others, one] : others;
+      keptTexts.set(projectPath, next);
+      setKept(next);
+    },
+    [projectPath],
+  );
+
+  /** The text the host refused is saved after all, so there is nothing left to keep. */
+  const dropSaved = useCallback(
+    (edit: FeedEdit) => {
+      const one = keptTexts
+        .get(projectPath ?? "")
+        ?.find(({ key }) => key === edit.key);
+      if (one && edit.op === "set" && edit.value === one.text)
+        keep(edit.key, null);
+    },
+    [projectPath, keep],
+  );
+
+  /** What an edit begun now is based on: our own last edit of the value, else what the service holds. */
+  const seenOf = useCallback((key: FieldKey): FieldValue | null | undefined => {
+    const own = [...parked.current, ...waiting.current].findLast(
+      (one) => one.edit.key === key,
+    )?.edit;
+    if (own) return own.op === "set" ? own.value : null;
+    const fact = truth.current?.view.item[key];
+    if (!fact) return undefined;
+    return fact.source.kind === "pinned" ? fact.value : null;
   }, []);
 
   const read = useCallback(
@@ -165,6 +214,7 @@ export function useFeed(
           if (path.current !== projectPath) return;
           latestRead.current += 1;
           if (next === null && edit) parked.current = [...parked.current, edit];
+          if (edit) dropSaved(edit.edit);
           show(next ?? truth.current);
           if (writing) setRequest(undefined);
         } catch (error) {
@@ -172,12 +222,20 @@ export function useFeed(
           if (path.current !== projectPath) return;
           show(truth.current);
           readProblem.current = null;
-          setProblem(feedErrorText(error, access));
+          const typed = edit?.edit.op === "set" ? edit.edit.value : undefined;
+          if (edit && isFieldChanged(error)) void read(true);
+          if (edit && isFieldChanged(error) && typeof typed === "string")
+            keep(edit.edit.key, {
+              key: edit.edit.key,
+              text: typed,
+              reason: error.message,
+            });
+          else setProblem(feedErrorText(error, access));
           if (writing) setRequest("failed");
         }
       });
     },
-    [projectPath, show, access],
+    [projectPath, show, access, read, keep, dropSaved],
   );
 
   const act = useCallback(
@@ -191,8 +249,9 @@ export function useFeed(
       const edit = fix.kind === "edit" ? fix.edit : showEdit(fix);
       if (edit) {
         const author = fix.kind === "edit" && fix.by ? fix.by : by;
+        const seen = seenOf(edit.key);
         enqueue(
-          () => sendFeedEdit(projectPath, edit, author),
+          () => sendFeedEdit(projectPath, edit, author, seen),
           { edit, by: author },
           false,
         );
@@ -202,7 +261,7 @@ export function useFeed(
         enqueue(() => sendFeedWrite(projectPath), null, true);
       else if (fix.kind === "command") onCommand?.(fix);
     },
-    [projectPath, enqueue, onCommand, by, access],
+    [projectPath, enqueue, onCommand, by, access, seenOf],
   );
 
   return {
@@ -225,5 +284,7 @@ export function useFeed(
       [show],
     ),
     dismissProblem: useCallback(() => setProblem(null), []),
+    kept,
+    dropKept: useCallback((key: FieldKey) => keep(key, null), [keep]),
   };
 }

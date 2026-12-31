@@ -208,6 +208,15 @@ export interface FeedEditRequest {
   path: string;
   edit: SetEdit | UnsetEdit;
   by?: "person" | "agent" | "guest";
+  expected?: FeedFieldBaseline | null;
+}
+
+/** What the listing showed when the edit began. */
+export interface FeedFieldBaseline {
+  /** The value set by hand, or null while it was automatic. */
+  value?: string | number | boolean | Array<string> | null;
+  /** Stands for value once the server has read it; leave it out. */
+  digest?: string | null;
 }
 
 /** Write the episode's feed file. */

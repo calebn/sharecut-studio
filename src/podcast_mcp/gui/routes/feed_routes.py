@@ -15,7 +15,11 @@ from podcast_mcp.gui.response_schemas import (
     GroundedCopyDecideResponse,
     GroundedCopyListResponse,
 )
-from podcast_mcp.gui.routes.deps import coded_exception_error, resolve_project
+from podcast_mcp.gui.routes.deps import (
+    coded_exception_error,
+    document_conflict_error,
+    resolve_project,
+)
 from podcast_mcp.gui.routes.project import pin_served_if_allowed
 from podcast_mcp.gui.schemas import (
     FeedEditRequest,
@@ -30,6 +34,7 @@ from podcast_mcp.services.document import (
     ProposalStatus,
     is_local_art,
 )
+from podcast_mcp.services.document_sync import DocumentConflictError
 from podcast_mcp.util.coded_error import CodedValueError
 
 router = APIRouter()
@@ -93,7 +98,10 @@ def edit_feed(
     pin_served_if_allowed(request, project_path)
     service = FeedService(ProjectWorkspace.open(project_path))
     try:
-        service.apply(body.edit, body.by)
+        expected = None if body.expected is None else body.expected.model_dump()
+        service.apply(body.edit, body.by, expected)
+    except DocumentConflictError as exc:
+        raise document_conflict_error(exc) from exc
     except CodedValueError as exc:
         raise coded_exception_error(400, exc, code="feed_edit_invalid") from exc
     return served(FeedService(ProjectWorkspace.open(project_path)))

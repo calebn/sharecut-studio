@@ -756,7 +756,7 @@ def test_a_boundary_token_from_freed_originals_needs_one_reload(
     done = audition(reloaded.json()["token"])
 
     assert (first.status_code, stale.status_code, done.status_code) == (503, 409, 200), done.text
-    assert stale.headers["X-Sharecut-Error-Code"] == "document_conflict"
+    assert stale.headers["X-Sharecut-Error-Code"] == "boundary_changed"
     _restored(freed, store)
 
 

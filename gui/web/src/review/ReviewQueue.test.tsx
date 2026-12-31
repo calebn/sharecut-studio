@@ -1044,6 +1044,25 @@ describe("ReviewQueue", () => {
         />,
       );
 
+    it("keeps the typed text of a refused listing edit, to copy", async () => {
+      const onCopyTyped = vi.fn();
+      const command = {
+        type: "SetFeedField",
+        payload: { key: "item.notes", value: "My notes" },
+      };
+      renderQueue(
+        attention({
+          rows: attentionRowsOf([offlineConflict({ command })], true),
+          onCopyTyped,
+        }),
+      );
+      expect(screen.getByText("My notes")).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Copy your text" }),
+      );
+      expect(onCopyTyped).toHaveBeenCalledWith("My notes");
+    });
+
     it("lists one Check row per conflict with the banner wording", () => {
       renderQueue(attention());
       const group = screen.getByRole("group", {

@@ -133,6 +133,7 @@ describe("track content", () => {
       "/tmp/ep.json",
       "host",
       { role: "music" },
+      undefined,
     );
   });
 
@@ -166,6 +167,7 @@ describe("track content", () => {
       "/tmp/ep.json",
       "host",
       { speaker: "Tomas" },
+      { speaker: expect.any(String) },
     );
     await user.click(within(people).getByRole("radio", { name: /Mira/ }));
     expect(setTrackMetaCommand).toHaveBeenCalledTimes(1);
@@ -264,6 +266,7 @@ describe("track content", () => {
       "/tmp/ep.json",
       "host",
       { speaker: "Priya" },
+      { speaker: expect.any(String) },
     );
     expect(screen.getByRole("button", { name: "Add person" })).toHaveFocus();
   });
@@ -402,6 +405,7 @@ describe("track content", () => {
       "/tmp/ep.json",
       "host",
       { speaker: "Mira" },
+      { speaker: expect.any(String) },
     );
   });
 
@@ -445,6 +449,7 @@ describe("track content", () => {
       "/tmp/ep.json",
       "host",
       { role: "dialogue" },
+      undefined,
     );
   });
 

@@ -70,6 +70,7 @@ export const TOAST_COPY = {
     `Couldn't cancel the export. ${detail}`,
   "deliver.cancellingExport": "Cancelling export…",
   "deliver.copiedNotes": "Copied notes",
+  "deliver.copied": (what: string) => `Copied ${what}`,
   "deliver.copyFailed": (what: string) =>
     `Could not copy ${what}. Select it and copy by hand.`,
   "deliver.exportCancelled": "Export cancelled.",

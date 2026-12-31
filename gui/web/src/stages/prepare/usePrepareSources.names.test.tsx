@@ -89,6 +89,30 @@ it("keeps the space between two names when a save lands there", async () => {
 const nameIs = (speaker: string) => ({
   tracks: [sampleTrack({ id: "maya", speaker })],
 });
+it("bases a typed name on the one shown at the first key, then on its own last save", async () => {
+  vi.useFakeTimers();
+  const type = async (h: ReturnType<typeof setup>, name: string) => {
+    act(() => h.result.current.actions.onName("maya", name));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+  };
+  const seen = () => vi.mocked(setTrackMetaCommand).mock.lastCall?.[3]?.speaker;
+  try {
+    const h = setup(nameIs("Guest").tracks);
+    act(() => h.result.current.actions.onName("maya", "M"));
+    h.rerender(nameIs("Dr Ana"));
+    vi.mocked(setTrackMetaCommand).mockRejectedValueOnce(new Error("renamed"));
+    await type(h, "Mary");
+    expect(seen()).toBe("Guest");
+    await type(h, "Mary S");
+    expect(seen()).toBe("Dr Ana");
+    await type(h, "Mary Sue");
+    expect(seen()).toBe("Mary S");
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it("shows the old name after Undo, though a space was typed since the save", async () => {
   vi.useFakeTimers();
   try {
