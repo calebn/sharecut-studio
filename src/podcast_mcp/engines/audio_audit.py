@@ -74,7 +74,7 @@ from podcast_mcp.util.dsp import (
     rms_db,
 )
 from podcast_mcp.util.hardware import cpu_budget
-from podcast_mcp.util.parallel import run_parallel, spare_core_workers
+from podcast_mcp.util.parallel import resolve_worker_count, run_parallel, spare_core_workers
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
 from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path, track_audio_path
@@ -266,10 +266,12 @@ def _track_raw_paths(
     return spans, paths
 
 
-def _prefetch_raw_profiles(paths: Sequence[Path], record_dir: Path) -> None:
+def _prefetch_raw_profiles(
+    paths: Sequence[Path], record_dir: Path, max_workers: int | None
+) -> None:
     if not paths:
         return
-    workers = spare_core_workers(4, item_count=len(paths))
+    workers = spare_core_workers(4, item_count=resolve_worker_count(max_workers, len(paths)))
     run_parallel(
         list(paths),
         lambda path: recorded_file_profile(path, RMS_SAMPLE_RATE, record_dir=record_dir, hold=True),
@@ -400,7 +402,9 @@ def build_track_rms_caches(
     if share_recording_reads:
         raw_paths = list(dict.fromkeys(p for _, paths in raw_tracks.values() for p in paths))
         if unprocessed:
-            _prefetch_raw_profiles(raw_paths, record_dir)
+            _prefetch_raw_profiles(
+                raw_paths, record_dir, (defaults.get("performance") or {}).get("max_workers")
+            )
         sources.update(recording_samples(raw_paths))
     source_lengths = {path: arr.shape[0] for path, arr in sources.items()}
     ignored_words = IgnoredWordRegions(project) if unprocessed and raw_tracks else None
