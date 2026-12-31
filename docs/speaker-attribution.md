@@ -12,7 +12,7 @@ There is one speaker model: the ECAPA ONNX export (`podcast bootstrap --componen
 
 ## Standalone CLI
 
-From a coding agent's terminal some of these commands wait for the host: [setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal).
+From a coding agent's terminal, at agent review `required` some of these commands wait for the host: [setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal).
 
 ```bash
 podcast speaker doctor
