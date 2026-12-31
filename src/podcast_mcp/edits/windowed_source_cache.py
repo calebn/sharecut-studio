@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import wave
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
@@ -30,6 +31,7 @@ from podcast_mcp.engines.level_profile import (
     file_level_profile,
     held_file_profile,
 )
+from podcast_mcp.engines.level_profile_multi import file_level_profiles
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.split_lanes import SPLIT_FADE_MS, given_spans
 from podcast_mcp.engines.ungated_audio import held_mono_full
@@ -45,6 +47,7 @@ from podcast_mcp.util.parallel import (
     run_parallel,
     spare_core_workers,
 )
+from podcast_mcp.util.pcm_stream import PcmDecodeError
 from podcast_mcp.util.process import SubprocessError
 from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.wav import open_wav
@@ -216,7 +219,7 @@ def prefetch_effect_windows(
     window_bounds: dict[Path, tuple[float, float] | None],
     source_caches: dict[Path, TrackAudioCache],
 ) -> dict[tuple[Path, float, float], TrackAudioCache]:
-    """Prefetch missing 16 kHz profiles and bounded effect windows in parallel."""
+    """Prefetch missing 16 kHz and 8 kHz profiles and bounded effect windows in parallel."""
     if not window_bounds:
         return {}
     fill_by_rec: dict[Path, Path | None] = {}
@@ -257,20 +260,26 @@ def prefetch_effect_windows(
         return {}
 
     record_dir = project.artifacts_dir() / "level_profiles"
-    missing_profiles: list[Path] = []
+    warm_rates = (WAVEFORM_SAMPLE_RATE, RMS_SAMPLE_RATE)
+    missing_profiles: list[tuple[Path, tuple[int, ...]]] = []
     for rec in first_span_by_rec:
         try:
-            if held_file_profile(rec, WAVEFORM_SAMPLE_RATE) is not None:
-                continue
+            missing = tuple(rate for rate in warm_rates if held_file_profile(rec, rate) is None)
         except OSError:
             continue
-        missing_profiles.append(rec)
-    if len(missing_profiles) > 1:
+        if missing:
+            missing_profiles.append((rec, missing))
+    if len(missing_profiles) == 1:
+        rec, missing = missing_profiles[0]
+        with suppress(OSError, ValueError, SubprocessError, PcmDecodeError):
+            file_level_profiles(rec, missing, record_dir=record_dir)
+    elif len(missing_profiles) > 1:
 
-        def warm_profile(path: Path) -> None:
+        def warm_profile(item: tuple[Path, tuple[int, ...]]) -> None:
+            path, missing = item
             try:
-                file_level_profile(path, sample_rate=WAVEFORM_SAMPLE_RATE, record_dir=record_dir)
-            except (OSError, ValueError, SubprocessError):
+                file_level_profiles(path, missing, record_dir=record_dir)
+            except (OSError, ValueError, SubprocessError, PcmDecodeError):
                 return
 
         run_parallel(
@@ -286,7 +295,7 @@ def prefetch_effect_windows(
         rec, lo, hi = task
         try:
             return windowed_recording_audio_cache(project, rec, lo, hi)
-        except (OSError, ValueError, SubprocessError):
+        except (OSError, ValueError, SubprocessError, PcmDecodeError):
             return None
 
     built = run_parallel(

@@ -18,6 +18,7 @@ from podcast_mcp.engines.level_profile import (
     file_level_profile,
     track_profile,
 )
+from podcast_mcp.engines.level_profile_multi import file_level_profiles
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.batch_scope import scoped, scoped_by_file
@@ -583,29 +584,47 @@ def track_level_profile(
     )
 
 
+_ORIG_TRACK_LEVEL_PROFILE = track_level_profile
+
+
 def record_track_level_profiles(project: EpisodeProject) -> None:
-    """Record every dialogue track's profile at the rates the edit paths read, for a later process.
-
-    A profile measured earlier in this process is recorded without a decode; one not yet
-    measured is decoded here.
-    """
-    jobs = [
-        (track_id, rate)
-        for track_id in dialogue_track_ids(project)
-        if (track := project.track_by_id(track_id)) is not None and track.media is not None
-        for rate in (WAVEFORM_SAMPLE_RATE, JUMP_SAMPLE_RATE)
+    """Record dialogue tracks' profiles at edit sample rates in one pass per raw track."""
+    rates = (WAVEFORM_SAMPLE_RATE, JUMP_SAMPLE_RATE)
+    track_ids = [
+        tid
+        for tid in dialogue_track_ids(project)
+        if (t := project.track_by_id(tid)) is not None and t.media is not None
     ]
-    if not jobs:
+    if not track_ids:
         return
-
-    def _record_one(job: tuple[str, int]) -> None:
-        track_id, rate = job
+    patched = track_level_profile is not _ORIG_TRACK_LEVEL_PROFILE
+    record_dir = project.artifacts_dir() / "level_profiles"
+    seen: set[Path] = set()
+    work: list[tuple[Callable[[], object], object]] = []
+    for tid in track_ids:
         try:
-            track_level_profile(project, track_id, sample_rate=rate, record=True)
+            path, fill = (None, None) if patched else primary_track_recording(project, tid)
         except Exception:
-            log.debug("level profile not recorded for %s", track_id, exc_info=True)
+            log.debug("level profile not recorded for %s", tid, exc_info=True)
+            continue
+        if patched or fill is not None:
+            work.extend(
+                (partial(track_level_profile, project, tid, sample_rate=r, record=True), tid)
+                for r in rates
+            )
+        elif path is not None and path not in seen:
+            seen.add(path)
+            fn = partial(file_level_profiles, path, rates, record_dir=record_dir, write_record=True)
+            work.append((fn, path))
 
-    run_parallel(jobs, _record_one, max_workers=spare_core_workers(4, item_count=len(jobs)))
+    def _run(item: tuple[Callable[[], object], object]) -> None:
+        try:
+            item[0]()
+        except Exception:
+            log.debug("level profile not recorded for %s", item[1], exc_info=True)
+
+    if work:
+        run_parallel(work, _run, max_workers=spare_core_workers(4, item_count=len(work)))
 
 
 def decode_track(
