@@ -29,6 +29,10 @@ MsgType = Literal[
 # that header.
 ENCODED_OK = "encoded_ok"
 
+# A record guest's page closes its socket with this code when the person chose Leave, so the
+# host skips the reconnect hold. The relay passes on no other code a guest sends.
+RECORD_LEFT_CLOSE_CODE = 4100
+
 
 class VideoBudget(StrEnum):
     """How much of the month review video has left, in the ``video`` field of the relay's

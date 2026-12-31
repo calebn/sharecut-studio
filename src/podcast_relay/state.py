@@ -171,6 +171,8 @@ class RelayState:
         self.host_secrets = dict(host_secrets or {})
         self.allow_open_tunnel = allow_open_tunnel
         self._lock = asyncio.Lock()
+        # Accepted recording-link guest sockets still open, by ``id``. ``/healthz`` reports the count.
+        self.recording_sockets: set[int] = set()
         # All three routing maps use ``route_key``, not the bare host id.
         self.tunnels: dict[str, TunnelSession] = {}
         # Live routing only (cleared on unregister).
