@@ -971,11 +971,14 @@ describe("host document command queue", () => {
     vi.stubGlobal("fetch", fetchSpy);
     const { approveEdits, submitDocumentCommand } = await import("./api");
 
-    expect(await approveEdits("/tmp/episode.sharecut", ["a"], false)).toEqual({
+    const approval = await approveEdits("/tmp/episode.sharecut", ["a"], false);
+    expect(approval).toEqual({
       queued: true,
       count: null,
       historyHead: null,
       held: [],
+      whenMeasuring: expect.any(Promise),
+      landing: expect.any(Promise),
     });
     const command = at(first(enqueueHostCommand.mock.calls), 1) as {
       command_id: string;
@@ -997,6 +1000,9 @@ describe("host document command queue", () => {
       payload: unknown;
     };
     expect(body.payload).toEqual({ ids: ["a"] });
+    if (!approval.queued) throw new Error("Expected a queued approval");
+    await expect(approval.whenMeasuring).resolves.toBe(false);
+    await expect(approval.landing).resolves.toBeNull();
   });
 
   it("reports an approval left queued behind older work", async () => {
@@ -1012,6 +1018,8 @@ describe("host document command queue", () => {
         count: null,
         historyHead: null,
         held: [],
+        whenMeasuring: expect.any(Promise),
+        landing: expect.any(Promise),
       },
     );
   });
