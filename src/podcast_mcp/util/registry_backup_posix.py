@@ -109,9 +109,8 @@ def _open_component(name: str, parent: int, path: Path) -> int:
         raise
 
 
-def _is_os_owned(directory: Path) -> bool:
+def _is_os_owned(directory: Path, trust_root: Path | None) -> bool:
     """True for a proper ancestor of the host's trust root, whose permissions belong to the OS."""
-    trust_root = host_platform.data_roots().trust_root
     return trust_root is not None and directory != trust_root and directory in trust_root.parents
 
 
@@ -123,10 +122,11 @@ def _open_chain(
     chain: list[tuple[int, str | None]] = []
     try:
         chain.append((open_nofollow_dir(path.anchor), None))
+        trust_root = host_platform.data_roots().trust_root
         for depth, part in enumerate(path.parts[1:], start=2):
             parent = chain[-1][0]
             ancestor = Path(*path.parts[: depth - 1])
-            if not _is_os_owned(ancestor):
+            if not _is_os_owned(ancestor, trust_root):
                 _check_directory(parent, ancestor, private=False)
             if create:
                 with suppress(FileExistsError):
@@ -141,9 +141,10 @@ def _open_chain(
 
 
 def _verify_chain(chain: list[tuple[int, str | None]], path: Path) -> None:
+    trust_root = host_platform.data_roots().trust_root
     for index, (fd, name) in enumerate(chain):
         prefix = Path(*path.parts[: index + 1])
-        if index == len(chain) - 1 or not _is_os_owned(prefix):
+        if index == len(chain) - 1 or not _is_os_owned(prefix, trust_root):
             _check_directory(fd, prefix, private=index == len(chain) - 1)
         if name is not None:
             current = os.stat(name, dir_fd=chain[index - 1][0], follow_symlinks=False)
