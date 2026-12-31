@@ -25,8 +25,6 @@ import { videoSendSummary } from "./videoSendStatus";
 
 vi.mock("./keeper/audioReserve", { spy: true });
 
-// A guest's device with no room for the next video bytes, in a take (#6521).
-
 const GIB = 1024 ** 3;
 const DIR = "Sharecut Recordings/s1/0/p1";
 const PART_BYTES = 4000;

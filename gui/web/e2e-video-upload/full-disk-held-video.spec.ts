@@ -357,7 +357,6 @@ for (const [way, relayed] of [
             { timeout: 120_000, intervals: [2_000] },
           )
           .toBeGreaterThanOrEqual(4);
-        // With room to spare, the device keeps everything.
         expect(await removals(guest)).toEqual([]);
         const newestBefore = Math.max(
           ...Object.keys(await deviceParts(guest, folder)).map(Number),
@@ -422,7 +421,6 @@ for (const [way, relayed] of [
           path.join(projectDir, "media", "video_segments"),
           ".mp4",
         );
-        // The audio is all there: as long as the take, and on the host byte for byte.
         const audio = await deviceAudio(guest, folder);
         const audioSeconds =
           audio.reduce((total, file) => total + file.bytes - 44, 0) /
@@ -430,7 +428,6 @@ for (const [way, relayed] of [
         expect(audioSeconds).toBeGreaterThan(takeSeconds - 2);
         const wavs = await savedDigests(projectDir, ".wav");
         for (const file of audio) expect(wavs.has(file.sha256)).toBe(true);
-        // Every part the device recorded is on the host, byte for byte.
         expect(
           rows.map((row) => row.segment_index).sort((a, b) => a - b),
         ).toEqual(Object.keys(parts).map(Number));
