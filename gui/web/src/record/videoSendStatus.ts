@@ -27,8 +27,10 @@ export type VideoSendSummary = {
   readonly onDevice: boolean;
   readonly inProject: boolean;
   readonly deviceCopy: "all" | "some" | "none";
-  /** A copy was removed to keep recording, before the video was on the timeline. */
+  /** A copy was removed to keep recording, before the video was on the timeline, */
   readonly freedForRoom: boolean;
+  /** and the host can't use what it got of one any more. */
+  readonly freedLost: boolean;
 };
 
 export type VideoSendView = {
@@ -51,6 +53,7 @@ export const NO_VIDEO_SEND: VideoSendSummary = {
   inProject: false,
   deviceCopy: "all",
   freedForRoom: false,
+  freedLost: false,
 };
 
 export const VIDEO_SEND_UNKNOWN: VideoSendSummary = {
@@ -62,6 +65,14 @@ const HELD_FOR = ["no_bucket", "no_key", "no_direct"] as const;
 
 const isDiscarded = (entry: SendEntry): boolean =>
   entry.state === "stopped" && isDiscardedCode(entry.code);
+
+/** What the host says of the copies removed before they were on the timeline. */
+const freedParts = (entries: readonly SendEntry[]) =>
+  entries.flatMap((entry) =>
+    entry.state === "sent" && entry.device === "removed" && !entry.landed
+      ? [entry.host]
+      : [],
+  );
 
 function phaseOf(
   { entries, checking }: VideoSendView,
@@ -87,13 +98,18 @@ function phaseOf(
   }
   if (has("open")) return { phase: "sending", reason: "open" };
   if (checking) return { phase: "checking", reason: null };
-  if (has("stopped")) return { phase: "stopped", reason: "discarded" };
+  if (has("stopped") || freedParts(entries).includes("discarded")) {
+    return { phase: "stopped", reason: "discarded" };
+  }
   return { phase: has("sent") ? "sent" : "none", reason: null };
 }
 
 function keptOf(
   entries: readonly SendEntry[],
-): Pick<VideoSendSummary, "inProject" | "deviceCopy" | "freedForRoom"> {
+): Pick<
+  VideoSendSummary,
+  "inProject" | "deviceCopy" | "freedForRoom" | "freedLost"
+> {
   const sent = entries.filter((entry) => entry.state === "sent");
   const removed = sent.filter((entry) => entry.device === "removed").length;
   return {
@@ -103,9 +119,8 @@ function keptOf(
       sent.every((entry) => entry.kept),
     deviceCopy:
       removed === 0 ? "all" : removed === sent.length ? "none" : "some",
-    freedForRoom: sent.some(
-      (entry) => entry.device === "removed" && !entry.landed,
-    ),
+    freedForRoom: freedParts(entries).includes("has"),
+    freedLost: freedParts(entries).includes("lost"),
   };
 }
 

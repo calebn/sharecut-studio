@@ -32,6 +32,8 @@ export type VideoSegmentRecord = SegmentIdentity &
         readonly state: "sent";
         readonly atMs: number;
         readonly unplaced?: boolean;
+        /** Its file was removed for room, maybe before it was on the timeline. */
+        readonly freed?: boolean;
       } & SegmentFacts)
     | ({ readonly state: "stopped"; readonly code: string } & SegmentFacts)
   );
@@ -87,7 +89,7 @@ export function parseVideoSegmentRecord(
       ? { ...id, state, clockSec, atSec }
       : { ...id, state };
   }
-  const { bytes, durationSec, sha256, atMs, code, unplaced } = raw;
+  const { bytes, durationSec, sha256, atMs, code, unplaced, freed } = raw;
   if (!isCount(bytes) || !isSeconds(durationSec) || !isDigest(sha256)) {
     return null;
   }
@@ -95,7 +97,11 @@ export function parseVideoSegmentRecord(
   if (state === "sealed") return { ...sealed, state };
   if (state === "sent" && isSeconds(atMs)) {
     const sent = { ...sealed, state: "sent" as const, atMs };
-    return unplaced === true ? { ...sent, unplaced } : sent;
+    return {
+      ...sent,
+      ...(unplaced === true ? { unplaced } : {}),
+      ...(freed === true ? { freed } : {}),
+    };
   }
   if (state === "stopped" && typeof code === "string" && code !== "") {
     return { ...sealed, state, code };
@@ -220,6 +226,7 @@ export function createSegmentRecorder(
       id: SegmentIdentity,
       facts: SegmentFacts,
       unplaced = false,
+      freed = false,
     ): Promise<void> {
       return write({
         ...identityFields(id),
@@ -227,6 +234,7 @@ export function createSegmentRecorder(
         state: "sent",
         atMs: Date.now(),
         ...(unplaced ? { unplaced } : {}),
+        ...(freed ? { freed } : {}),
       });
     },
     stopped(

@@ -217,6 +217,21 @@ describe("resumeVideoSegments", () => {
     expect(h.sources).toEqual([]);
   });
 
+  it("doesn't take a piece removed for room to be on the timeline", async () => {
+    const h = setup();
+    h.seed(0, 0, null, {
+      ...opened(0, 0),
+      ...facts,
+      state: "sent",
+      atMs: 1,
+      freed: true,
+    });
+    await h.resume();
+    expect(h.queue.entries()).toMatchObject([
+      { key: "0:0", state: "sent", device: "removed", landed: false },
+    ]);
+  });
+
   it("keeps a sent piece the host could not add offered after a reload", async () => {
     const h = setup();
     h.seed(0, 0, bytes, {

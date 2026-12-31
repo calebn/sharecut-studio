@@ -22,6 +22,9 @@ export function videoSendRowCopy(
   if (settled && summary.unplacedCount > 0) {
     return "Some of your video was sent but isn't in the project yet. It is still on this device.";
   }
+  if (settled && !takeLive && summary.freedLost) {
+    return "Some of your video is no longer on the host's computer as you sent it, and this device removed its copy to make room. Let the host know.";
+  }
   switch (phase) {
     case "sending":
       if (reason === "open" && takeLive) return null;
@@ -33,7 +36,7 @@ export function videoSendRowCopy(
         ? "Your video sends when you're back online."
         : "Your video sends after your audio.";
     case "sent":
-      if (!summary.inProject && summary.freedForRoom) {
+      if (!takeLive && !summary.inProject && summary.freedForRoom) {
         return summary.deviceCopy === "none"
           ? "The host's computer has your video, so it no longer takes up space on this device."
           : "Your video has been sent. The host's computer has it, so some of it no longer takes up space on this device.";
