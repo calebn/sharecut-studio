@@ -247,10 +247,11 @@ def test_absence_and_null_keep_canonical_adoption_and_config(prepared, monkeypat
     from podcast_mcp.services.pipeline import AudioExportResult
 
     calls = []
+    job_ids = []
 
-    def canonical(self, formats, *, cancel_check):
+    def canonical(self, formats, *, cancel_check, job_id):
         configured = self._run_defaults()["master"]["integrated_lufs"]
-        calls.append((self.ws.path.name, formats, configured))
+        calls.append((self.ws.path.name, formats, configured, job_id))
         path = self.ws.project.export_dir() / "test_episode.wav"
         return AudioExportResult([path], {"target_integrated_lufs": configured}, "before")
 
@@ -266,14 +267,15 @@ def test_absence_and_null_keep_canonical_adoption_and_config(prepared, monkeypat
     assert not calls
     for args in ({}, {"target": None}):
         path = retired if retired.exists() else ws.path
-        job = done(client, path, start(client, path, **args))
+        job_ids.append(start(client, path, **args))
+        job = done(client, path, job_ids[-1])
         assert job["status"] == "ok", job["error"]
         assert job["result"] == {
             "paths": [str(ws.project.export_dir() / "test_episode.wav")],
             "master": {"target_integrated_lufs": -19},
             "edit_head_id": "before",
         }
-    assert calls == [("episode.sharecut", None, -19), ("episode.sharecut", None, -19)]
+    assert calls == [("episode.sharecut", None, -19, job_id) for job_id in job_ids]
     assert ws.path.exists() and not retired.exists()
 
 
