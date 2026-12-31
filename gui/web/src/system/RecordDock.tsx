@@ -293,6 +293,12 @@ export function RecordDock({
       className="sys-dock"
       data-seat={seat}
       data-labelled={labelled ? "" : undefined}
+      // A take that cannot start, not one waiting on a command: only this may move Record.
+      data-blocked={
+        seat === "host" && unavailableReason(record?.disabledReason)
+          ? ""
+          : undefined
+      }
       role="group"
       aria-label="Recording controls"
     >
