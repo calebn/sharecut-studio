@@ -18,6 +18,12 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.remote_mcp.context import (
+    clear_remote_mcp_context,
+    resolve_remote_mcp_context,
+    set_remote_mcp_context,
+)
+from podcast_mcp.services.remote_mcp.tools import call_tool
 from test_record_replace_accept import _stage_replace
 
 Edit = Callable[[Show], None]
@@ -367,6 +373,45 @@ def test_a_guests_kept_posts_go_with_the_cuts_made_while_it_waited(
     )
     assert reply.status_code == 200, reply.text
     assert [m["timeline_sec"] for m in reply.json()["time_mentions"]] == [pytest.approx(52)]
+
+
+@pytest.mark.parametrize("pause", [False, True], ids=["live", "paused"])
+def test_an_assistant_on_a_link_names_the_step_it_read(minimal_project, sample_wav, pause) -> None:
+    premix = minimal_project.parent / "artifacts" / "premix.wav"
+    premix.parent.mkdir(parents=True, exist_ok=True)
+    premix.write_bytes(sample_wav.read_bytes())
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(minimal_project)
+        version = ReviewService(ws).publish(label="live")
+        link = ShareService(ws).create(
+            review_version_id=version["id"],
+            capabilities=["play", "view", "comment", "mcp"],
+            follow_latest=True,
+        )
+    show = Show(minimal_project)
+    if pause:
+        with write_grant(WriteGrantKind.DISPATCHER):
+            ShareService(ProjectWorkspace.open(minimal_project)).set_paused(
+                link["token"], paused=True
+            )
+    set_remote_mcp_context(resolve_remote_mcp_context(link["token"]))
+    try:
+        head = call_tool("guest_get_project")["history"]["head_id"]
+        show.cut(40, 50)
+        post = {"body": "Hm", "author": "Ana", "timeline_start": 61.0, "times_head_id": head}
+        comment = call_tool("guest_add_comment", post)["comment"]
+        reply = {"comment_id": comment["id"], "body": "Or 1:02", "author": "Ana"}
+        replied = call_tool("guest_add_reply", {**reply, "times_head_id": head})
+    finally:
+        clear_remote_mcp_context()
+
+    [stored] = ProjectWorkspace.open(minimal_project).project.comments
+    assert stored.timeline_start == pytest.approx(51)
+    assert [m.timeline_sec for m in stored.time_mentions] == [pytest.approx(52)]
+    assert comment["timeline_start"] == pytest.approx(61 if pause else 51)
+    assert [m["timeline_sec"] for m in replied["time_mentions"]] == [
+        pytest.approx(62 if pause else 52)
+    ]
 
 
 def _restore(show: Show) -> None:

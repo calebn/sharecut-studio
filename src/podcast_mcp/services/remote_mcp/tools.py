@@ -324,6 +324,7 @@ def guest_add_comment(
     timeline_end: float | None = None,
     edit_decision_id: str | None = None,
     comment_id: str | None = None,
+    times_head_id: str | None = None,
 ) -> GuestCommentResult:
     _require_tool("guest_add_comment")
     ctx = get_remote_mcp_context()
@@ -336,16 +337,28 @@ def guest_add_comment(
             timeline_end=timeline_end,
             edit_decision_id=edit_decision_id,
             comment_id=comment_id,
+            times_head_id=times_head_id,
         )
     }
 
 
 def guest_add_reply(
-    comment_id: str, body: PlainText, author: str, reply_id: str | None = None
+    comment_id: str,
+    body: PlainText,
+    author: str,
+    reply_id: str | None = None,
+    times_head_id: str | None = None,
 ) -> Mapping[str, Any]:
     _require_tool("guest_add_reply")
     ctx = get_remote_mcp_context()
-    return share_add_reply(ctx.token, comment_id, body=body, author=author, reply_id=reply_id)
+    return share_add_reply(
+        ctx.token,
+        comment_id,
+        body=body,
+        author=author,
+        reply_id=reply_id,
+        times_head_id=times_head_id,
+    )
 
 
 def guest_set_action_done(

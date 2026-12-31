@@ -54,7 +54,9 @@ is taken to a step that has them and still plays it, and anchored there: the las
 show now, or an earlier one, for audio that a Restore had put back there (`steps_near_undone` in
 `project/history/moves.py`). What none of them plays is marked `audio_removed` at the place where it
 was. With a step that History knows nothing of, the times are those of the show as it is now.
-`AddReply` and a guest's reply take `times_head_id` too, for the times typed in the reply. A time
+`AddReply` and a guest's reply take `times_head_id` too, for the times typed in the reply. On a share
+link's MCP, `guest_add_comment` and `guest_add_reply` take it, and `guest_get_project` gives it
+(`history.head_id`); a call without it has the times of the show as it is now. A time
 that a comment had before its text is edited stays at the audio it names.
 A guest who hears a published version has the times of that version, whatever the step.
 
