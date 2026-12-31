@@ -15,6 +15,7 @@ import { postWaitsFor } from "../../state/editHold";
 import { useDaw } from "../../state/useDaw";
 import type { BodyEdit } from "../../system/Composer";
 import { Button, InlineError } from "../../ui";
+import { useModalOpen } from "../../ui/useModalOpen";
 import {
   capCommentName,
   commitCommentActor,
@@ -130,10 +131,18 @@ export function useCommentComposer({
   // Action items are an editor's tool; a guest comment never carries them.
   const mayAct = !guest;
 
+  const modalOpen = useModalOpen();
+  const focusedDraftRef = useRef<typeof commentDraft>(null);
   // A new draft, from C or the Edit verb, opens the field with focus.
   useEffect(() => {
-    if (showComposer && commentDraft) composeRef.current?.focus();
-  }, [showComposer, commentDraft]);
+    if (!showComposer || !commentDraft) {
+      focusedDraftRef.current = null;
+      return;
+    }
+    if (modalOpen || focusedDraftRef.current === commentDraft) return;
+    focusedDraftRef.current = commentDraft;
+    composeRef.current?.focus();
+  }, [showComposer, commentDraft, modalOpen]);
   useEffect(() => {
     if (!showComposer || shell === "phone" || listen) return;
     return registerComposerFocus(() => {

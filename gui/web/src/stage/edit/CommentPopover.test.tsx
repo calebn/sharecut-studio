@@ -1,7 +1,14 @@
 import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import preview from "../../../.storybook/preview";
 import { clearRegisteredCommands, execute } from "../../commands/execute";
@@ -351,12 +358,182 @@ describe("the comment popover on the desktop and the tablet", () => {
       expect(
         within(panel).getByRole("textbox", { name: "Reply to caleb" }),
       ).toHaveValue("Half a reply");
+      expect(screen.getByRole("button", { name: "Open modal" })).toHaveFocus();
       await expectNoA11yViolations(panel);
     } finally {
       showPopover.mockRestore();
       hidePopover.mockRestore();
       releaseFloor();
       toast.remove();
+    }
+  });
+
+  it("restores focus inside CommentPanel when a modal opens from within it and closes", async () => {
+    stubViewportShell("desktop");
+    openComment();
+    const controls = { setModalOpen: (_open: boolean) => {} };
+
+    function Harness() {
+      const [modalOpen, setModalOpen] = useState(false);
+      useEffect(() => {
+        controls.setModalOpen = setModalOpen;
+      }, []);
+      return (
+        <>
+          <EditWorkspace />
+          <Dialog
+            open={modalOpen}
+            onClose={() => setModalOpen(false)}
+            title="Shortcuts"
+          >
+            <p>Modal body</p>
+          </Dialog>
+        </>
+      );
+    }
+
+    render(<Harness />);
+    await inspect();
+    const panel = screen.getByRole("dialog", { name: "Comment" });
+    const replyField = within(panel).getByRole("textbox", {
+      name: "Reply to caleb",
+    });
+    await userEvent.type(replyField, "Draft before modal");
+    await userEvent.keyboard("{Escape}");
+    const panelClose = within(panel).getByRole("button", { name: "Close" });
+    expect(panelClose).toHaveFocus();
+
+    act(() => controls.setModalOpen(true));
+    const modal = screen.getByRole("dialog", { name: "Shortcuts" });
+    const modalClose = within(modal).getByRole("button", { name: "Close" });
+    await waitFor(() => expect(modalClose).toHaveFocus());
+    expect(panel).toHaveAttribute("data-away");
+    expect(panel).toHaveAttribute("inert");
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Shortcuts" })).toBeNull();
+    expect(panel).not.toHaveAttribute("data-away");
+    expect(panel).not.toHaveAttribute("inert");
+    expect(panelClose).toHaveFocus();
+
+    replyField.focus();
+    expect(replyField).toHaveFocus();
+    act(() => controls.setModalOpen(true));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "Shortcuts" })).getByRole(
+          "button",
+          { name: "Close" },
+        ),
+      ).toHaveFocus(),
+    );
+
+    act(() => controls.setModalOpen(false));
+    expect(screen.queryByRole("dialog", { name: "Shortcuts" })).toBeNull();
+    expect(replyField).toHaveFocus();
+  });
+
+  it("falls back to Reply or Close when the previously focused control inside CommentPanel unmounts during a modal", async () => {
+    stubViewportShell("desktop");
+    openComment(sampleComment({ resolved: true, resolved_by: "Mira" }));
+    const controls = { setModalOpen: (_open: boolean) => {} };
+
+    function Harness() {
+      const [modalOpen, setModalOpen] = useState(false);
+      useEffect(() => {
+        controls.setModalOpen = setModalOpen;
+      }, []);
+      return (
+        <>
+          <EditWorkspace />
+          <Dialog
+            open={modalOpen}
+            onClose={() => setModalOpen(false)}
+            title="Shortcuts"
+          >
+            <p>Modal body</p>
+          </Dialog>
+        </>
+      );
+    }
+
+    render(<Harness />);
+    await inspect();
+    const panel = screen.getByRole("dialog", { name: "Comment" });
+    const reopen = within(panel).getByRole("button", { name: "Reopen" });
+    reopen.focus();
+    expect(reopen).toHaveFocus();
+
+    act(() => controls.setModalOpen(true));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "Shortcuts" })).getByRole(
+          "button",
+          { name: "Close" },
+        ),
+      ).toHaveFocus(),
+    );
+
+    act(() => {
+      const { project } = useDawStore.getState();
+      if (project) {
+        useDawStore.setState({
+          project: { ...project, comments: [sampleComment()] },
+        });
+      }
+    });
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Shortcuts" })).toBeNull();
+    expect(
+      within(panel).getByRole("textbox", { name: "Reply to caleb" }),
+    ).toHaveFocus();
+  });
+
+  it("defers initial CommentPopover focus while a modal Dialog is open and focuses once it closes", async () => {
+    stubViewportShell("desktop");
+    openComment();
+    const showPopover = vi.spyOn(HTMLElement.prototype, "showPopover");
+
+    function Harness() {
+      const [modalOpen, setModalOpen] = useState(true);
+      return (
+        <>
+          <EditWorkspace />
+          <Dialog
+            open={modalOpen}
+            onClose={() => setModalOpen(false)}
+            title="Settings"
+          >
+            <p>Modal body</p>
+          </Dialog>
+        </>
+      );
+    }
+
+    try {
+      render(<Harness />);
+      const modal = screen.getByRole("dialog", { name: "Settings" });
+      const modalClose = within(modal).getByRole("button", { name: "Close" });
+      await waitFor(() => expect(modalClose).toHaveFocus());
+
+      await inspect();
+      const panel = screen.getByLabelText("Comment", { selector: "section" });
+      expect(panel).toHaveAttribute("data-away");
+      expect(panel).toHaveAttribute("inert");
+      expect(showPopover.mock.contexts).not.toContain(panel);
+      expect(modalClose).toHaveFocus();
+
+      await userEvent.click(modalClose);
+      expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+      expect(panel).not.toHaveAttribute("data-away");
+      expect(panel).not.toHaveAttribute("inert");
+      expect(showPopover.mock.contexts).toContain(panel);
+      expect(
+        within(panel).getByRole("textbox", { name: "Reply to caleb" }),
+      ).toHaveFocus();
+    } finally {
+      showPopover.mockRestore();
     }
   });
 

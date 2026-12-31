@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const wire = vi.hoisted(() => ({
@@ -48,6 +48,7 @@ vi.mock("../../services/offlineQueue/offlineStore", async (importOriginal) => ({
   },
 }));
 
+import { dispatchComposer } from "../../commands/composer";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawKeymapListener } from "../../keymap/listener";
@@ -401,5 +402,96 @@ describe("EditComposer", () => {
     expect(panel).not.toHaveAttribute("data-away");
     expect(panel).not.toHaveAttribute("inert");
     expect(field()).toHaveValue("Half a new comment");
+    expect(
+      within(container).getByRole("button", { name: "Open modal" }),
+    ).toHaveFocus();
+  });
+
+  it("restores focus to the composer field when a modal opens from inside CommentPanel and closes", async () => {
+    const controls = { setModalOpen: (_open: boolean) => {} };
+
+    function ModalHost() {
+      const [modalOpen, setModalOpen] = useState(false);
+      useEffect(() => {
+        controls.setModalOpen = setModalOpen;
+      }, []);
+      return (
+        <Dialog
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          title="Shortcuts"
+        >
+          <p>Shortcut list</p>
+        </Dialog>
+      );
+    }
+
+    mount();
+    render(<ModalHost />);
+    await userEvent.click(commentButton());
+    await waitFor(() => expect(field()).toHaveFocus());
+    await userEvent.keyboard("In-progress draft");
+
+    const panel = dialog();
+    act(() => controls.setModalOpen(true));
+    const modal = screen.getByRole("dialog", { name: "Shortcuts" });
+    const modalClose = within(modal).getByRole("button", { name: "Close" });
+    await waitFor(() => expect(modalClose).toHaveFocus());
+    expect(panel).toHaveAttribute("data-away");
+    expect(panel).toHaveAttribute("inert");
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Shortcuts" })).toBeNull();
+    expect(panel).not.toHaveAttribute("data-away");
+    expect(panel).not.toHaveAttribute("inert");
+    expect(field()).toHaveFocus();
+    expect(field()).toHaveValue("In-progress draft");
+  });
+
+  it("defers initial EditComposer focus while a modal Dialog is open and focuses once it closes", async () => {
+    const showPopover = vi.spyOn(HTMLElement.prototype, "showPopover");
+
+    function ModalHost() {
+      const [modalOpen, setModalOpen] = useState(true);
+      return (
+        <Dialog
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          title="Command palette"
+        >
+          <p>Palette body</p>
+        </Dialog>
+      );
+    }
+
+    mount();
+    render(<ModalHost />);
+    const modal = screen.getByRole("dialog", { name: "Command palette" });
+    const modalClose = within(modal).getByRole("button", { name: "Close" });
+    await waitFor(() => expect(modalClose).toHaveFocus());
+
+    act(() => {
+      dispatchComposer({
+        type: "open",
+        anchor: { startSec: 12, endSec: null },
+        replacePin: false,
+        listen: false,
+      });
+    });
+
+    const panel = screen.getByLabelText("New comment", { selector: "section" });
+    expect(panel).toHaveAttribute("data-away");
+    expect(panel).toHaveAttribute("inert");
+    expect(showPopover.mock.contexts).not.toContain(panel);
+    expect(modalClose).toHaveFocus();
+
+    await userEvent.click(modalClose);
+    expect(
+      screen.queryByRole("dialog", { name: "Command palette" }),
+    ).toBeNull();
+    expect(panel).not.toHaveAttribute("data-away");
+    expect(panel).not.toHaveAttribute("inert");
+    expect(showPopover.mock.contexts).toContain(panel);
+    await waitFor(() => expect(field()).toHaveFocus());
   });
 });
