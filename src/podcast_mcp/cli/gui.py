@@ -203,7 +203,7 @@ def _run_foreground_viewer(
     if session_token is not None:
         typer.echo(
             f"Warning: binding to {host.strip() or 'all interfaces'} enables PODCAST_SESSION_AUTHZ=strict. "
-            "Use the printed URL (includes session_token).",
+            "Use the printed URL.",
             err=True,
         )
 
