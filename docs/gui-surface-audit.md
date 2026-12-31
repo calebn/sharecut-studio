@@ -382,7 +382,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   Typing with a Script word selected leaves the selection in place. To open
   Fix text, press Enter or F2 on the selected word, or double-tap it on a touch
   screen. Desktop double-click selects the word without opening the field.
-  See the [current Script controls](daw-editing.md).
+  See the [current Script controls](gui-viewer.md#script-and-selection).
 
 - [#3505](https://github.com/calebn/sharecut-studio/issues/3505) changed what
   dragging the phone Inspector sheet below Peek does to a committed range. The

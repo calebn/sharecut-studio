@@ -23,7 +23,7 @@ link only the host and an Editor can Undo or Redo: a Viewer or Commenter gets a
 disabled command ("Undo needs Editor access") and nothing is sent to the server.
 An Editor's Undo and Redo move only their own step ([Whose step a guest can move](#whose-step-a-guest-can-move)).
 
-A successful Undo or Go back in Studio also clears the Script's strike on words a Cut removed while the new transcript is still loading ([daw-editing.md](daw-editing.md)).
+A successful Undo or Go back in Studio also clears the Script's strike on words a Cut removed while the new transcript is still loading.
 
 Names and terms, other transcript settings, the word list and the expected speaker count are History steps: Undo, Redo and Go back move them like any edit. A step keeps only what the app set in the project (`setup.context`), so a setting edited by hand in `transcript_context.yaml` since then stays as written ([transcript-precorrect.md](transcript-precorrect.md)). A change made before this shipped has no step.
 

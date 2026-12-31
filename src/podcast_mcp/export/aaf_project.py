@@ -96,6 +96,13 @@ def write_aaf(
 
     ``media_paths`` contains only validated temporary WAVs owned by the caller. The
     writer never opens project source paths.
+
+    A clock-drift rate is refused because AAF has no verified, portable,
+    non-destructive sound varispeed: AAF Object Spec v1.1 defines
+    ``AAFOperationDef_VideoSpeedControl`` for picture slots, LibAAF (Ardour, CI
+    ``aaftool``) ignores ``SpeedRatio``, and Pro Tools drops unrendered audio
+    timewarps on import. Pre-resampling into extra embedded WAVs would give up
+    unbaked source PCM and push toward the 4 GB RIFF limit (#5893).
     """
     if not media_paths:
         raise CodedValueError("The saved episode has no audio to export.", code="daw_export_empty")
