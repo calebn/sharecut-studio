@@ -90,18 +90,54 @@ def _window_power(
     return np.maximum(buf[picks + frame] - buf[picks], 0.0)
 
 
+def _step_window_power(
+    samples: np.ndarray, frame: int, first: int, points: int, step: int
+) -> np.ndarray:
+    """:func:`_window_power` at ``points`` positions ``first``, ``first + step``, ... of a frame
+    that is a whole number of ``step`` samples: each ``step`` block is summed once and a frame
+    is the sum of the blocks it holds, so only the samples the frames hold are read."""
+    per_frame = frame // step
+    n_blocks = points + per_frame - 1
+    seg = samples[first : first + n_blocks * step].reshape(n_blocks, step)
+    running = np.zeros(n_blocks + 1)
+    np.cumsum(np.einsum("ij,ij->i", seg, seg), out=running[1:])
+    return np.maximum(running[per_frame:] - running[:-per_frame], 0.0)
+
+
+def _uniform_step(picks: np.ndarray, frame: int) -> int:
+    """The spacing of ``picks`` when they lie on a grid whose step divides ``frame``, else 0."""
+    if picks.size < 2:
+        return 0
+    step = int(picks[1] - picks[0])
+    if step <= 0 or frame % step or not np.all(picks[1:] - picks[:-1] == step):
+        return 0
+    return step
+
+
 def _dense_levels(
     samples: np.ndarray, rate: int, frame: int, bands: tuple[BandShape, ...], picks: np.ndarray
 ) -> tuple[np.ndarray, ...]:
     if samples.size < frame:
         return tuple(np.empty(0) for _ in bands)
     exact = samples.astype(np.float64)
-    buf = np.empty(exact.size + 1, dtype=np.float64)
-    buf[0] = 0.0
-    full = _window_power(exact, frame, picks, buf)
+    step = _uniform_step(picks, frame)
+    if step:
+        first = int(picks[0])
+
+        def power(each: np.ndarray) -> np.ndarray:
+            return _step_window_power(each, frame, first, picks.size, step)
+
+    else:
+        buf = np.empty(exact.size + 1, dtype=np.float64)
+        buf[0] = 0.0
+
+        def power(each: np.ndarray) -> np.ndarray:
+            return _window_power(each, frame, picks, buf)
+
+    full = power(exact)
     out = []
     for heard in band_filters(exact, rate, bands):
-        rms = np.sqrt(np.minimum(full, _window_power(heard, frame, picks, buf)) / frame)
+        rms = np.sqrt(np.minimum(full, power(heard)) / frame)
         level = np.full(rms.shape, DIGITAL_SILENCE_DB)
         loud = rms >= DIGITAL_SILENCE_RMS
         level[loud] = 20.0 * np.log10(rms[loud])
@@ -215,8 +251,8 @@ class DenseLevels:
     recently read when over budget; a dropped block is made again when next read.
     """
 
-    _BLOCK_SEC = 4.0
-    _LINE_BLOCK_CACHE_LIMIT = 512
+    _BLOCK_SEC = 8.0
+    _LINE_BLOCK_CACHE_LIMIT = 2048
 
     def __init__(self, samples: np.ndarray, rate: int, bands: tuple[BandShape, ...] = ()) -> None:
         self.samples = samples
