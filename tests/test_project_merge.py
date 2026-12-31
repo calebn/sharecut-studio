@@ -315,6 +315,70 @@ def test_history_redo_tail_truncated_by_ours_merges_as_deletion(tmp_path):
     assert history["cursor"] == 1
 
 
+def test_history_drops_undone_added_entry_when_ours_records_step(tmp_path):
+    base = _base(tmp_path)
+    base["history"] = {"cursor": 0, "entries": [_entry("e0", "2026-01-01T00:00:00")]}
+    ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    theirs["history"] = {
+        "cursor": 0,
+        "entries": [
+            _entry("e0", "2026-01-01T00:00:00"),
+            _entry("t1", "2026-01-01T00:00:01"),
+        ],
+    }
+    ours["history"] = {
+        "cursor": 1,
+        "entries": [
+            _entry("e0", "2026-01-01T00:00:00"),
+            _entry("s1", "2026-01-01T00:00:02"),
+        ],
+    }
+    history = merge_project_data(base, ours, theirs)["history"]
+    assert [e["id"] for e in history["entries"]] == ["e0", "s1"]
+    assert history["cursor"] == 1
+
+
+def test_history_keeps_cursor_on_e0_when_only_inactive_redo_tail_added(tmp_path):
+    base = _base(tmp_path)
+    base["history"] = {"cursor": 0, "entries": [_entry("e0", "2026-01-01T00:00:00")]}
+    ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    theirs["history"] = {
+        "cursor": 0,
+        "entries": [
+            _entry("e0", "2026-01-01T00:00:00"),
+            _entry("t1", "2026-01-01T00:00:01"),
+        ],
+    }
+    history = merge_project_data(base, ours, theirs)["history"]
+    assert [e["id"] for e in history["entries"]] == ["e0", "t1"]
+    assert history["cursor"] == 0
+
+    # Symmetric: ours added and undid o1 while theirs stayed at e0.
+    sym = merge_project_data(base, theirs, ours)["history"]
+    assert [e["id"] for e in sym["entries"]] == ["e0", "t1"]
+    assert sym["cursor"] == 0
+
+    # Both sides added-and-undid separate branches: drop ambiguous inactive redo tails.
+    ours_undone = copy.deepcopy(base)
+    ours_undone["history"] = {
+        "cursor": 0,
+        "entries": [
+            _entry("e0", "2026-01-01T00:00:00"),
+            _entry("o1", "2026-01-01T00:00:02"),
+        ],
+    }
+    both = merge_project_data(base, ours_undone, theirs)["history"]
+    assert [e["id"] for e in both["entries"]] == ["e0"]
+    assert both["cursor"] == 0
+
+    # Undone past entry 0 (cursor=-1) never snaps cursor to the inactive entry.
+    past_zero = copy.deepcopy(theirs)
+    past_zero["history"]["cursor"] = -1
+    at_root = merge_project_data(base, ours, past_zero)["history"]
+    assert at_root["cursor"] == -1
+    assert [e["id"] for e in at_root["entries"]] == ["e0", "t1"]
+
+
 def test_unkeyed_lists_conflict_as_a_whole():
     base = {"words": [{"text": "a", "start": 0.0}, {"text": "b", "start": 1.0}]}
     ours = copy.deepcopy(base)

@@ -45,9 +45,23 @@ ALL_DEPENDENCY_FACETS: frozenset[DependencyFacet] = frozenset(
 
 _MEDIA_AUDIO: frozenset[DependencyFacet] = frozenset({"media", "audio"})
 _MEDIA_AUDIO_TRANSCRIPTS: frozenset[DependencyFacet] = frozenset({"media", "audio", "transcripts"})
-_MEDIA_AUDIO_MIX: frozenset[DependencyFacet] = frozenset({"media", "audio", "mix_levels"})
+_STEM_RENDER_FACETS: frozenset[DependencyFacet] = frozenset(
+    {"media", "audio", "transcripts", "decisions"}
+)
+_MIX_RENDER_FACETS: frozenset[DependencyFacet] = frozenset(
+    {"media", "audio", "mix_levels", "transcripts", "decisions"}
+)
 _EXPORT_FACETS: frozenset[DependencyFacet] = frozenset(
-    {"media", "audio", "mix_levels", "transcripts", "speaker_context", "chapters", "podcast"}
+    {
+        "media",
+        "audio",
+        "mix_levels",
+        "transcripts",
+        "speaker_context",
+        "decisions",
+        "chapters",
+        "podcast",
+    }
 )
 
 STEP_INPUT_FACETS: Mapping[str, frozenset[DependencyFacet]] = MappingProxyType(
@@ -60,7 +74,7 @@ STEP_INPUT_FACETS: Mapping[str, frozenset[DependencyFacet]] = MappingProxyType(
         "extract_room_tone_beds": _MEDIA_AUDIO_TRANSCRIPTS,
         "fill_gate_holes": _MEDIA_AUDIO,
         "merge_transcript": frozenset({"audio", "transcripts", "speaker_context"}),
-        "render_dialogue_stems": _MEDIA_AUDIO,
+        "render_dialogue_stems": _STEM_RENDER_FACETS,
         "reconcile_transcript": frozenset({"media", "audio", "transcripts", "speaker_context"}),
         "precorrect_transcript": frozenset({"transcripts", "speaker_context"}),
         "require_transcript_refine": frozenset({"transcripts", "speaker_context"}),
@@ -78,12 +92,12 @@ STEP_INPUT_FACETS: Mapping[str, frozenset[DependencyFacet]] = MappingProxyType(
             {"media", "audio", "transcripts", "speaker_context", "decisions", "video"}
         ),
         "apply_sound_actions": frozenset({"media", "audio", "transcripts", "decisions", "video"}),
-        "clean_audio": _MEDIA_AUDIO,
+        "clean_audio": _MEDIA_AUDIO_TRANSCRIPTS,
         "compress_tracks": _MEDIA_AUDIO,
-        "balance_tracks": _MEDIA_AUDIO,
-        "assemble_timeline": _MEDIA_AUDIO,
-        "mix_with_music": _MEDIA_AUDIO_MIX,
-        "master_loudness": _MEDIA_AUDIO_MIX,
+        "balance_tracks": _MEDIA_AUDIO_TRANSCRIPTS,
+        "assemble_timeline": _STEM_RENDER_FACETS,
+        "mix_with_music": _MIX_RENDER_FACETS,
+        "master_loudness": _MIX_RENDER_FACETS,
         "export_deliverables": _EXPORT_FACETS,
     }
 )
@@ -92,9 +106,9 @@ _ALL_STEP_FACETS: frozenset[DependencyFacet] = frozenset().union(*STEP_INPUT_FAC
 
 NON_PIPELINE_RUN_FACETS: Mapping[str, frozenset[DependencyFacet]] = MappingProxyType(
     {
-        "render_preview": _MEDIA_AUDIO_MIX,
+        "render_preview": _MIX_RENDER_FACETS,
         "export": _EXPORT_FACETS,
-        "render_final": _MEDIA_AUDIO_MIX,
+        "render_final": _EXPORT_FACETS,
     }
 )
 
@@ -156,22 +170,6 @@ def run_input_facets(kind: str, steps: Iterable[str] | None = None) -> frozenset
     return NON_PIPELINE_RUN_FACETS.get(kind, ALL_DEPENDENCY_FACETS)
 
 
-def _dialogue_track_ids(data: Mapping[str, Any]) -> set[str]:
-    timeline = data.get("timeline")
-    if not isinstance(timeline, Mapping):
-        return set()
-    tracks = timeline.get("tracks")
-    if not isinstance(tracks, list):
-        return set()
-    return {
-        str(track["id"])
-        for track in tracks
-        if isinstance(track, Mapping)
-        and track.get("id") is not None
-        and track.get("role") == "dialogue"
-    }
-
-
 def _diff_tracks(before_tracks: Any, after_tracks: Any, facets: set[DependencyFacet]) -> None:
     if not isinstance(before_tracks, list) or not isinstance(after_tracks, list):
         facets.update({"audio", "speaker_context", "transcripts"})
@@ -216,66 +214,44 @@ def _diff_timeline(before_tl: Any, after_tl: Any, facets: set[DependencyFacet]) 
             facets.add("audio")
 
 
-def _diff_mix_keyed(
+def _diff_automation_envelopes(
     before_items: Any,
     after_items: Any,
-    key_fn: Any,
-    dialogue_ids: set[str],
     facets: set[DependencyFacet],
 ) -> None:
     if not isinstance(before_items, list) or not isinstance(after_items, list):
         facets.update({"audio", "mix_levels"})
         return
-    before_map: dict[Any, Mapping[str, Any]] = {}
-    after_map: dict[Any, Mapping[str, Any]] = {}
-    for item in before_items:
-        if not isinstance(item, Mapping):
-            facets.update({"audio", "mix_levels"})
-            return
-        before_map[key_fn(item)] = item
-    for item in after_items:
-        if not isinstance(item, Mapping):
-            facets.update({"audio", "mix_levels"})
-            return
-        after_map[key_fn(item)] = item
+    before_map: dict[tuple[Any, Any], Mapping[str, Any]] = {}
+    after_map: dict[tuple[Any, Any], Mapping[str, Any]] = {}
+    for target, items in ((before_map, before_items), (after_map, after_items)):
+        for item in items:
+            if not isinstance(item, Mapping):
+                facets.update({"audio", "mix_levels"})
+                return
+            target[(item.get("track_id"), item.get("parameter"))] = item
     for ident in before_map.keys() | after_map.keys():
-        b_item, a_item = before_map.get(ident), after_map.get(ident)
-        if b_item == a_item:
+        if before_map.get(ident) == after_map.get(ident):
             continue
-        sample = a_item if a_item is not None else b_item
-        track_id = str(sample.get("track_id")) if sample is not None else ""
-        if track_id in dialogue_ids:
+        parameter = ident[1]
+        if parameter in (None, "volume"):
             facets.update({"audio", "mix_levels"})
         else:
             facets.add("mix_levels")
 
 
-def _diff_mix(
-    before_mix: Any, after_mix: Any, dialogue_ids: set[str], facets: set[DependencyFacet]
-) -> None:
+def _diff_mix(before_mix: Any, after_mix: Any, facets: set[DependencyFacet]) -> None:
     if not isinstance(before_mix, Mapping) or not isinstance(after_mix, Mapping):
-        facets.add("mix_levels")
+        facets.update({"audio", "mix_levels"})
         return
     for key in before_mix.keys() | after_mix.keys():
         b_val, a_val = before_mix.get(key), after_mix.get(key)
         if b_val == a_val:
             continue
         if key == "automation_envelopes":
-            _diff_mix_keyed(
-                b_val,
-                a_val,
-                lambda item: (item.get("track_id"), item.get("parameter")),
-                dialogue_ids,
-                facets,
-            )
+            _diff_automation_envelopes(b_val, a_val, facets)
         elif key == "processing_chains":
-            _diff_mix_keyed(
-                b_val,
-                a_val,
-                lambda item: item.get("track_id"),
-                dialogue_ids,
-                facets,
-            )
+            facets.update({"audio", "mix_levels"})
         else:
             facets.add("mix_levels")
 
@@ -332,7 +308,6 @@ def changed_project_facets(
     if before_data == after_data:
         return frozenset()
     facets: set[DependencyFacet] = set()
-    dialogue_ids = _dialogue_track_ids(before_data) | _dialogue_track_ids(after_data)
     for key in before_data.keys() | after_data.keys():
         if key in _IGNORED_TOP_LEVEL_KEYS:
             continue
@@ -348,7 +323,7 @@ def changed_project_facets(
         elif key == "render":
             _diff_render(b_val, a_val, facets)
         elif key == "mix":
-            _diff_mix(b_val, a_val, dialogue_ids, facets)
+            _diff_mix(b_val, a_val, facets)
         elif key in ("transcripts", "transcript_data"):
             facets.add("transcripts")
         elif key == "editorial":

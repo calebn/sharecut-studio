@@ -423,7 +423,8 @@ class HistoryService:
                 retry=f"The {action} is saved. Re-render the preview instead of repeating "
                 f"the {action}.",
                 undo_redo="Check history_status before re-rendering the preview.",
-            )
+            ),
+            required_facets=run_input_facets("render_preview"),
         )
         return HistoryMoveRerenderedResult(
             **self.status().model_dump(),
