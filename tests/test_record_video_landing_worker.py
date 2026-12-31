@@ -2437,6 +2437,7 @@ def test_leaving_while_a_download_is_blocked_ends_the_thread_and_keeps_its_parti
 ) -> None:
     import asyncio
 
+    from podcast_mcp.services.media import streamed_download
     from podcast_mcp.services.record import video_landing_worker as worker_mod
 
     class Blocking:
@@ -2464,16 +2465,22 @@ def test_leaving_while_a_download_is_blocked_ends_the_thread_and_keeps_its_parti
     bucket = world.client
     blocking = Blocking(bucket)
     world.client = blocking
+    wrote_first_range = threading.Event()
+    real_write_all = streamed_download._write_all
+
+    def write_all_and_signal(fd: int, data: memoryview) -> None:
+        real_write_all(fd, data)
+        if os.fstat(fd).st_size >= RANGE:
+            wrote_first_range.set()
+
+    monkeypatch.setattr(streamed_download, "_write_all", write_all_and_signal)
     monkeypatch.setattr(worker_mod, "JOIN_SECONDS", 0.05)
     worker = world.worker(poll_seconds=0.01)
     seen: list[threading.Thread] = []
 
     def first_range_written() -> None:
         assert blocking.entered.wait(60)
-        deadline = time.monotonic() + 60
-        while partial.stat().st_size < RANGE:
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
+        assert wrote_first_range.wait(60)
 
     async def run() -> None:
         async with worker.running():
