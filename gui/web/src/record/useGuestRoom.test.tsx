@@ -1635,6 +1635,22 @@ describe("useGuestRoom", () => {
       await waitFor(() => expect(result.current.roomTone.status).toBe("idle"));
     });
 
+    it("leave ends keeper capture, so its open file waits for no more word from the room", async () => {
+      holdOpen = true;
+      stubSocket("silent");
+      stubFetch(guestBootstrap);
+      const { result } = renderHook(() => useGuestRoom("guest-tok"));
+      await waitFor(() => expect(sockets).toHaveLength(1));
+      act(() => sockets[0]?.onopen?.());
+      act(() => hello(sockets[0], true));
+      await waitFor(() => expect(result.current.sink).not.toBeNull());
+      const enabled = () =>
+        vi.mocked(useKeeperCapture).mock.lastCall?.[0].enabled;
+      await waitFor(() => expect(enabled()).toBe(true));
+      act(() => result.current.leave());
+      expect(enabled()).toBe(false);
+    });
+
     it("switches keeper capture, the monitor stream, upload and room tone off while a decline is queued over a room that still holds true", async () => {
       holdOpen = true;
       stubSocket("silent");
