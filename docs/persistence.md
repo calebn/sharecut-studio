@@ -537,7 +537,7 @@ or `artifacts/` without updating this catalog and tests.
 | Share identity / Restricted ACL | `services/share_auth/` (`ShareIdentityStore`, OAuth loaders, `/auth/*`) |
 | Host preferences (Whisper model, video-used flag, OpenH264 state) | `util/host_prefs.py` (`engines/models/whisper.py`, `services/media/openh264.py`) → `~/.cache/podcast_mcp/prefs.yaml` + `prefs.yaml.lock` |
 | Show files, their lock and the episode-number ledger | `feed/show_store.py` (`ShowStore`, `ShowFile`); tests in `tests/test_feed_show_store.py` |
-| Algorithm detail | [share-tokens.md](share-tokens.md) |
+| Share token lifecycle | [share-tokens.md](share-tokens.md#clocks) |
 
 ## Render hash sidecars
 
