@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from podcast_mcp.edits.cut_quality import fade_reach_sec
 from podcast_mcp.edits.pending_ops import require_track_id
-from podcast_mcp.edits.placement_spans import span_around_cuts, whole_span
+from podcast_mcp.edits.placement_spans import (
+    pending_pad_source_spans_for,
+    span_around_cuts,
+    whole_span,
+)
 from podcast_mcp.edits.ripple import ripple_track_ids
 from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
@@ -75,33 +79,14 @@ def pending_pad_source_spans(
     gone: Collection[str] = (),
 ) -> dict[str, list[tuple[float, float]]]:
     """Per track, the source that pending cuts other than ``besides`` and the ``gone`` still play."""
-    st = timeline or SessionTimeline(project, frozen=True)
-    spans: dict[str, list[tuple[float, float]]] = {}
-    for other in project.edit_decisions:
-        if (
-            other.id == besides.id
-            or other.id in gone
-            or other.applied
-            or other.exact_range is not None
-            or other.track_id is None
-            or other.type not in (EditDecisionType.REMOVE, EditDecisionType.MUTE)
-            or None not in project.equivalent_source_ids(other.track_id, other.source_id)
-        ):
-            continue
-        mapped = st.map_source_span(other.track_id, SourceSec(other.start), SourceSec(other.end))
-        if not mapped:
-            continue
-        if (
-            timeline is not None
-            and removed_timeline_spans
-            and other.track_id in rippled_tracks
-            and not subtract_intervals(
-                [(float(s), float(e)) for s, e in mapped], removed_timeline_spans
-            )
-        ):
-            continue
-        spans.setdefault(other.track_id, []).append((other.start, other.end))
-    return spans
+    return pending_pad_source_spans_for(
+        project,
+        besides,
+        timeline=timeline,
+        removed_timeline_spans=removed_timeline_spans,
+        rippled_tracks=rippled_tracks,
+        gone=gone,
+    )
 
 
 @dataclass(frozen=True)

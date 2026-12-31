@@ -17,6 +17,7 @@ from podcast_mcp.edits.cut_inspect import (
 )
 from podcast_mcp.edits.cut_offers import assess_source_offer
 from podcast_mcp.edits.cut_placement import CutScopeHold
+from podcast_mcp.edits.cut_proof import scoped_batch_base
 from podcast_mcp.edits.cut_safety import CutScopeUnavailable, resolve_cut_scope
 from podcast_mcp.edits.edit_author import current_authorship, current_queued_under
 from podcast_mcp.edits.edit_reasons import (
@@ -37,6 +38,7 @@ from podcast_mcp.edits.placement_spans import (
     SpanMapper,
     placement_span_mapper,
     played_span,
+    scoped_pending_pad_base,
     span_around_cuts,
 )
 from podcast_mcp.edits.session_air import SessionAir
@@ -61,7 +63,7 @@ from podcast_mcp.models import (
     Transcript,
 )
 from podcast_mcp.models.editorial import RangeInterval
-from podcast_mcp.util.batch_scope import frozen_state
+from podcast_mcp.util.batch_scope import batch_scope, frozen_state
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import unknown_track
 
@@ -553,7 +555,12 @@ def coalesce_edits(
         air = air or SessionAir(project, timeline=st)
         return air
 
-    with _scoped_session_timeline(st):
+    with (
+        batch_scope(),
+        _scoped_session_timeline(st),
+        scoped_batch_base(project),
+        scoped_pending_pad_base(project),
+    ):
         for rows in _merge_groups(
             owned,
             merge_gap_sec=merge_gap_sec,

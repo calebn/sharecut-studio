@@ -20,7 +20,7 @@ from podcast_mcp.engines.level_profile import (
 )
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.util.batch_scope import scoped_by_file
+from podcast_mcp.util.batch_scope import scoped, scoped_by_file
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
     LOW_BAND,
@@ -684,6 +684,30 @@ def source_jump_caches(
     return {tid: cache for tid, key in recordings.items() if (cache := loaded[key]) is not None}
 
 
+def _sibilant_words(project: EpisodeProject, track_id: str) -> tuple[tuple[str, float, float], ...]:
+    tr = project.transcript_for_track(track_id)
+    if not tr or not tr.words:
+        return ()
+    words_list = tr.words
+    return scoped(
+        (
+            "sibilant_words",
+            track_id,
+            id(words_list),
+            len(words_list),
+            tr.vocabulary_revision,
+        ),
+        lambda: (
+            words_list,
+            tuple(
+                (w.text, float(w.start), float(w.end))
+                for w in words_list
+                if not w.suppressed and not w.suspect_hallucination
+            ),
+        ),
+    )[1]
+
+
 def build_track_audio_caches(
     project: EpisodeProject,
     track_ids: Iterable[str],
@@ -734,16 +758,7 @@ def build_track_audio_caches(
     for tid, key in recordings.items():
         cache = decoded[key]
         if cache is not None:
-            tr = project.transcript_for_track(tid)
-            words = (
-                tuple(
-                    (w.text, float(w.start), float(w.end))
-                    for w in tr.words
-                    if not w.suppressed and not w.suspect_hallucination
-                )
-                if tr and tr.words
-                else ()
-            )
+            words = _sibilant_words(project, tid)
             caches[tid] = (
                 TrackAudioCache(jump=cache.jump, waveform=cache.waveform, sibilant_words=words)
                 if words

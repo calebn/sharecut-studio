@@ -28,6 +28,7 @@ from typing import Any, TypeVar
 
 from podcast_mcp import settings
 from podcast_mcp.util import host_platform, process
+from podcast_mcp.util.batch_scope import scoped
 
 log = logging.getLogger(__name__)
 
@@ -150,8 +151,9 @@ def accelerator_preference(defaults: Mapping[str, Any] | None = None) -> str:
     return configured if configured in ACCELERATORS else "auto"
 
 
-def cgroup_cpu_limit(root: Path = _CGROUP_ROOT) -> float | None:
-    """The CPU quota of this container in cores, or None when unlimited or unknown."""
+def _read_cgroup_cpu_limit(root: Path) -> float | None:
+    if not root.is_dir():
+        return None
     try:
         text = (root / "cpu.max").read_text().split()
         if len(text) == 2 and text[0] != "max":
@@ -166,6 +168,11 @@ def cgroup_cpu_limit(root: Path = _CGROUP_ROOT) -> float | None:
     except (OSError, ValueError):
         pass
     return None
+
+
+def cgroup_cpu_limit(root: Path = _CGROUP_ROOT) -> float | None:
+    """The CPU quota of this container in cores, or None when unlimited or unknown."""
+    return scoped(("cgroup_cpu_limit", str(root)), lambda: _read_cgroup_cpu_limit(root))
 
 
 def effective_cpu_count(logical: int, cgroup_root: Path = _CGROUP_ROOT) -> int:

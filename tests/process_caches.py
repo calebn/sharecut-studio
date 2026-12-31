@@ -68,6 +68,9 @@ ISOLATED: dict[str, str] = {
     "podcast_mcp.util.asset_sources:_read_manifest": (
         "Key is empty; the value depends on contracts_dir(), which tests patch."
     ),
+    "podcast_mcp.util.ffmpeg_policy:_cached_ffmpeg_policy": (
+        "Key is empty; the value depends on contracts_dir(), which tests patch."
+    ),
     "podcast_mcp.util.hardware:_probed": (
         "Key is empty; the value depends on the providers, nvidia-smi and cgroup files tests patch."
     ),

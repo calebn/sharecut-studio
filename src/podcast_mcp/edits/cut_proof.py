@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import wave
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -67,7 +70,12 @@ def shared_timeline_rms_caches(
     already built.
     """
     tracks = tuple(sorted(dialogue_track_ids(project)))
-    return frozen(
+    active = _ACTIVE_BATCH_BASE.get()
+    if active is not None and active._start is project:
+        cached = active.timeline_rms_for(tracks, defaults)
+        if cached is not None:
+            return cached
+    built = frozen(
         ("cut_proof_timeline_rms", id(project), tracks),
         lambda: build_track_rms_caches(
             project,
@@ -78,16 +86,27 @@ def shared_timeline_rms_caches(
         ),
         keep=project,
     )
+    if active is not None and active._start is project:
+        active.remember_timeline_rms(tracks, defaults, built)
+    return built
 
 
 def shared_source_audio_caches(project: EpisodeProject) -> dict[str, TrackAudioCache]:
     """Each dialogue track's raw source audio, once per read-only proof block."""
     tracks = tuple(sorted(dialogue_track_ids(project)))
-    return frozen(
+    active = _ACTIVE_BATCH_BASE.get()
+    if active is not None and active._start is project:
+        cached = active.source_audio_for(tracks)
+        if cached is not None:
+            return cached
+    built = frozen(
         ("cut_proof_source_audio", id(project), tracks),
         lambda: build_track_audio_caches(project, tracks),
         keep=project,
     )
+    if active is not None and active._start is project:
+        active.remember_source_audio(tracks, built)
+    return built
 
 
 def _fill_revisions(project: EpisodeProject, track_id: str) -> list[tuple[str, str]]:
@@ -322,6 +341,32 @@ class BatchBase:
         self._start = start
         self._profiles: dict[str, LevelProfile] | None = None
         self._stamp: str | None = None
+        self._timeline_rms: tuple[tuple[str, ...], EffectiveConfig, TrackRmsCacheSet] | None = None
+        self._source_audio: tuple[tuple[str, ...], dict[str, TrackAudioCache]] | None = None
+
+    def timeline_rms_for(
+        self, tracks: tuple[str, ...], defaults: EffectiveConfig
+    ) -> TrackRmsCacheSet | None:
+        cached = self._timeline_rms
+        if cached is not None and cached[0] == tracks and cached[1] == defaults:
+            return cached[2]
+        return None
+
+    def remember_timeline_rms(
+        self, tracks: tuple[str, ...], defaults: EffectiveConfig, built: TrackRmsCacheSet
+    ) -> None:
+        self._timeline_rms = (tracks, copy.deepcopy(defaults), built)
+
+    def source_audio_for(self, tracks: tuple[str, ...]) -> dict[str, TrackAudioCache] | None:
+        cached = self._source_audio
+        if cached is not None and cached[0] == tracks:
+            return cached[1]
+        return None
+
+    def remember_source_audio(
+        self, tracks: tuple[str, ...], built: dict[str, TrackAudioCache]
+    ) -> None:
+        self._source_audio = (tracks, built)
 
     def profiles(
         self, project: EpisodeProject, built: TrackRmsCacheSet, *, defaults: EffectiveConfig
@@ -609,6 +654,20 @@ class CarriedTimelineRms:
 TimelineRms = CarriedTimelineRms
 
 
+_ACTIVE_BATCH_BASE: ContextVar[BatchBase | None] = ContextVar("_ACTIVE_BATCH_BASE", default=None)
+
+
+@contextmanager
+def scoped_batch_base(project: EpisodeProject) -> Iterator[BatchBase]:
+    """Share one :class:`BatchBase` across a read-only offer-assessment pass on ``project``."""
+    base = BatchBase(project)
+    token = _ACTIVE_BATCH_BASE.set(base)
+    try:
+        yield base
+    finally:
+        _ACTIVE_BATCH_BASE.reset(token)
+
+
 def base_profile_stamp(
     project: EpisodeProject, timeline: TimelineRms | None, defaults: EffectiveConfig
 ) -> str | None:
@@ -619,7 +678,12 @@ def base_profile_stamp(
     project and file stats (and, for a gated lane, a cached ffprobe stream count) and decodes no
     audio; it tolerates what a key tolerates, and with no key the check runs in full.
     """
-    base = timeline.base if timeline is not None else BatchBase(project)
+    active = _ACTIVE_BATCH_BASE.get()
+    base = (
+        timeline.base
+        if timeline is not None
+        else (active if active is not None and active._start is project else BatchBase(project))
+    )
     try:
         return base.stamp(defaults=defaults)
     except (OSError, ValueError, KeyError):

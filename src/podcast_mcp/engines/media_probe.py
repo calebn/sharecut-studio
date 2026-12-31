@@ -9,6 +9,7 @@ from math import isfinite
 from pathlib import Path
 
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine, LateMpegAudioError
+from podcast_mcp.util.batch_scope import scoped_by_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
 from podcast_mcp.util.project_state import FileRevision, file_revision
@@ -96,7 +97,11 @@ def several_audio_streams(info: AudioProbe | None) -> bool:
 def has_several_audio_streams(path: Path) -> bool:
     """True when ``path`` holds more than one audio stream; RIFF/RF64 WAVE and unprobeable media hold none."""
     # RIFF/RF64 WAVE only ever holds one PCM audio stream; skip spawning ffprobe.
-    if _is_riff_wave(path):
+    try:
+        is_wave = scoped_by_file("is_riff_wave", path, None, lambda: _is_riff_wave(path))
+    except OSError:
+        is_wave = _is_riff_wave(path)
+    if is_wave:
         return False
     return several_audio_streams(probe_media(path))
 
