@@ -417,7 +417,7 @@ DOCUMENT_COMMAND_ADAPTER: TypeAdapter[Any] = TypeAdapter(DocumentCommandBody)
 
 def document_command_json_schema() -> Mapping[str, Any]:
     """JSON Schema for the discriminated document command body (MCP + check-in)."""
-    return DOCUMENT_COMMAND_ADAPTER.json_schema()
+    return {"type": "object", **DOCUMENT_COMMAND_ADAPTER.json_schema()}
 
 
 def parse_document_command_body(data: dict[str, Any] | BaseModel) -> Any:

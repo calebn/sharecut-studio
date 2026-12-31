@@ -25281,5 +25281,6 @@
       "$ref": "#/$defs/ReorderTrackCommand"
     }
   ],
-  "title": "DocumentCommandBody"
+  "title": "DocumentCommandBody",
+  "type": "object"
 }

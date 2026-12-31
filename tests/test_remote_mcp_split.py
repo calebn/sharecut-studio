@@ -5,16 +5,19 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from mcp_types.methods import validate_server_result
 
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import CAP_MCP, CAP_VIEW
+from podcast_mcp.services.collaboration import CAP_MCP, CAP_VIEW, ReviewRole
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.remote_mcp.context import (
     RemoteMcpContext,
     clear_remote_mcp_context,
     set_remote_mcp_context,
 )
+from podcast_mcp.services.remote_mcp.protocol import SUPPORTED_PROTOCOL_VERSIONS
 from podcast_mcp.services.remote_mcp.tool_schemas import STATIC_TOOL_SCHEMAS
-from podcast_mcp.services.remote_mcp.tools import TOOL_HANDLERS, tool_input_schema
+from podcast_mcp.services.remote_mcp.tools import TOOL_HANDLERS, list_tool_defs, tool_input_schema
 from podcast_mcp.services.remote_mcp.tools_guard import (
     fresh_share_row,
     require_live_edit_share,
@@ -35,6 +38,15 @@ def test_remote_mcp_tools_below_size_budget_and_schemas_match() -> None:
     for name, schema in STATIC_TOOL_SCHEMAS.items():
         assert name in TOOL_HANDLERS
         assert tool_input_schema(name) == schema
+
+
+@pytest.mark.parametrize("version", sorted(SUPPORTED_PROTOCOL_VERSIONS))
+@pytest.mark.parametrize("role", list(ReviewRole))
+def test_each_roles_tool_list_passes_the_mcp_sdk_check(role: ReviewRole, version: str) -> None:
+    tools = list_tool_defs(capabilities_for_role(role, with_mcp=True))
+
+    assert tools
+    validate_server_result("tools/list", version, {"tools": tools})
 
 
 def test_tools_guard_helpers_for_context_and_capabilities(minimal_project: Path) -> None:
