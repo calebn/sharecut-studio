@@ -13,6 +13,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from podcast_mcp.util.sqlite_open import open_untouched_sqlite
+
 _SINCE_REVIEW = range(24, 45)
 """Minor versions of format 2 that had ``agent_review`` and left ``required`` out."""
 
@@ -42,7 +44,9 @@ def _chose(data: dict[str, Any], workspace: Path) -> bool:
     last = sync.get("last_command") if isinstance(sync, dict) else None
     if isinstance(last, dict) and last.get("type") == "SetAgentReview":
         return True
-    journal = workspace / "artifacts" / "session" / "document.db"
+    from podcast_mcp.models.episode import workspace_artifacts_dir  # it imports this module
+
+    journal = workspace_artifacts_dir(workspace) / "session" / "document.db"
     try:
         # A damaged journal is set aside under this name, and its rows with it.
         if any(journal.parent.glob(f"{journal.name}.damaged-*")):
@@ -55,11 +59,8 @@ def _chose(data: dict[str, Any], workspace: Path) -> bool:
 def _has_a_review_row(journal: Path) -> bool:
     """Any ``SetAgentReview`` row, whatever it set and whether or not it changed anything.
 
-    The journal is opened here and not through its store, which replaces a damaged file.
-    ``immutable`` leaves no ``-wal`` or ``-shm`` file beside a journal that is closed.
+    The journal is not opened through its store, which replaces a damaged file.
     """
-    in_use = journal.with_name(f"{journal.name}-wal").exists()
-    uri = f"{journal.resolve().as_uri()}?{'mode=ro' if in_use else 'immutable=1'}"
-    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as connection:
+    with closing(open_untouched_sqlite(journal)) as connection:
         query = "SELECT 1 FROM commands WHERE type = 'SetAgentReview' LIMIT 1"
         return connection.execute(query).fetchone() is not None
