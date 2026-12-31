@@ -34,7 +34,7 @@ beforeEach(() => {
   );
   act(() =>
     useDawStore.getState().announceStatus("Went back.", {
-      action: { label: "Remove from word list", run },
+      action: { label: "Add to word list", run },
     }),
   );
 });
@@ -44,8 +44,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const action = () =>
-  screen.getByRole("button", { name: "Remove from word list" });
+const action = () => screen.getByRole("button", { name: "Add to word list" });
 
 describe("a toast raised over the History dialog", () => {
   it("can be pressed without closing History", async () => {
