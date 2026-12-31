@@ -51,6 +51,7 @@ HANDOFF_TOKEN_HEADER = "X-Sharecut-Handoff-Token"
 HANDOFF_PING_PATH = "/api/handoff/ping"
 HANDOFF_RUN_PATH = "/api/handoff/run"
 HANDOFF_CANCEL_PATH = "/api/handoff/cancel"
+HANDOFF_PAGE_TOKEN_PATH = "/api/handoff/page-token"
 
 #: Opt out of the handoff and write directly (the command then races Studio for the lock).
 DIRECT_ENV_VAR = "PODCAST_NO_STUDIO_HANDOFF"
@@ -475,14 +476,12 @@ def _headers(host: StudioHost) -> Mapping[str, str]:
     return {HANDOFF_TOKEN_HEADER: host.token, "Accept": "application/json"}
 
 
-def _ping(host: StudioHost, resolved: str) -> tuple[int, Any]:
+def _ping(host: StudioHost, resolved: str, path: str = HANDOFF_PING_PATH) -> tuple[int, Any]:
     deadline = time.monotonic() + PING_TIMEOUT_SEC
     conn = _ping_connection(host, deadline)
     response: http.client.HTTPResponse | None = None
     try:
-        conn.request(
-            "GET", f"{HANDOFF_PING_PATH}?project={quote(resolved)}", headers=_headers(host)
-        )
+        conn.request("GET", f"{path}?project={quote(resolved)}", headers=_headers(host))
         response = conn.getresponse()
         status = response.status
         try:
@@ -593,6 +592,43 @@ def locate_studio(project_path: Path | str) -> StudioHost | None:
         return None
     # An older Studio sends no key and does mount /mcp.
     return dataclasses.replace(host, mcp=body.get("mcp") is not False)
+
+
+@dataclass(frozen=True)
+class RunningPageSession:
+    """What a link to a running network Studio needs: its token, scheme and bind host."""
+
+    token: str
+    tls: bool
+    bind_host: str
+
+
+def running_page_session(project_path: Path | str, *, port: int) -> RunningPageSession | None:
+    """Ask the Studio serving ``project_path`` on ``port`` for its session token.
+
+    None when there is no answer to trust: no announcement, another port or project, an
+    address that is not loopback, a Studio that cannot be verified or is too old to say, or
+    a loopback-only Studio, which has no token.
+    """
+    host = read_studio_host(project_path)
+    if (
+        host is None
+        or host.port != port
+        or host.host not in _LOOPBACK_ADDRESSES
+        or not pid_is_alive(host.pid)
+    ):
+        return None
+    try:
+        resolved = str(resolve_project_path(project_path))
+        status, body = _ping(host, resolved, HANDOFF_PAGE_TOKEN_PATH)
+    except (OSError, http.client.HTTPException, ValueError):
+        return None
+    if status != 200 or not isinstance(body, dict) or body.get("instance") != host.instance:
+        return None
+    token, bind_host = body.get("session_token"), body.get("bind_host")
+    if not isinstance(token, str) or not token or not isinstance(bind_host, str):
+        return None
+    return RunningPageSession(token=token, tls=host.tls, bind_host=bind_host)
 
 
 def handoff_env(environ: Mapping[str, str]) -> Mapping[str, str]:

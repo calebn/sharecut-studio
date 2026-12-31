@@ -225,15 +225,19 @@ type Cached = {
 };
 
 const cache = new WeakMap<readonly ClipRow[], Cached>();
+const EMPTY_BOUNDARIES: readonly EditBoundaryView[] = [];
+const EMPTY_RECORDS: readonly AppliedEditRecord[] = [];
+const EMPTY_SEAMS: readonly Seam[] = [];
 
-export function seamsOnTrack(
-  project: ProjectView,
+export function seamsForLane(
+  lane: readonly ClipRow[] | undefined,
+  rawBoundaries: readonly EditBoundaryView[] | undefined,
+  rawRecords: readonly AppliedEditRecord[] | undefined,
   trackId: string,
 ): readonly Seam[] {
-  const lane = project.clips.tracks[trackId];
-  if (!lane) return [];
-  const boundaries = project.edit_boundaries ?? [];
-  const records = project.applied_edits.records;
+  if (!lane || lane.length === 0) return EMPTY_SEAMS;
+  const boundaries = rawBoundaries ?? EMPTY_BOUNDARIES;
+  const records = rawRecords ?? EMPTY_RECORDS;
   const hit = cache.get(lane);
   if (hit && hit.boundaries === boundaries && hit.records === records) {
     return hit.seams;
@@ -241,6 +245,18 @@ export function seamsOnTrack(
   const seams = build(boundaries, records, lane, trackId);
   cache.set(lane, { boundaries, records, seams });
   return seams;
+}
+
+export function seamsOnTrack(
+  project: ProjectView,
+  trackId: string,
+): readonly Seam[] {
+  return seamsForLane(
+    project.clips.tracks[trackId],
+    project.edit_boundaries,
+    project.applied_edits.records,
+    trackId,
+  );
 }
 
 export function cutSeamsWithin(

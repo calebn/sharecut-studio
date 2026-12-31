@@ -19,6 +19,10 @@ if TYPE_CHECKING:
     from podcast_mcp.services.record.guest_attach import GuestRecordAttachment
     from podcast_mcp.services.record.guest_turns import GuestRecordTurns, closing_frame
     from podcast_mcp.services.record.host_attach import HostRecordAttachment, HostRecordPorts
+    from podcast_mcp.services.record.inbox.config import (
+        GUEST_INBOX_ORIGIN_VARIABLE,
+        guest_inbox_origin,
+    )
     from podcast_mcp.services.record.inbox.view import ItemReason, ItemState, read_view
     from podcast_mcp.services.record.landing import (
         RecordLandingError,
@@ -246,6 +250,7 @@ __all__ = [
     "CONFLICT_PARTIAL_ALREADY_PLACED",
     "CONFLICT_SUGGESTION_CLOSED",
     "DIRECT_UPLOAD_PRESIGN_TTL_S",
+    "GUEST_INBOX_ORIGIN_VARIABLE",
     "HOST_PARTICIPANT_ID",
     "KEEPER_SAMPLE_RATE",
     "RECORDED_ROLES",
@@ -369,6 +374,7 @@ __all__ = [
     "flush_pending_leaves",
     "forget_workspace_runtime",
     "grow_host_video",
+    "guest_inbox_origin",
     "guest_upload_consented",
     "guest_video_consented",
     "guest_video_span",
@@ -514,6 +520,8 @@ _MODULE_BY_NAME = {
     "ItemReason": "inbox.view",
     "ItemState": "inbox.view",
     "read_view": "inbox.view",
+    "GUEST_INBOX_ORIGIN_VARIABLE": "inbox.config",
+    "guest_inbox_origin": "inbox.config",
     "load_session_recovery_state": "sessions",
     "persist_session_summary": "sessions",
     "validate_recovery_eligibility": "sessions",

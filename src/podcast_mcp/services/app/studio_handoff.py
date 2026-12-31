@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from podcast_mcp import __version__
+from podcast_mcp import __version__, settings
 from podcast_mcp.models.actor import HostAgent, HostPerson
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.app.studio_host import (
@@ -44,6 +44,7 @@ from podcast_mcp.services.app.workspace_quiescence import (
 )
 from podcast_mcp.services.document import queue_room_tone_pools
 from podcast_mcp.services.jobs import LIVE_JOB_STATUSES
+from podcast_mcp.services.session_sync import is_bind_loopback
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.process import pid_is_alive
 
@@ -435,6 +436,7 @@ def listening(
     state = _host_state(app_state)
     state.port = port
     state.listen_host = host
+    _LISTENING.add(state)
     announce_served_project(app_state, hooks=hooks)
 
 
@@ -469,6 +471,49 @@ def match_served_project(served: Path | None, project: Path | str) -> ProjectMat
         return ProjectMatch(served_path, requested != served_path and requested_stat.st_nlink > 1)
     except (OSError, ValueError):
         return None
+
+
+@dataclass(frozen=True)
+class PageSessionAnswer:
+    """What a run tells a second launch: its identity and its session token.
+
+    The token is None for a Studio bound to loopback alone, which has none to give.
+    """
+
+    instance: str
+    session_token: str | None
+    bind_host: str
+
+
+#: The Studios serving from this process, which hold their session token already.
+_LISTENING: weakref.WeakSet[StudioHostState] = weakref.WeakSet()
+
+
+def _answer(state: StudioHostState) -> PageSessionAnswer:
+    token = None if is_bind_loopback(state.bind_host) else settings.text("PODCAST_SESSION_TOKEN")
+    return PageSessionAnswer(state.instance, token or None, state.bind_host)
+
+
+def own_page_session(port: int) -> PageSessionAnswer | None:
+    """The answer of the Studio this process serves on ``port``, if it serves one there."""
+    for state in list(_LISTENING):
+        if state.port == port:
+            return _answer(state)
+    return None
+
+
+def serves_here() -> bool:
+    """Whether this process is a running Studio."""
+    return any(state.port is not None for state in list(_LISTENING))
+
+
+def page_session(
+    state: StudioHostState, served: Path | None, project: str
+) -> PageSessionAnswer | None:
+    """This run's answer to a second launch; None for another project."""
+    if match_served_project(served, project) is None:
+        return None
+    return _answer(state)
 
 
 def busy_notice(jobs: Any, project: str) -> str | None:

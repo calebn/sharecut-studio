@@ -29,6 +29,7 @@
 
 ### Fixes
 
+* Launching Studio again on a network address, while one already serves the episode there, now gives a network link that opens (#2168). It used to carry a new session token, so other devices were refused. When the running Studio can't give its token (another episode, one network address only, an older version), the launch says to use the link the first launch printed. An assistant is not given the running Studio's token, and its launch says so.
 * **A guest's Leave is seen at once over online sharing (#7558).** The relay dropped the code the page sends on Leave, so the host kept showing the guest as present or reconnecting for about 30 seconds. The fix is in the relay, so it applies once the relay is updated. A relay's `/healthz` also reports `recording_connections`, the number of guest sockets now connected through recording links (not whether a take is rolling).
 * **Play works on a link pinned to a version (#7507).** A Viewer or Commenter on a published version could press Play and get no audio when the episode finished loading after the player did.
 * **A busy host is not called unreachable (#7447).** When a share-link guest's audio or first load times out but the host still answers, the page says the host is busy and tries again.

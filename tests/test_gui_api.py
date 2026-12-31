@@ -4058,6 +4058,7 @@ def test_cli_gui_home_with_session_token() -> None:
     runner = CliRunner()
     with (
         patch("podcast_mcp.gui.bind.run_gui_server"),
+        patch("podcast_mcp.cli.gui.port_is_taken", return_value=False),
         patch(
             "podcast_mcp.services.session_sync.ensure_non_loopback_session_auth",
             return_value="tok",
@@ -4094,6 +4095,7 @@ def test_cli_gui_non_loopback_session_token(minimal_project) -> None:
     runner = CliRunner()
     with (
         patch("podcast_mcp.gui.bind.run_gui_server"),
+        patch("podcast_mcp.cli.gui.port_is_taken", return_value=False),
         patch(
             "podcast_mcp.services.session_sync.ensure_non_loopback_session_auth",
             return_value="tok",

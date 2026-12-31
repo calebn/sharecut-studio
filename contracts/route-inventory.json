@@ -350,6 +350,13 @@
     },
     {
       "gate": "other",
+      "handler": "podcast_mcp.gui.routes.handoff:page_token",
+      "method": "GET",
+      "path": "/api/handoff/page-token",
+      "reason": "own handoff-token check (_unauthorized)"
+    },
+    {
+      "gate": "other",
       "handler": "podcast_mcp.gui.routes.handoff:ping",
       "method": "GET",
       "path": "/api/handoff/ping",

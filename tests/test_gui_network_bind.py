@@ -29,6 +29,7 @@ from podcast_mcp.services.app import (
     ensure_viewer,
     viewer_url,
 )
+from podcast_mcp.services.app.studio_host import RunningPageSession
 from podcast_mcp.services.collaboration import (
     ProbeOutcome,
     ReviewShareDeliveryRequest,
@@ -181,6 +182,7 @@ def test_background_viewer_checks_the_address_it_hands_out(
     proc.poll.return_value = None
     with (
         patch("podcast_mcp.services.app.gui_launch._port_in_use", return_value=False),
+        patch("podcast_mcp.services.app.gui_launch.port_is_taken", return_value=False),
         patch("podcast_mcp.services.app.gui_launch.popen", return_value=proc) as popen,
         patch("podcast_mcp.services.app.gui_launch.is_viewer_up", side_effect=[False, True]) as up,
     ):
@@ -198,7 +200,10 @@ NETWORK_ADDRESSES = [("0.0.0.0", OWN_ADDRESS), ("", OWN_ADDRESS), ("::", OWN_V6_
 
 @pytest.mark.parametrize(("bind", "named"), NETWORK_ADDRESSES)
 def test_cli_gui_prints_the_network_address(minimal_project, network_interface, bind, named):
-    with patch("podcast_mcp.gui.bind.run_gui_server"):
+    with (
+        patch("podcast_mcp.gui.bind.run_gui_server"),
+        patch("podcast_mcp.cli.gui.port_is_taken", return_value=False),
+    ):
         result = CliRunner().invoke(
             app, ["gui", "--project", str(minimal_project), "--host", bind, "--no-open"]
         )
@@ -217,6 +222,11 @@ def _background(project: Path, bind: str, *, up: list[bool], answers_network: bo
         ),
         patch("podcast_mcp.services.app.gui_launch.popen", return_value=proc),
         patch("podcast_mcp.services.app.gui_launch.is_viewer_up", side_effect=up),
+        patch(
+            "podcast_mcp.services.app.gui_launch.running_page_session",
+            return_value=RunningPageSession(token="running-token", tls=False, bind_host=bind),
+        ),
+        patch("podcast_mcp.services.app.gui_launch.port_is_taken", return_value=False),
     ):
         return ensure_viewer(project, host=bind, open_browser=False)
 
@@ -231,7 +241,12 @@ def test_background_viewer_returns_the_network_address(
     assert result.ok, result.error
     network = urlsplit(json.loads(result.to_json())["network_url"])
     assert network.netloc == _netloc(named)
-    assert network.query == urlsplit(result.url).query
+    loopback = urlsplit(result.url).query
+    if up == [True]:
+        # A running Studio's token goes on the network link only; a loopback one needs none.
+        assert network.query == f"{loopback}&session_token=running-token"
+    else:
+        assert network.query == loopback
 
 
 @pytest.mark.parametrize("bind", ["127.0.0.1", OWN_ADDRESS])
@@ -291,7 +306,10 @@ def test_all_interfaces_certificate_still_verifies_for_the_bind_address(
 
 @pytest.mark.parametrize(("bind", "named"), [("", "all interfaces"), ("0.0.0.0", "0.0.0.0")])
 def test_cli_gui_warning_names_what_it_binds(minimal_project, network_interface, bind, named):
-    with patch("podcast_mcp.gui.bind.run_gui_server"):
+    with (
+        patch("podcast_mcp.gui.bind.run_gui_server"),
+        patch("podcast_mcp.cli.gui.port_is_taken", return_value=False),
+    ):
         result = CliRunner().invoke(
             app, ["gui", "--project", str(minimal_project), "--host", bind, "--no-open"]
         )
@@ -380,9 +398,10 @@ def _add_review_version(project: Path) -> None:
         save_project(episode)
 
 
-def _deliver(project: Path, lan_host: str):
+def _deliver(project: Path, lan_host: str, *, link: bool = True):
     launched = GuiLaunchResult(
-        ok=True,
+        ok=link,
+        error=None if link else "no link",
         url="",
         host=lan_host,
         port=PORT,
@@ -416,6 +435,16 @@ def test_wildcard_lan_host_delivers_a_link_other_devices_can_open(
     assert result["ok"], result
     assert urlsplit(result["url"]).netloc == _netloc(named)
     assert launch.call_args.kwargs["host"] == bind
+
+
+def test_a_share_is_delivered_by_a_running_studio_that_gives_no_owner_link(
+    minimal_project, network_interface
+):
+    _add_review_version(minimal_project)
+
+    result, _launch = _deliver(minimal_project, "0.0.0.0", link=False)
+
+    assert result["ok"], result
 
 
 @pytest.mark.parametrize("bind", ["0.0.0.0", "::"])

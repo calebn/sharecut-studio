@@ -6,12 +6,14 @@ import { useStableCallback } from "../utils/useStableCallback";
 import { focusHeld } from "./focusHold";
 import { firstOn, isValidFocusTarget } from "./focusTarget";
 import {
+  acquireInert,
   claimEscape,
   closeOverlay,
   focusInnermostOverlay,
   isInnermostOverlay,
   menuOpen,
   openOverlay,
+  releaseInert,
 } from "./modalGate";
 import { openerControl } from "./pressedControl";
 
@@ -101,8 +103,9 @@ export function useDialogModal({
       mode === "modal"
         ? document.querySelector<HTMLElement>(backgroundSelector)
         : null;
-    if (background) {
-      background.inert = true;
+    const bgToken = background ? Symbol("dialog-modal-background") : null;
+    if (background && bgToken) {
+      acquireInert(background, bgToken);
     }
     const focusInitial = () => {
       const panel = panelRef.current;
@@ -201,8 +204,8 @@ export function useDialogModal({
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKey);
-      if (background) {
-        background.inert = false;
+      if (background && bgToken) {
+        releaseInert(background, bgToken);
       }
       closeOverlay(layer);
       const restore = returnTarget ?? restoreFocusRef.current;

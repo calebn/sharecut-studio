@@ -385,6 +385,14 @@ class HandoffPingResponse(BaseModel):
     version: str
 
 
+class HandoffPageTokenResponse(BaseModel):
+    """Wire payload for ``GET /api/handoff/page-token``."""
+
+    instance: str
+    session_token: str | None
+    bind_host: str
+
+
 class HandoffCancelResponse(BaseModel):
     """Wire payload for ``POST /api/handoff/cancel``."""
 
@@ -416,6 +424,7 @@ __all__ = [
     "GlossaryRemoveResponse",
     "GlossarySuggestionResponse",
     "HandoffCancelResponse",
+    "HandoffPageTokenResponse",
     "HandoffPingResponse",
     "HandoffRecordInviteKeysResponse",
     "SegmentAddResultResponse",

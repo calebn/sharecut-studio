@@ -6,8 +6,12 @@ outside every project workspace. Episode-bound metadata (share `id`, capabilitie
 access policy, revoked state) stays in the project sidecar `artifacts/review/shares.json`, keyed by
 the share `id`. See also [persistence.md](persistence.md).
 
-Review media is served from a file pinned after authorization (`util/pinned_media.py`). A platform
-that cannot pin fails closed.
+Review media reads must stay on the authorized file, including range requests, retries and uploads.
+[File pinning](../src/podcast_mcp/util/pinned_media.py) fails closed on platforms without
+descriptor-relative no-follow opens, except Windows. Windows requires a fully resolved path without
+links or junctions and a matching nonzero file ID. Some FAT volumes and network shares lack file IDs,
+so reads fail there. The Windows checks can miss a parent directory replaced by a junction before
+the open and restored between checks. See [relay security](host-online-relay.md#security-notes).
 
 ## Slug pools
 

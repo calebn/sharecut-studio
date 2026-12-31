@@ -229,12 +229,32 @@ def run_doctor_checks(
     report.checks.extend(_model_checks())
     report.checks.extend(_segment_library_checks(deep=deep))
     report.checks.extend(_kit_library_checks())
+    report.checks.extend(_guest_inbox_checks())
     ep = _load_project(project)
     if ep is not None:
         report.checks.extend(_recording_checks(ep))
         report.checks.extend(_other_version_checks(ep))
     report.checks.extend(_timebase_checks(ep))
     return report
+
+
+def _guest_inbox_checks() -> list[DoctorCheck]:
+    """A warning for an upload service origin that is set and unusable; silent otherwise."""
+    from podcast_mcp.services.record import (
+        GUEST_INBOX_ORIGIN_VARIABLE,
+        guest_inbox_origin,
+    )
+
+    if not settings.text(GUEST_INBOX_ORIGIN_VARIABLE) or guest_inbox_origin():
+        return []
+    return [
+        DoctorCheck(
+            "warn",
+            f"{GUEST_INBOX_ORIGIN_VARIABLE}: not a bare https origin (http is for this computer "
+            "only), so the guest upload service is off",
+            err=True,
+        )
+    ]
 
 
 def _recording_checks(project: EpisodeProject) -> list[DoctorCheck]:

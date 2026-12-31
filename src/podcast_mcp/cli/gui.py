@@ -9,7 +9,14 @@ import typer
 from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path
-from podcast_mcp.services.app import ProjectWorkspace, packaged_cli_gui_refusal, viewer_url
+from podcast_mcp.services.app import (
+    ProjectWorkspace,
+    no_link_message,
+    packaged_cli_gui_refusal,
+    port_is_taken,
+    studio_on_port_links,
+    viewer_url,
+)
 from podcast_mcp.services.collaboration import (
     authorize_delegated_sharing,
     launch_scope_key,
@@ -152,6 +159,20 @@ def gui_cmd(
     _run_foreground_viewer(project, host=host, port=port, no_open=no_open, dev=dev, tls=tls)
 
 
+def _exit_for_running_studio(project: Path | None, *, host: str, port: int, tls: bool) -> None:
+    links = None if project is None else studio_on_port_links(project, host, port, tls=tls)
+    if links is None:
+        typer.echo(f"Error: {no_link_message(port)}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"Error: A Studio is already running on port {port}. Open it instead:", err=True)
+    typer.echo(f"Viewer: {links.url}")
+    if links.network_url is not None:
+        typer.echo(f"On your network: {links.network_url}")
+    if links.hint is not None:
+        typer.echo(links.hint, err=True)
+    raise typer.Exit(1)
+
+
 def _run_foreground_viewer(
     project: Path | None, *, host: str, port: int, no_open: bool, dev: bool, tls: bool
 ) -> None:
@@ -177,11 +198,14 @@ def _run_foreground_viewer(
     except CodedValueError as exc:
         typer.echo(f"Error: {exc} (code {exc.code})", err=True)
         raise typer.Exit(1) from exc
+    if session_token is not None and port and port_is_taken(host, port):
+        _exit_for_running_studio(project, host=host, port=port, tls=tls)
     tls_cert = ensure_local_tls_cert(host) if tls else None
     if session_token is not None:
+        printed = "" if dev else " Use the printed URL (includes session_token)."
         typer.echo(
-            f"Warning: binding to {host.strip() or 'all interfaces'} enables PODCAST_SESSION_AUTHZ=strict. "
-            "Use the printed URL (includes session_token).",
+            f"Warning: binding to {host.strip() or 'all interfaces'} enables "
+            f"PODCAST_SESSION_AUTHZ=strict.{printed}",
             err=True,
         )
 

@@ -180,6 +180,7 @@ def record(name: str, workspace: Path) -> dict[str, Any]:
 def _stable(case: dict[str, Any], workspace: Path) -> dict[str, Any]:
     """The case with ids, hashes, times and file stamps in a fixed spelling."""
     seen: dict[str, str] = {}
+    episode = str(workspace.resolve())
 
     def fixed(match: re.Match[str]) -> str:
         found = match.group(0)
@@ -194,7 +195,7 @@ def _stable(case: dict[str, Any], workspace: Path) -> dict[str, Any]:
             return 1
         if not isinstance(value, str):
             return value
-        text = value.replace(str(workspace.resolve()), "/episode")
+        text = value.replace(episode, "/episode")
         text = re.sub(r"\d{4}-\d\d-\d\dT[0-9:.]+(?:Z|\+00:00)?", "2026-01-01T00:00:00Z", text)
         text = text.replace("rec_", "key-")
         return re.sub(r"(?<![0-9a-z])[0-9a-f]{8,64}(?![0-9a-z])", fixed, text)

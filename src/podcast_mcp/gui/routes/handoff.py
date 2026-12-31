@@ -21,6 +21,7 @@ import ipaddress
 import json
 import queue
 from collections.abc import AsyncIterator
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
@@ -33,6 +34,7 @@ from podcast_mcp import __version__, settings
 from podcast_mcp.cli.handoff import execute_command, plan_handoff
 from podcast_mcp.gui.response_schemas_media import (
     HandoffCancelResponse,
+    HandoffPageTokenResponse,
     HandoffPingResponse,
     HandoffRecordInviteKeysResponse,
 )
@@ -52,6 +54,7 @@ from podcast_mcp.services.app import (
     check_handoff_token,
     env_differences,
     match_served_project,
+    page_session,
     read_studio_host,
     start_handoff_run,
     withdraw_studio_host,
@@ -191,6 +194,26 @@ def ping(request: Request, project: str) -> dict[str, Any] | JSONResponse:
         "mcp": getattr(request.app.state, "host_mcp_session_manager", None) is not None,
         "version": __version__,
     }
+
+
+@router.get("/api/handoff/page-token", response_model=HandoffPageTokenResponse)
+def page_token(request: Request, response: Response, project: str) -> dict[str, Any] | JSONResponse:
+    """This run's session token, so a second launch can print a link that opens.
+
+    Stricter than the other handoff routes: a loopback peer only. The token is never written
+    to disk, and a Studio bound to loopback alone has none.
+    """
+    denied = _unauthorized(request)
+    if denied is not None:
+        return denied
+    peer = peer_host(request)
+    if peer is None or not is_loopback_host(peer):
+        return _refuse(403, "not_local", "The session token is given to this computer only.")
+    answer = page_session(_state(request.app), request.app.state.served_project, project)
+    if answer is None:
+        return _refuse(409, "not_served", "This Studio is not serving that project.")
+    response.headers["Cache-Control"] = "no-store"
+    return asdict(answer)
 
 
 class RunBody(BaseModel):

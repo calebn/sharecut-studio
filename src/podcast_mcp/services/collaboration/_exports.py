@@ -159,6 +159,7 @@ MODULE_BY_NAME = {
     "RecordBootstrapRecoveryPayload": "share_results",
     "RecordBootstrapRoomCaps": "share_results",
     "RecordRecoveryBootstrapTake": "share_results",
+    "RecordRecoveryInbox": "share_results",
     "RecordRecoveryUploadStatus": "share_results",
     "RecordRoomCreated": "share_results",
     "ReviewActiveResult": "share_results",

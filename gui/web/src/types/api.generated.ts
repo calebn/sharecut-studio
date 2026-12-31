@@ -1713,6 +1713,13 @@ export interface HandoffCancelResponse {
   ok: true;
 }
 
+/** Wire payload for ``GET /api/handoff/page-token``. */
+export interface HandoffPageTokenResponse {
+  instance: string;
+  session_token: string | null;
+  bind_host: string;
+}
+
 /** Wire payload for ``GET /api/handoff/ping``. */
 export interface HandoffPingResponse {
   instance: string;
@@ -2929,6 +2936,7 @@ export interface RecordBootstrapRecoveryResponse {
   takes: Array<RecordRecoveryBootstrapTakeResponse>;
   uploads: RecordUploadStatusResponse;
   expires_at: string | null;
+  inbox?: RecordRecoveryInboxResponse | null;
 }
 
 /** Room participant capacity limits. */
@@ -3112,6 +3120,11 @@ export interface RecordRecoveryBootstrapTakeResponse {
 export interface RecordRecoveryDeclinedSpanResponse {
   start_ms: number;
   duration_ms: number;
+}
+
+/** Upload service a recovery page may use. */
+export interface RecordRecoveryInboxResponse {
+  broker_origin: string;
 }
 
 /** Minted or existing recovery link descriptor. */
@@ -5117,6 +5130,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/features": FeaturesManifestResponse;
   readonly "GET /api/feed": FeedServedResponse;
   readonly "GET /api/feed/grounded-copy": GroundedCopyListResponse;
+  readonly "GET /api/handoff/page-token": HandoffPageTokenResponse;
   readonly "GET /api/handoff/ping": HandoffPingResponse;
   readonly "GET /api/health": HealthResponse;
   readonly "GET /api/history/diff":

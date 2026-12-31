@@ -35,6 +35,7 @@ from podcast_mcp.services.collaboration import (
     RecordBootstrapRecoveryPayload,
     RecordBootstrapRoomCaps,
     RecordRecoveryBootstrapTake,
+    RecordRecoveryInbox,
     RecordRecoveryUploadStatus,
     RecordRoomCreated,
     ReviewActiveResult,
@@ -191,6 +192,9 @@ def test_typeddict_required_and_optional_keys() -> None:
             "minted_by",
         }
     )
+
+    assert RecordBootstrapRecoveryPayload.__optional_keys__ == frozenset({"inbox"})
+    assert RecordRecoveryInbox.__required_keys__ == frozenset({"broker_origin"})
 
     assert ReviewActiveResult.__required_keys__ == frozenset({"active_version_id"})
     assert ReviewActiveResult.__optional_keys__ == frozenset()
@@ -724,6 +728,12 @@ def test_record_bootstrap_wire_parity(tmp_workspace: Path) -> None:
     assert "video_enabled" not in rec_payload
     _strict_validate(RecordBootstrapRecoveryPayload, rec_payload)
     _strict_validate(RecordBootstrapPayload, rec_payload)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("PODCAST_GUEST_INBOX_ORIGIN", "https://upload.example.com")
+        configured = record_bootstrap(rec_lookup)
+    assert configured["inbox"] == {"broker_origin": "https://upload.example.com"}
+    _strict_validate(RecordBootstrapRecoveryPayload, configured)
     assert SHARE_KIND_REVIEW == "review"
 
 
