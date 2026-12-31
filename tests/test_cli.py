@@ -471,7 +471,7 @@ def test_info_command_prints_summary_by_default(tmp_path):
         "chapters": 0,
         "applied_edits": 0,
         "reconciliation_stale": False,
-        "agent_review": "required",
+        "agent_review": "off",
     }
     # The summary is the whole point: no full-project dump by default.
     assert "document_sync" not in result.stdout
@@ -486,7 +486,7 @@ def test_info_command_json_flag_dumps_full_project(tmp_path):
     )
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
-    assert payload["version"] == "2.44"
+    assert payload["version"] == "2.45"
     assert "timeline" in payload
     assert "document_sync" not in payload
 

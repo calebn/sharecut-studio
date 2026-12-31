@@ -192,8 +192,8 @@ def set_agent_review(
     mode: AgentReview = typer.Option(
         ...,
         "--mode",
-        help="required: your assistants' edits wait for you in the Review Queue (default). "
-        "off: your assistants apply edits directly; you can still undo them in History",
+        help="off: your assistants' edits apply at once, and you can undo them in History "
+        "(default). required: their edits wait for you in the Review Queue",
     ),
 ) -> None:
     """Choose whether the assistants you connect wait for your review. Host only."""

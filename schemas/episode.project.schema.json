@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.44" },
+    "version": { "const": "2.45" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -80,8 +80,8 @@
         "analysis_reads_first_audio_stream": { "type": "boolean" },
         "agent_review": {
           "enum": ["required", "off"],
-          "default": "required",
-          "description": "Whether the host's agents wait for approval (format 2.24). Absent means required. Nothing reads it yet."
+          "default": "off",
+          "description": "Whether the host's agents wait for approval (format 2.24). Absent means off (format 2.45). An older file leaves a chosen required out, so it is read back from the edit journal when the file opens."
         }
       }
     },

@@ -104,7 +104,7 @@ def _upgrade_document(data: dict[str, Any], project_file: Path) -> str:
             code="upgrade_not_needed",
         )
     try:
-        return migrate_document(data)
+        return migrate_document(data, project_file.parent)
     except ProjectVersionNewerError as exc:
         raise CodedValueError(
             f"{project_file} was saved by a newer version of ShareCut Studio. "
