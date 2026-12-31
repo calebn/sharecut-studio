@@ -1214,7 +1214,7 @@ with private paths and path-free diagnostic secrets.
   A non-loopback bind always runs with strict authz (see **Host GUI** below).
   Relay-tunneled requests are refused regardless (host role).
 - **Host GUI**: defaults to loopback. A non-loopback bind (a blank `--host` included) enables
-  `PODCAST_SESSION_AUTHZ=strict` and injects `session_token` into the viewer URL (never into one an assistant gets). If the variable
+  `PODCAST_SESSION_AUTHZ=strict` and injects `session_token` into the viewer URL. If the variable
   is set to a non-strict value, Studio does not start and names it. Prefer the public relay over LAN bind.
 - **Remote MCP**: off for every link until you mint one with `--with-mcp`; revoking the
   link ends it on the next request. It needs the `collaboration` extension (not

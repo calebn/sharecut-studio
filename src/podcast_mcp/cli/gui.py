@@ -165,10 +165,11 @@ def _exit_for_running_studio(project: Path | None, *, host: str, port: int, tls:
         typer.echo(f"Error: {no_link_message(port)}", err=True)
         raise typer.Exit(1)
     typer.echo(f"Error: A Studio is already running on port {port}. Open it instead:", err=True)
-    url, network_url = links
-    typer.echo(f"Viewer: {url}")
-    if network_url is not None:
-        typer.echo(f"On your network: {network_url}")
+    typer.echo(f"Viewer: {links.url}")
+    if links.network_url is not None:
+        typer.echo(f"On your network: {links.network_url}")
+    if links.hint is not None:
+        typer.echo(links.hint, err=True)
     raise typer.Exit(1)
 
 
@@ -201,9 +202,10 @@ def _run_foreground_viewer(
         _exit_for_running_studio(project, host=host, port=port, tls=tls)
     tls_cert = ensure_local_tls_cert(host) if tls else None
     if session_token is not None:
+        printed = "" if dev else " Use the printed URL (includes session_token)."
         typer.echo(
-            f"Warning: binding to {host.strip() or 'all interfaces'} enables PODCAST_SESSION_AUTHZ=strict. "
-            "Use the printed URL.",
+            f"Warning: binding to {host.strip() or 'all interfaces'} enables "
+            f"PODCAST_SESSION_AUTHZ=strict.{printed}",
             err=True,
         )
 

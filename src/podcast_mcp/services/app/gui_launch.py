@@ -12,15 +12,21 @@ import webbrowser
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import quote
 
 from podcast_mcp import settings
 from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path, resolve_project_path
 from podcast_mcp.services.app.local_tls import LocalTlsCert, ensure_local_tls_cert
-from podcast_mcp.services.app.studio_handoff import own_page_session
+from podcast_mcp.services.app.studio_handoff import own_page_session, serves_here
 from podcast_mcp.services.app.studio_host import RunningPageSession, running_page_session
-from podcast_mcp.util.bind_address import bind_covers, local_address, network_address
+from podcast_mcp.util.bind_address import (
+    bind_covers,
+    is_wildcard_bind,
+    local_address,
+    network_address,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import DEVNULL, popen
 
@@ -86,15 +92,11 @@ def viewer_url(
     session_token: str | None = None,
     tls: bool = False,
 ) -> str:
-    """The URL for a viewer bound to ``host``; a wildcard bind gets the loopback address.
-
-    Every launch link is built here, so this is where an assistant is refused the token:
-    it is the owner's access from the network, and approving a launch does not hand it over.
-    """
+    """The URL for a viewer bound to ``host``; a wildcard bind gets the loopback address."""
     from urllib.parse import urlencode
 
     q = {"project": str(project_path.resolve())}
-    if session_token and not isinstance(peek_actor(), HostAgent):
+    if session_token:
         q["session_token"] = session_token
     scheme = "https" if tls else "http"
     return f"{scheme}://{_format_url_host(local_address(host))}:{port}/?{urlencode(q)}"
@@ -108,6 +110,8 @@ def _is_https_viewer_up(
     cafile: str | Path | None,
     boot_token: str | None,
     boot_header: str,
+    path: str,
+    field: str,
 ) -> bool:
     context = ssl.create_default_context()
     if cafile is not None:
@@ -115,12 +119,12 @@ def _is_https_viewer_up(
     conn = http.client.HTTPSConnection(host, port, timeout=timeout_sec, context=context)
     try:
         headers = {boot_header: boot_token} if boot_token else {}
-        conn.request("GET", "/api/health", headers=headers)
+        conn.request("GET", path, headers=headers)
         resp = conn.getresponse()
         if resp.status != 200:
             return False
         body = json.loads(resp.read().decode("utf-8"))
-        return bool(body.get("ok"))
+        return bool(body.get(field))
     except (http.client.HTTPException, TimeoutError, json.JSONDecodeError, OSError):
         return False
     finally:
@@ -134,7 +138,10 @@ def is_viewer_up(
     timeout_sec: float = 0.4,
     tls: bool = False,
     cafile: str | Path | None = None,
+    path: str = "/api/health",
+    field: str = "ok",
 ) -> bool:
+    """Whether a viewer answers ``path`` with 200 and a truthy ``field``."""
     try:
         from podcast_mcp.gui.bind import BOOT_TOKEN_ENV, BOOT_TOKEN_HEADER
 
@@ -147,17 +154,19 @@ def is_viewer_up(
                 cafile=cafile,
                 boot_token=token,
                 boot_header=BOOT_TOKEN_HEADER,
+                path=path,
+                field=field,
             )
         # Constructed from host/port only; never file: or attacker-controlled schemes.
-        health_url = f"http://{_format_url_host(host)}:{port}/api/health"
-        req = urllib.request.Request(health_url, method="GET")
+        url = f"http://{_format_url_host(host)}:{port}{path}"
+        req = urllib.request.Request(url, method="GET")
         if token:
             req.add_header(BOOT_TOKEN_HEADER, token)
         with urllib.request.urlopen(req, timeout=timeout_sec) as resp:  # nosec B310
             if resp.status != 200:
                 return False
             body = json.loads(resp.read().decode("utf-8"))
-            return bool(body.get("ok"))
+            return bool(body.get(field))
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
         return False
 
@@ -277,7 +286,8 @@ def _prepare_launch_context(
         import logging
 
         logging.getLogger(__name__).warning(
-            "GUI bound to %s - PODCAST_SESSION_AUTHZ=strict is enabled; open the printed URL.",
+            "GUI bound to %s - PODCAST_SESSION_AUTHZ=strict is enabled; "
+            "a link opened from another device needs its session_token.",
             host,
         )
 
@@ -306,46 +316,8 @@ def _prepare_launch_context(
 
 
 def _without_session_token(ctx: _ViewerLaunchContext) -> str:
-    """The launch URL with no token, for a result whose token no running Studio holds."""
+    """The launch URL with no token, when what holds the port may not accept this launch's."""
     return viewer_url(ctx.host, ctx.port, Path(ctx.project_path), tls=ctx.tls)
-
-
-def _session_on_port(project: Path, port: int, *, tls: bool) -> RunningPageSession | None:
-    own = own_page_session(port)
-    if own is None:
-        return running_page_session(project, port=port)
-    if own.session_token is None:
-        return None
-    return RunningPageSession(token=own.session_token, tls=tls, bind_host=own.bind_host)
-
-
-def studio_on_port_links(
-    project_path: Path, host: str, port: int, *, tls: bool
-) -> tuple[str, str | None] | None:
-    """The links that open the Studio already on ``port``: this computer's, then the network's.
-
-    A loopback link needs no token and gets none, so a loopback ``host`` asks no Studio for one.
-    None when ``host`` is a network address and no Studio there is shown to cover it with a token.
-    """
-    if is_loopback_host(host):
-        return viewer_url(host, port, project_path, tls=tls), None
-    session = _session_on_port(project_path, port, tls=tls)
-    if session is None or not bind_covers(session.bind_host, host):
-        return None
-
-    def link(address: str) -> str:
-        token = None if is_loopback_host(address) else session.token
-        return viewer_url(address, port, project_path, session_token=token, tls=session.tls)
-
-    lan = network_address(host)
-    return link(local_address(host)), None if lan is None else link(lan)
-
-
-def no_link_message(port: int) -> str:
-    return (
-        f"Port {port} is in use, and this launch cannot get a link from what is using it. If it "
-        "is a Studio, use the link the first launch printed, or stop it and launch again."
-    )
 
 
 class _ViewerProcess(Protocol):
@@ -353,6 +325,90 @@ class _ViewerProcess(Protocol):
     def pid(self) -> int | None: ...
 
     def poll(self) -> int | None: ...
+
+
+_started: dict[tuple[str, int], tuple[_ViewerProcess, RunningPageSession]] = {}
+"""The network Studios this process started, by project and port, with the token each got."""
+
+
+def _session_on_port(project: Path, port: int, *, tls: bool) -> RunningPageSession | None:
+    own = own_page_session(port)
+    if own is not None:
+        if own.session_token is None:
+            return None
+        return RunningPageSession(token=own.session_token, tls=tls, bind_host=own.bind_host)
+    session = running_page_session(project, port=port)
+    if session is not None:
+        return session
+    # A Studio on one network address cannot be asked over loopback, but its starter knows.
+    child, given = _started.get((str(project), port), (None, None))
+    return given if child is not None and child.poll() is None else None
+
+
+@dataclass(frozen=True)
+class RunningStudioLinks:
+    """The links to a Studio already running, as the caller may have them."""
+
+    url: str
+    network_url: str | None = None
+    browser_url: str | None = None
+    """What to open in a browser here; None when the page would be refused."""
+    hint: str | None = None
+
+
+ASSISTANT_LINK_HINT = (
+    "The running Studio's session token is not given to an assistant, so Studio refuses the "
+    "returned viewer link on a network address. Ask the person using Studio to open it, or for "
+    "a share link."
+)
+
+
+def studio_on_port_links(
+    project_path: Path, host: str, port: int, *, tls: bool
+) -> RunningStudioLinks | None:
+    """The links that open the Studio already on ``port``.
+
+    A loopback link needs no token and gets none, so a loopback ``host`` asks no Studio for one.
+    None when ``host`` is a network address and no Studio there is shown to cover it with a token.
+
+    An assistant's links never carry the running Studio's token. Neither does one opened in a
+    browser from an assistant's own process, which chooses the browser program. A launch
+    replayed inside Studio opens the host's browser, so that link is complete.
+    """
+    if is_loopback_host(host):
+        url = viewer_url(host, port, project_path, tls=tls)
+        return RunningStudioLinks(url, browser_url=url)
+    session = _session_on_port(project_path, port, tls=tls)
+    if session is None or not bind_covers(session.bind_host, host):
+        return None
+
+    def link(address: str, *, allowed: bool) -> str:
+        token = session.token if allowed and not is_loopback_host(address) else None
+        return viewer_url(address, port, project_path, session_token=token, tls=session.tls)
+
+    here, lan = local_address(host), network_address(host)
+    assistant = isinstance(peek_actor(), HostAgent)
+    withheld = assistant and (lan is not None or not is_loopback_host(here))
+    browser_opens = not assistant or is_loopback_host(here) or serves_here()
+    return RunningStudioLinks(
+        link(here, allowed=not assistant),
+        network_url=None if lan is None else link(lan, allowed=not assistant),
+        browser_url=link(here, allowed=True) if browser_opens else None,
+        hint=ASSISTANT_LINK_HINT if withheld else None,
+    )
+
+
+NO_NETWORK_LINK_HINT = (
+    "This launch cannot get a network viewer link from the Studio already running. For another "
+    "device, use the network link the first launch printed, or stop that Studio and launch again."
+)
+
+
+def no_link_message(port: int) -> str:
+    return (
+        f"Port {port} is in use, and this launch cannot get a link from what is using it. If it "
+        "is a Studio, use the link the first launch printed, or stop it and launch again."
+    )
 
 
 def _health_up(ctx: _ViewerLaunchContext) -> bool:
@@ -376,7 +432,7 @@ def _await_viewer_ready(
                 ctx.port,
                 ctx.project_path,
                 "Viewer process exited before becoming healthy",
-                url=_without_session_token(ctx),
+                url=ctx.url,
                 pid=proc.pid,
                 static_built=ctx.static_built,
                 hint=ctx.hint,
@@ -410,12 +466,25 @@ def _await_viewer_ready(
         ctx.port,
         ctx.project_path,
         f"Timed out waiting for viewer on {ctx.host}:{ctx.port}",
-        url=_without_session_token(ctx),
+        url=ctx.url,
         pid=proc.pid,
         static_built=ctx.static_built,
         hint="Check that the gui extra is installed and the port is free",
         tls=ctx.tls,
         tls_cert=ctx.tls_cert,
+    )
+
+
+def _opens_on_this_computer(ctx: _ViewerLaunchContext) -> bool:
+    """Whether the Studio on a wildcard launch's port serves this project over loopback."""
+    return is_wildcard_bind(ctx.host) and is_viewer_up(
+        local_address(ctx.host),
+        ctx.port,
+        timeout_sec=5.0,
+        tls=ctx.tls,
+        cafile=None if ctx.tls_cert is None else ctx.tls_cert.certfile,
+        path=f"/api/project/meta?path={quote(ctx.project_path)}",
+        field="mtime_ns",
     )
 
 
@@ -448,27 +517,33 @@ def _reuse_running_viewer(ctx: _ViewerLaunchContext, project: Path) -> GuiLaunch
             tls=ctx.tls,
             tls_cert=ctx.tls_cert,
         )
-    url, network_url = ctx.url, ctx.network_url
-    if ctx.session_token is not None:
-        # The token minted here is not the running Studio's, so only its own will open.
-        links = studio_on_port_links(project, ctx.host, ctx.port, tls=ctx.tls)
-        if links is None:
+    links = studio_on_port_links(project, ctx.host, ctx.port, tls=ctx.tls)
+    if links is None:
+        if not _opens_on_this_computer(ctx):
             return replace(_no_link_failure(ctx), already_running=True)
-        url, network_url = links
+        url = _without_session_token(ctx)
+        links = RunningStudioLinks(url, browser_url=url, hint=NO_NETWORK_LINK_HINT)
+    opened = False
+    hints = [ctx.hint, links.hint]
+    if ctx.open_browser:
+        if links.browser_url is None:
+            hints.append("No browser was opened.")
+        else:
+            opened = bool(webbrowser.open(links.browser_url))
     return GuiLaunchResult(
         ok=True,
-        url=url,
+        url=links.url,
         host=ctx.host,
         port=ctx.port,
         project_path=ctx.project_path,
         already_running=True,
-        opened_browser=bool(webbrowser.open(url)) if ctx.open_browser else False,
+        opened_browser=opened,
         static_built=ctx.static_built,
-        hint=ctx.hint,
+        hint=" ".join(filter(None, hints)) or None,
         tls=ctx.tls,
         tls_certfile=None if ctx.tls_cert is None else str(ctx.tls_cert.certfile),
         tls_fingerprint_sha256=(None if ctx.tls_cert is None else ctx.tls_cert.fingerprint_sha256),
-        network_url=network_url,
+        network_url=links.network_url,
     )
 
 
@@ -526,7 +601,7 @@ def ensure_viewer(
             port,
             ctx.project_path,
             "GUI dependencies missing",
-            url=_without_session_token(ctx),
+            url=ctx.url,
             static_built=ctx.static_built,
             hint="Install with: uv sync --extra gui",
             tls=ctx.tls,
@@ -560,4 +635,7 @@ def ensure_viewer(
         stderr=DEVNULL,
         start_new_session=True,
     )
+    if ctx.session_token is not None:
+        session = RunningPageSession(ctx.session_token, tls=tls, bind_host=host)
+        _started[ctx.project_path, port] = (proc, session)
     return _await_viewer_ready(proc, ctx, wait_sec)

@@ -1348,8 +1348,7 @@ Background CLI launch and MCP `open_gui_tool` use `services.app.ensure_viewer`.
 The binding auth helper in `services.session_sync` enables strict auth on every
 non-loopback bind. If `PODCAST_SESSION_AUTHZ` is set to a non-strict value there, the
 launch is refused with a message that names it; a loopback bind keeps the value.
-A network launch puts the session token on the URLs it needs it on, never on one returned to an assistant
-([Launching again](gui-viewer.md#native-shell-and-agent-launch) covers a Studio already running).
+Non-loopback launch URLs include the session token, except those returned to an assistant.
 
 Development with hot reload:
 
