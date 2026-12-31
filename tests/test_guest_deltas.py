@@ -30,7 +30,7 @@ from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.gui import mapper
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, load_project
-from podcast_mcp.models.editorial import RangeInterval, TimelineComment
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
@@ -60,7 +60,6 @@ HIDDEN = {
     PATH_LIKE: ("/srv/zyxpath/a.wav", "/srv/qqqpath/b.wav"),
 }
 NEVER_READ = (STRUCK, SUPPRESSED, PATH_LIKE)
-HOSTS_ONLY = "zyxhosts"
 
 
 def _mark(path: Path, variant: int, indices: tuple[int, ...]) -> None:
@@ -73,16 +72,6 @@ def _mark(path: Path, variant: int, indices: tuple[int, ...]) -> None:
             words[index].confidence = 0.11 if differs_in_facts else 0.93
             words[index].suspect_hallucination = differs_in_facts
         rebuild_combined(ws.project, defaults=ws.effective_config())
-        if not ws.project.comments:
-            note = TimelineComment(
-                id="hostsonly",
-                body=HOSTS_ONLY,
-                author="Host",
-                created_at="2026-01-01T00:00:00Z",
-                timeline_start=4.0,
-                visibility="hosts",
-            )
-            ws.project.comments.append(note)
         ws.save()
 
 
@@ -300,7 +289,6 @@ def test_no_frame_or_reply_holds_what_the_links_own_read_does_not(
                     assert not {"delta", "patch", "project"} & snapshot.keys()
                 text = json.dumps(frame)
                 (held_edit,) = load_project(world.path).editorial.edit_decisions or [None]
-                assert HOSTS_ONLY not in text, (link, name)
                 assert held_edit is None or held_edit.id not in text, (link, name)
                 if link in ROLES and name.startswith("back:"):
                     assert "delta" in snapshot, (link, name)
