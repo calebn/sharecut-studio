@@ -716,10 +716,10 @@ length (by more than a frame, or 0.1 s), shape or timecode is another recording 
 one that lost its sound or that a camera already has. Two recordings that agree in all of that can't be
 told apart, so the panel says to press **Sync** if the picture is off. Its previews play on. Where one is missing, the video status says **A camera file is
 only in your bucket** and leads to Storage (`file_state`: `present`, `missing`, `changed` or `released`). The list compares
-the size, and reads the file only when its stat stamp is not the one last found to match, which
-the preview cache entry keeps (`verified.json`), because reading could download it from a cloud
-drive. With no kept stamp it goes by the size and what this process has read. A changed file gets
-no previews and doesn't export.
+the size. Reading a file can download it from a cloud drive, so the list reads one only when its
+stat stamp differs from the one that last matched (`verified.json` in its preview cache entry).
+With no kept stamp it goes by the size and what this process has read. A changed file gets no new
+previews and doesn't export.
 
 **Find** and **Use changed file** tell most wrong files by their size, header and three samples of
 1 MB, which takes no time for a file of any size. The one that fits is then read in full, once, for
