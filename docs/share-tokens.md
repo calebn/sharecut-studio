@@ -1075,9 +1075,11 @@ back at `required`, speaker split and moving a lane span.
 chosen `required` out of the file, so opening a 2.24 to 2.44 episode recovers it from the
 command journal (`artifacts/session/document.db`, the sync state's last command, or a
 damaged journal set aside beside it) and writes `required` into the file on the next save
-(`models/agent_review_choice.py`). A journal that cannot be read counts as `required`.
+(`models/agent_review_choice.py`). A journal that cannot be read counts as `required`,
+and so does an `artifacts` link with no folder behind it, also after ShareCut has made that folder
+(it marks it `.made-for-a-missing-link`).
 Accepted limit: with no evidence the episode opens at `off`. That is an episode copied
-without its `artifacts` folder, a project file restored on its own, or a copy duplicated or
+without its `artifacts` folder, a project file copied back on its own, or a copy duplicated or
 downloaded by a build from before 2.45. The host turns review on again there.
 
 Agent detection relies on cooperative clients. The CLI treats an unmarked terminal as the host

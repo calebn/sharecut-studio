@@ -27,7 +27,7 @@ Each episode edit is one undo step the host can reverse in Studio or the CLI; an
 
 ## Set up the show
 
-Do this once per podcast, and only with the person's words for each value. Never invent a title, description, owner email or hosting address. An agent cannot set `channel.*` rows: the host sets them in Studio or with `podcast feed set`, and the agent proposes `item.*` and links an existing `show` only.
+Do this once per podcast, and only with the person's words for each value. Never invent a title, description, owner email or hosting address. An agent cannot set `channel.*` rows: the host sets them in Studio or with `podcast feed set`, and the agent sets `item.*` and links an existing `show` only (both wait for the host at agent review `required`).
 
 1. `feed_read(project_path, "show")`. `kind: none` means no show yet: an agent cannot create one (a new name is refused with `actor_not_permitted`): ask the host to run `podcast feed set show NAME` or create it in Studio, then link it with `feed_set(project_path, "show", id)`; the link undoes with history. `kind: choose` lists the shows on this machine: ask which, then `feed_set(project_path, "show", id)`. `kind: ready` needs nothing.
 2. Tell the host which rows the findings name, for the host to set, one each: `channel.description`, `channel.link`, `channel.category`, `channel.explicit`, `channel.author`, `channel.owner.name`, `channel.owner.email`, `channel.image` (an https address or a `.jpg` / `.png` path on this machine).
