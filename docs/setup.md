@@ -798,8 +798,8 @@ At either setting an assistant still asks before anything Undo cannot reverse
   update-listen-link`, and `publish-version` when a link would play it; `record discard-take`,
   `refuse-removed-audio` and `video-delete`; `storage collect`, `release-local` and
   `set-mode` with `--apply`; `feed set` or `unset` of a `channel.` key; `feed copy accept` and
-  `reject`; `review backup-registry`; `fixture seed-transcript`; `episode mark-streams-current`; and the
-  commands above that belong to no episode.
+  `reject`; `review backup-registry`; `fixture seed-transcript`; `episode mark-streams-current`;
+  `edit join-label`; and the commands above that belong to no episode.
 - At `off`, `pipeline run` runs its other steps and then exports only new files: a taken name is
   refused and the command exits 1. At `required` the whole command is refused.
 
@@ -811,7 +811,7 @@ command still runs as the assistant, not as the host:
   only a step it wrote or undid, and it can approve, change or delete only its own items: not the
   host's comment, snapshot or edit.
 - What it records about who did it names the assistant: `set-speaker-count` saves an agent count,
-  which a split does not trust, and `edit join-label` saves `source: agent`.
+  which a split does not trust.
 - As over MCP, `feed set show` links an existing show and does not create one, and
   `feed copy propose --replace-pending` keeps the host's proposals.
 - The other commands refused at `required` run, also where the MCP tool is refused at both settings,

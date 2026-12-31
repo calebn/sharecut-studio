@@ -432,7 +432,7 @@ file is gone.
 Use the track inspector's **Room tone** row, `extract_room_tone_bed_tool` /
 `clear_extracted_room_tone_bed_tool`, `podcast track room-tone extract|clear --project P
 --track T`, or the `extract_room_tone_beds` pipeline step
-([pipeline.md § Room-tone extraction](pipeline.md#room-tone-extraction)). By default an
+([pipeline.md § Room-tone extraction](pipeline.md#room-tone-extraction)). While agent review is `required`, an
 agent's call is held for the host. Each command is one History step, and Undo restores the
 earlier bed. Clear removes only an extracted bed; it keeps the track from being cut again
 automatically until a successful Extract.
