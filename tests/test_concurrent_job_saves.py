@@ -954,7 +954,7 @@ def test_history_move_rerender_cursor_clash_says_to_check_history_status(
         _other_sets_volume(minimal_project)  # the file moves, so save_merged merges
 
     with patch("podcast_mcp.services.document.history.rerender_preview", fake_render):
-        with pytest.raises(ProjectMergeConflict, match="Check history_status") as exc:
+        with pytest.raises(ProjectMergeConflict, match="Check history status") as exc:
             HistoryService(ws).undo(rerender=True)
 
     assert "is saved" not in str(exc.value)
