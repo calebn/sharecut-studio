@@ -1713,6 +1713,12 @@ export interface HandoffCancelResponse {
   ok: true;
 }
 
+/** Wire payload for ``GET /api/handoff/page-token``. */
+export interface HandoffPageTokenResponse {
+  instance: string;
+  session_token: string | null;
+}
+
 /** Wire payload for ``GET /api/handoff/ping``. */
 export interface HandoffPingResponse {
   instance: string;
@@ -5117,6 +5123,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/features": FeaturesManifestResponse;
   readonly "GET /api/feed": FeedServedResponse;
   readonly "GET /api/feed/grounded-copy": GroundedCopyListResponse;
+  readonly "GET /api/handoff/page-token": HandoffPageTokenResponse;
   readonly "GET /api/handoff/ping": HandoffPingResponse;
   readonly "GET /api/health": HealthResponse;
   readonly "GET /api/history/diff":

@@ -8,13 +8,14 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
 from podcast_mcp import settings
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path, resolve_project_path
 from podcast_mcp.services.app.local_tls import LocalTlsCert, ensure_local_tls_cert
+from podcast_mcp.services.app.studio_host import running_page_session
 from podcast_mcp.util.bind_address import local_address, network_address
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import DEVNULL, popen
@@ -176,6 +177,7 @@ class _ViewerLaunchContext:
     tls_cert: LocalTlsCert | None = None
     network_host: str | None = None
     network_url: str | None = None
+    session_token: str | None = None
 
 
 def _launch_failure(
@@ -273,6 +275,38 @@ def _prepare_launch_context(
         tls_cert=tls_cert,
         network_host=lan,
         network_url=network_url,
+        session_token=session_token,
+    )
+
+
+def _without_session_token(ctx: _ViewerLaunchContext) -> str:
+    """The launch URL with no token, for a result whose token no running Studio holds."""
+    return viewer_url(ctx.host, ctx.port, Path(ctx.project_path), tls=ctx.tls)
+
+
+def studio_on_port_links(project_path: Path, host: str, port: int) -> tuple[str, str | None] | None:
+    """The links that open the Studio already on ``port``: this computer's, then the network's.
+
+    None when that Studio does not give this launch its session token.
+    """
+    session = running_page_session(project_path, port=port)
+    if session is None:
+        return None
+    lan = network_address(host)
+    local, network = (
+        None
+        if address is None
+        else viewer_url(address, port, project_path, session_token=session.token, tls=session.tls)
+        for address in (local_address(host), lan)
+    )
+    assert local is not None
+    return local, network
+
+
+def no_link_message(port: int) -> str:
+    return (
+        f"Port {port} is in use, and this launch cannot get a link from what is using it. If it "
+        "is a Studio, use the link the first launch printed, or stop it and launch again."
     )
 
 
@@ -304,7 +338,7 @@ def _await_viewer_ready(
                 ctx.port,
                 ctx.project_path,
                 "Viewer process exited before becoming healthy",
-                url=ctx.url,
+                url=_without_session_token(ctx),
                 pid=proc.pid,
                 static_built=ctx.static_built,
                 hint=ctx.hint,
@@ -338,12 +372,62 @@ def _await_viewer_ready(
         ctx.port,
         ctx.project_path,
         f"Timed out waiting for viewer on {ctx.host}:{ctx.port}",
-        url=ctx.url,
+        url=_without_session_token(ctx),
         pid=proc.pid,
         static_built=ctx.static_built,
         hint="Check that the gui extra is installed and the port is free",
         tls=ctx.tls,
         tls_cert=ctx.tls_cert,
+    )
+
+
+def _reuse_running_viewer(ctx: _ViewerLaunchContext, project: Path) -> GuiLaunchResult:
+    """The result for a port that a healthy Studio already answers on."""
+    # A viewer on loopback alone also passes that check, so ask at the network address.
+    if ctx.network_host is not None and not _port_in_use(ctx.network_host, ctx.port):
+        return _launch_failure(
+            ctx.host,
+            ctx.port,
+            ctx.project_path,
+            f"The Studio already on port {ctx.port} answers only this computer, so other "
+            "devices cannot reach it. Stop it, or use a different port.",
+            url=_without_session_token(ctx),
+            static_built=ctx.static_built,
+            hint=ctx.hint,
+            tls=ctx.tls,
+            tls_cert=ctx.tls_cert,
+        )
+    url, network_url = ctx.url, ctx.network_url
+    if ctx.session_token is not None:
+        # The token minted here is not the running Studio's, so only its own will open.
+        links = studio_on_port_links(project, ctx.host, ctx.port)
+        if links is None:
+            failure = _launch_failure(
+                ctx.host,
+                ctx.port,
+                ctx.project_path,
+                no_link_message(ctx.port),
+                static_built=ctx.static_built,
+                hint=ctx.hint,
+                tls=ctx.tls,
+                tls_cert=ctx.tls_cert,
+            )
+            return replace(failure, already_running=True)
+        url, network_url = links
+    return GuiLaunchResult(
+        ok=True,
+        url=url,
+        host=ctx.host,
+        port=ctx.port,
+        project_path=ctx.project_path,
+        already_running=True,
+        opened_browser=bool(webbrowser.open(url)) if ctx.open_browser else False,
+        static_built=ctx.static_built,
+        hint=ctx.hint,
+        tls=ctx.tls,
+        tls_certfile=None if ctx.tls_cert is None else str(ctx.tls_cert.certfile),
+        tls_fingerprint_sha256=(None if ctx.tls_cert is None else ctx.tls_cert.fingerprint_sha256),
+        network_url=network_url,
     )
 
 
@@ -373,38 +457,7 @@ def ensure_viewer(
         return _launch_failure(host, port, str(validated), str(exc), tls=tls)
 
     if _health_up(ctx):
-        # A viewer on loopback alone also passes that check, so ask at the network address.
-        if ctx.network_host is not None and not _port_in_use(ctx.network_host, port):
-            return _launch_failure(
-                host,
-                port,
-                ctx.project_path,
-                f"The Studio already on port {port} answers only this computer, so other "
-                "devices cannot reach it. Stop it, or use a different port.",
-                url=ctx.url,
-                static_built=ctx.static_built,
-                hint=ctx.hint,
-                tls=ctx.tls,
-                tls_cert=ctx.tls_cert,
-            )
-        opened = bool(webbrowser.open(ctx.url)) if open_browser else False
-        return GuiLaunchResult(
-            ok=True,
-            url=ctx.url,
-            host=host,
-            port=port,
-            project_path=ctx.project_path,
-            already_running=True,
-            opened_browser=opened,
-            static_built=ctx.static_built,
-            hint=ctx.hint,
-            tls=ctx.tls,
-            tls_certfile=None if ctx.tls_cert is None else str(ctx.tls_cert.certfile),
-            tls_fingerprint_sha256=(
-                None if ctx.tls_cert is None else ctx.tls_cert.fingerprint_sha256
-            ),
-            network_url=ctx.network_url,
-        )
+        return _reuse_running_viewer(ctx, validated)
 
     if _port_in_use(local_address(host), port):
         return _launch_failure(
@@ -412,9 +465,10 @@ def ensure_viewer(
             port,
             ctx.project_path,
             f"Port {port} is in use but /api/health did not respond",
-            url=ctx.url,
+            url=_without_session_token(ctx),
             static_built=ctx.static_built,
-            hint="Pass a different port, or stop the other process",
+            hint="Pass a different port, or stop the other process. If it is a Studio, the "
+            "link it printed still works.",
             tls=ctx.tls,
             tls_cert=ctx.tls_cert,
         )
@@ -427,7 +481,7 @@ def ensure_viewer(
             port,
             ctx.project_path,
             "GUI dependencies missing",
-            url=ctx.url,
+            url=_without_session_token(ctx),
             static_built=ctx.static_built,
             hint="Install with: uv sync --extra gui",
             tls=ctx.tls,

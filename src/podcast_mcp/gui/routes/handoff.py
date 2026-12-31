@@ -33,6 +33,7 @@ from podcast_mcp import __version__, settings
 from podcast_mcp.cli.handoff import execute_command, plan_handoff
 from podcast_mcp.gui.response_schemas_media import (
     HandoffCancelResponse,
+    HandoffPageTokenResponse,
     HandoffPingResponse,
     HandoffRecordInviteKeysResponse,
 )
@@ -67,7 +68,7 @@ from podcast_mcp.services.collaboration import (
     workspace_broker_key,
 )
 from podcast_mcp.services.document import queue_room_tone_pools
-from podcast_mcp.services.session_sync import is_loopback_host
+from podcast_mcp.services.session_sync import is_bind_loopback, is_loopback_host
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.proxy_paths import is_relayed_request
 
@@ -191,6 +192,27 @@ def ping(request: Request, project: str) -> dict[str, Any] | JSONResponse:
         "mcp": getattr(request.app.state, "host_mcp_session_manager", None) is not None,
         "version": __version__,
     }
+
+
+@router.get("/api/handoff/page-token", response_model=HandoffPageTokenResponse)
+def page_token(request: Request, response: Response, project: str) -> dict[str, Any] | JSONResponse:
+    """This run's session token, so a second launch can print a link that opens.
+
+    Stricter than the other handoff routes: a loopback peer only. The token is never written
+    to disk, and a Studio bound to loopback alone has none.
+    """
+    denied = _unauthorized(request)
+    if denied is not None:
+        return denied
+    peer = peer_host(request)
+    if peer is None or not is_loopback_host(peer):
+        return _refuse(403, "not_local", "The session token is given to this computer only.")
+    if match_served_project(request.app.state.served_project, project) is None:
+        return _refuse(409, "not_served", "This Studio is not serving that project.")
+    state = _state(request.app)
+    token = None if is_bind_loopback(state.bind_host) else settings.text("PODCAST_SESSION_TOKEN")
+    response.headers["Cache-Control"] = "no-store"
+    return {"instance": state.instance, "session_token": token or None}
 
 
 class RunBody(BaseModel):

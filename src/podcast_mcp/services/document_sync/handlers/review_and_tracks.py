@@ -110,7 +110,8 @@ def open_network_viewer(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str,
     open_browser = bool(p.get("open_browser", False))
     tls = bool(p.get("tls", False))
     result = ensure_viewer(ws.path, host=host, port=port, open_browser=open_browser, tls=tls)
-    if not result.ok:
+    # Already running without a link still counts: the approved network viewer is up.
+    if not result.ok and not result.already_running:
         raise DocumentConflictError(
             result.error or f"Could not open Studio on {host}:{port}.",
             code="network_viewer_launch_failed",

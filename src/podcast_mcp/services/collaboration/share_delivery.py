@@ -557,15 +557,18 @@ def _resolve_delivery_origin(
         )
         origin = _format_origin(named, lan_port, tls=launched.tls)
         # Never embed an owner session_token in LanLaunchSummary["url"]; expose the clean origin.
+        # A share link needs the Studio up, not the owner's token: a Studio this launch found
+        # running but could not get a link from still serves it.
+        reachable = launched.ok or launched.already_running
         summary: LanLaunchSummary = {
-            "ok": launched.ok,
+            "ok": reachable,
             "url": origin,
             "host": launched.host,
             "port": launched.port,
             "already_running": launched.already_running,
             "tls": launched.tls,
             "tls_fingerprint_sha256": launched.tls_fingerprint_sha256,
-            "error": launched.error,
+            "error": None if reachable else launched.error,
             "hint": launched.hint,
         }
         return origin, launched.tls_certfile, launched.tls_fingerprint_sha256, summary
