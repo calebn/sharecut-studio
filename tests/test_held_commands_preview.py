@@ -2,11 +2,8 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sqlite3
 import sys
-import tempfile
-import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -136,7 +133,7 @@ sys.addaudithook(_audit)
 
 @contextmanager
 def _writes_nothing(path):
-    before = _settled(path)
+    before = _snapshot(path)
     seen: list[str] = []
     _watch.append((path.parent, seen))
     try:
@@ -148,12 +145,8 @@ def _writes_nothing(path):
 
 
 def _rows(db):
-    with tempfile.TemporaryDirectory() as copy:
-        for part in (db, db.with_name(f"{db.name}-wal")):
-            if part.exists():
-                shutil.copy(part, Path(copy) / part.name)
-        with closing(sqlite3.connect(Path(copy) / db.name)) as connection:
-            return list(connection.iterdump())
+    with closing(sqlite3.connect(db)) as connection:
+        return list(connection.iterdump())
 
 
 def _snapshot(path):
@@ -163,17 +156,6 @@ def _snapshot(path):
         for p in path.parent.rglob("*")
         if p.is_file() and not p.name.endswith(("-wal", "-shm"))
     }
-
-
-def _settled(path):
-    last = _snapshot(path)
-    for _ in range(100):
-        time.sleep(0.5)
-        now = _snapshot(path)
-        if now == last:
-            return now
-        last = now
-    raise AssertionError("the episode folder never stopped changing")
 
 
 def _hold(path, command_type, payload):
