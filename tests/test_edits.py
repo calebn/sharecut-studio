@@ -212,10 +212,11 @@ def test_propose_tighten_edits_parallel_matches_serial_and_preserves_order():
 @pytest.mark.parametrize(
     ("performance", "expected", "pools"),
     [
-        ({"max_workers": None}, [1, 1], []),
-        ({"max_workers": 0}, [1, 1], []),
-        ({}, [1, 1], []),
-        ({"max_workers": 3}, [3, 3], [2, 3]),
+        ({"max_workers": None}, [1, 1], [2]),
+        ({"max_workers": 0}, [1, 1], [2]),
+        ({}, [1, 1], [2]),
+        ({"max_workers": 1}, [1, 1], []),
+        ({"max_workers": 3}, [3, 3], [2, 2, 3]),
     ],
 )
 def test_propose_tighten_edits_pool_size_follows_max_workers(performance, expected, pools):
