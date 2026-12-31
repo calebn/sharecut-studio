@@ -268,7 +268,7 @@ def test_probe_media_fast_paths_canonical_pcm_wav_and_skips_ffprobe(
     def fail_run(*_args: object, **_kwargs: object) -> object:
         raise AssertionError("canonical PCM WAV probe must not spawn ffprobe")
 
-    monkeypatch.setattr("podcast_mcp.engines.ffmpeg.probe.runtime.run", fail_run)
+    monkeypatch.setattr("podcast_mcp.engines.ffmpeg.runtime.run", fail_run)
     got = probe_media(wav)
     assert got == expected
     assert media_probe.MEDIA_PROBE_CACHE_SIZE > 0
