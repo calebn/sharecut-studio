@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import webbrowser
 from pathlib import Path
 from urllib.parse import urlencode
@@ -9,7 +10,13 @@ import typer
 from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path
-from podcast_mcp.services.app import ProjectWorkspace, packaged_cli_gui_refusal, viewer_url
+from podcast_mcp.services.app import (
+    ProjectWorkspace,
+    no_link_message,
+    packaged_cli_gui_refusal,
+    studio_on_port_links,
+    viewer_url,
+)
 from podcast_mcp.services.collaboration import (
     authorize_delegated_sharing,
     launch_scope_key,
@@ -22,6 +29,12 @@ from podcast_mcp.util.bind_address import local_address, network_address
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 gui_app = typer.Typer(help="DAW-style episode viewer.")
+
+_ADDRESS_TAKEN = {
+    code
+    for name in ("EADDRINUSE", "WSAEADDRINUSE", "WSAEACCES")
+    if (code := getattr(errno, name, None)) is not None
+}
 
 
 def _validate_cli_project(project: Path | None) -> Path | None:
@@ -152,6 +165,31 @@ def gui_cmd(
     _run_foreground_viewer(project, host=host, port=port, no_open=no_open, dev=dev, tls=tls)
 
 
+def _port_is_taken(host: str, port: int) -> bool:
+    """Whether the server's own bind would fail, so a link printed now would open nothing new."""
+    from podcast_mcp.gui.bind import exclusive_listen_socket, resolved_bind_port
+
+    try:
+        exclusive_listen_socket(host, resolved_bind_port(port)).close()
+    except OSError as exc:
+        # Any other failure (no such address, no IPv6) is the server's own bind's to report.
+        return exc.errno in _ADDRESS_TAKEN
+    return False
+
+
+def _exit_for_running_studio(project: Path | None, *, host: str, port: int) -> None:
+    links = None if project is None else studio_on_port_links(project, host, port)
+    if links is None:
+        typer.echo(f"Error: {no_link_message(port)}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"Error: A Studio is already running on port {port}. Open it instead:", err=True)
+    url, network_url = links
+    typer.echo(f"Viewer: {url}")
+    if network_url is not None:
+        typer.echo(f"On your network: {network_url}")
+    raise typer.Exit(1)
+
+
 def _run_foreground_viewer(
     project: Path | None, *, host: str, port: int, no_open: bool, dev: bool, tls: bool
 ) -> None:
@@ -177,6 +215,8 @@ def _run_foreground_viewer(
     except CodedValueError as exc:
         typer.echo(f"Error: {exc} (code {exc.code})", err=True)
         raise typer.Exit(1) from exc
+    if session_token is not None and port and _port_is_taken(host, port):
+        _exit_for_running_studio(project, host=host, port=port)
     tls_cert = ensure_local_tls_cert(host) if tls else None
     if session_token is not None:
         typer.echo(

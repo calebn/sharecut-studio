@@ -13,8 +13,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from fastapi.testclient import TestClient
+from typer.testing import CliRunner
 
+from podcast_mcp.cli.main import app
 from podcast_mcp.gui.bind import exclusive_listen_socket
+from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.services.app import ensure_local_tls_cert, ensure_viewer, studio_host_path
 
@@ -94,4 +98,77 @@ def test_second_launch_for_another_project_gives_no_link(tmp_path: Path) -> None
     assert result.url == ""
     assert result.network_url is None
     assert result.error is not None
-    assert "Use the link the first launch printed" in result.error
+    assert "use the link the first launch printed" in result.error
+
+
+def test_foreground_second_launch_prints_the_running_studios_link(tmp_path: Path) -> None:
+    project = _project(tmp_path / "episode")
+    with _network_studio(project) as port:
+        result = CliRunner().invoke(
+            app,
+            [
+                "gui",
+                "--project",
+                str(project),
+                "--host",
+                "0.0.0.0",
+                "--port",
+                str(port),
+                "--no-open",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "already running" in result.output
+    links = [line.split(" ")[-1] for line in result.output.splitlines() if "http://" in line]
+    assert links
+    assert all(_token(link) == [RUNNING_TOKEN] for link in links)
+
+
+@pytest.mark.parametrize(
+    ("headers", "peer", "status"),
+    [
+        ({}, "127.0.0.1", 401),
+        ({"X-Sharecut-Handoff-Token": "wrong"}, "127.0.0.1", 401),
+        ({"x-sharecut-relayed": "1"}, "127.0.0.1", 403),
+        ({}, "192.168.1.20", 403),
+        ({"X-Sharecut-Handoff-Token": "handoff"}, "127.0.0.1", 200),
+    ],
+    ids=["no-token", "wrong-token", "relayed", "network-peer", "local"],
+)
+def test_the_session_token_is_given_to_this_computer_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    headers: dict[str, str],
+    peer: str,
+    status: int,
+) -> None:
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", RUNNING_TOKEN)
+    project = _project(tmp_path / "episode")
+    studio = create_app(served_project=project, bind_host="0.0.0.0")
+    studio.state.studio_host.token = "handoff"
+    if peer != "127.0.0.1" or "x-sharecut-relayed" in headers:
+        headers = {**headers, "X-Sharecut-Handoff-Token": "handoff"}
+
+    response = TestClient(studio, client=(peer, 1234)).get(
+        "/api/handoff/page-token", params={"project": str(project)}, headers=headers
+    )
+
+    assert response.status_code == status
+    assert (RUNNING_TOKEN in response.text) == (status == 200)
+
+
+def test_a_loopback_studio_has_no_session_token_to_give(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", RUNNING_TOKEN)
+    project = _project(tmp_path / "episode")
+    studio = create_app(served_project=project, bind_host="127.0.0.1")
+
+    response = TestClient(studio, client=("127.0.0.1", 1234)).get(
+        "/api/handoff/page-token",
+        params={"project": str(project)},
+        headers={"X-Sharecut-Handoff-Token": studio.state.studio_host.token},
+    )
+
+    assert response.json()["session_token"] is None
