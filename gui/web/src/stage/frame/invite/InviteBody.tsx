@@ -74,6 +74,9 @@ export function InviteBody({ options, at = null }: Props) {
   const endRoom = (sessionId: string) => {
     options.onEndRoom(sessionId, returnTo("record"));
   };
+  const updateListenLink = (token: string) => {
+    options.onUpdateListen?.(token, { focusReturn: returnTo("listen") });
+  };
   return (
     <div className="inv-body">
       {tunnel ? <TunnelStatusLine status={tunnel} /> : null}
@@ -152,7 +155,13 @@ export function InviteBody({ options, at = null }: Props) {
         >
           Listen link
         </h3>
-        <ListenLinkRow options={options} onStop={stopLink("listen")} />
+        <ListenLinkRow
+          options={{
+            ...options,
+            onUpdateListen: options.onUpdateListen && updateListenLink,
+          }}
+          onStop={stopLink("listen")}
+        />
       </section>
     </div>
   );
