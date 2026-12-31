@@ -875,7 +875,9 @@ encoding, links that follow the latest version can play the assistant's new mix.
 
 Guests see the assistant's own wording in a recording marker's free-text `body`.
 These assistant limits apply to host MCP tools and their CLI equivalents in a coding agent's
-terminal. They do not apply to Studio's host HTTP routes for sharing and recording.
+terminal. Studio treats an authenticated host HTTP request without `X-Sharecut-Agent` as coming
+from the host. When that header identifies an assistant and agent review is required, Studio
+refuses both updating a Listen link and undoing that update.
 
 A `verify_only` storage call, and a review version,
 approval clear, track assignment or feed write that would change nothing, is answered at once. The
