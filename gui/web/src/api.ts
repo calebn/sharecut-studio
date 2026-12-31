@@ -118,6 +118,7 @@ export {
   clearExtractedRoomToneBedCommand,
   extractRoomToneBedCommand,
   keepRoomToneBedCommand,
+  mergeSpeakerLaneCommand,
   removeTrackCommand,
   renameProjectCommand,
   reorderTrackCommand,

@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cache
 from itertools import count, pairwise
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from podcast_mcp.edits.envelope_ripple import (
@@ -28,6 +29,7 @@ from podcast_mcp.edits.envelope_ripple import (
     level_after,
     level_before,
     same_level,
+    slice_points,
 )
 from podcast_mcp.engines.duck_dips import (
     Talk,
@@ -49,6 +51,7 @@ from podcast_mcp.engines.envelope_owner import (
     without_ramps,
 )
 from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject
+from podcast_mcp.models.editorial import SeamLevels
 from podcast_mcp.models.pending_ops import ENVELOPE_POINTS_MAX
 from podcast_mcp.util.intervals import (
     HalfOpenIntervalIndex,
@@ -503,7 +506,49 @@ def levels_follow_line(
         return
     dragged = [(_Place(lanes[0], *span), _Place(lanes[1], *span)) for span in moved]
     still = [_Place(lane, *span) for lane, spans in heard.items() for span in spans]
-    _drag_levels(project, dragged, still, defaults)
+    # A lane without a curve plays at its own level, and the line goes on doing so.
+    flat = {} if curves[0].points else {lanes[0]: _Line([EnvPoint(SEAM_PREFIX, 0.0, 1.0)])}
+    _drag_levels(project, dragged, still, defaults, flat)
+
+
+def taken_from_both(
+    lanes: tuple[str, str],
+    rows: Mapping[str, SeamLevels],
+    duration: float,
+    played: Mapping[str, Sequence[_Span]],
+) -> SeamLevels:
+    """What a cut took from the volume curves of two split lanes, as one curve of the second.
+
+    ``played`` says when each had the audio that the cut took. A lane without points plays at its
+    own level. The caller knows the levels beside the cut.
+    """
+    source, target = lanes
+    lines = {
+        lane: _Line(
+            [
+                EnvPoint(SEAM_PREFIX, 0.0, row.first),
+                *loosened(envelope_points(row.points)),
+                EnvPoint(SEAM_PREFIX, duration, row.last),
+            ]
+            if (row := rows.get(lane)) is not None
+            else [EnvPoint(SEAM_PREFIX, 0.0, 1.0)]
+        )
+        for lane in lanes
+    }
+    most = rows.get(source if played[source] and not played[target] else target)
+    if played[source] and played[target]:
+        still = [_Place(target, *span) for span in played[target]]
+        dragged = [(_Place(source, *span), _Place(target, *span)) for span in played[source]]
+        points = _dragged(
+            target, lines[target].points, _blocks(dragged, still), _Lanes.of(still), lines
+        )
+        piece = slice_points(points, 0.0, duration)
+        saved, ends = automation_points(settled(piece.points)), (piece.first, piece.last)
+    else:
+        saved, ends = (most.points, (most.first, most.last)) if most else ([], (1.0, 1.0))
+    return SeamLevels(
+        track_id=target, points=saved, first=ends[0], last=ends[1], level_out=1.0, level_in=1.0
+    )
 
 
 def _drag_levels(
@@ -511,6 +556,7 @@ def _drag_levels(
     dragged: Sequence[tuple[_Place, _Place]],
     still: Sequence[_Place],
     defaults: Mapping[str, Any],
+    flat: Mapping[str, _Line] = MappingProxyType({}),
 ) -> None:
     blocks, stays = _blocks(dragged, still), _Lanes.of(still)
     sources = {b.was.track_id for b in blocks}
@@ -521,6 +567,7 @@ def _drag_levels(
         for env in project.mix.automation_envelopes
         if env.parameter == "volume" and env.track_id in sources
     }
+    lines |= flat
     lengths = fade_lengths(defaults["mix"])
     talk = cache(lambda: talk_in(project))
 

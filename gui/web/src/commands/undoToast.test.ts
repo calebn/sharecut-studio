@@ -236,6 +236,10 @@ const COVERED: Record<string, Proof> = {
     file: "commands/ducking.test.ts",
     test: "applies the token of the plan the inspector showed, without planning again, and offers Undo",
   },
+  "track.mergeLane": {
+    file: "commands/speakerSplit.test.ts",
+    test: "merges one track into the other and offers Undo by both names",
+  },
   "track.splitSpeakers": {
     file: "stages/prepare/usePrepareSources.test.tsx",
     test: "splits with the chosen voice count, then refreshes and says it with Undo",

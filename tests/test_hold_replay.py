@@ -412,6 +412,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "InsertSegment": "no segment library",
     "KeepRoomToneBed": "changes nothing on the fixture",
     "LabelSpeakerWindow": "needs the speaker model",
+    "MergeSpeakerLane": "the fixture has no split lanes; tests/test_held_speaker_plans.py",
     "MoveLaneSpan": "the fixture has no split lanes; tests/test_held_speaker_plans.py",
     "MoveOverlay": "the fixture has no video",
     "PinShot": "the fixture has no video",

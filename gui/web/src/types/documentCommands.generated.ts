@@ -53,6 +53,7 @@ export type DocumentCommandType =
   | "KeepRoomToneBed"
   | "LabelSpeakerWindow"
   | "MarkShotsReviewed"
+  | "MergeSpeakerLane"
   | "MoveByText"
   | "MoveClips"
   | "MoveLaneSpan"
@@ -214,6 +215,7 @@ export const DocumentCommand = {
   KeepRoomToneBed: "KeepRoomToneBed",
   LabelSpeakerWindow: "LabelSpeakerWindow",
   MarkShotsReviewed: "MarkShotsReviewed",
+  MergeSpeakerLane: "MergeSpeakerLane",
   MoveByText: "MoveByText",
   MoveClips: "MoveClips",
   MoveLaneSpan: "MoveLaneSpan",
@@ -958,6 +960,13 @@ export interface LabelSpeakerWindowPayload {
 export interface MarkShotsReviewedPayload {
   /** The shots a person watched. Omit it for every unreviewed director shot. */
   shot_ids?: Array<string> | null;
+}
+
+export interface MergeSpeakerLanePayload {
+  /** The split track that goes away. */
+  from_lane: string;
+  /** The track of the same speaker split that gets everything on it. */
+  to_lane: string;
 }
 
 export interface MoveByTextPayload {
@@ -2006,6 +2015,7 @@ export type DocumentCommandPayloads = {
   KeepRoomToneBed: KeepRoomToneBedPayload;
   LabelSpeakerWindow: LabelSpeakerWindowPayload;
   MarkShotsReviewed: MarkShotsReviewedPayload;
+  MergeSpeakerLane: MergeSpeakerLanePayload;
   MoveByText: MoveByTextPayload;
   MoveClips: MoveClipsPayload;
   MoveLaneSpan: MoveLaneSpanPayload;

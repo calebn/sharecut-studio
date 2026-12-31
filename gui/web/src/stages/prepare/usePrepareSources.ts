@@ -650,6 +650,11 @@ export function usePrepareSources(input: {
       });
     },
     onRemove: (id) => runPointerCommand("track.remove", { trackId: id }),
+    onMerge: (id, intoId) =>
+      runPointerCommand("track.mergeLane", {
+        trackId: id,
+        intoTrackId: intoId,
+      }),
     onHear: hear,
     onSplit: openSplitPanel,
     onCancelSplit: cancelTrackSplit,

@@ -108,6 +108,7 @@ PROVEN_ELSEWHERE: dict[str, str] = {
     "ImportMediaBatch": "tests/test_atomic_media_import.py::test_cli_and_mcp_stage_before_commit_and_1_step_undo_redo",
     "InsertSegment": "tests/test_segments_insert.py::test_insert_is_one_undo_step_and_redo_puts_it_back",
     "LabelSpeakerWindow": "tests/test_speaker_label_command.py::test_an_apply_saves_the_labels_as_one_undoable_command",
+    "MergeSpeakerLane": "tests/test_split_lane_merge.py::test_a_merge_is_one_exact_undo_step",
     "MoveLaneSpan": "tests/test_speaker_split.py::test_move_lane_span_undo_restores_lanes",
     "MoveOverlay": "tests/test_video_overlay_commands.py::test_each_edit_is_one_labelled_undo_step",
     "PinShot": "tests/test_video_program_commands.py::test_pin_splits_the_shot_and_is_one_undo_step",

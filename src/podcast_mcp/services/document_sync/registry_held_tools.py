@@ -4,6 +4,7 @@ from podcast_mcp.models.agent_policy import Allow
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.document_sync import payloads_held_tools as p
 from podcast_mcp.services.document_sync.command_spec import (
+    GUI_SENT,
     HOLD,
     NO_GUI_SENDER,
     CommandSpec,
@@ -20,6 +21,7 @@ from podcast_mcp.services.document_sync.command_summary import (
     describe_export_social_clips,
     describe_export_transcript,
     describe_export_video,
+    describe_merge_speaker_lane,
     describe_move_lane_span,
     describe_open_network_viewer,
     describe_remove_glossary_entry,
@@ -173,6 +175,16 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast speaker move-lane-span"),
         agent=HOLD,
         describe=describe_move_lane_span,
+    ),
+    "MergeSpeakerLane": CommandSpec(
+        payload=p.MergeSpeakerLanePayload,
+        handler=speaker_plans.merge_speaker_lane,
+        host_only_reason="merging removes a track and joins two people's words; a share link never does it",
+        gui=GUI_SENT,
+        mcp=named("speaker_merge_lane_tool"),
+        cli=named("podcast speaker merge-lane"),
+        agent=HOLD,
+        describe=describe_merge_speaker_lane,
     ),
     "SetActiveReviewVersion": CommandSpec(
         payload=p.SetActiveReviewVersionPayload,

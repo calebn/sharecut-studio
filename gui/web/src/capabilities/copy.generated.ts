@@ -94,6 +94,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
       "Cut the selection, or with only a caret in the Script, the word before it",
   },
   "daw.track.remove": { label: "Remove track", tooltip: "Remove track" },
+  "daw.track.mergeLane": {
+    label: "Merge speaker tracks",
+    tooltip: "Put two tracks of one person together",
+  },
   "daw.track.splitSpeakers": {
     label: "Split speakers…",
     tooltip: "Split this track into one track per speaker",

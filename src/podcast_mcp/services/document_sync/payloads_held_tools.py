@@ -200,6 +200,32 @@ class MoveLaneSpanCommand(DocumentCommandEnvelope):
     payload: MoveLaneSpanPayload
 
 
+class MergeSpeakerLanePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_lane: str = Field(
+        min_length=1, max_length=_TEXT_MAX, description="The split track that goes away."
+    )
+    to_lane: str = Field(
+        min_length=1,
+        max_length=_TEXT_MAX,
+        description="The track of the same speaker split that gets everything on it.",
+    )
+
+    @model_validator(mode="after")
+    def _two_lanes(self) -> Self:
+        if self.from_lane == self.to_lane:
+            raise CodedValueError(
+                "source and target lane must differ", code="speaker_merge_lane_same_lane"
+            )
+        return self
+
+
+class MergeSpeakerLaneCommand(DocumentCommandEnvelope):
+    type: Literal["MergeSpeakerLane"] = "MergeSpeakerLane"
+    payload: MergeSpeakerLanePayload
+
+
 class ReviewVersionRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -440,6 +466,7 @@ HeldToolCommand = (
     | ApplySpeakerPlanCommand
     | SplitSpeakersCommand
     | MoveLaneSpanCommand
+    | MergeSpeakerLaneCommand
     | SetActiveReviewVersionCommand
     | ClearReviewApprovalCommand
     | AssignRecordTrackCommand

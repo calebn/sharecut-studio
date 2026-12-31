@@ -737,7 +737,7 @@ describe("track content", () => {
       [hostTrack, "Import this track's audio first"],
       [
         { ...withAudio, speaker_split_id: "split_1" },
-        "This track is already split by speaker. Undo the split to split it again.",
+        "This track is already split by speaker. Merge its speaker tracks or undo the split to split it again.",
       ],
     ])("is disabled with its reason beside it: %#", (track, reason) => {
       open(track);

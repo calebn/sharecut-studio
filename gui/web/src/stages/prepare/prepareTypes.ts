@@ -20,6 +20,8 @@ export type PrepareSource = Pick<
   id: string;
   /** The model a failed split waits on: the card shows its Model need row. */
   model?: NeedTarget;
+  /** The other tracks of its speaker split, for a host. */
+  mergeInto?: readonly string[];
 };
 
 export type PrepareSession = {
@@ -52,8 +54,8 @@ export type SourceActions = {
   /** Absent when the viewer may not add audio. */
   onDropAudio?: (id: string, files: File[]) => void;
   onDropHover?: (id: string, over: boolean) => void;
-  /** Left out where merging two voices is not offered. */
-  onMerge?: (id: string) => void;
+  /** Gives all of one track of a speaker split to another one of it. */
+  onMerge: (id: string, intoId: string) => void;
   onMove: (id: string, direction: "up" | "down") => void;
   /** Dragged into the place `targetId` holds in the session's order. */
   onReorder: (id: string, targetId: string) => void;

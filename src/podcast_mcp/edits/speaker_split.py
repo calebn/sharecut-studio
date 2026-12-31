@@ -28,7 +28,7 @@ from podcast_mcp.edits.comment_lanes import hand_comments
 from podcast_mcp.edits.envelope_follow import levels_follow_line
 from podcast_mcp.edits.join_splice_dsp import is_room_tone_pad_clip
 from podcast_mcp.edits.lane_mutes import add_mutes, close_span, open_span, quieted
-from podcast_mcp.edits.lane_pieces import Lane, in_step, swap_line, times_heard
+from podcast_mcp.edits.lane_pieces import Lane, aloud, in_step, swap_line, times_heard
 from podcast_mcp.edits.lane_records import hand_gaps, share_unmutes
 from podcast_mcp.edits.lane_waiting import point_ranges_at_lanes, share_waiting, waiting_ranges
 from podcast_mcp.edits.social_clip_lanes import share_social_clips
@@ -80,6 +80,8 @@ LOW_CONFIDENCE = 0.5
 CROSSTALK_LANE_NAME = "crosstalk"
 
 Span = tuple[float, float]
+Lanes = tuple[str, str]
+"""The lane that gives audio away, and the one that gets it."""
 HandOver = Callable[[Lane, Lane], bool]
 _LEAST_SEC = 1e-6
 
@@ -109,7 +111,7 @@ class SplitMediaIdentity:
         return media.path == self.path and media.duration_sec == self.duration_sec
 
 
-def _lane_media_duration(project: EpisodeProject, lane_id: str) -> float:
+def lane_media_duration(project: EpisodeProject, lane_id: str) -> float:
     track = project.track_by_id(lane_id)
     if track is not None and track.media is not None and track.media.duration_sec is not None:
         return float(track.media.duration_sec)
@@ -268,25 +270,28 @@ def _source_spans(clips: Sequence[Clip]) -> list[Span]:
 
 
 def _transfer_transcript_words(
-    project: EpisodeProject, move: LaneSpanMove, played: Sequence[Span], had: Sequence[Span]
+    project: EpisodeProject,
+    lanes: Lanes,
+    named: Sequence[Span],
+    played: Sequence[Span],
+    had: Sequence[Span],
 ) -> int:
-    """Move the words of the span, but the ones a cut took that only the old lane can play.
+    """Move the words of the spans, but the ones a cut took that only the old lane can play.
 
     ``played`` is what that lane played before the move, and ``had`` that with what cuts took out.
     A word that a cut went through stays cut. The count is of words in the Script.
     """
-    from_transcript = project.transcript_for_track(move.from_lane)
-    to_transcript = project.transcript_for_track(move.to_lane)
+    from_transcript, to_transcript = (project.transcript_for_track(lane) for lane in lanes)
     if from_transcript is None or to_transcript is None:
         return 0
     moving: list[tuple[TranscriptWord, bool]] = []
     staying: list[tuple[TranscriptWord, bool]] = []
-    plays = _source_spans(own_clips(project, move.to_lane))
-    has = merge_intervals([*plays, *_source_spans(_cut_clips(project, move.to_lane))])
+    plays = _source_spans(own_clips(project, lanes[1]))
+    has = merge_intervals([*plays, *_source_spans(_cut_clips(project, lanes[1]))])
     for word, cut in all_words(from_transcript):
         at = word_middle(word)
         lost = cut and covers(had, at) and not covers(has, at)
-        if move.source_start <= at < move.source_end and not lost:
+        if covers(named, at) and not lost:
             moving.append((word, cut and (covers(played, at) or not covers(plays, at))))
         else:
             staying.append((word, cut))
@@ -298,11 +303,10 @@ def _transfer_transcript_words(
 
 
 def _moved_turns(
-    split: SpeakerSplit, move: LaneSpanMove, spans: Sequence[Span]
+    split: SpeakerSplit, lanes: Lanes, named: Sequence[Span], spans: Sequence[Span]
 ) -> list[SpeakerTurnRecord]:
-    """``split``'s turns once ``move.to_lane`` has ``spans`` instead of ``move.from_lane``."""
-    source, target = move.from_lane, move.to_lane
-    named = [(move.source_start, move.source_end)]
+    """``split``'s turns once the second of ``lanes`` has ``spans`` instead of the first."""
+    source, target = lanes
 
     def speakers(turn: SpeakerTurnRecord) -> list[str]:
         if target == split.crosstalk_lane:
@@ -335,26 +339,36 @@ def _moved_turns(
     return turns
 
 
-def _moved_spans(project: EpisodeProject, split: SpeakerSplit, move: LaneSpanMove) -> list[Span]:
-    """The parts of the span that ``move.from_lane`` has, also where its own words are cut or
-    muted, and not what another speaker says in between."""
-    lane = move.from_lane
-    span = [(move.source_start, move.source_end)]
-    spans = subtract_intervals(span, given_spans(project, lane))
+def moved_spans(
+    project: EpisodeProject,
+    split: SpeakerSplit,
+    lane: str,
+    named: Sequence[Span],
+    *,
+    clips: Sequence[Clip],
+) -> list[Span]:
+    """The parts of the ``named`` spans that ``lane`` has, also where its own words are cut or
+    muted, and not what another speaker says in between. ``clips`` are those of its that count."""
+    spans = subtract_intervals(list(named), given_spans(project, lane))
     owned = owned_spans(split)
     theirs = [s for other, found in owned.items() if other != lane for s in found]
-    unplayed = subtract_intervals(spans, _source_spans(own_clips(project, lane)))
+    unplayed = subtract_intervals(spans, _source_spans(clips))
     not_mine = intersect_intervals(subtract_intervals(unplayed, owned[lane]), theirs)
     return [(a, b) for a, b in subtract_intervals(spans, not_mine) if b - a > _LEAST_SEC]
 
 
-def split_lane(project: EpisodeProject, lane: str) -> Lane:
-    """``lane``'s clips of the split recording, and those of a take, a pad or anything else."""
+def split_lane(project: EpisodeProject, lane: str, *, dragged: bool = True) -> Lane:
+    """``lane``'s clips of the split recording, and those of a take, a pad or anything else.
+
+    Without ``dragged``, a clip from another lane is one of the others. It names the recording,
+    and who has the audio in the split says nothing about it.
+    """
     pads = logged_pad_spans(project, lane)
     own = [
         clip
         for clip in own_clips(project, lane)
-        if not is_room_tone_pad_clip(clip, lane, pad_spans=pads)
+        if (dragged or clip.source_id is None)
+        and not is_room_tone_pad_clip(clip, lane, pad_spans=pads)
     ]
     ids = {clip.id for clip in own}
     others = [clip for clip in clips_for_track(project, lane) if clip.id not in ids]
@@ -369,31 +383,38 @@ def split_lane(project: EpisodeProject, lane: str) -> Lane:
     return Lane(own, others, given_spans(project, lane), halves)
 
 
-def _move_in_cuts(
-    project: EpisodeProject, move: LaneSpanMove, spans: Sequence[Span], hand_over: HandOver
+def move_in_cuts(
+    project: EpisodeProject,
+    lanes: Lanes,
+    spans: Sequence[Span],
+    hand_over: HandOver,
+    *,
+    dragged: bool = True,
 ) -> None:
-    """Move the span in what earlier cuts took out, so that Restore brings it back on the new lane.
+    """Move the spans in what earlier cuts took out, so that Restore brings it back on the new lane.
 
+    ``dragged`` is as for :func:`split_lane`.
     A lane that was split before splits shared their cuts keeps what the other can't play.
     """
-    own = {
-        lane: project.equivalent_source_ids(lane, None) for lane in (move.from_lane, move.to_lane)
+    own: dict[str, frozenset[str | None]] = {
+        lane: project.equivalent_source_ids(lane, None) if dragged else frozenset({None})
+        for lane in lanes
     }
     for cut in _cuts(project):
         seams = {seam.track_id: seam for seam in cut.tracks if seam.track_id in own}
         if len(seams) < 2:
             continue
-        source, target = seams[move.from_lane], seams[move.to_lane]
-        lanes: list[Lane] = []
+        source, target = (seams[lane] for lane in lanes)
+        parts: list[Lane] = []
         for seam in (source, target):
             mine = [clip for clip in seam.removed if clip.source_id in own[seam.track_id]]
             rest = [clip for clip in seam.removed if clip.source_id not in own[seam.track_id]]
-            lanes.append(Lane(mine, rest, [(0.0, math.inf)]))
-        if any(intersect_intervals(_source_spans(lane.clips), spans) for lane in lanes):
-            hand_over(*lanes)
-            for seam, lane in zip((source, target), lanes, strict=True):
-                clips = [clip.model_copy(update={"track_id": seam.track_id}) for clip in lane.clips]
-                seam.removed = sorted([*clips, *lane.others], key=lambda c: c.timeline_start)
+            parts.append(Lane(mine, rest, [(0.0, math.inf)]))
+        if any(intersect_intervals(_source_spans(part.clips), spans) for part in parts):
+            hand_over(*parts)
+            for seam, part in zip((source, target), parts, strict=True):
+                clips = [clip.model_copy(update={"track_id": seam.track_id}) for clip in part.clips]
+                seam.removed = sorted([*clips, *part.others], key=lambda c: c.timeline_start)
         for side in ("pre", "post"):
             edges = getattr(source, side), getattr(target, side)
             if edges[0] != edges[1] and any(
@@ -466,47 +487,9 @@ def move_lane_span(
     pair = (move.from_lane, move.to_lane)
     if end <= start + 1e-9:
         raise CodedValueError("source span must be non-empty", code="speaker_move_lane_span_empty")
-    split = split_of_lanes(project, *pair)
-    duration = _lane_media_duration(project, move.from_lane)
-    spans = _moved_spans(project, split, move)
-    said = project.transcript_for_track(pair[0])
-    if not spans and not any(start <= word_middle(w) < end for w in (said.words if said else [])):
-        raise CodedValueError(
-            "Another speaker has all of this span already. Select words of the track to move from.",
-            code="speaker_move_lane_span_timeline",
-        )
-    waiting = waiting_ranges(project, pair)
-    source, target = (split_lane(project, lane) for lane in pair)
-    line = times_heard(source.clips, spans)
-    everything = [(0.0, math.inf)]
-    heard = {
-        pair[0]: times_heard(source.clips, subtract_intervals(everything, [*source.quiet, *spans])),
-        pair[1]: times_heard(target.clips, subtract_intervals(everything, target.quiet)),
-    }
-    played = _source_spans(source.clips)
-    had = merge_intervals([*played, *_source_spans(_cut_clips(project, pair[0]))])
-    hand_over = _hand_over(project, spans, duration, fade_ms)
-    if hand_over(source, target):
-        for lane, now in zip(pair, (source, target), strict=True):
-            clips = [clip.model_copy(update={"track_id": lane}) for clip in now.clips]
-            set_track_clips(project, lane, [*clips, *now.others])
-    _move_in_cuts(project, move, spans, hand_over)
-    stays = subtract_intervals([(0.0, max(duration, end))], spans)
-    share_unmutes(project, pair[0], {pair[0]: stays, pair[1]: spans})
-    hand_gaps(project, *pair, spans)
-    words_moved = _transfer_transcript_words(project, move, played, had)
-    split.turns = _moved_turns(split, move, spans)
-    levels_follow_line(project, pair, line, heard, defaults)
-    lanes = {track.id for track in project.tracks} & split_lane_ids(split)
-    owned = {lane: found for lane, found in owned_spans(split).items() if lane in lanes}
-    share_waiting(project, pair[0], owned, within=(start, end))
-    point_ranges_at_lanes(project, waiting, pair)
-    theirs = owned[pair[1]]
-    mine = subtract_intervals([(0.0, math.inf)], theirs)
-    hand_comments(project, pair[0], {pair[0]: mine, pair[1]: theirs}, within=spans)
-    _share_decided_sounds(project, pair[0], [pair[1]], within=(start, end))
-    share_social_clips(project, split, set(pair))
-    record_invalidation(project, track_ids=list(pair))
+    split_of_lanes(project, *pair)
+    duration = lane_media_duration(project, move.from_lane)
+    words_moved = move_lane_spans(project, pair, [(start, end)], defaults=defaults, fade_ms=fade_ms)
     region = hand_over_mute((start, end), duration, fade_ms)
     return {
         "from_lane": pair[0],
@@ -521,6 +504,68 @@ def move_lane_span(
         },
         "words_moved": words_moved,
     }
+
+
+def move_lane_spans(
+    project: EpisodeProject,
+    pair: Lanes,
+    named: Sequence[Span],
+    *,
+    defaults: EffectiveConfig,
+    fade_ms: int = SPLIT_FADE_MS,
+    dragged: bool = True,
+) -> int:
+    """:func:`move_lane_span` for several spans in order; the words of the Script that moved.
+
+    ``dragged`` is as for :func:`split_lane`.
+    """
+    split = split_of_lanes(project, *pair)
+    duration = lane_media_duration(project, pair[0])
+    reach = (named[0][0], named[-1][1])
+    playing = [c for c in own_clips(project, pair[0]) if dragged or c.source_id is None]
+    spans = moved_spans(project, split, pair[0], named, clips=playing)
+    said = project.transcript_for_track(pair[0])
+    if not spans and not any(covers(named, word_middle(w)) for w in (said.words if said else [])):
+        raise CodedValueError(
+            "Another speaker has all of this span already. Select words of the track to move from.",
+            code="speaker_move_lane_span_timeline",
+        )
+    waiting = waiting_ranges(project, pair)
+    source, target = (split_lane(project, lane, dragged=dragged) for lane in pair)
+    line = times_heard(source.clips, spans)
+    everything = [(0.0, math.inf)]
+    heard = {
+        pair[0]: times_heard(source.clips, subtract_intervals(everything, [*source.quiet, *spans])),
+        pair[1]: times_heard(target.clips, subtract_intervals(everything, target.quiet)),
+    }
+    for lane, now in zip(pair, (source, target), strict=True):
+        heard[lane] += [time for clip in now.others for time in times_heard([clip], aloud(clip))]
+    played = _source_spans(source.clips)
+    had = merge_intervals([*played, *_source_spans(_cut_clips(project, pair[0]))])
+    hand_over = _hand_over(project, spans, duration, fade_ms)
+    if hand_over(source, target):
+        for lane, now in zip(pair, (source, target), strict=True):
+            clips = [clip.model_copy(update={"track_id": lane}) for clip in now.clips]
+            set_track_clips(project, lane, [*clips, *now.others])
+    move_in_cuts(project, pair, spans, hand_over, dragged=dragged)
+    stays = subtract_intervals([(0.0, max(duration, reach[1]))], spans)
+    share_unmutes(project, pair[0], {pair[0]: stays, pair[1]: spans})
+    hand_gaps(project, *pair, spans)
+    words_moved = _transfer_transcript_words(project, pair, named, played, had)
+    split.turns = _moved_turns(split, pair, named, spans)
+    levels_follow_line(project, pair, line, heard, defaults)
+    lanes = {track.id for track in project.tracks} & split_lane_ids(split)
+    owned = {lane: found for lane, found in owned_spans(split).items() if lane in lanes}
+    share_waiting(project, pair[0], owned, within=reach)
+    point_ranges_at_lanes(project, waiting, pair)
+    theirs = owned[pair[1]]
+    mine = subtract_intervals([(0.0, math.inf)], theirs)
+    hand_comments(project, pair[0], {pair[0]: mine, pair[1]: theirs}, within=spans)
+    for span in named:
+        _share_decided_sounds(project, pair[0], [pair[1]], within=span)
+    share_social_clips(project, split, set(pair))
+    record_invalidation(project, track_ids=list(pair))
+    return words_moved
 
 
 def _split_transcripts(project: EpisodeProject, split: SpeakerSplit, track_id: str) -> None:

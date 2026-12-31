@@ -16,7 +16,7 @@ from podcast_mcp.edits.range_target import SEAM_FADE_MS, plays_alike
 from podcast_mcp.engines.clips_ops import new_clip_id
 from podcast_mcp.engines.mute_regions import merge_mute_regions, mute_regions_overlapping
 from podcast_mcp.engines.session_timeline import clip_timeline_overlap_to_source
-from podcast_mcp.engines.split_lanes import SPLIT_FADE_MS
+from podcast_mcp.engines.split_lanes import SPLIT_FADE_MS, silent_spans
 from podcast_mcp.models import Clip, ClipJoinMode, ClipMuteRegion
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
@@ -61,6 +61,11 @@ def in_step(a: Clip, b: Clip) -> bool:
     return here is not None and there is not None and abs(here - there) <= _TOUCH_SEC
 
 
+def aloud(clip: Clip) -> list[Span]:
+    """The source seconds that ``clip`` isn't silent in."""
+    return subtract_intervals([(clip.source_start, clip.source_end)], silent_spans(clip))
+
+
 def times_heard(clips: Iterable[Clip], spans: Iterable[Span]) -> list[Span]:
     """When ``clips`` play the source ``spans``."""
     spans = merge_intervals(spans)
@@ -74,8 +79,8 @@ def times_heard(clips: Iterable[Clip], spans: Iterable[Span]) -> list[Span]:
 
 def swap_line(source: Lane, target: Lane, span: Span) -> bool:
     """Give ``target`` the clips that ``source`` plays ``span`` with, unless it has their like."""
-    here, there = ([_slice(c, *span) for c in lane.clips] for lane in (source, target))
-    if plays_alike([c for c in here if c], [c for c in there if c]):
+    here, there = (_played(lane.clips, span) for lane in (source, target))
+    if plays_alike(here, there):
         return False
     reach, inner = _windows([*source.clips, *target.clips], span)
     window = _within_quiet(reach, span, target.quiet)
@@ -112,6 +117,18 @@ def swap_line(source: Lane, target: Lane, span: Span) -> bool:
         for clip in source.clips
     ]
     return True
+
+
+def _played(clips: Iterable[Clip], span: Span) -> list[Clip]:
+    near = (c for c in clips if c.source_end > span[0] and c.source_start < span[1])
+    return [piece for clip in near if (piece := _slice(clip, *span))]
+
+
+def make_room(clips: list[Clip], busy: Sequence[Span], quiet: Sequence[Span]) -> list[Clip] | None:
+    """``clips`` without what they play during ``busy`` times; None unless that is all ``quiet``."""
+    if not busy:
+        return clips
+    return _clear(clips, busy) if _silent(clips, busy, quiet) else None
 
 
 def _windows(clips: Sequence[Clip], span: Span) -> tuple[Span, Span]:
@@ -151,7 +168,7 @@ def _mutes_near(clips: Iterable[Clip], span: Span) -> list[ClipMuteRegion]:
 
 def _pieces(clips: Iterable[Clip], span: Span, mutes: list[ClipMuteRegion]) -> list[Clip]:
     """What ``clips`` play of ``span``, muted as the lane they go to is."""
-    found = [piece for clip in clips if (piece := _slice(clip, *span))]
+    found = _played(clips, span)
     for piece in found:
         near = mute_regions_overlapping(mutes, piece.source_start, piece.source_end)
         piece.mute_regions = [region.model_copy(deep=True) for region in near]

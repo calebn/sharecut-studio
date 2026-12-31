@@ -105,6 +105,7 @@ DocumentCommandType = Literal[
     "ApplySpeakerPlan",
     "SplitSpeakers",
     "MoveLaneSpan",
+    "MergeSpeakerLane",
     "SetActiveReviewVersion",
     "WriteFeed",
     "ExportTranscript",

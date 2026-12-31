@@ -64,10 +64,11 @@ def propose_command(
     return decision
 
 
-def settle_command(project: EpisodeProject, edit_id: str) -> bool:
-    decision = next((e for e in project.edit_decisions if e.id == edit_id), None)
-    proposal = decision.command_proposal if decision is not None else None
-    if decision is None or proposal is None:
+def settle_command(project: EpisodeProject, decision: EditDecision) -> bool:
+    """Take an approved command off the list; it may have taken itself off already."""
+    decision = next((e for e in project.edit_decisions if e.id == decision.id), decision)
+    proposal = decision.command_proposal
+    if proposal is None:
         return False
     archive_decision(
         project,
@@ -82,7 +83,7 @@ def settle_command(project: EpisodeProject, edit_id: str) -> bool:
             "author": decision.author,
         },
     )
-    project.edit_decisions = [e for e in project.edit_decisions if e.id != edit_id]
+    project.edit_decisions = [e for e in project.edit_decisions if e.id != decision.id]
     return True
 
 

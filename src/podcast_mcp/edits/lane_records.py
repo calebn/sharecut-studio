@@ -13,6 +13,19 @@ from podcast_mcp.edits.edit_log import (
 from podcast_mcp.models import AppliedEditRecord, EpisodeProject, UnmuteSource, UnmuteSpan
 from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
 
+_TRACK_PARAMS = frozenset(
+    {
+        "clips",
+        "cut_spans",
+        "exact_range",
+        "pad_samples",
+        "per_track_source",
+        "skipped_track_ids",
+        "split_source_by_track",
+        "track_ids",
+        RANGE_MUTE_SOURCE_SPANS,
+    }
+)
 _EPS = 1e-9
 _TOUCH_SEC = 1e-6
 
@@ -45,7 +58,7 @@ def share_unmutes(project: EpisodeProject, lane: str, owned: Mapping[str, Sequen
         if not any(span.track_id == lane for span in written):
             continue
         others = [] if unmute is not None else [o for o in written if o.track_id != lane]
-        spans = _together([part for span in written for part in shared(span, others)])
+        spans = together([part for span in written for part in shared(span, others)])
         if spans == written:
             continue
         if unmute is not None:
@@ -58,7 +71,7 @@ def share_unmutes(project: EpisodeProject, lane: str, owned: Mapping[str, Sequen
         record.track_ids = [*kept, *(track_id for track_id in on if track_id not in kept)]
 
 
-def _together(spans: list[UnmuteSpan]) -> list[UnmuteSpan]:
+def together(spans: list[UnmuteSpan]) -> list[UnmuteSpan]:
     """``spans``, with the parts of one mute that are on one lane again made into one."""
     out: list[UnmuteSpan] = []
     for span in sorted(spans, key=lambda s: (s.track_id, s.source_id or "", s.start)):
@@ -87,24 +100,30 @@ def hand_gaps(project: EpisodeProject, lane: str, to: str, spans: Sequence[Span]
             continue
         cut = merge_intervals([(start, end) for start, end, _ in taken])
         if not subtract_intervals(cut, spans, epsilon=_TOUCH_SEC):
-            _rename(record, lane, to)
+            rename_in_record(record, lane, to)
 
 
-def _rename(record: AppliedEditRecord, lane: str, to: str) -> None:
-    record.track_ids = [to if track_id == lane else track_id for track_id in record.track_ids]
+def rename_in_record(record: AppliedEditRecord, lane: str, to: str) -> None:
+    """Let ``record`` name ``to`` wherever it names ``lane``, but in its inverse."""
+    record.track_ids = _renamed(record.track_ids, lane, to)
     record.params = {
-        key: _renamed(value, lane, to)
-        if key in {"exact_range", "per_track_source", "cut_spans"}
-        else value
+        key: _renamed(value, lane, to) if key in _TRACK_PARAMS else value
         for key, value in record.params.items()
     }
 
 
 def _renamed(value: Any, lane: str, to: str) -> Any:
     if isinstance(value, dict):
-        return {to if k == lane else k: _renamed(v, lane, to) for k, v in value.items()}
+        out = {key: _renamed(row, lane, to) for key, row in value.items() if key != lane}
+        if lane in value:
+            mine, theirs = _renamed(value[lane], lane, to), out.get(to)
+            # What both had is a list of spans, or a pair of times that is the same on both.
+            spans = isinstance(theirs, list) and any(isinstance(row, list) for row in theirs)
+            out[to] = [*theirs, *mine] if theirs and spans else theirs or mine
+        return out
     if isinstance(value, list):
-        return [_renamed(row, lane, to) for row in value]
+        rows = [_renamed(row, lane, to) for row in value]
+        return [row for n, row in enumerate(rows) if row != to or to not in rows[:n]]
     return to if value == lane else value
 
 

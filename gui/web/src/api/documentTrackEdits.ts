@@ -157,6 +157,18 @@ export async function removeTrackCommand(
   });
 }
 
+/** Give everything on one track of a speaker split to another one of it; one undo step. */
+export async function mergeSpeakerLaneCommand(
+  projectPath: string,
+  fromLane: string,
+  toLane: string,
+): Promise<Record<string, unknown>> {
+  return submitDocumentCommand(projectPath, DocumentCommand.MergeSpeakerLane, {
+    from_lane: fromLane,
+    to_lane: toLane,
+  });
+}
+
 /** Cut a room-tone bed for the track from its own quiet stretch; one undo step. */
 export async function extractRoomToneBedCommand(
   projectPath: string,

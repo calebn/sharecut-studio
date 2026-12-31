@@ -141,6 +141,13 @@ def submit_lane_move(
     )
 
 
+def submit_lane_merge(ws: ProjectWorkspace, from_lane: str, to_lane: str) -> Mapping[str, Any]:
+    SpeakerPlanService(ws).check_merge(from_lane, to_lane)
+    return submit_host_command_result(
+        ws.path, "MergeSpeakerLane", {"from_lane": from_lane, "to_lane": to_lane}
+    )
+
+
 def submit_debleed(ws: ProjectWorkspace, *, force: bool) -> Mapping[str, Any]:
     payload = {"force": force}
     prepare_unless_held(ws.path, "DebleedTracks", payload)

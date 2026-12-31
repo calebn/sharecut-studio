@@ -130,7 +130,7 @@ SUBMITS_WHEN_HELD = (
     NO_STEP_IN_OLDER_STUDIO
     | _ops("", "gui")
     | _ops("edit", "debleed set-debleed")
-    | _ops("speaker", "attribute gate-track move-lane-span split")
+    | _ops("speaker", "attribute gate-track merge-lane move-lane-span split")
 )
 
 OPEN = (

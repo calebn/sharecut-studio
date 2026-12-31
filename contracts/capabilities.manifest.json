@@ -885,6 +885,35 @@
       }
     },
     {
+      "id": "daw.track.mergeLane",
+      "label": "Merge speaker tracks",
+      "effect": "project",
+      "service": "ShareCut Studio command bus \u2192 services/document_sync (MergeSpeakerLane)",
+      "industry_standard_key": false,
+      "gates": [
+        "hasProject"
+      ],
+      "surfaces": {
+        "command": "track.mergeLane",
+        "gui": [
+          "SourceCard"
+        ],
+        "mcp": [
+          "speaker_merge_lane_tool"
+        ],
+        "cli": "podcast speaker merge-lane",
+        "skill": "podcast-speaker-attribution"
+      },
+      "omit": {
+        "keyboard_reason": "takes the two tracks from the Source card's More menu"
+      },
+      "tooltip": "Put two tracks of one person together",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.track.splitSpeakers",
       "label": "Split speakers\u2026",
       "effect": "project",

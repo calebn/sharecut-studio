@@ -12,6 +12,7 @@ from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import (
     submit_host_command_result,
+    submit_lane_merge,
     submit_lane_move,
     submit_speaker_plan,
     submit_speaker_split,
@@ -214,6 +215,17 @@ def speaker_move_lane_span_cmd(
             source_start=start,
             source_end=end,
         )
+    typer.echo(json.dumps(result, indent=2))
+
+
+@speaker_app.command("merge-lane")
+def speaker_merge_lane_cmd(
+    project: Path = typer.Option(..., "--project"),
+    from_lane: str = typer.Option(..., "--from-lane", help="Split track that goes away"),
+    to_lane: str = typer.Option(..., "--to-lane", help="Track of the same split that gets it all"),
+) -> None:
+    """Merge one lane of a speaker split into another when one person got two."""
+    result = submit_lane_merge(ProjectWorkspace.open(project), from_lane, to_lane)
     typer.echo(json.dumps(result, indent=2))
 
 

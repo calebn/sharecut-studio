@@ -83,6 +83,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `KeepRoomToneBed` | `participant_id` (string), `session_id` (string) | — |
 | `LabelSpeakerWindow` | `end_sec` (number), `start_sec` (number), `track_id` (string) | — |
 | `MarkShotsReviewed` | — | `shot_ids` (array \| null) |
+| `MergeSpeakerLane` | `from_lane` (string), `to_lane` (string) | — |
 | `MoveByText` | `destination_query` (string), `source_query` (string) | `destination_at` (number \| null), `position` (before \| after), `source_at` (number \| null) |
 | `MoveClips` | `clips` (array[object]) | `times_head_id` (string \| null) |
 | `MoveLaneSpan` | `from_lane` (string), `source_end` (number), `source_start` (number), `to_lane` (string) | — |
@@ -190,7 +191,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 | `WriteFeed` | `show_id` (string), `show_title` (string) | — |
 
-_Generated 158 command types._
+_Generated 159 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

@@ -13327,6 +13327,131 @@
         "title": "MediaUploadCancelResponse",
         "type": "object"
       },
+      "MergeSpeakerLaneCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/MergeSpeakerLanePayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "MergeSpeakerLane",
+            "default": "MergeSpeakerLane",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "MergeSpeakerLaneCommand",
+        "type": "object"
+      },
+      "MergeSpeakerLanePayload": {
+        "additionalProperties": false,
+        "properties": {
+          "from_lane": {
+            "description": "The split track that goes away.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "From Lane",
+            "type": "string"
+          },
+          "to_lane": {
+            "description": "The track of the same speaker split that gets everything on it.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "To Lane",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_lane",
+          "to_lane"
+        ],
+        "title": "MergeSpeakerLanePayload",
+        "type": "object"
+      },
       "Minted": {
         "additionalProperties": false,
         "properties": {
@@ -34517,6 +34642,7 @@
                     "KeepRoomToneBed": "#/components/schemas/KeepRoomToneBedCommand",
                     "LabelSpeakerWindow": "#/components/schemas/LabelSpeakerWindowCommand",
                     "MarkShotsReviewed": "#/components/schemas/MarkShotsReviewedCommand",
+                    "MergeSpeakerLane": "#/components/schemas/MergeSpeakerLaneCommand",
                     "MoveByText": "#/components/schemas/MoveByTextCommand",
                     "MoveClips": "#/components/schemas/MoveClipsCommand",
                     "MoveLaneSpan": "#/components/schemas/MoveLaneSpanCommand",
@@ -34983,6 +35109,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MoveLaneSpanCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MergeSpeakerLaneCommand"
                   },
                   {
                     "$ref": "#/components/schemas/SetActiveReviewVersionCommand"

@@ -148,6 +148,17 @@ export const TRACK_STRUCTURE_COMMANDS: Record<string, CommandDef> = {
     notes:
       "Backspace/Delete when inspector track selected; RemoveTrack, with an Undo toast. Menu/inspector use skipWhen + trackId args.",
   },
+  "track.mergeLane": {
+    id: "track.mergeLane",
+    mutates: true,
+    category: "edit",
+    label: "Merge speaker tracks",
+    keywords: ["lane", "split", "same person", "join"],
+    when: "hasProject",
+    paletteRunnable: false,
+    notes:
+      "Args: { trackId, intoTrackId }. A Source card's More menu shows Merge {speaker} into {speaker} for the tracks of one speaker split; MergeSpeakerLane, with an Undo toast",
+  },
   "track.splitSpeakers": {
     id: "track.splitSpeakers",
     mutates: true,

@@ -10,6 +10,7 @@ from podcast_mcp.models import SpeakerSplitCrosstalk
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import (
     submit_host_command_result,
+    submit_lane_merge,
     submit_lane_move,
     submit_speaker_plan,
     submit_speaker_split,
@@ -218,6 +219,22 @@ def speaker_move_lane_span_tool(
     )
 
 
+def speaker_merge_lane_tool(project_path: str, from_lane: str, to_lane: str) -> str:
+    """Merge one lane of a speaker split into another when one person got two (one undo step).
+
+    Everything on ``from_lane`` goes to ``to_lane`` (audio, words, mutes, cuts, levels, takes,
+    comments, waiting suggestions) and ``from_lane`` is removed. It then plays with ``to_lane``'s
+    own volume and effects. Crosstalk that both lanes play is heard once. When one lane is left,
+    the recording is no longer split (``split_ended``) and can be split again. A refused merge
+    changes nothing and says what to do.
+
+    An agent's call is held for the host by default (pending_host_approval; stop and wait, do not
+    retry) and applies at once at agent review `off`. The merge is worked out again when the host
+    approves.
+    """
+    return to_json(submit_lane_merge(ProjectWorkspace.open(project_path), from_lane, to_lane))
+
+
 def speaker_split_tool(
     project_path: str,
     track_id: str,
@@ -285,3 +302,4 @@ def register(mcp: MCPServer) -> None:
     mcp.tool()(speaker_gate_track_tool)
     mcp.tool()(speaker_split_tool)
     mcp.tool()(speaker_move_lane_span_tool)
+    mcp.tool()(speaker_merge_lane_tool)

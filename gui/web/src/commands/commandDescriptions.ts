@@ -153,6 +153,8 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "project.open": "Opens another project from your computer",
   "track.add": "Adds an empty track for new audio",
   "track.remove": "Takes the selected track off the episode",
+  "track.mergeLane":
+    "Puts two tracks of a speaker split together when they are one person",
   "track.splitSpeakers":
     "Opens Prepare to split the track into one track for each speaker",
   "track.extractBleed":

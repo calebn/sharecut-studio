@@ -32,6 +32,16 @@ export function SessionSources({
     const key = source.name.trim().toLowerCase();
     if (key) here.set(key, (here.get(key) ?? 0) + 1);
   }
+  const voiceName = (id: string): { id: string; name: string }[] => {
+    const at = sources.findIndex((source) => source.id === id);
+    if (at < 0) return [];
+    const name = sources[at]!.name.trim();
+    const voice = `voice ${firstIndex + at}`;
+    const twice =
+      (here.get(name.toLowerCase()) ?? 0) > 1 ||
+      repeated?.has(name.toLowerCase());
+    return [{ id, name: !name ? voice : twice ? `${name}, ${voice}` : name }];
+  };
   return (
     <SessionGroup
       title={session.title}
@@ -48,7 +58,7 @@ export function SessionSources({
       {sources.length === 0
         ? undefined
         : sources.map((source, at) => {
-            const { model: needed, ...card } = source;
+            const { model: needed, mergeInto, ...card } = source;
             const key = source.name.trim().toLowerCase();
             const sameNameAs =
               source.sameNameAs ??
@@ -85,11 +95,8 @@ export function SessionSources({
                     ? (over) => actions.onDropHover?.(source.id, over)
                     : undefined
                 }
-                onMerge={
-                  actions.onMerge
-                    ? () => actions.onMerge?.(source.id)
-                    : undefined
-                }
+                mergeInto={mergeInto?.flatMap(voiceName)}
+                onMerge={(into) => actions.onMerge(source.id, into)}
                 onMoveUp={
                   at > 0 ? () => actions.onMove(source.id, "up") : undefined
                 }

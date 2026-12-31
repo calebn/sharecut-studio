@@ -556,6 +556,8 @@ export const TOAST_COPY = {
   "share.linkPaused": (name: string) => `${name} updates paused.`,
   "share.linkResumed": (name: string) => `${name} live updates resumed.`,
   "share.recordLinksNotCreated": "Record links were not created",
+  "speaker.merged": (from: string, into: string) =>
+    `Merged ${from} into ${into}`,
   "speaker.movedRange": (label: string) =>
     `Moved the range to ${label}. Use Undo to restore it.`,
   "storage.copied": (count: number, bucket: string) =>

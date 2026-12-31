@@ -193,6 +193,20 @@ describe("prepareSessions", () => {
     });
   });
 
+  it("offers to merge a speaker's track into another speaker's only", () => {
+    const lanes = ["room", "room_ben", "room_crosstalk"].map((id) =>
+      sampleTrack({ id, speaker: id, speaker_split_id: "split_1" }),
+    );
+    const session = first(
+      prepareSessions({ ...sessionBase, mayManage: true, tracks: lanes }),
+    );
+    expect(session.sources.map((source) => source.mergeInto)).toEqual([
+      ["room_ben"],
+      ["room"],
+      ["room", "room_ben"],
+    ]);
+  });
+
   it("shows upload and probe states while an import runs", () => {
     const session = first(
       prepareSessions({

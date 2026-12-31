@@ -8,6 +8,7 @@ from typing import Any, Literal, cast
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.edits.lane_merge import merge_lane
 from podcast_mcp.edits.speaker_plans import (
     MISMATCH,
     STALE,
@@ -251,6 +252,15 @@ class SpeakerPlanService:
         move_lane_span(
             self.ws.project.model_copy(deep=True),
             LaneSpanMove(from_lane, to_lane, start, end),
+            defaults=self.ws.effective_config(),
+        )
+
+    def check_merge(self, from_lane: str, to_lane: str) -> None:
+        """Raise what the merge would raise, on a copy, so one that cannot run is never held."""
+        merge_lane(
+            self.ws.project.model_copy(deep=True),
+            from_lane,
+            to_lane,
             defaults=self.ws.effective_config(),
         )
 

@@ -388,6 +388,14 @@ def describe_move_lane_span(payload: Mapping[str, Any]) -> Summary:
     return Summary(_clip(line), _span(payload), ())
 
 
+def describe_merge_speaker_lane(payload: Mapping[str, Any]) -> Summary:
+    line = (
+        f"Merge speaker track {payload.get('from_lane')} into {payload.get('to_lane')}: everything "
+        "on it moves there, and the empty track goes away"
+    )
+    return Summary(_clip(line), None, ())
+
+
 def describe_framing(payload: Mapping[str, Any]) -> Summary:
     shot, framing = payload.get("shot_id"), payload.get("framing")
     target = f"shot {shot}" if shot else f"camera {payload.get('camera_id')}"
