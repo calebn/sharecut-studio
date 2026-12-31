@@ -292,15 +292,12 @@ def studio_on_port_links(project_path: Path, host: str, port: int) -> tuple[str,
     session = running_page_session(project_path, port=port)
     if session is None:
         return None
+
+    def link(address: str) -> str:
+        return viewer_url(address, port, project_path, session_token=session.token, tls=session.tls)
+
     lan = network_address(host)
-    local, network = (
-        None
-        if address is None
-        else viewer_url(address, port, project_path, session_token=session.token, tls=session.tls)
-        for address in (local_address(host), lan)
-    )
-    assert local is not None
-    return local, network
+    return link(local_address(host)), None if lan is None else link(lan)
 
 
 def no_link_message(port: int) -> str:
@@ -383,7 +380,7 @@ def _await_viewer_ready(
 
 def _reuse_running_viewer(ctx: _ViewerLaunchContext, project: Path) -> GuiLaunchResult:
     """The result for a port that a healthy Studio already answers on."""
-    # A viewer on loopback alone also passes that check, so ask at the network address.
+    # A viewer on loopback alone also passes the health check, so ask at the network address.
     if ctx.network_host is not None and not _port_in_use(ctx.network_host, ctx.port):
         return _launch_failure(
             ctx.host,
