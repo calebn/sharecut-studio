@@ -502,6 +502,11 @@ def own_page_session(port: int) -> PageSessionAnswer | None:
     return None
 
 
+def serves_here() -> bool:
+    """Whether this process is a running Studio."""
+    return any(state.port is not None for state in list(_LISTENING))
+
+
 def page_session(
     state: StudioHostState, served: Path | None, project: str
 ) -> PageSessionAnswer | None:
