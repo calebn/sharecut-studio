@@ -31,6 +31,7 @@ class TranscriptQueryPlayInfoDict(TypedDict):
     start_sec: float
     end_sec: float
     player: list[str] | None
+    note: NotRequired[str]
 
 
 class TranscriptQueryErrorResult(TypedDict):
@@ -81,6 +82,8 @@ class PlayResult:
     tier: str
     compare_segments: list[dict[str, Any]] | None = None
     render_busy: bool = False
+    note: str | None = None
+    """What the caller must know to hear it, such as a mute that keeps Studio silent."""
 
 
 @dataclass(frozen=True, slots=True)

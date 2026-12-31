@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { playbackPositionSec } from "../audio/playbackClock";
 import { selectionToWire } from "../session/wire";
+import { ownHearing } from "../state/agentAudition";
 import { useDawStore } from "../state/dawStore";
 import { mobileModeForStage, tabForStage } from "../state/stageRoutes";
 import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
@@ -219,6 +220,8 @@ export function usePresencePublisher(
       });
     };
     const publishUi = (s: DawStore) => {
+      // An assistant's play reaches the other tabs by itself, and only for as long as it lasts.
+      const own = ownHearing(s);
       push({
         ui: {
           // A guest still publishes `comments` for its Queue (older hosts know it); a host publishes `impact`.
@@ -228,12 +231,12 @@ export function usePresencePublisher(
               ? mobileModeForStage(s.stage, s.editSurface)
               : null,
           transcript_anchor: s.stage === "edit" ? s.transcriptViewAnchor : null,
-          audition: s.auditionMode,
-          viewer_mute: Object.keys(s.viewerMute)
-            .filter((k) => s.viewerMute[k])
+          audition: own.auditionMode,
+          viewer_mute: Object.keys(own.viewerMute)
+            .filter((k) => own.viewerMute[k])
             .sort(),
-          solo: Object.keys(s.soloTracks)
-            .filter((k) => s.soloTracks[k])
+          solo: Object.keys(own.soloTracks)
+            .filter((k) => own.soloTracks[k])
             .sort(),
         },
       });

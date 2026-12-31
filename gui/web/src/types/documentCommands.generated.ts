@@ -1604,6 +1604,8 @@ export interface SetTrackMetaPayload {
 export interface SetTrackMutePayload {
   track_id: string;
   muted: boolean;
+  /** More tracks to set the same way, in the same undo step. */
+  track_ids?: Array<string> | null;
 }
 
 export interface SetTranscriptVocabularyPayload {

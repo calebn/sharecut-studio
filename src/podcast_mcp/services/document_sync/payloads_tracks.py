@@ -135,6 +135,9 @@ class SetTrackFaderPayload(BaseModel):
 class SetTrackMutePayload(BaseModel):
     track_id: str
     muted: bool
+    track_ids: list[str] | None = Field(
+        default=None, description="More tracks to set the same way, in the same undo step."
+    )
 
 
 class RemoveTrackPayload(BaseModel):

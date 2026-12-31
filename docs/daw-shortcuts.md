@@ -191,7 +191,7 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Comment on range | `range.comment` | Host or a link that can comment |  |
 | Export selected range | `range.bounce` | Loaded host project |  |
 | Select a range | `range.arm` | Project loaded; a link needs Editor access |  |
-| Toggle track mute | `track.muteToggle` | Project loaded, on a link with a timeline | Mute (edit.mute) on a track: saved mix mute (SetTrackMute) for the host and editors; listen-only mute for other guests (Args: { trackId? }) |
+| Toggle track mute | `track.muteToggle` | Project loaded, on a link with a timeline | Mute (edit.mute) on one or more selected tracks: saved mix mute (SetTrackMute) for the host and editors; listen-only mute for other guests. Mutes all while any plays, else unmutes all (Args: { trackId? }, that track only) |
 | Set track volume | `track.setVolume` | Host or shared edit mode | Args: { trackId?, db }: SetTrackFader, the saved volume on top of staging gain (-60 to +12 dB) |
 | Clear solo | `track.clearSolo` | Project loaded, on a link with a timeline | Unsolo every track: the Solo on chip above the track headers, phone status row and Mix sheet (listen-only, no key) |
 | Back to playhead | `view.followPlayhead` | editStage | Follow the playhead again during playback and bring it into view in the timeline (no default key) |

@@ -263,6 +263,11 @@ class BounceService:
 
         tracks = _bounceable_tracks(project, wanted)
         if not tracks:
+            if wanted is None and _bounceable_tracks(project, {t.id for t in project.tracks}):
+                raise CodedValueError(
+                    "every track is muted in the mix; unmute one, or name the tracks to bounce",
+                    code="bounce_all_tracks_muted",
+                )
             raise CodedValueError(
                 "no bounceable tracks (missing media or empty selection)", code="bounce_no_tracks"
             )

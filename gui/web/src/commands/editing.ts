@@ -31,6 +31,7 @@ import {
   canSuggestStructuralOnProject,
   isGuestSession,
 } from "../shareMode";
+import { ownHearing } from "../state/agentAudition";
 import { useDawStore } from "../state/dawStore";
 import {
   clipsSelection,
@@ -46,6 +47,7 @@ import {
 import {
   SOLO_OFF_ANNOUNCEMENT,
   SOLO_ON_ANNOUNCEMENT,
+  soloSeveralAnnouncement,
 } from "../tracks/trackMuteCopy";
 import { parseHistoryEntryId } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
@@ -64,7 +66,7 @@ import {
 } from "./itemStops";
 import { runRangeAction } from "./rangeActions";
 import { noteSplitPieces, rememberConsumedRange } from "./rangeUndo";
-import { resolveTrackId } from "./targets";
+import { resolveTrackIds } from "./targets";
 import { enqueueTrackMutate } from "./trackMutation";
 import type { ExecuteResult } from "./types";
 
@@ -383,15 +385,21 @@ export function registerPrimaryEditingCommands(): void {
   });
 
   registerCommand("track.soloToggle", (args) => {
-    const trackId = resolveTrackId(args);
-    if (!trackId) {
+    const ids = resolveTrackIds(args);
+    if (!ids.length) {
       return { status: "disabled", reason: "No track selected" };
     }
     const s = useDawStore.getState();
     const wasOn = anySolo(s.soloTracks);
-    s.toggleSolo(trackId);
+    const solo = ids.some((id) => !s.soloTracks[id]);
+    s.setSoloMap({
+      ...ownHearing(s).soloTracks,
+      ...Object.fromEntries(ids.map((id) => [id, solo])),
+    });
     const on = anySolo(useDawStore.getState().soloTracks);
-    if (on !== wasOn) {
+    if (ids.length > 1 && on) {
+      announceSolo(soloSeveralAnnouncement(ids.length, solo));
+    } else if (on !== wasOn) {
       announceSolo(on ? SOLO_ON_ANNOUNCEMENT : SOLO_OFF_ANNOUNCEMENT);
     }
     return { status: "ok" };

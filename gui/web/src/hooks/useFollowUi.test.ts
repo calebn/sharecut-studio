@@ -256,6 +256,25 @@ describe("useFollowUi", () => {
     expect(useDawStore.getState().viewerMute).toEqual({ guest: true });
   });
 
+  it("keeps the mode of an assistant's play when only the leader's stage changes", () => {
+    const own = { audition: "mix", viewer_mute: [], solo: [] };
+    useDawStore.setState({
+      sessionClients: sessionRoster([leader({ tab: "transcript", ...own })]),
+    });
+    const { rerender } = renderHook(() => useFollowUi());
+    useDawStore.setState({
+      auditionMode: "raw",
+      sessionClients: sessionRoster([leader({ tab: "impact", ...own })]),
+    });
+    rerender();
+    expect(useDawStore.getState().stage).toBe("review");
+    expect(useDawStore.getState().auditionMode).toBe("raw");
+    const now = { ...own, tab: "impact", audition: "fx" };
+    useDawStore.setState({ sessionClients: sessionRoster([leader(now)]) });
+    rerender();
+    expect(useDawStore.getState().auditionMode).toBe("fx");
+  });
+
   it("replans when guestMode changes for the same ui payload", () => {
     useDawStore.setState({
       sessionClients: sessionRoster([leader({ tab: "pipeline" })]),

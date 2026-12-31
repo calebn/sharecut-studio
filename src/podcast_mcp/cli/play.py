@@ -97,6 +97,8 @@ def play_cmd(
             "end_sec": result.end_sec,
             "player": result.player_cmd,
         }
+        if result.note:
+            payload["note"] = result.note
         if result.compare_segments:
             payload["compare_segments"] = result.compare_segments
         typer.echo(json.dumps(payload, indent=2))

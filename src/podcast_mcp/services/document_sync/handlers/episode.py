@@ -107,7 +107,9 @@ def set_track_volume(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, An
 
 
 def set_track_mute(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
-    return EpisodeService(ws).set_track_mute(str(p["track_id"]), bool(p["muted"])).model_dump()
+    more = [str(track_id) for track_id in p.get("track_ids") or ()]
+    out = EpisodeService(ws).set_track_mute(str(p["track_id"]), bool(p["muted"]), more)
+    return out.model_dump()
 
 
 def remove_track(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

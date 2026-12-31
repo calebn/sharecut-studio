@@ -260,6 +260,17 @@ def test_bounce_skips_tracks_without_media(minimal_project, sample_wav):
         BounceService(ws).bounce(BounceRequest(formats=["wav"]))
 
 
+def test_bounce_names_the_mute_when_every_track_is_muted(minimal_project, sample_wav):
+    ws = _seed_bounce_project(minimal_project, sample_wav)
+    for track in ws.project.tracks:
+        track.muted = True
+    save_project(ws.project, minimal_project)
+    ws = ProjectWorkspace.open(minimal_project)
+    with pytest.raises(ValueError, match="every track is muted in the mix; unmute one") as refused:
+        BounceService(ws).bounce(BounceRequest(formats=["wav"]))
+    assert refused.value.code == "bounce_all_tracks_muted"
+
+
 def test_bounce_start_only_uses_clip_extent_or_probe(minimal_project, sample_wav):
     ws = _seed_bounce_project(minimal_project, sample_wav, clip_end_sec=0.0)
     ws.project.timeline.clips = []

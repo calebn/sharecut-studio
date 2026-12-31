@@ -20,6 +20,7 @@ import pytest
 from podcast_mcp.clips import answers as answers_mod
 from podcast_mcp.clips.answers import Answer, _recorded, _split_at_turns, answers
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.engines.mix_silences import HeardWord
 from podcast_mcp.engines.utterance_runs import UTTERANCE_GAP_SEC
 from podcast_mcp.export import caption_match as caption_match_mod
 from podcast_mcp.export import transcript as transcript_mod
@@ -31,7 +32,7 @@ from podcast_mcp.export.caption_match import (
     time_ms,
 )
 from podcast_mcp.export.caption_neighbours import split_at_pauses
-from podcast_mcp.export.heard_runs import HeardWord, heard_word_runs
+from podcast_mcp.export.heard_runs import heard_word_runs
 from podcast_mcp.export.readable_transcript import (
     ReadableEntry,
     readable_turns,

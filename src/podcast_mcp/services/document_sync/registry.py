@@ -584,6 +584,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("track_set_mute_tool"),
             cli=named("podcast episode set-track-mute"),
             agent=HOLD,
+            describe=command_summary.describe_set_track_mute,
         ),
         "RemoveTrack": CommandSpec(
             payload=payloads_tracks.RemoveTrackPayload,

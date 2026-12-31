@@ -27,3 +27,18 @@ export function resolveTrackId(args: Record<string, unknown>): string | null {
     null
   );
 }
+
+/**
+ * The tracks a toggle acts on: ``args.trackId`` alone, else every track of a track selection.
+ * A clip or a range names what it holds, not its tracks, so there it is ``resolveTrackId``'s one.
+ */
+export function resolveTrackIds(
+  args: Record<string, unknown>,
+): readonly string[] {
+  const { selection } = useDawStore.getState();
+  if (!args.trackId && selection?.kind === "track") {
+    return selectedTrackIdsOf(selection);
+  }
+  const one = resolveTrackId(args);
+  return one ? [one] : [];
+}

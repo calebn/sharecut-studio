@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -289,6 +290,31 @@ def test_play_service_dry_run(minimal_project, sample_wav, tmp_workspace) -> Non
     assert state["track_id"] == "host"
     assert state["last_command_id"]
     assert state["origin"] == "agent"
+
+
+def test_the_answer_says_when_a_saved_mute_keeps_studio_silent(
+    minimal_project, sample_wav, tmp_workspace
+) -> None:
+    from podcast_mcp.mcp.tools.play import play_audio_tool
+
+    proj = load_project(minimal_project)
+    (tmp_workspace / "raw").mkdir(exist_ok=True)
+    (tmp_workspace / "raw" / "host.wav").write_bytes(sample_wav.read_bytes())
+    media = MediaAsset(path="raw/host.wav")
+    host = Track(id="host", label="Ann", role=TrackRole.DIALOGUE, media=media)
+
+    def answer(*, muted: bool, dry_run: bool = True) -> dict:
+        proj.tracks = [host.model_copy(update={"muted": muted})]
+        save_project(proj, minimal_project)
+        with patch_play("FFmpegEngine") as eng_cls, patch_play("run"):
+            eng_cls.return_value.extract_segment = lambda _src, out, *_a: out.touch() or out
+            return json.loads(
+                play_audio_tool(str(minimal_project), "track:host", 0.0, 1.0, dry_run=dry_run)
+            )
+
+    assert "note" not in answer(muted=False)
+    assert "Ann is muted in the mix, so Studio plays no sound" in answer(muted=True)["note"]
+    assert "note" not in answer(muted=True, dry_run=False)
 
 
 def test_play_publish_audition_can_skip(minimal_project, sample_wav, tmp_workspace) -> None:

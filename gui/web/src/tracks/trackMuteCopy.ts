@@ -20,14 +20,17 @@ export function soloButtonLabel(label: string): string {
   return `Solo ${label}`;
 }
 
-/** Live-region announcement after toggling track mute. */
+/** Live-region announcement after toggling the mute of one or several tracks. */
 export function muteAnnouncement(
-  trackLabel: string | undefined,
-  trackId: string,
+  tracks: readonly { id: string; label?: string }[],
   muted: boolean,
   scope: "mix" | "listen",
 ): string {
-  const name = trackLabel?.trim() || trackId;
+  const [first] = tracks;
+  const name =
+    tracks.length === 1 && first
+      ? first.label?.trim() || first.id
+      : `${tracks.length} tracks`;
   if (scope === "listen") {
     return muted
       ? `${name} muted for you only.`
@@ -79,6 +82,13 @@ export const SOLO_CHIP_ACTION = "Clear solo";
 export const SOLO_ON_ANNOUNCEMENT =
   "Solo on. Other tracks are silent for you only.";
 export const SOLO_OFF_ANNOUNCEMENT = "Solo off. Every track plays again.";
+
+/** Live-region text after a solo of several tracks at once. */
+export function soloSeveralAnnouncement(count: number, on: boolean): string {
+  return on
+    ? `${count} tracks soloed. Other tracks are silent for you only.`
+    : `${count} tracks no longer soloed.`;
+}
 
 const SOLO_TAIL = "Other tracks are silent for you only.";
 

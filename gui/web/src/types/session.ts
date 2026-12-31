@@ -113,6 +113,12 @@ export interface SessionState {
   selection: SessionSelection | null;
   /** `server_seq` of the selection's last write while an agent wrote it; 0 once anyone else wrote it. */
   agent_selection_seq?: number;
+  /** What an agent last asked Studio to play; `seq` is that command's `server_seq`. */
+  agent_audition?: {
+    seq: number;
+    track_id: string | null;
+    audition_mode: AuditionMode;
+  } | null;
   viewer_mute: Record<string, boolean>;
   solo_tracks: Record<string, boolean>;
   tier: string | null;

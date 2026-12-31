@@ -61,20 +61,23 @@ export function sessionPollAlreadyApplied(
 
 /**
  * First WebSocket Snapshot: apply agent transport before marking command_id
- * applied (otherwise dedupe would no-op the in-flight agent play).
+ * applied (otherwise dedupe would no-op the in-flight agent play). An audition
+ * only shows its range: it was for the page as it was then, so a reload doesn't
+ * play it, or solo its track, again.
  */
 export function baselineFromSnapshot(
   snap: SessionState,
   cursor: AppliedCursor,
-): { apply: boolean; next: AppliedCursor } {
+): { apply: boolean; next: AppliedCursor; state: SessionState } {
   if (cursor.serverSeq !== 0) {
-    return { apply: false, next: cursor };
+    return { apply: false, next: cursor, state: snap };
   }
   const seq = sessionSeq(snap);
   const role = sessionRole(snap);
   return {
     apply: role === "agent",
     next: { serverSeq: seq, commandId: snap.last_command_id },
+    state: snap.agent_audition ? { ...snap, is_playing: false } : snap,
   };
 }
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from pathlib import Path
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE
@@ -453,27 +454,38 @@ class EpisodeService:
             output_gain_db=track.output_gain_db,
         )
 
-    def set_track_mute(self, track_id: str, muted: bool) -> TrackMuteResult:
+    def set_track_mute(
+        self, track_id: str, muted: bool, more: Sequence[str] = ()
+    ) -> TrackMuteResult:
         """Set a track's saved mix mute: the mix, play and bounce leave it out.
 
-        The track stays on the timeline, so edits, stems and analysis cover it.
+        The track stays on the timeline, so edits, stems and analysis cover it. *more* tracks
+        are set the same way, in one undo step.
         """
-        if self.ws.project.track_by_id(track_id) is None:
-            raise unknown_track(track_id)
+        ids = list(dict.fromkeys([track_id, *more]))
 
         def mutate(p: EpisodeProject) -> None:
-            track = p.track_by_id(track_id)
-            if track is None:
-                raise unknown_track(track_id)
-            track.muted = bool(muted)
+            for tid in ids:
+                track = p.track_by_id(tid)
+                if track is None:
+                    raise unknown_track(tid)
+                track.muted = bool(muted)
 
+        for tid in ids:
+            if self.ws.project.track_by_id(tid) is None:
+                raise unknown_track(tid)
         verb = "mute" if muted else "unmute"
+        what = f"track {track_id}" if len(ids) == 1 else f"{len(ids)} tracks"
         self.ws.mutate(
-            f"before {verb} track {track_id}",
-            f"after {verb} track {track_id}",
+            f"before {verb} {what}",
+            f"after {verb} {what}",
             mutate,
             operation="set_track_mute",
-            params={"track_id": track_id, "muted": bool(muted)},
+            params={
+                "track_id": track_id,
+                "muted": bool(muted),
+                **({"track_ids": ids} if len(ids) > 1 else {}),
+            },
         )
         track = self.ws.project.track_by_id(track_id)
         assert track is not None

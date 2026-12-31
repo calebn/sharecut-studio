@@ -20,7 +20,7 @@ import { clampFaderDb, trackFaderDb } from "../utils/audio";
 import { toastCopy } from "../utils/toastCatalog";
 import { evaluateWhen } from "./context";
 import { registerCommand } from "./execute";
-import { resolveTrackId } from "./targets";
+import { resolveTrackId, resolveTrackIds } from "./targets";
 import type { ExecuteResult } from "./types";
 
 /**
@@ -32,6 +32,18 @@ export const VOLUME_SAVE_DELAY_MS = 300;
 type MixField = "fader_db" | "muted";
 type MixValue = number | boolean;
 
+const SEND: Record<
+  MixField,
+  (projectPath: string, ids: string[], value: MixValue) => Promise<unknown>
+> = {
+  fader_db: (path, [id], value) =>
+    setTrackFaderCommand(path, id!, Number(value)),
+  muted: (path, [id, ...more], value) =>
+    more.length
+      ? setTrackMuteCommand(path, id!, Boolean(value), more)
+      : setTrackMuteCommand(path, id!, Boolean(value)),
+};
+
 /**
  * One saved field of one track. Its newest value is shown at once, as a
  * preview draft over every server snapshot; only the latest value of a burst
@@ -41,7 +53,8 @@ interface MixLane {
   projectPath: string;
   trackId: string;
   field: MixField;
-  send: (projectPath: string, value: MixValue) => Promise<unknown>;
+  /** Shared by the lanes whose newest value goes in one command, as one undo step. */
+  together?: symbol;
   /** The saved value a failure reverts to. */
   confirmed: MixValue;
   /** Newest value, not sent yet. */
@@ -193,65 +206,87 @@ function releaseQueuedWhenSaved(key: string, lane: MixLane): void {
   });
 }
 
-function schedule(key: string, lane: MixLane): void {
+function schedule(lane: MixLane): void {
   if (lane.scheduled || lane.inFlight !== undefined) {
     return;
   }
   lane.scheduled = true;
-  sendChain = sendChain.then(() => sendLatest(key, lane));
+  sendChain = sendChain.then(() => sendLatest(lane));
 }
 
-async function sendLatest(key: string, lane: MixLane): Promise<void> {
+/** Put back the saved value, unless a newer change is on its way or someone else's replaced ours. */
+function revert(key: string, lane: MixLane, value: MixValue): void {
+  if (lane.latest !== undefined) {
+    return;
+  }
+  const { trackId, field } = lane;
+  endPreview(key, lane.owner, (project) =>
+    readField(project, trackId, field) === value
+      ? patchTrackMix(
+          project,
+          trackId,
+          fieldsOf(
+            field,
+            readField(documentAuthority.project, trackId, field) ??
+              lane.confirmed,
+          ),
+        )
+      : project,
+  );
+}
+
+async function sendLatest(lane: MixLane): Promise<void> {
   lane.scheduled = false;
   const value = lane.latest;
-  const waiters = lane.waiters;
-  lane.latest = undefined;
-  lane.waiters = [];
+  const group = [...lanes].filter(
+    ([, other]) =>
+      other === lane ||
+      (lane.together !== undefined &&
+        other.together === lane.together &&
+        other.latest === value),
+  );
+  const waiters = group.flatMap(([, one]) => one.waiters);
+  for (const [, one] of group) {
+    one.latest = undefined;
+    one.waiters = [];
+  }
   let result: ExecuteResult = { status: "ok" };
   try {
     if (value === undefined) {
       return;
     }
-    if (value === (lane.queued ?? lane.confirmed)) {
-      // The burst ended where it began: nothing to save.
+    // A burst that ended where it began has nothing to save.
+    const changed = group.filter(
+      ([, one]) => value !== (one.queued ?? one.confirmed),
+    );
+    if (!changed.length) {
       return;
     }
-    lane.inFlight = value;
+    for (const [, one] of changed) {
+      one.inFlight = value;
+    }
     try {
-      const reply = (await lane.send(lane.projectPath, value)) as {
-        queued?: boolean;
-      } | null;
-      if (reply?.queued === true) {
-        lane.queued = value;
-        releaseQueuedWhenSaved(key, lane);
-      } else {
-        lane.confirmed = value;
-        lane.queued = undefined;
+      const reply = (await SEND[lane.field](
+        lane.projectPath,
+        changed.map(([, one]) => one.trackId),
+        value,
+      )) as { queued?: boolean } | null;
+      for (const [at, one] of changed) {
+        one.inFlight = undefined;
+        if (reply?.queued === true) {
+          one.queued = value;
+          releaseQueuedWhenSaved(at, one);
+        } else {
+          one.confirmed = value;
+          one.queued = undefined;
+        }
       }
-      lane.inFlight = undefined;
     } catch (e) {
-      lane.inFlight = undefined;
       const reason = errorMessage(e);
       result = { status: "disabled", reason, told: true };
-      // Put back the saved value, unless a newer change is on its way or
-      // someone else's change has replaced ours.
-      if (lane.latest === undefined) {
-        endPreview(key, lane.owner, (project) =>
-          readField(project, lane.trackId, lane.field) === value
-            ? patchTrackMix(
-                project,
-                lane.trackId,
-                fieldsOf(
-                  lane.field,
-                  readField(
-                    documentAuthority.project,
-                    lane.trackId,
-                    lane.field,
-                  ) ?? lane.confirmed,
-                ),
-              )
-            : project,
-        );
+      for (const [at, one] of changed) {
+        one.inFlight = undefined;
+        revert(at, one, value);
       }
       useDawStore
         .getState()
@@ -263,13 +298,15 @@ async function sendLatest(key: string, lane: MixLane): Promise<void> {
     for (const resolve of waiters) {
       resolve(result);
     }
-    if (lane.latest !== undefined && lane.timer === undefined) {
-      schedule(key, lane);
+    for (const [at, one] of group) {
+      if (one.latest !== undefined && one.timer === undefined) {
+        schedule(one);
+      }
+      if (one.latest !== undefined) {
+        showPending(at, one);
+      }
+      settle(at, one);
     }
-    if (lane.latest !== undefined) {
-      showPending(key, lane);
-    }
-    settle(key, lane);
   }
 }
 
@@ -281,8 +318,7 @@ function commitMixField(
   trackId: string,
   field: MixField,
   value: MixValue,
-  send: MixLane["send"],
-  delayMs = 0,
+  { delayMs = 0, together }: { delayMs?: number; together?: symbol } = {},
 ): Promise<ExecuteResult> {
   const s = useDawStore.getState();
   const projectPath = s.projectPath;
@@ -293,7 +329,6 @@ function commitMixField(
       projectPath,
       trackId,
       field,
-      send,
       confirmed: readField(s.projectEditBasis(), trackId, field) ?? value,
       owner: Symbol(key),
       scheduled: false,
@@ -304,6 +339,7 @@ function commitMixField(
   const current = lane;
   const previous = current.latest;
   current.latest = value;
+  current.together = together;
   const done = new Promise<ExecuteResult>((resolve) => {
     current.waiters.push(resolve);
   });
@@ -322,10 +358,10 @@ function commitMixField(
   if (delayMs > 0) {
     current.timer = setTimeout(() => {
       current.timer = undefined;
-      schedule(key, current);
+      schedule(current);
     }, delayMs);
   } else {
-    schedule(key, current);
+    schedule(current);
   }
   notifyLanes();
   return done;
@@ -336,11 +372,11 @@ function commitMixField(
  * redo or page close doesn't overtake or drop a volume still in its delay.
  */
 export async function flushPendingMix(): Promise<void> {
-  for (const [key, lane] of lanes) {
+  for (const lane of lanes.values()) {
     if (lane.timer !== undefined) {
       clearTimeout(lane.timer);
       lane.timer = undefined;
-      schedule(key, lane);
+      schedule(lane);
     }
   }
   let chain: Promise<void>;
@@ -378,6 +414,72 @@ function hookPageHide(): void {
   });
 }
 
+const listed = (ids: readonly string[]) =>
+  ids.map(
+    (id): Pick<TrackView, "id"> & Partial<TrackView> =>
+      useDawStore.getState().project?.tracks.find((t) => t.id === id) ?? { id },
+  );
+
+function setListenMutes(ids: readonly string[], muted: boolean): void {
+  const s = useDawStore.getState();
+  s.setViewerMuteMap({
+    ...s.viewerMute,
+    ...Object.fromEntries(ids.map((id) => [id, muted])),
+  });
+}
+
+/** Mute the tracks for this listener only, or unmute them when none of them plays. */
+function toggleListenMute(ids: readonly string[]): ExecuteResult {
+  const s = useDawStore.getState();
+  const theirs = listed(ids).filter((track) => !track.muted);
+  if (!theirs.length) {
+    s.announceStatus(SAVED_MUTE_READ_ONLY, { tone: "error" });
+    return { status: "disabled", reason: SAVED_MUTE_READ_ONLY, told: true };
+  }
+  const muted = theirs.some((track) => !s.viewerMute[track.id]);
+  setListenMutes(
+    theirs.map((track) => track.id),
+    muted,
+  );
+  s.announceStatus(muteAnnouncement(theirs, muted, "listen"), { toast: false });
+  return { status: "ok" };
+}
+
+/** Mute the tracks in the saved mix, or unmute them when none of them plays: one undo step. */
+async function toggleMixMute(ids: readonly string[]): Promise<ExecuteResult> {
+  const s = useDawStore.getState();
+  const known = new Set(s.project?.tracks.map((t) => t.id));
+  const tracks = listed(ids.filter((id) => known.has(id)));
+  if (!tracks.length) {
+    return { status: "disabled", reason: "Unknown track" };
+  }
+  const muted = tracks.some((t) => !t.muted && !s.viewerMute[t.id]);
+  // A listen-only mute left from a session or a followed guest goes too.
+  const leftover = tracks.filter((t) => s.viewerMute[t.id]).map((t) => t.id);
+  if (leftover.length) {
+    setListenMutes(leftover, false);
+  }
+  const changed = tracks.filter((t) => Boolean(t.muted) !== muted);
+  if (!changed.length) {
+    s.announceStatus(muteAnnouncement(tracks, false, "listen"), {
+      toast: false,
+    });
+    return { status: "ok" };
+  }
+  const epoch = s.projectEpoch;
+  const together = Symbol("mute");
+  const results = await Promise.all(
+    changed.map((t) => commitMixField(t.id, "muted", muted, { together })),
+  );
+  const failed = results.find((result) => result.status !== "ok");
+  if (!failed && useDawStore.getState().projectEpoch === epoch) {
+    useDawStore
+      .getState()
+      .announceStatus(muteAnnouncement(tracks, muted, "mix"), { toast: false });
+  }
+  return failed ?? { status: "ok" };
+}
+
 /**
  * Track mix commands (#386). M is the saved mix mute for the host and editors
  * and a listen-only mute for everyone else; volume is saved and editor-only.
@@ -386,66 +488,13 @@ function hookPageHide(): void {
 export function registerTrackMixCommands(): void {
   hookPageHide();
 
-  registerCommand("track.muteToggle", async (args, ctx) => {
-    const trackId = resolveTrackId(args);
-    if (!trackId) {
-      return { status: "disabled", reason: "No track selected" };
-    }
-    const s = useDawStore.getState();
-    const track = s.project?.tracks.find((t) => t.id === trackId);
-    if (!evaluateWhen("canEditMix", ctx).ok) {
-      if (track?.muted) {
-        s.announceStatus(SAVED_MUTE_READ_ONLY, { tone: "error" });
-        return {
-          status: "disabled",
-          reason: SAVED_MUTE_READ_ONLY,
-          told: true,
-        };
-      }
-      const nextMuted = !s.viewerMute[trackId];
-      s.toggleViewerMute(trackId);
-      s.announceStatus(
-        muteAnnouncement(track?.label, trackId, nextMuted, "listen"),
-        { toast: false },
-      );
-      return { status: "ok" };
-    }
-    if (!track) {
-      return { status: "disabled", reason: "Unknown track" };
-    }
-    if (s.viewerMute[trackId]) {
-      // A listen-only mute left from a session or a followed guest goes
-      // first. If that's all the chip showed, M is done.
-      s.toggleViewerMute(trackId);
-      if (!track.muted) {
-        s.announceStatus(
-          muteAnnouncement(track.label, trackId, false, "listen"),
-          { toast: false },
-        );
-        return { status: "ok" };
-      }
-    }
-    const nextMuted = !track.muted;
-    const trackLabel = track.label;
-    const epoch = s.projectEpoch;
-    const result = await commitMixField(
-      trackId,
-      "muted",
-      nextMuted,
-      (path, value) => setTrackMuteCommand(path, trackId, Boolean(value)),
-    );
-    if (
-      result.status === "ok" &&
-      useDawStore.getState().projectEpoch === epoch
-    ) {
-      useDawStore
-        .getState()
-        .announceStatus(
-          muteAnnouncement(trackLabel, trackId, nextMuted, "mix"),
-          { toast: false },
-        );
-    }
-    return result;
+  registerCommand("track.muteToggle", (args, ctx) => {
+    const ids = resolveTrackIds(args);
+    return ids.length === 0
+      ? { status: "disabled", reason: "No track selected" }
+      : evaluateWhen("canEditMix", ctx).ok
+        ? toggleMixMute(ids)
+        : toggleListenMute(ids);
   });
 
   registerCommand("track.setVolume", async (args, ctx) => {
@@ -460,12 +509,8 @@ export function registerTrackMixCommands(): void {
     if (!gate.ok) {
       return { status: "disabled", reason: gate.reason };
     }
-    return commitMixField(
-      trackId,
-      "fader_db",
-      clampFaderDb(args.db),
-      (path, value) => setTrackFaderCommand(path, trackId, Number(value)),
-      VOLUME_SAVE_DELAY_MS,
-    );
+    return commitMixField(trackId, "fader_db", clampFaderDb(args.db), {
+      delayMs: VOLUME_SAVE_DELAY_MS,
+    });
   });
 }

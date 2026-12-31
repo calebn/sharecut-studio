@@ -81,11 +81,12 @@ from podcast_mcp.services.document import (
     HistoryService,
 )
 from podcast_mcp.services.document.play import PlayRequest, PlayService, _compose_gain_db
-from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_command_result
 from podcast_mcp.services.document_sync.capabilities import authorize_document_command
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
 from podcast_mcp.services.document_sync.projections import projection_for_command
+from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.services.pipeline import PipelineService
 from podcast_mcp.util import atomic_render
 from podcast_mcp.util.binaries import resolve_ffmpeg
@@ -420,6 +421,25 @@ def test_set_track_volume_rejects_values_outside_the_range(minimal_project, bad)
     ws = _two_tracks(minimal_project)
     with pytest.raises(ValueError, match="between -60 and 12 dB"):
         EpisodeService(ws).set_track_volume("host", bad)
+
+
+def test_several_tracks_are_muted_in_one_undo_step(minimal_project: Path) -> None:
+    ws = _two_tracks(minimal_project)
+
+    def muted() -> list[bool]:
+        return [t.muted for t in load_project(minimal_project).tracks]
+
+    with pytest.raises(ValueError, match="nobody"):
+        EpisodeService(ws).set_track_mute("guest", True, ["nobody"])
+    assert not any(muted())
+    submit_host_command_result(
+        minimal_project,
+        "SetTrackMute",
+        {"track_id": "guest", "muted": True, "track_ids": ["host"]},
+    )
+    assert all(muted())
+    HistoryService(ProjectWorkspace.open(minimal_project)).undo()
+    assert not any(muted())
 
 
 def test_set_track_mute_saves_and_undoes(minimal_project: Path) -> None:
@@ -1758,3 +1778,11 @@ def test_a_revision_three_premix_with_zero_trim_is_mixed_again(
     assert not summary.startswith("reused")
     assert eng.mix_tracks.call_count == 2
     assert read_premix_trim_db(ws.project) == -2.5
+
+
+def test_a_held_mute_names_every_track() -> None:
+    label = COMMANDS["SetTrackMute"].describe
+    several = label({"track_id": "host", "muted": True, "track_ids": ["guest", "host"]})
+    assert several.text == "Mute tracks host, guest in the mix"
+    assert several.track_ids == ("host", "guest")
+    assert label({"track_id": "host", "muted": False}).text == "Unmute track host in the mix"

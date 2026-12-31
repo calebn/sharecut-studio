@@ -42,6 +42,7 @@ def empty_snapshot() -> SessionSnapshot:
         "match_index": None,
         "selection": None,
         "agent_selection_seq": 0,
+        "agent_audition": None,
         "viewer_mute": {},
         "solo_tracks": {},
         "tier": None,
@@ -140,7 +141,10 @@ def _materialize_playback(
     is_playing: bool,
     dry_run: bool,
 ) -> None:
-    """Apply shared playback fields in their stable command sequence."""
+    """Apply shared playback fields in their stable command sequence.
+
+    What the person listens to (solo, mutes and mode) is theirs, so it isn't written here.
+    """
     start = float(payload["timeline_start_sec"])
     end = float(payload["timeline_end_sec"])
     source = payload.get("source")
@@ -148,11 +152,7 @@ def _materialize_playback(
     set_f("is_playing", is_playing)
     set_f("region", {"start_sec": start, "end_sec": end})
     set_f("source", source)
-    set_f("audition_mode", audition_mode_from_source(source))
-    tid = payload.get("track_id") or track_id_from_source(source)
-    set_f("track_id", tid)
-    set_f("solo_tracks", {tid: True} if tid else {})
-    set_f("viewer_mute", {})
+    set_f("track_id", payload.get("track_id") or track_id_from_source(source))
     set_f("query", payload.get("query"))
     set_f("match_index", payload.get("match_index"))
     set_f("tier", payload.get("tier"))
@@ -166,6 +166,14 @@ def _materialize_playback(
 
 def _audition_in_viewer(payload: Mapping[str, Any], set_f: Callable[[str, Any], None]) -> None:
     _materialize_playback(payload, set_f, is_playing=True, dry_run=True)
+    source = payload.get("source")
+    set_f(
+        "agent_audition",
+        {
+            "track_id": payload.get("track_id") or track_id_from_source(source),
+            "audition_mode": audition_mode_from_source(source),
+        },
+    )
 
 
 _COMMAND_HANDLERS: dict[str, Callable[[Mapping[str, Any], Callable[[str, Any], None]], None]] = {
@@ -204,7 +212,11 @@ def apply_command(snap: Mapping[str, Any], cmd: Mapping[str, Any]) -> SessionSna
     client_id = cmd["client_id"]
 
     def set_f(key: str, value: Any) -> None:
+        if key == "agent_audition" and value:
+            value = {**value, "seq": server_seq}
         _set_field(target, key, value, server_seq=server_seq, client_id=client_id)
+        if key == "is_playing" and target.get("agent_audition"):
+            set_f("agent_audition", None)  # Over: a page that loads later doesn't play it again.
         if key == "selection":
             _set_field(
                 target,

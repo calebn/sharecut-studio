@@ -476,6 +476,120 @@ describe("track mix commands (#386)", () => {
     expect(useDawStore.getState().feedbackToast).toBeNull();
   });
 
+  describe("with several tracks selected", () => {
+    const three = (mutes: Partial<Record<string, boolean>> = {}) => {
+      const project = minimalProject({
+        tracks: ["host", "ann", "ben"].map((id) =>
+          sampleTrack({ id, muted: mutes[id] ?? false }),
+        ),
+      });
+      documentAuthority.project = project;
+      useDawStore.setState({
+        project,
+        selection: {
+          kind: "track",
+          trackId: "ann",
+          trackIds: ["host", "ann", "ben"],
+        },
+      });
+    };
+    const muted = () =>
+      useDawStore.getState().project?.tracks.map((t) => t.muted === true);
+
+    it("mutes all of them in one command while any plays, then unmutes all", async () => {
+      three({ ann: true });
+      expect((await execute("track.muteToggle")).status).toBe("ok");
+      expect(vi.mocked(api.setTrackMuteCommand).mock.calls).toEqual([
+        ["/tmp/ep", "host", true, ["ben"]],
+      ]);
+      expect(muted()).toEqual([true, true, true]);
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "3 tracks muted in the mix.",
+      );
+
+      three({ host: true, ann: true, ben: true });
+      expect((await execute("track.muteToggle")).status).toBe("ok");
+      expect(vi.mocked(api.setTrackMuteCommand).mock.lastCall).toEqual([
+        "/tmp/ep",
+        "host",
+        false,
+        ["ann", "ben"],
+      ]);
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "3 tracks unmuted in the mix.",
+      );
+    });
+
+    it("acts on one track for its own button, and on none but the first of a range", async () => {
+      three();
+      await execute("track.muteToggle", { trackId: "ben" });
+      expect(muted()).toEqual([false, false, true]);
+      useDawStore.setState({
+        selection: {
+          kind: "range",
+          target: {
+            intervals: [{ start: 0, end: 1 }],
+            track_ids: ["host", "ann"],
+          },
+        } as never,
+      });
+      await execute("track.muteToggle");
+      expect(muted()).toEqual([true, false, true]);
+    });
+
+    it("sends a track that was pressed again while the others were being saved", async () => {
+      three();
+      const { held, impl } = heldSend();
+      vi.mocked(api.setTrackMuteCommand).mockImplementation(impl);
+      const all = execute("track.muteToggle");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(muted()).toEqual([true, true, true]);
+      const back = execute("track.muteToggle", { trackId: "ben" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(muted()).toEqual([true, true, false]);
+      firstItem(held).resolve({});
+      expect((await all).status).toBe("ok");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.mocked(api.setTrackMuteCommand).mock.lastCall).toEqual([
+        "/tmp/ep",
+        "ben",
+        false,
+      ]);
+      at(held, 1).resolve({});
+      expect((await back).status).toBe("ok");
+      expect(muted()).toEqual([true, true, false]);
+      expect(hasPendingMixEdit()).toBe(false);
+    });
+
+    it("puts all of them back when the save fails, and says so once", async () => {
+      three();
+      vi.mocked(api.setTrackMuteCommand).mockRejectedValueOnce(
+        new Error("offline"),
+      );
+      const announced = vi.spyOn(useDawStore.getState(), "announceStatus");
+      expect((await execute("track.muteToggle")).status).toBe("disabled");
+      expect(muted()).toEqual([false, false, false]);
+      expect(announced).toHaveBeenCalledTimes(1);
+    });
+
+    it("mutes only what plays in the mix for a guest who can't edit it", async () => {
+      three({ ann: true });
+      useDawStore.setState({
+        projectPath: "share:tok",
+        shareCapabilities: COMMENTER_CAPABILITIES,
+      });
+      await execute("track.muteToggle");
+      expect(useDawStore.getState().viewerMute).toEqual({
+        host: true,
+        ben: true,
+      });
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "2 tracks muted for you only.",
+      );
+      expect(api.setTrackMuteCommand).not.toHaveBeenCalled();
+    });
+  });
+
   it("tells a guest why they can't unmute a saved mute", async () => {
     useDawStore.setState({
       projectPath: "share:tok",

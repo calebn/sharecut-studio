@@ -11,6 +11,7 @@ from typing import NamedTuple
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.engines.main_play import main_play
+from podcast_mcp.engines.mix_silences import HeardWord
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.utterance_runs import (
     UTTERANCE_GAP_SEC,
@@ -19,7 +20,7 @@ from podcast_mcp.engines.utterance_runs import (
     utterance_runs,
 )
 from podcast_mcp.export.caption_neighbours import split_at_pauses
-from podcast_mcp.export.heard_runs import HeardWord, heard_word_runs
+from podcast_mcp.export.heard_runs import heard_word_runs
 from podcast_mcp.models import EpisodeProject, Transcript
 from podcast_mcp.util.word_spacing import spaced
 

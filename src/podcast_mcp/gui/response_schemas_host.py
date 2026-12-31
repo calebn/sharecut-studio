@@ -247,6 +247,12 @@ class SessionClientResponse(BaseModel):
     seat: SessionSeatResponse | None = None
 
 
+class AgentAuditionResponse(BaseModel):
+    seq: int
+    track_id: str | None
+    audition_mode: str
+
+
 class SessionStateResponse(BaseModel):
     """Wire payload for ``GET /api/session/state``, ``POST /api/session/state``, and embedded snapshots."""
 
@@ -267,6 +273,7 @@ class SessionStateResponse(BaseModel):
     match_index: int | None
     selection: dict[str, Any] | None
     agent_selection_seq: int
+    agent_audition: AgentAuditionResponse | None = None
     viewer_mute: dict[str, bool]
     solo_tracks: dict[str, bool]
     tier: str | None

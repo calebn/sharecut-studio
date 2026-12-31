@@ -141,10 +141,12 @@ export async function setTrackMuteCommand(
   projectPath: string,
   trackId: string,
   muted: boolean,
+  moreTrackIds?: readonly string[],
 ): Promise<Record<string, unknown>> {
   return submitDocumentCommand(projectPath, DocumentCommand.SetTrackMute, {
     track_id: trackId,
     muted,
+    ...(moreTrackIds?.length ? { track_ids: [...moreTrackIds] } : {}),
   });
 }
 

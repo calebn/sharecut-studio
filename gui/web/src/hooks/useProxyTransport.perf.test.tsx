@@ -140,8 +140,8 @@ describe("useProxyTransport memoization and 60fps playhead stability", () => {
 
     // Non-basis state changes (solo, mute, playbackRate) also do not recompute basisKey.
     act(() => {
-      useDawStore.getState().toggleSolo("host");
-      useDawStore.getState().toggleViewerMute("host");
+      useDawStore.getState().setSoloMap({ host: true });
+      useDawStore.getState().setViewerMuteMap({ host: true });
       useDawStore.getState().setPlaybackRate(1.25);
     });
     expect(basisKeySpy).toHaveBeenCalledTimes(basisCallsAfterPlay);

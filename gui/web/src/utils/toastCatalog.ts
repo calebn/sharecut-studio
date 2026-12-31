@@ -372,6 +372,8 @@ export const TOAST_COPY = {
   "prepare.waitingForSetup":
     "ShareCut is still getting ready. This episode transcribes by itself once its downloads are in.",
   "prepare.startRunFailed": (detail: string) => `Could not start: ${detail}`,
+  "session.agentTrackMuted": (track: string) =>
+    `Your assistant is playing ${track}, which is muted in the mix. Unmute it to hear it.`,
   "presence.gone": "They are not here any more",
   "presence.following": (name: string) => `Following ${name}`,
   "presence.leaderLeft": (name: string) => `${name} left`,

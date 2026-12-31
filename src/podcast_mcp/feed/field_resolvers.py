@@ -425,8 +425,11 @@ def _roster(res: Resolution) -> dict[str, Any]:
     return {clean_text(p.name).casefold(): p for p in (res.show.roster if res.show else ())}
 
 
-def speakers(res: Resolution) -> list[str]:
-    """The people who talk: no lane of a saved segment, nor the one for words said over each other."""
+def speakers(res: Resolution, *, heard: bool = False) -> list[str]:
+    """The people who talk: no lane of a saved segment, nor the one for words said over each other.
+
+    *heard* leaves out who is on muted tracks only.
+    """
     project = res.inputs.project
     crosstalk = {split.crosstalk_lane for split in project.editorial.speaker_splits}
     seen: dict[str, str] = {}
@@ -435,11 +438,19 @@ def speakers(res: Resolution) -> list[str]:
         if (
             track.role is TrackRole.DIALOGUE
             and name
+            and not (heard and track.muted)
             and track.id not in crosstalk
             and not plays_only_segments(project, track.id)
         ):
             seen.setdefault(name.casefold(), name)
     return list(seen.values())
+
+
+def credited(res: Resolution) -> list[str]:
+    """The speakers to list: who is heard, unless ``exclude`` was set for them by hand."""
+    heard = {name.casefold() for name in speakers(res, heard=True)}
+    by_hand = {n: p.value for n in speakers(res) if (p := res.pins.get(person_key(n, "exclude")))}
+    return [n for n in speakers(res) if by_hand.get(n, n.casefold() not in heard) is not True]
 
 
 def show_person_key(name: str, attr: str) -> str:
@@ -467,7 +478,7 @@ def canonical_role(value: str) -> str:
 def derive_credits(res: Resolution) -> Auto:
     roster = _roster(res)
     people: list[Credit] = []
-    for name in speakers(res):
+    for name in credited(res):
         listed = roster.get(name.casefold())
         base = (
             {a: _listed_value(res, listed, a) for a in _LISTED_DEFAULTS}
@@ -480,8 +491,6 @@ def derive_credits(res: Resolution) -> Auto:
             for a in base
             if (p := res.pins.get(key := person_key(name, a))) and key not in withheld
         }
-        if (out := res.pins.get(person_key(name, "exclude"))) and out.value is True:
-            continue
         merged = {**base, **pinned}
         people.append(
             Credit(

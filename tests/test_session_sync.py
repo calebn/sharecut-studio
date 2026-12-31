@@ -79,8 +79,35 @@ def test_play_os_vs_audition_commands(minimal_project) -> None:
     )
     snap2 = dry["snapshot"]
     assert snap2["is_playing"] is True
-    assert snap2["audition_mode"] == "fx"
+    assert snap2["agent_audition"] == {
+        "track_id": "host",
+        "audition_mode": "fx",
+        "seq": snap2["server_seq"],
+    }
     assert snap2["track_id"] == "host"
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_an_agents_play_leaves_the_persons_solo_mutes_and_mode(
+    minimal_project: Path, dry_run: bool
+) -> None:
+    svc = SessionSyncService(load_project(minimal_project))
+    mine = {"solo_tracks": {"host": True}, "viewer_mute": {"guest": True}}
+    svc.submit_control("SetMuteSolo", mine, role="viewer")
+    play = AgentPlaySubmission(
+        timeline_start_sec=3.0,
+        timeline_end_sec=5.0,
+        source="processed:guest",
+        tier="stem",
+        dry_run=dry_run,
+    )
+    played = svc.submit_play(play)["snapshot"]
+    assert {key: played[key] for key in mine} == mine
+    assert played["audition_mode"] == "mix"
+    assert bool(played["agent_audition"]) is dry_run
+
+    stopped = svc.submit_control("SetPlaying", {"is_playing": False}, role="viewer")["snapshot"]
+    assert stopped["agent_audition"] is None
 
 
 def test_idempotent_client_seq(minimal_project) -> None:
@@ -1819,10 +1846,7 @@ def test_playback_materializer_exact_fields_and_order(ctype, playing, dry_run) -
         "is_playing": playing,
         "region": {"start_sec": 1.25, "end_sec": 2.5},
         "source": "track:host",
-        "audition_mode": "raw",
         "track_id": "host",
-        "solo_tracks": {"host": True},
-        "viewer_mute": {},
         "query": "hello",
         "match_index": 2,
         "tier": "raw",
@@ -1831,6 +1855,11 @@ def test_playback_materializer_exact_fields_and_order(ctype, playing, dry_run) -
         "compare_segments": None,
         "selection": {"track_id": "host"},
         "agent_selection_seq": 0,
+        **(
+            {"agent_audition": {"track_id": "host", "audition_mode": "raw", "seq": 7}}
+            if playing
+            else {}
+        ),
     }
     assert list(snap["fields"]) == list(expected)
     assert {key: row["value"] for key, row in snap["fields"].items()} == expected
@@ -2209,9 +2238,9 @@ def test_publish_agent_play_bumps_revision(minimal_project) -> None:
     )
     assert s2["server_seq"] == 2
     assert s2["last_command_id"] != s1["last_command_id"]
-    assert s2["audition_mode"] == "fx"
     assert s2["track_id"] == "host"
-    assert s2["solo_tracks"] == {"host": True}
+    # What the person listens to is theirs, and the browser's own play is over.
+    assert (s2["audition_mode"], s2["solo_tracks"], s2["agent_audition"]) == ("mix", {}, None)
     # Real OS play: seek/highlight only - do not double with browser audio
     assert s2["is_playing"] is False
 

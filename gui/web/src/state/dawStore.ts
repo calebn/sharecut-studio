@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { selectionFromWire } from "../session/wire";
 import { createAfterCutSlice } from "./afterCutSlice";
+import { agentAuditionIsOver, endAgentAuditionPatch } from "./agentAudition";
 import { createHistoryPreviewSlice } from "./historyPreviewSlice";
 import { createMixRefreshSlice } from "./mixRefreshSlice";
 import { createPresenceSlice } from "./presenceSlice";
@@ -53,5 +54,11 @@ useDawStore.subscribe((state, prev) => {
   const selection = selectionFromWire(pendingWireSelection, project);
   if (selection) {
     state.adoptRemoteSelection(selection, null, pendingWireReveal);
+  }
+});
+
+useDawStore.subscribe(() => {
+  if (agentAuditionIsOver(useDawStore.getState())) {
+    useDawStore.setState(endAgentAuditionPatch);
   }
 });

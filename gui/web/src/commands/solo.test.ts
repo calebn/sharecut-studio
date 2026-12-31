@@ -42,6 +42,49 @@ describe("solo commands", () => {
     });
   });
 
+  it("adds to the person's own solo while an assistant plays another track", async () => {
+    const mine = {
+      auditionMode: "mix",
+      editedAudition: "mix",
+      viewerMute: {},
+    } as const;
+    const solo = { guest: true };
+    useDawStore.setState({
+      ...mine,
+      isPlaying: true,
+      soloTracks: solo,
+      agentAudition: {
+        before: { ...mine, soloTracks: {} },
+        during: { ...mine, soloTracks: solo },
+        untilSec: 8,
+      },
+    });
+    await execute("track.soloToggle", { trackId: "host" });
+    useDawStore.getState().setIsPlaying(false);
+    expect(useDawStore.getState().soloTracks).toEqual({ host: true });
+  });
+
+  it("solos every selected track, then none of them", async () => {
+    useDawStore.setState({
+      soloTracks: { host: true },
+      selection: {
+        kind: "track",
+        trackId: "guest",
+        trackIds: ["host", "guest"],
+      },
+    });
+    await execute("track.soloToggle");
+    expect(useDawStore.getState().soloTracks).toEqual({
+      host: true,
+      guest: true,
+    });
+    expect(announced()).toBe(
+      "2 tracks soloed. Other tracks are silent for you only.",
+    );
+    await execute("track.soloToggle");
+    expect(announced()).toBe("Solo off. Every track plays again.");
+  });
+
   it("clears every solo in one step and announces it", async () => {
     useDawStore.setState({ soloTracks: { host: true, guest: true } });
     expect(await execute("track.clearSolo")).toEqual({ status: "ok" });
