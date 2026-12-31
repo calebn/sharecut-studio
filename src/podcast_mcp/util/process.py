@@ -80,6 +80,8 @@ _runner_lock = threading.Lock()
 _detach_lock = threading.RLock()
 _detach_depth = 0
 _detached: weakref.WeakSet[subprocess.Popen[Any]] = weakref.WeakSet()
+_track_depth = 0
+_tracked: weakref.WeakSet[subprocess.Popen[Any]] = weakref.WeakSet()
 
 
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -188,6 +190,25 @@ def kill_detached_children() -> None:
         _kill_unless_reaped(proc)
 
 
+@contextmanager
+def tracked_children() -> Iterator[None]:
+    global _track_depth
+    with _detach_lock:
+        _track_depth += 1
+    try:
+        yield
+    finally:
+        with _detach_lock:
+            _track_depth -= 1
+
+
+def kill_tracked_children() -> None:
+    with _detach_lock:
+        procs = [(proc, proc in _detached) for proc in _tracked]
+    for proc, own_group in procs:
+        _kill_unless_reaped(proc, own_group=own_group)
+
+
 def kill_child(proc: Child | subprocess.Popen[Any]) -> None:
     """Kill ``proc`` and everything it started: its process group, or its tree on Windows.
 
@@ -221,7 +242,7 @@ def _taskkill_tree(pid: int) -> bool:
     return done.returncode == 0
 
 
-def _kill_unless_reaped(proc: subprocess.Popen[Any]) -> None:
+def _kill_unless_reaped(proc: subprocess.Popen[Any], *, own_group: bool = True) -> None:
     """Kill ``proc``'s group only while its pid still names it.
 
     Popen reaps a child and sets ``returncode`` under its own reap lock, so holding that lock
@@ -235,7 +256,7 @@ def _kill_unless_reaped(proc: subprocess.Popen[Any]) -> None:
     try:
         if proc.returncode is not None:
             return
-        if hasattr(os, "killpg"):
+        if own_group and hasattr(os, "killpg"):
             os.killpg(proc.pid, signal.SIGKILL)
         elif host_platform.current().is_nt:
             if not _taskkill_tree(proc.pid):
@@ -448,7 +469,7 @@ def _spawn(
             **_text_options(text),
         )
 
-    if not _detach_depth:
+    if not (_detach_depth or _track_depth):
         return popen_(detach=False)
     # Spawn and register under the lock so a concurrent kill never misses this child.
     with _detach_lock:
@@ -456,6 +477,8 @@ def _spawn(
         proc = popen_(detach=detach)
         if detach:
             _detached.add(proc)
+        if _track_depth:
+            _tracked.add(proc)
     return proc
 
 

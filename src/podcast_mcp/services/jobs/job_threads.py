@@ -7,7 +7,7 @@ import weakref
 from collections.abc import Callable
 
 from podcast_mcp.services.jobs.job import Job
-from podcast_mcp.util.process import detached_children, kill_detached_children
+from podcast_mcp.util.process import kill_tracked_children, tracked_children
 
 logger = logging.getLogger(__name__)
 
@@ -20,18 +20,18 @@ class JobThreads:
         self._threads: weakref.WeakSet[threading.Thread] = weakref.WeakSet()
 
     def start(self, run: Callable[[Job], None], job: Job) -> None:
-        def detached() -> None:
-            with detached_children():
+        def tracked() -> None:
+            with tracked_children():
                 run(job)
 
-        thread = threading.Thread(target=detached, daemon=True, name=f"pipeline-job-{job.id}")
+        thread = threading.Thread(target=tracked, daemon=True, name=f"pipeline-job-{job.id}")
         thread.start()
         self._threads.add(thread)
 
     def join(self) -> None:
         if not self._wait(SHUTDOWN_WAIT_S):
             return
-        kill_detached_children()
+        kill_tracked_children()
         for thread in self._wait(KILLED_WAIT_S):
             logger.warning("%s did not stop before shutdown", thread.name)
 

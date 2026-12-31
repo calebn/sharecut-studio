@@ -1,8 +1,10 @@
+import os
 import sys
 import threading
 import time
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from podcast_mcp.gui.bind import build_gui_server, exclusive_listen_socket
@@ -46,6 +48,23 @@ def test_shutdown_kills_the_program_of_a_job_that_ignores_the_cancel(minimal_pro
     assert started.wait(10)
     jobs.close()
     assert job.status == "cancelled"
+
+
+@pytest.mark.skipif(not hasattr(os, "getpgid"), reason="process groups are POSIX")
+def test_a_job_program_stays_in_the_servers_process_group(minimal_project, monkeypatch):
+    groups = []
+
+    def starts_a_program(_self, _job, _reporter):
+        with process.popen([sys.executable, "-c", "import time; time.sleep(60)"]) as child:
+            groups.append(os.getpgid(child.pid))
+            child.kill()
+        raise CancelledProgress("cancelled")
+
+    monkeypatch.setattr(JobManager, "_execute_job", starts_a_program)
+    jobs = JobManager()
+    jobs.start_analyze(minimal_project, apply=False)
+    jobs.close()
+    assert groups == [os.getpgrp()]
 
 
 def test_server_stop_cancels_the_job_an_open_event_stream_waits_for(minimal_project, monkeypatch):
