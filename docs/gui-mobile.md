@@ -136,7 +136,7 @@ Over a phone sheet the toast floats; detent heights do not change. Dismiss is at
 
 ### Selection sheet: inspector and Action bar
 
-A selection sheet's body is the inspector; on the phone its commands are on the Action bar docked under it. View-only guests get no enabled edit action.
+A selection sheet's body is the inspector. View-only guests get no enabled edit action.
 
 ### Feature → home map
 
