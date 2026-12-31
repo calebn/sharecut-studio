@@ -29,7 +29,7 @@ import {
   unsureEntriesOf,
   type WordTarget,
 } from "../../review/reviewItems";
-import { useRoomToneWaitIds } from "../../state/roomToneWait";
+import { useRoomToneWaitIds } from "../../services/offlineQueue/offlineAttention";
 import { selectLowConfidenceStops } from "../../transcript/lowConfidence";
 import type { PipelineJobSnapshot } from "../../types/pipeline";
 import type {

@@ -17,6 +17,7 @@ const hold = vi.hoisted(() => ({
 vi.mock("../services/offlineQueue/offlineAttention", async () => {
   const react = await import("react");
   return {
+    useRoomToneWaitIds: () => new Set<string>(),
     refreshOfflineAttention: vi.fn(),
     queuedCommandIdsOf: () => hold.ids,
     attentionNow: () => hold.snapshot,

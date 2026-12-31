@@ -15,6 +15,7 @@ const attention = vi.hoisted(() => ({
 }));
 
 vi.mock("../../services/offlineQueue/offlineAttention", () => ({
+  useRoomToneWaitIds: () => new Set<string>(),
   useOfflineAttention: (path: string | null) => {
     attention.use(path);
     return path ? attention.snapshot : { ...attention.snapshot, conflicts: [] };

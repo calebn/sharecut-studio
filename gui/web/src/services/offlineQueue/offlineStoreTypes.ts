@@ -67,6 +67,8 @@ export type OfflineAttentionData = {
   pending: number;
   conflicts: OfflineConflict[];
   queuedCommandIds?: readonly string[];
+  /** Read with the queue: see `roomToneWaitingIds`. */
+  waitingEditIds?: readonly string[];
 };
 
 export type DismissalResult = OfflineAttentionData;
@@ -132,6 +134,7 @@ export function parseQueuedCommand(value: unknown): QueuedCommand {
     ...(value.structural_mode === undefined
       ? {}
       : { structural_mode: value.structural_mode }),
+    ...(value.waiting_room_tone === true ? { waiting_room_tone: true } : {}),
     ...(source_anchor === undefined ? {} : { source_anchor }),
   };
 }

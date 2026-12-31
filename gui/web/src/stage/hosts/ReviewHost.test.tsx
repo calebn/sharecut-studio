@@ -45,7 +45,18 @@ vi.mock("../../services/offlineQueue/offlineStore", async (importOriginal) => ({
     return { persisted: true, hadPredecessor };
   },
   loadHostCommandQueue: async () => [...wire.rows],
-  loadHostAttention: async () => ({ pending: wire.rows.length, conflicts: [] }),
+  loadHostAttention: async () => ({
+    pending: wire.rows.length,
+    conflicts: [],
+    waitingEditIds: (
+      await import("../../services/offlineQueue/offlineStoreTypes")
+    ).roomToneWaitingIds(wire.rows as QueuedCommand[]),
+  }),
+  markHostRoomToneWait: async (_path: string, id: string) => {
+    wire.rows = wire.rows.map((r) =>
+      r.command_id === id ? { ...r, waiting_room_tone: true } : r,
+    );
+  },
   settleHostCommandOutcome: async (
     _path: string,
     id: string,
@@ -68,6 +79,7 @@ import { registerDawCommands } from "../../commands/register";
 import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { REFINE_GATE_GUI_MESSAGE } from "../../inspector/TranscriptRefineRecovery";
 import { useDawKeymapListener } from "../../keymap/listener";
+import type { QueuedCommand } from "../../services/offlineQueue/offlineStore";
 import { useDawStore } from "../../state/dawStore";
 import { linkedRevealRegistry } from "../../state/linkedRevealRegistry";
 import { commandLocks } from "../../test/commandLocks";

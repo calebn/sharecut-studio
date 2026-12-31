@@ -11,7 +11,10 @@ import type {
   Selection,
 } from "../types/project";
 import { codedCopy, RUNNING_HELD_CODE, runningToast } from "./debleedCopy";
-import { PENDING_REVIEW_QUEUED_MESSAGE } from "./pendingEditLabels";
+import {
+  PENDING_REVIEW_QUEUED_MESSAGE,
+  ROOM_TONE_WAIT_MESSAGE,
+} from "./pendingEditLabels";
 
 export type BulkReviewAction = "approve" | "reject";
 
@@ -190,10 +193,41 @@ export function pendingReviewFeedback(
       };
 }
 
+/** Say the approval is waiting, then report it once it lands in the same project. */
+export function finishWhenLanded<T>(
+  projectPath: string,
+  landing: Promise<T | null>,
+  report: (landed: T) => void,
+): void {
+  const { projectEpoch, announceStatus } = useDawStore.getState();
+  announceStatus(ROOM_TONE_WAIT_MESSAGE);
+  void landing.then((landed) => {
+    const live = useDawStore.getState();
+    if (
+      landed &&
+      live.projectPath === projectPath &&
+      live.projectEpoch === projectEpoch
+    )
+      report(landed);
+  });
+}
+
 export function finishPendingReview(
   capture: PendingReviewCapture,
   outcome: ReviewOutcome,
 ): void {
+  if (outcome.queued && outcome.landing) {
+    finishWhenLanded(capture.projectPath, outcome.landing, (landed) => {
+      // Moved on since: still report it, but leave the new selection alone.
+      const stayed =
+        useDawStore.getState().selection === capture.selected?.selection;
+      finishPendingReview(
+        stayed ? capture : { ...capture, selected: null },
+        landed,
+      );
+    });
+    return;
+  }
   if (!currentPendingReview(capture, false)) return;
   const feedback = pendingReviewFeedback(capture.action, outcome);
   if (!feedback) return;

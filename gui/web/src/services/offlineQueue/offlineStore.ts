@@ -23,6 +23,7 @@ import {
   type QueueAdmission,
   type QueuedCommand,
   type RecordParticipantLease,
+  roomToneWaitingIds,
 } from "./offlineStoreTypes";
 import { chainQueuedEnvelopeBaseline } from "./queuedEnvelopeBaseline";
 import { chainQueuedTextBaseline } from "./queuedTextBaseline";
@@ -102,10 +103,12 @@ async function readOfflineAttention(
       let conflicts: OfflineConflict[] | undefined;
       const finish = () => {
         if (queue === undefined || conflicts === undefined) return;
+        const waiting = roomToneWaitingIds(queue);
         resolve({
           pending: queue.length,
           conflicts,
           queuedCommandIds: queue.map((row) => row.command_id),
+          ...(waiting.length ? { waitingEditIds: waiting } : {}),
         });
       };
       queueRequest.onsuccess = () => {
@@ -365,6 +368,34 @@ export async function enqueueHostCommand(
       onPersistenceFailure,
     );
   });
+}
+
+const marked = (queue: QueuedCommand[], commandId: string): QueuedCommand[] =>
+  queue.map((row) =>
+    row.command_id === commandId ? { ...row, waiting_room_tone: true } : row,
+  );
+
+export async function markHostRoomToneWait(
+  projectPath: string,
+  commandId: string,
+): Promise<void> {
+  await withHostQueueLock(projectPath, async () => {
+    await updateHostQueue(projectPath, (existing) => ({
+      queue: marked(existing, commandId),
+      result: undefined,
+    }));
+  });
+}
+
+export async function markGuestRoomToneWait(
+  token: string,
+  commandId: string,
+): Promise<void> {
+  await updateStoredList<QueuedCommand, void>(
+    queueKey(token),
+    parseCommandList,
+    (queue) => ({ items: marked(queue, commandId), result: undefined }),
+  );
 }
 
 export async function removeHostQueuedCommand(

@@ -32,12 +32,10 @@ import {
   trackEditSave,
 } from "../state/documentSendOrder";
 import {
-  endRoomToneWait,
-  noteRoomToneWait,
-  roomToneWaitIds,
+  retryRoomToneWait,
+  roomToneLanding,
   settleRoomToneLanding,
 } from "../state/roomToneWait";
-import { DocumentCommand } from "../types/documentCommands.generated";
 import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
 import {
   ApiError,
@@ -77,8 +75,12 @@ import {
   type HistoryCommandType,
   isHistoryCommand,
 } from "./historyCommandType";
-import { volatileOutcomeFor } from "./offlineQueue/offlineAttention";
+import {
+  refreshOfflineAttention,
+  volatileOutcomeFor,
+} from "./offlineQueue/offlineAttention";
 import type { QueuedCommand } from "./offlineQueue/offlineStore";
+import { appliesCuts } from "./offlineQueue/offlineStoreTypes";
 import { clearSupersededCorrectionConflicts } from "./offlineQueue/supersededCorrections";
 
 export type { DocumentCommandOptions };
@@ -391,19 +393,23 @@ async function submitThroughQueue(
     created_at: Date.now(),
   });
 
-  const appliesCuts =
-    type === DocumentCommand.ApproveEdits ||
-    type === DocumentCommand.ApplySuggestedActions;
-  const waitForRoomTone = (retryAfterSec: number | null) => ({
-    ...queuedResult(command_id, client_seq),
-    landing: noteRoomToneWait(
-      projectPath,
-      command_id,
-      bodyBase.payload.ids,
-      retryAfterSec,
-      side.requestDrain,
-    ),
-  });
+  /** `landing` settles when the server answers this command for good. */
+  const waitForRoomTone = (retryAfterSec: number | null) => {
+    retryRoomToneWait(projectPath, retryAfterSec, side.requestDrain);
+    refreshOfflineAttention(projectPath);
+    return {
+      ...queuedResult(command_id, client_seq),
+      landing: roomToneLanding(projectPath, command_id),
+    };
+  };
+  const isWaiting = async () => {
+    if (!appliesCuts(type)) return false;
+    const rows = await ns.load().catch(() => []);
+    const from = rows.findIndex((row) => row.waiting_room_tone);
+    return (
+      from >= 0 && rows.findIndex((r) => r.command_id === command_id) >= from
+    );
+  };
 
   const admitted = await side.admit(queued());
   if (admitted.hadPredecessor && !opts.replaying) {
@@ -416,7 +422,8 @@ async function submitThroughQueue(
       // Nothing in this call will send it, so make sure a drain does.
       side.requestDrain();
       opts.onDispatched?.();
-      return appliesCuts && roomToneWaitIds(projectPath).size > 0
+      // Queued behind a waiting approval: this one waits for room tone too.
+      return (await isWaiting())
         ? waitForRoomTone(null)
         : queuedResult(command_id, client_seq);
     }
@@ -436,7 +443,7 @@ async function submitThroughQueue(
     structuralMode: structural_mode,
     role: side.role,
     post: (wire) =>
-      appliesCuts && admitted.persisted
+      appliesCuts(type) && admitted.persisted
         ? side.post(wire, true)
         : side.post(wire),
     onDispatched: opts.onDispatched,
@@ -447,19 +454,21 @@ async function submitThroughQueue(
     throw posted.failure;
   }
   if (posted.kind === "transport-error") {
-    endRoomToneWait(projectPath, command_id);
     // The request never reached the server, or its reply did not arrive in
     // time.
     const cmd = queued();
+    // A waiting approval is only still waiting: nothing to report.
     await settleCommandOutcome(
       ns,
       cmd,
-      commandOutcome(
-        cmd,
-        "unknown",
-        admitted.persisted ? RETRY_REASON : side.unpersistedTransportReason,
-        admitted.persisted,
-      ),
+      (await isWaiting())
+        ? null
+        : commandOutcome(
+            cmd,
+            "unknown",
+            admitted.persisted ? RETRY_REASON : side.unpersistedTransportReason,
+            admitted.persisted,
+          ),
       false,
     );
     if (staysQueued) return queuedResult(command_id, client_seq);
@@ -468,13 +477,12 @@ async function submitThroughQueue(
   const reply = posted.reply;
   if (!reply.ok && reply.failure.code === ROOM_TONE_MEASURING_CODE) {
     await settleCommandOutcome(ns, queued(), null, false);
-    const waiting = admitted.persisted
-      ? waitForRoomTone(reply.failure.retryAfterSec)
-      : null;
-    if (waiting && staysQueued) return waiting;
+    if (!admitted.persisted) throw reply.failure;
+    await ns.markWaiting(command_id);
+    const waiting = waitForRoomTone(reply.failure.retryAfterSec);
+    if (staysQueued) return waiting;
     throw reply.failure;
   }
-  endRoomToneWait(projectPath, command_id);
   if (!reply.ok) {
     if (!isRetryLater(reply.failure) && reply.status < 500)
       settleRoomToneLanding(projectPath, command_id, null);
@@ -500,12 +508,14 @@ async function submitThroughQueue(
       await settleCommandOutcome(
         ns,
         cmd,
-        commandOutcome(
-          cmd,
-          "unknown",
-          writeFailureReason(failure) ?? RETRY_REASON,
-          admitted.persisted,
-        ),
+        (await isWaiting())
+          ? null
+          : commandOutcome(
+              cmd,
+              "unknown",
+              writeFailureReason(failure) ?? RETRY_REASON,
+              admitted.persisted,
+            ),
         false,
       );
       if (staysQueued) return queuedResult(command_id, client_seq);

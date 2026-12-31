@@ -4,6 +4,8 @@ import {
   enqueueHostCommand,
   loadCommandQueue,
   loadHostCommandQueue,
+  markGuestRoomToneWait,
+  markHostRoomToneWait,
   type OfflineConflict,
   type QueueAdmission,
   type QueuedCommand,
@@ -37,6 +39,7 @@ export interface QueueNamespace {
     outcome: OfflineConflict | null,
     removeFromQueue: boolean,
   ) => Promise<void>;
+  markWaiting: (commandId: string) => Promise<void>;
   removeConflictsWhere: (
     superseded: (conflict: OfflineConflict) => boolean,
   ) => Promise<void>;
@@ -56,6 +59,7 @@ export function hostQueueNamespace(projectPath: string): QueueNamespace {
     removeOne: (id) => removeHostQueuedCommand(projectPath, id),
     settleOutcome: (id, outcome, removeFromQueue) =>
       settleHostCommandOutcome(projectPath, id, outcome, removeFromQueue),
+    markWaiting: (id) => markHostRoomToneWait(projectPath, id),
     removeConflictsWhere: (superseded) =>
       removeHostConflictsWhere(projectPath, superseded),
   };
@@ -72,6 +76,7 @@ export function guestQueueNamespace(token: string): QueueNamespace {
     removeOne: (id) => removeQueuedCommand(token, id),
     settleOutcome: (id, outcome, removeFromQueue) =>
       settleGuestCommandOutcome(token, id, outcome, removeFromQueue),
+    markWaiting: (id) => markGuestRoomToneWait(token, id),
     removeConflictsWhere: (superseded) =>
       removeConflictsWhere(token, superseded),
   };

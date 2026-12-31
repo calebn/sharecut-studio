@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { executePointerCommand } from "../../commands/pointer";
 import { useDawStore } from "../../state/dawStore";
 import { commandLocks } from "../../test/commandLocks";
 import { minimalProject, pendingEditView } from "../../test/fixtures";
@@ -84,7 +85,9 @@ describe.each([
         "Measuring room tone",
       ),
     );
-    expect((await decide("keep")).status).toBe("disabled");
+    expect((await act(() => executePointerCommand("edit.keep"))).status).toBe(
+      "disabled",
+    );
     post.mockResolvedValue(landed(route.data));
     await waitFor(
       () =>
@@ -93,6 +96,6 @@ describe.each([
         ),
       { timeout: 6_000 },
     );
-    expect(useDawStore.getState().feedbackToast?.action?.label).toBe("Undo");
+    expect(useDawStore.getState().feedbackToast?.undo).toBe("h1");
   }, 10_000);
 });
