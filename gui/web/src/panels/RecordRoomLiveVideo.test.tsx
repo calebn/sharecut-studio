@@ -27,7 +27,7 @@ import {
 import { expectNoA11yViolations } from "../test/a11y";
 import { createFakeSyncOpfs } from "../test/fakeSyncOpfs";
 import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
-import { statusRow, testUploader } from "../test/videoSend";
+import { statusRow, testUploader, videoSource } from "../test/videoSend";
 import { RecordRoomLiveVideo } from "./RecordRoomLiveVideo";
 
 const recordingBytes = concatBytes(
@@ -1627,6 +1627,69 @@ describe("RecordRoomLiveVideo", () => {
     rerender(view("stopped", third));
     await waitFor(() =>
       expect(report.mock.lastCall?.[0]).toMatchObject({ unplacedCount: 0 }),
+    );
+    unmount();
+  });
+
+  it("reports that the host lost a piece whose copy was removed for room", async () => {
+    const fs = createFakeSyncOpfs({ writable: true });
+    const sessionId = makeSnapshot().session_id;
+    const piece = { bytes: 8, sha256: "a".repeat(64) };
+    fs.seed(
+      `Sharecut Recordings/${sessionId}/0/p_g1/video-0.json`,
+      new TextEncoder().encode(
+        JSON.stringify({
+          v: 1,
+          take: 0,
+          segment: 0,
+          rung: "1080p30",
+          startSec: 0,
+          durationSec: 2,
+          ...piece,
+          state: "sent",
+          atMs: 1,
+          freed: true,
+        }),
+      ),
+    );
+    const uploaderFor = (wakeKey: string, onHost: boolean) =>
+      testUploader(() => ({ storedBytes: () => 0, step: async () => "done" }), {
+        wakeKey,
+        status: async () => ({
+          segments: [
+            {
+              ...statusRow(videoSource(0, 0), "staged", piece.sha256),
+              byte_length: piece.bytes,
+              on_host: onHost,
+            },
+          ],
+        }),
+      });
+    const first = uploaderFor("lease-1", true);
+    const second = uploaderFor("lease-2", false);
+    const report = vi.fn<(summary: VideoSendSummary) => void>();
+    const view = (uploader: typeof first) => (
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state: "stopped" })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        opfsRoot={fs.root}
+        keepSegmentRecords
+        uploader={uploader}
+        onSendSummary={report}
+      />
+    );
+    const { rerender, unmount } = render(view(first));
+    await waitFor(() =>
+      expect(report.mock.lastCall?.[0]).toMatchObject({
+        phase: "sent",
+        freedLost: false,
+      }),
+    );
+
+    rerender(view(second));
+    await waitFor(() =>
+      expect(report.mock.lastCall?.[0]).toMatchObject({ freedLost: true }),
     );
     unmount();
   });

@@ -1,4 +1,4 @@
-import type { VideoSendSummary } from "../record";
+import { type VideoSendSummary, videoLostLine } from "../record";
 
 export function formatByteCount(bytes: number): string {
   if (bytes >= 1_073_741_824) {
@@ -19,12 +19,13 @@ export function videoSendRowCopy(
 ): string | null {
   const { phase, reason, totalBytes, sentBytes, pageOnly } = summary;
   const settled = phase === "sent" || reason === "discarded";
+  const lost = settled && !takeLive && summary.freedLost;
   if (settled && summary.unplacedCount > 0) {
-    return "Some of your video was sent but isn't in the project yet. It is still on this device.";
+    const unplaced =
+      "Some of your video was sent but isn't in the project yet. It is still on this device.";
+    return lost ? `${videoLostLine("")} ${unplaced}` : unplaced;
   }
-  if (settled && !takeLive && summary.freedLost) {
-    return "Some of your video is no longer on the host's computer as you sent it, and this device removed its copy to make room. Let the host know.";
-  }
+  if (lost) return videoLostLine("");
   switch (phase) {
     case "sending":
       if (reason === "open" && takeLive) return null;

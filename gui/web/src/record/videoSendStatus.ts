@@ -97,7 +97,9 @@ function phaseOf(
     return { phase: "stopped", reason: null };
   }
   if (has("open")) return { phase: "sending", reason: "open" };
-  if (checking) return { phase: "checking", reason: null };
+  // A copy removed for room is safe only once the host has said so.
+  const unanswered = freedParts(entries).includes(undefined);
+  if (checking || unanswered) return { phase: "checking", reason: null };
   if (has("stopped") || freedParts(entries).includes("discarded")) {
     return { phase: "stopped", reason: "discarded" };
   }
@@ -185,8 +187,9 @@ export function videoAllowsClose({
   phase,
   reason,
   unplacedCount,
+  freedLost,
 }: VideoSendSummary): boolean {
-  if (unplacedCount > 0) return false;
+  if (unplacedCount > 0 || freedLost) return false;
   return (
     phase === "none" ||
     phase === "sent" ||
@@ -220,7 +223,7 @@ export function asksBeforeLeave(summary: VideoSendSummary): boolean {
   );
 }
 
-export function videoUnplacedLine({
+function videoUnplacedLine({
   unplacedCount,
 }: VideoSendSummary): string | undefined {
   return unplacedCount > 0
@@ -228,13 +231,27 @@ export function videoUnplacedLine({
     : undefined;
 }
 
+export function videoLostLine(host: string): string {
+  return `Some of your video is no longer on ${host || "the host"}'s computer as you sent it, and this device removed its copy to make room. Let ${host || "the host"} know.`;
+}
+
+/** What is still wrong with video once nothing more is being sent. */
+export function videoSettledLine(
+  summary: VideoSendSummary,
+  host: string,
+): string | undefined {
+  return summary.freedLost
+    ? `Some of your video is lost · let ${host || "the host"} know`
+    : videoUnplacedLine(summary);
+}
+
 export function videoDockLine(
   summary: VideoSendSummary,
   host: string,
 ): string | undefined {
   const { phase, reason, percent, pageOnly } = summary;
-  const unplaced = videoUnplacedLine(summary);
-  if (reason === "discarded") return unplaced;
+  const settled = videoSettledLine(summary, host);
+  if (reason === "discarded") return settled;
   if (reason === "gone") return undefined;
   switch (phase) {
     case "sending":
@@ -252,7 +269,7 @@ export function videoDockLine(
     case "none":
     case "checking":
     case "sent":
-      return unplaced;
+      return settled;
   }
 }
 
@@ -269,23 +286,25 @@ export function videoCover<T extends { readonly children?: unknown }>(
   const text = typeof cover.children === "string" ? cover.children : "";
   const kept = text.replace(CLOSE_PAGE, "").trim();
   const rest = kept && !SENTENCE_END.test(kept) ? `${kept}.` : kept;
-  if (summary.unsentCount === 0) {
-    const line =
-      summary.unplacedCount > 0
-        ? "Some of your video was sent but isn't in the project yet. It is still on this device."
-        : "We couldn't check whether all your video was sent.";
-    const lead =
-      audioSaved && summary.unplacedCount > 0
-        ? `Your audio is saved to ${host}'s project.`
-        : rest;
-    return {
-      ...cover,
-      children: lead ? `${lead} ${line}` : line,
-    };
-  }
-  const video = summary.pageOnly
-    ? "Some of your video wasn't sent and is gone."
-    : "Some of your video is still on this device and hasn't been sent.";
-  const lead = audioSaved ? `Your audio is saved to ${host}'s project.` : rest;
-  return { ...cover, children: lead ? `${lead} ${video}` : video };
+  const lost = summary.freedLost ? videoLostLine(host) : null;
+  const unsent = summary.unsentCount > 0;
+  const video = unsent
+    ? [
+        summary.pageOnly
+          ? "Some of your video wasn't sent and is gone."
+          : "Some of your video is still on this device and hasn't been sent.",
+        lost,
+      ]
+    : [
+        lost,
+        summary.unplacedCount > 0
+          ? "Some of your video was sent but isn't in the project yet. It is still on this device."
+          : null,
+      ];
+  const said = video.filter(Boolean).join(" ");
+  const known = unsent || said !== "";
+  const lead =
+    audioSaved && known ? `Your audio is saved to ${host}'s project.` : rest;
+  const line = said || "We couldn't check whether all your video was sent.";
+  return { ...cover, children: lead ? `${lead} ${line}` : line };
 }

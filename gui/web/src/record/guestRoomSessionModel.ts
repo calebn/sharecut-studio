@@ -46,7 +46,7 @@ import {
   videoCover,
   videoDockLine,
   videoRoomPhase,
-  videoUnplacedLine,
+  videoSettledLine,
 } from "./videoSendStatus";
 
 const SPEAKING_FRACTION = 0.2;
@@ -138,16 +138,16 @@ export function buildGuestRoomVideoState({
     videoSummary.phase === "held" || videoSummary.phase === "stopped"
       ? videoLine
       : undefined;
-  const spokenUnplacedLine =
-    roomPhase === phase ? undefined : videoUnplacedLine(videoSummary);
+  const spokenSettledLine =
+    roomPhase === phase ? undefined : videoSettledLine(videoSummary, host);
   const dockSpoken =
     videoLine !== undefined &&
-    (videoLine === spokenVideoLine || videoLine === spokenUnplacedLine);
+    (videoLine === spokenVideoLine || videoLine === spokenSettledLine);
   return {
     roomPhase,
     videoLine,
     spokenVideoLine,
-    spokenUnplacedLine,
+    spokenSettledLine,
     dockSpoken,
   };
 }
@@ -416,7 +416,7 @@ export type GuestRoomSessionView = {
   roomPhase: RoomPhase;
   videoLine: string | undefined;
   spokenVideoLine: string | undefined;
-  spokenUnplacedLine: string | undefined;
+  spokenSettledLine: string | undefined;
   dockSpoken: boolean;
   lostTake: string | null;
   alerts: RoomAlertInput[];
