@@ -18,7 +18,7 @@ Facts from the code that shape this spec (each one checked in the files above):
 - A room is one `session_id` with a guest link and a producer link. A take is one Start to Stop. Cap is 4 recorded people (host included) and 2 producers.
 - Audio only. No video capability ships (`video` is a "later" cap).
 - Guests see only their own level meter today. Remote audio already arrives at every client through the mix-minus mesh, so remote levels can be metered locally with no server change (inferred from `docs/recording-session.md` mix-minus section).
-- Guests see only their own live notes before landing. Host and producers see all.
+- Everyone in the room sees all live notes.
 - Start is blocked until at least one guest has joined (`no_guest` blocker in `services/record/state.py`). A host cannot record alone today.
 - Landing is automatic after the file ACK, and the Land button is a manual duplicate.
 - Landing places a room's takes from timeline 0:00, takes in order with a 2 s gap (`take_offsets_s` starts its accumulator at 0). Tracks are keyed by `participant_id` and labelled with the display name. In a project that already has content, a second room's takes land on top of the existing episode at 0:00, on new tracks. This is the root problem the "later sessions" design below fixes.
