@@ -22,7 +22,7 @@ def guest_inbox_origin() -> str | None:
     """The configured origin as a browser writes it, or None: unset or invalid means off."""
     value = settings.text(GUEST_INBOX_ORIGIN_VARIABLE)
     # What urlparse would drop or a browser would rewrite is refused, not cleaned.
-    if not value.isascii() or any(c.isspace() or c in "?#@" for c in value):
+    if not value.isascii() or any(c.isspace() or c in "?#@;" for c in value):
         return None
     try:
         origin = normalize_exact_origin(GUEST_INBOX_ORIGIN_VARIABLE, value)
@@ -30,6 +30,9 @@ def guest_inbox_origin() -> str | None:
         return None
     match = _ORIGIN.fullmatch(origin)
     if match is None or (match["scheme"] == "http" and match["host"] not in _HTTP_HOSTS):
+        return None
+    # urlparse drops the brackets of a form such as [v1.host], which would name another host.
+    if "[" in value and not match["host"].startswith("["):
         return None
     return origin if _is_canonical(match["host"]) else None
 
