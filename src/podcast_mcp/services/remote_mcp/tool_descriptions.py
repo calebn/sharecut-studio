@@ -60,7 +60,8 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "guest_speaker_job": "Status of one speaker-split job of this project, by job_id.",
     "guest_speaker_job_cancel": "Cancel one speaker-split job of this project, by job_id.",
     "guest_speaker_move_lane_span": (
-        "Move a timeline range between two lanes of one speaker split (requires edit)."
+        "Give a timeline range of one speaker-split lane to a sibling lane; what plays stays the "
+        "same, and the range may hold cuts (requires edit)."
     ),
     "guest_transcript_vocabulary_get": (
         "The project's transcript vocabulary: terms, guest names and revision."

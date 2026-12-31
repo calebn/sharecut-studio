@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clipRow } from "../test/fixtures";
 import type {
   ExactRangeTarget,
   HistoryEntryId,
@@ -116,6 +117,38 @@ describe("speakerLaneMoveTarget", () => {
       fromLaneId: "room",
       interval: { start: 1, end: 1.4 },
     });
+  });
+
+  it("covers a line with a cut inside it, and not two parts chosen apart", () => {
+    const row = (start: number, end: number, source: number) =>
+      clipRow({
+        track_id: "room",
+        timeline_start: start,
+        timeline_end: end,
+        source_start: source,
+        source_end: source + end - start,
+      });
+    const parts: ExactRangeTarget = {
+      kind: "exact_range",
+      track_ids: ["room"],
+      intervals: [
+        { start: 1, end: 2 },
+        { start: 2.4, end: 3 },
+      ],
+      clips: [],
+      media_seals: {},
+    };
+    const playing = (...room: ReturnType<typeof row>[]) =>
+      speakerLaneMoveTarget(
+        { tracks, clips: { tracks: { room } } } as unknown as ProjectView,
+        parts,
+      );
+    const whole = { fromLaneId: "room", interval: { start: 1, end: 3 } };
+    expect(playing(row(0, 2, 0), row(2.4, 9, 2.4))).toEqual(whole);
+    const roomTone = row(2, 2.4, 7);
+    expect(playing(row(0, 2, 0), roomTone, row(2.4, 9, 2.9))).toEqual(whole);
+    expect(playing(row(0, 9, 0))).toBeNull();
+    expect(playing(row(0, 2, 0), row(2, 2.4, 2), row(2.4, 9, 2.4))).toBeNull();
   });
 
   it("is null when the range is not one split lane", () => {

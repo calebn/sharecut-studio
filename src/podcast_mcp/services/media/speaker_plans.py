@@ -206,7 +206,9 @@ class SpeakerPlanService:
     def check_move(self, from_lane: str, to_lane: str, start: float, end: float) -> None:
         """Raise what the move would raise, on a copy, so a move that cannot run is never held."""
         move_lane_span(
-            self.ws.project.model_copy(deep=True), LaneSpanMove(from_lane, to_lane, start, end)
+            self.ws.project.model_copy(deep=True),
+            LaneSpanMove(from_lane, to_lane, start, end),
+            defaults=self.ws.effective_config(),
         )
 
     def pending_digests(self) -> set[str]:

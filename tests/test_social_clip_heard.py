@@ -8,6 +8,7 @@ import pytest
 
 from late_view import Show
 from podcast_mcp.clips.heard import clips_as_heard
+from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.speaker_split import (
     LaneSpanMove,
     SplitMediaIdentity,
@@ -132,6 +133,7 @@ def test_a_split_by_speaker_gives_a_clip_to_who_says_it(project: EpisodeProject)
     move_lane_span(
         project,
         LaneSpanMove(from_lane="room_ben", to_lane="room", source_start=4.0, source_end=10.0),
+        defaults=load_defaults(),
     )
     assert owners()[1] == ("room", ana)
 

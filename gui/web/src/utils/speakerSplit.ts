@@ -1,4 +1,5 @@
 import type {
+  ClipRow,
   ExactRangeTarget,
   HistoryEntryId,
   ProjectView,
@@ -45,15 +46,57 @@ export function siblingSplitLanes<
   );
 }
 
+const TOUCH_SEC = 1e-4;
+
+/**
+ * Whether what a cut left is all the lane has between two parts of a range: a gap or its room
+ * tone. Two parts that someone chose apart have more of the recording between them.
+ */
+function onlyACutBetween(
+  clips: readonly ClipRow[],
+  before: { end: number },
+  after: { start: number },
+): boolean {
+  const left = clips.find(
+    (clip) => Math.abs(clip.timeline_end - before.end) <= TOUCH_SEC,
+  );
+  const right = clips.find(
+    (clip) => Math.abs(clip.timeline_start - after.start) <= TOUCH_SEC,
+  );
+  if (!left || !right || left.source_id !== right.source_id) return false;
+  if (right.source_start < left.source_end - TOUCH_SEC) return false;
+  return !clips.some(
+    (clip) =>
+      clip.source_id === left.source_id &&
+      clip.timeline_start >= before.end - TOUCH_SEC &&
+      clip.timeline_end <= after.start + TOUCH_SEC &&
+      clip.source_end > left.source_end &&
+      clip.source_start < right.source_start,
+  );
+}
+
+/** The one stretch of a split lane that a range covers, with the cuts inside it. */
 export function speakerLaneMoveTarget(
   project: ProjectView | null,
   target: ExactRangeTarget | null,
 ): { fromLaneId: string; interval: { start: number; end: number } } | null {
   if (!project || !target || target.track_ids.length !== 1) return null;
-  if (target.intervals.length !== 1) return null;
   const fromLaneId = target.track_ids[0]!;
   if (!siblingSplitLanes(project.tracks, fromLaneId).length) return null;
-  const interval = target.intervals[0]!;
+  const first = target.intervals[0];
+  const last = target.intervals.at(-1);
+  if (!first || !last) return null;
+  const joined = target.intervals
+    .slice(1)
+    .every((part, index) =>
+      onlyACutBetween(
+        project.clips?.tracks[fromLaneId] ?? [],
+        target.intervals[index]!,
+        part,
+      ),
+    );
+  if (!joined) return null;
+  const interval = { start: first.start, end: last.end };
   if (!(interval.end > interval.start)) return null;
   return { fromLaneId, interval };
 }

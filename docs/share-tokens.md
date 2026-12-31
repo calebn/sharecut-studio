@@ -1166,13 +1166,14 @@ lanes, under `…/daw/speaker/`, as the project's workspace; the body names no p
     running; the host cancels it.
 - Move: `POST …/speaker/move-lane-span` (`from_lane`, `to_lane`, `timeline_start`,
   `timeline_end`, finite, the end after the start: 422 otherwise) is synchronous and is the host's
-  `SpeakerService.move_lane_span`: one undo step that mutes the range on `from_lane` and reopens
-  it on `to_lane`. It needs no flag. Refusals (400, with the host's code and fixed copy): the same
-  lane, lanes that are not siblings of one split, a range that does not map to one continuous
-  span. The answer is an allowlist: `from_lane`, `to_lane`, `source_start`, `source_end`,
+  `SpeakerService.move_lane_span`: one undo step that gives what `from_lane` plays in the range,
+  cuts inside it included, to `to_lane`. It needs no flag. Refusals (400, with the host's code and
+  fixed copy): the same lane, lanes that are not siblings of one split, a range where the lane
+  plays nothing of the recording or plays audio that was added later, and a `to_lane` that plays
+  something else at that time. The answer is an allowlist: `from_lane`, `to_lane`, `source_start`, `source_end`,
   `mute_region`, `words_moved` and `history_head_id` (the id of the host's undo step). As for the
-  host's route, the timeline range is mapped to the source before the commit lock is taken, so a
-  host edit landing in between can shift the range.
+  host's route, the timeline range is mapped to the source when the move is committed, so a host
+  edit landing just before can shift the range.
 - Attribution: neither service records an author, so the project history does not name the Editor
   and the host cannot tell a link's split or move from its own in History (the document journal
   notes it as the agent's). The host log carries an INFO line with `share:` plus the link's id.

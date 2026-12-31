@@ -19,6 +19,7 @@ from podcast_mcp.models import (
     SpeakerSplit,
     SpeakerTurnRecord,
     Track,
+    TranscriptWord,
 )
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
@@ -205,6 +206,11 @@ def without_given(project: EpisodeProject, track_id: str, spans: list[Span]) -> 
         return spans
     reach = SPLIT_FADE_MS / 2000.0 + 1e-6
     return subtract_intervals(spans, [(lo - reach, hi + reach) for lo, hi in given])
+
+
+def word_middle(word: TranscriptWord) -> float:
+    """The source second that says whose word it is."""
+    return (word.start + max(word.end, word.start)) / 2.0
 
 
 def word_owner(project: EpisodeProject, split: SpeakerSplit) -> Callable[[float], str]:

@@ -10,6 +10,7 @@ from threading import Event
 import numpy as np
 import pytest
 
+from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, SpeakerTurn
 from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
@@ -124,7 +125,9 @@ def test_the_split_duration_follows_current_clip_geometry(room: Path) -> None:
     manager.wait(job, timeout=5)
     ws = ProjectWorkspace.open(room)
     project = ws.project
-    move_lane_span(project, LaneSpanMove("room", "room_speaker_2", 2.0, 6.0))
+    move_lane_span(
+        project, LaneSpanMove("room", "room_speaker_2", 2.0, 6.0), defaults=load_defaults()
+    )
     [first, second] = project.clips
     second.source_start = 1.0
     second.timeline_start = 8.0

@@ -13,12 +13,12 @@ import pytest
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
+from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.lane_mutes import hand_over_mute, open_span
 from podcast_mcp.edits.speaker_split import (
     SPLIT_FADE_MS,
     LaneSpanMove,
     SplitMediaIdentity,
-    _mute_region,
-    _rebuild_leftover_mutes,
     move_lane_span,
     owned_spans,
     split_track_by_speaker,
@@ -666,8 +666,8 @@ def test_words_follow_their_speaker(scripted_ws: ProjectWorkspace) -> None:
 def test_move_lane_span_mutes_source_and_reopens_target(scripted_ws: ProjectWorkspace) -> None:
     project = scripted_ws.project
     _split_track(project, "room", SCRIPTED, names=["Ana", "Ben"])
-    region = _mute_region((1.0, 1.4), 10.0, SPLIT_FADE_MS)
-    move_lane_span(project, LaneSpanMove("room", "room_ben", 1.0, 1.4))
+    region = hand_over_mute((1.0, 1.4), 10.0, SPLIT_FADE_MS)
+    move_lane_span(project, LaneSpanMove("room", "room_ben", 1.0, 1.4), defaults=load_defaults())
     ana = next(c for c in project.clips if c.track_id == "room")
     ben = next(c for c in project.clips if c.track_id == "room_ben")
     assert any(
@@ -678,8 +678,8 @@ def test_move_lane_span_mutes_source_and_reopens_target(scripted_ws: ProjectWork
         for r in ana.mute_regions
     )
     assert not source_span_is_muted(ben.mute_regions, 1.0, 1.4)
-    left = _mute_region((0.0, 1.0), 10.0, SPLIT_FADE_MS)
-    right = _mute_region((1.4, 6.0), 10.0, SPLIT_FADE_MS)
+    left = hand_over_mute((0.0, 1.0), 10.0, SPLIT_FADE_MS)
+    right = hand_over_mute((1.4, 6.0), 10.0, SPLIT_FADE_MS)
     assert [_mute_tuple(r) for r in ben.mute_regions] == [_mute_tuple(left), _mute_tuple(right)]
     for t in (0.99, 1.00, 1.20, 1.40, 1.409, 1.41, 6.0):
         summed = _play_gain_at(ana.mute_regions, t) + _play_gain_at(ben.mute_regions, t)
@@ -697,7 +697,7 @@ def test_reopening_a_span_inside_a_lowered_region_keeps_its_gain(
         ClipMuteRegion(start_s=10.0, end_s=14.0, fade_out_ms=40, fade_in_ms=40, gain_db=-12.0),
         ClipMuteRegion(start_s=20.0, end_s=22.0, fade_out_ms=40, fade_in_ms=40),
     ]
-    _rebuild_leftover_mutes(project, clip, 12.0, 13.0, 30.0, SPLIT_FADE_MS)
+    open_span(project, clip, (12.0, 13.0), 30.0, SPLIT_FADE_MS)
     lowered = [r for r in clip.mute_regions if r.gain_db is not None]
     assert [r.gain_db for r in lowered] == [-12.0, -12.0]
     assert lowered[0].start_s == pytest.approx(10.0)
@@ -725,7 +725,9 @@ def test_move_lane_span_undo_restores_lanes(scripted_ws: ProjectWorkspace) -> No
     scripted_ws.mutate(
         "before move",
         "after move",
-        lambda p: move_lane_span(p, LaneSpanMove("room", "room_ben", 1.0, 1.4)),
+        lambda p: move_lane_span(
+            p, LaneSpanMove("room", "room_ben", 1.0, 1.4), defaults=load_defaults()
+        ),
         operation="move_lane_span",
     )
     HistoryService(scripted_ws).undo()

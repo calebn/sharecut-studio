@@ -203,6 +203,11 @@ def speaker_move_lane_span_tool(
 ) -> str:
     """Move a source span from one speaker-split lane to a sibling lane (one undo step).
 
+    Changes who says the words and nothing one hears: the span's mutes, gaps, levels, comments
+    and waiting suggestions go along. The span may hold cuts; Restore then brings their audio
+    back on ``to_lane``. Parts that another lane plays stay there. A refused move changes nothing
+    and says what to do.
+
     TOOL_TIMEBASE: source. An agent's call is held for the host by default
     (pending_host_approval; stop and wait, do not retry) and applies at once at agent review
     `off`. The move is worked out again when the host approves.
