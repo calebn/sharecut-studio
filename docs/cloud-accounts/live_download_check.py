@@ -1,7 +1,7 @@
 """Deploy download_spike.mjs, measure B2 downloads through it, then delete it.
 
 Usage: python3 live_download_check.py
-Needs what live_mover_check.py needs (it is imported from the same folder).
+Needs what live_mover_check.py needs (it is loaded from the same folder).
 Downloads about 0.5 GiB from the B2 vault through a temporary workers.dev URL
 that requires a random key. Also kills one queue invocation to see the retry.
 Refuses to start if the Worker or queue exists, and deletes only what it made.
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import collections
 import hashlib
+import importlib.util
 import json
 import os
 import secrets
@@ -21,8 +22,14 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-import live_mover_check as base
 from botocore.exceptions import ClientError
+
+# Loaded by path: the sibling script is not an installed package.
+_spec = importlib.util.spec_from_file_location(
+    "live_mover_check", Path(__file__).with_name("live_mover_check.py")
+)
+base = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(base)
 
 NAME = "sharecut-download-spike"
 MIB = 1024 * 1024
