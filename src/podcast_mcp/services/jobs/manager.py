@@ -464,32 +464,29 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
                 raise JobSlotBusyError(TRANSCRIPT_STILL_UPDATING)
             time.sleep(RECONCILE_POLL_S)
 
-    @staticmethod
-    def _cancel_slot(job: Job | None, job_id: str | None, *, shutdown: bool = False) -> Job | None:
-        if job is None or (job_id is not None and job.id != job_id):
-            return None
-        if job.status in LIVE_JOB_STATUSES:
-            job.interrupted_by_shutdown = shutdown
-            job.cancel_requested = True
-            job.message = "Cancel requested…"
-        return job
-
     def interrupt(self, job_id: str | None = None) -> Job | None:
         """Cancel a job without touching what the automatic copy still has to send."""
         with self._catalog._lock:
             job = self._catalog.slot_job_by_id_locked(job_id) or self._catalog._job
-            return self._cancel_slot(job, job_id)
+            return self._catalog.cancel_slot_locked(job, job_id)
 
     def close(self) -> None:
         with self._catalog._lock:
             if self._closed:
                 return
             self._closed = True
-            for job in self._catalog._slot_jobs_locked():
-                if not job.cancel_requested:
-                    self._cancel_slot(job, job.id, shutdown=True)
-            self._cancel_slot(self._catalog._bootstrap_job, None)
+            self._catalog.interrupt_all_locked()
         self._job_threads.join()
+
+    def wait_for_pipeline_exit(self) -> None:
+        self._job_threads.wait_for_pipeline_exit()
+
+    def release_studio(self) -> None:
+        global _SHARED_JOBS
+        self.close()
+        with _SHARED_LOCK:
+            if _SHARED_JOBS is self:
+                _SHARED_JOBS = None
 
     @contextmanager
     def host_tool_call(self) -> Iterator[None]:
@@ -774,6 +771,7 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
         return "Render preview complete", None
 
 
+_SHARED_LOCK = threading.Lock()
 _SHARED_JOBS: JobManager | None = None
 
 
@@ -784,9 +782,10 @@ def shared_job_manager(*, reset: bool = False, studio_host: bool = False) -> Job
     with a clean lock (avoids leftover jobs across TestClient apps).
     """
     global _SHARED_JOBS
-    if reset or _SHARED_JOBS is None:
-        _SHARED_JOBS = JobManager(studio_host=studio_host)
-    return _SHARED_JOBS
+    with _SHARED_LOCK:
+        if reset or _SHARED_JOBS is None:
+            _SHARED_JOBS = JobManager(studio_host=studio_host)
+        return _SHARED_JOBS
 
 
 def studio_job_manager() -> JobManager | None:
