@@ -6,7 +6,11 @@ import {
   useState,
 } from "react";
 import { raceTimeout } from "../utils/raceTimeout";
-import { audioReserveHeld, rebuildAudioReserve } from "./keeper/audioReserve";
+import {
+  audioReserveHeld,
+  audioReservePath,
+  rebuildAudioReserve,
+} from "./keeper/audioReserve";
 import {
   listDeviceVideo,
   type VideoCopiesSource,
@@ -183,7 +187,8 @@ export function useVideoSendQueue(params: {
   /**
    * For a video write that found no room: frees one copy that the host holds.
    * Where audio took the room that was kept for it, no video is written until
-   * that room is kept again, so copies are freed until it is.
+   * that room is kept again. It is written again first; a copy is freed only
+   * where that finds no room, one at a time.
    */
   const makeRoom = useCallback((): Promise<boolean> => {
     const { signal } = abortRef.current;
@@ -202,11 +207,19 @@ export function useVideoSendQueue(params: {
       };
       const freeOne = () => queue.freeOldest({ rows, signal });
       if (await audioReserveHeld()) return freeOne();
-      for (let freed = 0; freed < REBUILD_FREES_AT_MOST; freed += 1) {
-        if (!(await freeOne())) return false;
-        if (await rebuildAudioReserve()) return true;
+      for (let freed = 0; ; freed += 1) {
+        const room = await rebuildAudioReserve();
+        if (room === "kept") return true;
+        if (
+          room !== "no_room" ||
+          freed === REBUILD_FREES_AT_MOST ||
+          // The camera went off meanwhile: no copy goes for nothing.
+          audioReservePath() === undefined ||
+          !(await freeOne())
+        ) {
+          return false;
+        }
       }
-      return false;
     };
     const turn = reclaimRef.current.then(free).catch(() => false);
     reclaimRef.current = turn.then(() => undefined);

@@ -98,6 +98,11 @@ describe("RecordLiveVideoSend", () => {
       "Your video is in the project.",
     ],
     [
+      "with a removed copy that the host lost",
+      { phase: "sent", deviceCopy: "none", freedLost: true },
+      "Some of your video is no longer on the host's computer as you sent it, and this device removed its copy to make room. Let the host know.",
+    ],
+    [
       "held",
       { phase: "held", reason: "other" },
       "Some video hasn't been sent yet. It is still on this device, and we'll keep trying while this page is open.",

@@ -391,12 +391,14 @@ flowchart TD
   page stays in the stopped room, and the line adds "The copy on this device was
   removed to free space." once none is left. The size line drops "on this device"
   as soon as one is gone. A guest who leaves before the host has placed the video
-  keeps the copy on the device. If the host holds a
+  keeps the copy on the device, unless it was removed to keep recording on a full
+  device. If the host holds a
   piece but could not add it to the project, then once the page has checked and
   nothing else is being sent, held or stopped, the panel reads "Some of your video
   was sent but isn't in the project yet. It is still on this device.", the page
   does not say it can close, and **Save a copy** is offered
-  for that piece until the room page sees the host has it in the project; later
+  for that piece, while it is on the device, until the room page sees the host has
+  it in the project; later
   pages that cannot ask the host keep offering it. A browser with
   reduced recovery warns "Reduced recovery: a crash could lose about the last
   10 seconds." of video. While your full-quality recording is being written, a refresh

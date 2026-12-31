@@ -46,6 +46,8 @@ type ReclaimDeps = {
   readonly confirm: () => Promise<boolean>;
   readonly mayRun: () => boolean;
   readonly signal: AbortSignal;
+  /** The copy goes for room, so the record says so for a later load of the page. */
+  readonly freeing?: boolean;
 };
 
 const isMissing = (error: unknown): boolean =>
@@ -96,8 +98,14 @@ async function reclaimLocked(deps: ReclaimDeps): Promise<ReclaimOutcome> {
   ) {
     return "later";
   }
+  const markFreed = async () => {
+    if (deps.freeing) await deps.recorder.sent(identity, facts, false, true);
+  };
+  await markFreed();
   try {
     await dir.removeEntry(name);
+    // Again: on a full disk the first may not have been written.
+    await markFreed();
   } catch (error) {
     if (isMissing(error)) return "gone";
     throw error;

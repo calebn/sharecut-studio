@@ -2,6 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { videoSendRowCopy } from "../panels/videoSendCopy";
 import { commandLocks } from "../test/commandLocks";
 import {
   createFakeSyncOpfs,
@@ -20,7 +21,11 @@ import {
   useVideoKeeperCapture,
   type VideoPreflightBrowserAdapter,
 } from "./index";
-import { audioReserveHeld, rebuildAudioReserve } from "./keeper/audioReserve";
+import {
+  audioReserveHeld,
+  audioReservePath,
+  rebuildAudioReserve,
+} from "./keeper/audioReserve";
 import { videoSendSummary } from "./videoSendStatus";
 
 vi.mock("./keeper/audioReserve", { spy: true });
@@ -44,6 +49,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.mocked(audioReserveHeld).mockReset();
   vi.mocked(rebuildAudioReserve).mockReset();
+  vi.mocked(audioReservePath).mockReset();
 });
 
 const mp4 = (segment: number) => `${DIR}/video-${String(segment)}.mp4`;
@@ -160,6 +166,11 @@ describe("a video write with no room left", () => {
     expect(fs.bytes(mp4(2))).toEqual(part(2).data);
     expect(fs.bytes(mp4(3))).toEqual(take.data);
     expect(take.devices()).toEqual(["removed", "removed", "held"]);
+    expect(
+      JSON.parse(
+        new TextDecoder().decode(fs.bytes(`${DIR}/video-0.json`) ?? undefined),
+      ),
+    ).toMatchObject({ state: "sent", freed: true });
     expect(videoSendSummary(take.hook.result.current.send, null)).toMatchObject(
       { deviceCopy: "some", freedForRoom: true },
     );
@@ -257,32 +268,35 @@ describe("a video write with no room left", () => {
   function audioTookItsRoom(after: number) {
     let tries = 0;
     let held = false;
+    vi.mocked(audioReservePath).mockReturnValue(".audio-reserve-p1");
     vi.mocked(audioReserveHeld).mockImplementation(async () => held);
     vi.mocked(rebuildAudioReserve).mockImplementation(async () => {
       tries += 1;
       held = tries >= after;
-      return held;
+      return held ? "kept" : "no_room";
     });
   }
 
-  it("frees saved parts until audio's room is kept again, then writes", async () => {
-    const fs = device();
-    const take = await recordingOnFullDisk(fs, () => [0, 1, 2].map(saved));
-    audioTookItsRoom(1);
-    fs.setCapacity(fs.usedBytes() + PART_BYTES * 3);
-
-    // The fake disk has room; a real worker refuses the write, and its one
-    // plain second try, while audio's room is gone.
+  /** A real worker refuses the write, and its one plain second try, then. */
+  function refuseTwice(fs: FakeSyncOpfs) {
     const refuse = () => {
       throw new DOMException("no reserve", "QuotaExceededError");
     };
     fs.inject({ path: mp4(3), op: "write", run: refuse });
     fs.inject({ path: mp4(3), op: "write", run: refuse });
+  }
+
+  it("frees saved parts until audio's room is kept again, then writes", async () => {
+    const fs = device();
+    const take = await recordingOnFullDisk(fs, () => [0, 1, 2].map(saved));
+    audioTookItsRoom(2);
+    fs.setCapacity(fs.usedBytes() + PART_BYTES * 3);
+    refuseTwice(fs);
 
     expect(await take.write()).toBeNull();
 
     expect(removals(fs)).toEqual([`removeEntry ${mp4(0)}`]);
-    expect(rebuildAudioReserve).toHaveBeenCalledTimes(1);
+    expect(rebuildAudioReserve).toHaveBeenCalledTimes(2);
     expect(fs.bytes(mp4(3))).toEqual(take.data);
     expect(take.hook.result.current.status?.videoStopped).toBe(false);
   });
@@ -300,12 +314,54 @@ describe("a video write with no room left", () => {
     expect(fs.bytes(mp4(3))).toEqual(part(3).data);
   });
 
-  it("writes nothing again for audio when the host has saved no part", async () => {
+  it("frees nothing where audio's room fits again as things are", async () => {
+    const fs = device();
+    const take = await recordingOnFullDisk(fs, () => [0, 1, 2].map(saved));
+    audioTookItsRoom(1);
+    fs.setCapacity(fs.usedBytes() + PART_BYTES * 3);
+    refuseTwice(fs);
+
+    expect(await take.write()).toBeNull();
+
+    expect(removals(fs)).toEqual([]);
+    expect(take.status).not.toHaveBeenCalled();
+    expect(fs.bytes(mp4(3))).toEqual(take.data);
+  });
+
+  it("frees nothing when audio's room can't be written for another reason", async () => {
+    const fs = device();
+    const take = await recordingOnFullDisk(fs, () => [0, 1, 2].map(saved));
+    vi.mocked(audioReserveHeld).mockResolvedValue(false);
+    vi.mocked(rebuildAudioReserve).mockResolvedValue("gave_up");
+    await keepsEverything(fs, take);
+  });
+
+  it("frees nothing once no room is kept for audio, as with the camera off", async () => {
+    const fs = device();
+    const take = await recordingOnFullDisk(fs, () => [0, 1, 2].map(saved));
+    vi.mocked(audioReserveHeld).mockResolvedValue(false);
+    await keepsEverything(fs, take);
+  });
+
+  it("stops asking about parts once the host no longer answers", async () => {
+    const parts = [0, 1, 2, 3];
+    const fs = device({ parts });
+    let asked: number | null = null;
+    const take = await recordingOnFullDisk(fs, () => {
+      if (asked !== null && ++asked > 1) throw new Error("offline");
+      return parts.map(saved);
+    });
+    asked = 0;
+    await keepsEverything(fs, take, parts);
+    expect(take.status).toHaveBeenCalledTimes(2);
+  });
+
+  it("writes nothing for audio's room when the host has saved no part", async () => {
     const fs = device();
     const take = await recordingOnFullDisk(fs, () => []);
-    audioTookItsRoom(1);
+    audioTookItsRoom(Number.POSITIVE_INFINITY);
     await keepsEverything(fs, take);
-    expect(rebuildAudioReserve).not.toHaveBeenCalled();
+    expect(rebuildAudioReserve).toHaveBeenCalledTimes(1);
   });
 
   it.each(["failed", "land_failed", "refused"])(
@@ -334,6 +390,69 @@ describe("a video write with no room left", () => {
       expect(freed).toMatchObject({ state: "sent", device: "removed" });
       expect(freed).not.toMatchObject({ unplaced: true });
       expect(take.sending).not.toHaveBeenCalled();
+    },
+  );
+
+  const lost =
+    "Some of your video is no longer on the host's computer as you sent it, and this device removed its copy to make room. Let the host know.";
+  const has =
+    "The host's computer has your video, so it no longer takes up space on this device.";
+  const discarded =
+    "The host discarded this take, so its video won't be added to the project.";
+
+  it.each([
+    ["staged", { state: "staged" }, has],
+    ["not added", { state: "land_failed" }, has],
+    ["discarded", { state: "discarded", on_host: false }, discarded],
+    ["failed", { state: "failed", on_host: false }, lost],
+    ["no longer on the host", { state: "land_failed", on_host: false }, lost],
+  ])(
+    "says what the host has of parts freed before a reload, once %s",
+    async (_, row, line) => {
+      const fs = device({ parts: [] });
+      for (const segment of [0, 1]) {
+        fs.seed(
+          `${DIR}/video-${String(segment)}.json`,
+          new TextEncoder().encode(
+            JSON.stringify({
+              ...part(segment).source.segment,
+              state: "sent",
+              atMs: 1,
+              freed: true,
+            }),
+          ),
+        );
+      }
+      const hook = renderHook(() =>
+        useVideoKeeperCapture({
+          roomStopped: true,
+          enabled: true,
+          sessionId: "s1",
+          participantId: "p1",
+          cameraGranted: true,
+          adapter,
+          opfsRoot: fs.root,
+          keepSegmentRecords: true,
+          uploader: testUploader(
+            () => scriptedUpload(async () => new Promise<never>(() => {})),
+            {
+              status: async () => ({
+                segments: [0, 1].map((segment) => ({
+                  ...saved(segment),
+                  ...row,
+                })),
+              }),
+              wakeKey: "p1:one",
+            },
+          ),
+        }),
+      );
+      const copy = () =>
+        videoSendRowCopy(
+          videoSendSummary(hook.result.current.send, null),
+          false,
+        );
+      await waitFor(() => expect(copy()).toBe(line));
     },
   );
 });

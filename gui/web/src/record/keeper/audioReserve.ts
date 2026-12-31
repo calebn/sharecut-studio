@@ -16,7 +16,7 @@ import {
   inTime,
   type SyncWriterWorker,
 } from "./syncWriterConn";
-import { contended } from "./syncWriterProtocol";
+import { contended, isOutOfRoom } from "./syncWriterProtocol";
 
 const PREFIX = ".audio-reserve-";
 const BLOCK_BYTES = 1024 * 1024;
@@ -109,19 +109,24 @@ function randomBlock(): Uint8Array<ArrayBuffer> {
   return block;
 }
 
-/** Whether the whole file was written. */
-async function fill(): Promise<boolean> {
+/**
+ * How writing the file ended: whole, short of room (audio taking it counts),
+ * or given up for another reason (not wanted, too slow, no worker).
+ */
+type Filled = "done" | "no_room" | "gave_up";
+
+async function fill(): Promise<Filled> {
   const bytes = wantedBytes;
   const conn = connectSyncWriter(spawn, WORKER_START_MS);
   try {
     if (!conn || (await conn.ready) !== "supported") {
       possible = false;
-      return false;
+      return "gave_up";
     }
     dir = await folder(true);
     const block = randomBlock();
     for (let offset = 0; offset < bytes; offset += STEP_BYTES) {
-      if (wantedBytes === 0 || !possible) return false;
+      if (wantedBytes === 0 || !possible) return "gave_up";
       const byteLength = Math.min(STEP_BYTES, bytes - offset);
       const took = await inTime(
         conn,
@@ -136,12 +141,16 @@ async function fill(): Promise<boolean> {
         })),
       );
       if (!careful || offset + byteLength === bytes) continue;
-      if (took > CAREFUL_STEP_MAX_MS) return false;
+      if (took > CAREFUL_STEP_MAX_MS) return "gave_up";
       await sleep(CAREFUL_STEP_MS - took);
     }
-    return true;
-  } catch {
-    return false;
+    return "done";
+  } catch (error) {
+    // Not there for its next step: audio took it.
+    const taken = (error as Error).name === "NotFoundError";
+    return wantedBytes > 0 && (taken || isOutOfRoom(error))
+      ? "no_room"
+      : "gave_up";
   } finally {
     conn?.worker.terminate();
   }
@@ -185,7 +194,7 @@ export function audioReserveReady(): Promise<boolean> {
     if ((await sizeNow()) === wantedBytes) return true;
     if (mayFillNow) {
       await clearLeftAudioReserves();
-      if (await fill()) return true;
+      if ((await fill()) === "done") return true;
     }
     await remove();
     return wantedBytes === 0 || !possible;
@@ -210,21 +219,26 @@ export async function audioReserveHeld(): Promise<boolean> {
   return !rebuilding && (await sizeNow()) > 0;
 }
 
+/** "kept" when the file is whole, "no_room" when it doesn't fit now. */
+export type Rebuilt = "kept" | "no_room" | "gave_up";
+
 /**
- * Writes the file again after audio took its room, once other room was made.
- * False without the whole file, and then nothing of it is left. Audio takes it
- * as before, also while it is written: it is open one step at a time (`fill`).
+ * Writes the file again after audio took its room. Unless it is whole, nothing
+ * of it is left. Audio takes it as before, also while it is written: it is open
+ * one step at a time (`fill`).
  */
-export function rebuildAudioReserve(): Promise<boolean> {
+export function rebuildAudioReserve(): Promise<Rebuilt> {
   return inOrder(async () => {
-    if (wantedBytes === 0 || !possible || !locked) return false;
-    if ((await sizeNow()) === wantedBytes) return true;
+    if (wantedBytes === 0 || !possible || !locked) return "gave_up";
+    if ((await sizeNow()) === wantedBytes) return "kept";
     rebuilding = true;
     try {
-      // Audio may have taken it again since the last step.
-      if ((await fill()) && (await sizeNow()) === wantedBytes) return true;
+      const filled = await fill();
+      // Audio may have taken it since the last step.
+      if (filled === "done" && (await sizeNow()) === wantedBytes) return "kept";
       await remove();
-      return false;
+      if (filled !== "done") return filled;
+      return wantedBytes > 0 ? "no_room" : "gave_up";
     } finally {
       rebuilding = false;
     }

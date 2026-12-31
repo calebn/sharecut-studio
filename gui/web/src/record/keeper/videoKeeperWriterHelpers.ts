@@ -73,6 +73,7 @@ export type SegmentOutcomeRecord = {
     readonly confirm: () => Promise<boolean>;
     readonly mayRun: () => boolean;
     readonly signal: AbortSignal;
+    readonly freeing?: boolean;
   }): Promise<ReclaimOutcome>;
 };
 

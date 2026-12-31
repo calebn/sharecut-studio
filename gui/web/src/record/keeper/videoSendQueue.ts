@@ -36,6 +36,12 @@ export type SendSegment = {
 
 type DeviceCopy = "held" | "removed" | "fixed";
 
+/**
+ * What the host last said of a part whose copy was removed before it was on the
+ * timeline: it holds it, its take was discarded, or it can't use it any more.
+ */
+export type FreedAtHost = "has" | "discarded" | "lost";
+
 export type SendEntry = SendSegment &
   (
     | {
@@ -55,6 +61,7 @@ export type SendEntry = SendSegment &
         readonly kept: boolean;
         readonly device: DeviceCopy;
         readonly unplaced?: boolean;
+        readonly host?: FreedAtHost;
       } & SegmentFacts)
     | { readonly state: "stopped"; readonly code: string }
   );
@@ -125,6 +132,14 @@ const rowFor = (
   key: string,
 ): VideoSegmentStatus | undefined =>
   rows.find((row) => videoSendKey(row.take_index, row.segment_index) === key);
+
+function freedAtHost(
+  row: VideoSegmentStatus | undefined,
+  facts: SegmentFacts,
+): FreedAtHost {
+  if (hostHolds(row, facts)) return "has";
+  return row?.state === "discarded" ? "discarded" : "lost";
+}
 
 const AFTER_RECLAIM: Record<ReclaimOutcome, DeviceCopy> = {
   removed: "removed",
@@ -360,13 +375,21 @@ export function createVideoSendQueue(deps: {
       confirm: async () => holds(rowFor(await given.rows(), entry.key), entry),
       mayRun: () => given.mayRun() && current() !== null,
       signal: given.signal,
+      ...(holds === hostHolds ? { freeing: true } : {}),
     });
     const now = current();
     if (!now || !settles(outcome)) return false;
     const device = AFTER_RECLAIM[outcome];
     // What is gone from the device is no longer "still on this device".
     const unplaced = device === "removed" ? false : now.unplaced;
-    put({ ...now, device, unplaced });
+    put({
+      ...now,
+      device,
+      unplaced,
+      ...(holds === hostHolds && device === "removed"
+        ? { host: "has" as const }
+        : {}),
+    });
     return device === "removed";
   };
 
@@ -544,11 +567,15 @@ export function createVideoSendQueue(deps: {
         if (entry.state !== "sent") continue;
         if (entries.get(entry.key) !== entry) continue;
         const row = byKey.get(entry.key);
-        if (row?.file_sha256 !== entry.sha256) continue;
+        const freed = entry.device === "removed";
+        const host = freed ? freedAtHost(row, entry) : entry.host;
+        if (row?.file_sha256 !== entry.sha256) {
+          if (host !== entry.host) put({ ...entry, host });
+          continue;
+        }
         const landed = entry.landed || row.state === "landed";
         const kept = hostKeeps(row, entry);
         const wasUnplaced = entry.unplaced === true;
-        const freed = entry.device === "removed";
         const unplaced =
           !landed && !freed && (wasUnplaced || row.state === "land_failed");
         if (unplaced !== wasUnplaced) {
@@ -558,11 +585,12 @@ export function createVideoSendQueue(deps: {
         if (
           landed !== entry.landed ||
           kept !== entry.kept ||
-          unplaced !== wasUnplaced
+          unplaced !== wasUnplaced ||
+          host !== entry.host
         ) {
-          put({ ...entry, landed, kept, unplaced });
+          put({ ...entry, landed, kept, unplaced, host });
         }
-        // The host checked the copy that this device freed; nothing is left to send.
+        // A freed part is never sent again: there is no copy left to send.
         if (landed || freed) continue;
         if (row.state === "refused" || row.state === "discarded") {
           await backings.get(entry.key)?.record?.stopped(row.state);
@@ -591,8 +619,8 @@ export function createVideoSendQueue(deps: {
 
     /**
      * For a device with no room left: removes the oldest copy that the host
-     * holds and checked, on the timeline or not. False when there is none.
-     * A copy that can't be freed now stays as it was.
+     * holds and checked, on the timeline or not. False when there is none, or
+     * when the host didn't answer. A copy that can't be freed now stays as it was.
      */
     async freeOldest(given: {
       readonly rows: () => Promise<readonly VideoSegmentStatus[]>;
@@ -605,17 +633,28 @@ export function createVideoSendQueue(deps: {
         )
         .sort(oldestFirst);
       if (sent.length === 0) return false;
-      const rows = await given.rows();
+      let unanswered = false;
+      const ask = async () => {
+        try {
+          return await given.rows();
+        } catch (error) {
+          unanswered = true;
+          throw error;
+        }
+      };
+      const rows = await ask();
       for (const entry of sent) {
         if (given.signal.aborted) return false;
         if (!hostHolds(rowFor(rows, entry.key), entry)) continue;
         const freed = await removeCopy(
           entry,
           hostHolds,
-          { ...given, mayRun: () => true },
+          { rows: ask, signal: given.signal, mayRun: () => true },
           (outcome) => outcome === "removed" || outcome === "gone",
         );
         if (freed) return true;
+        // The next would be asked about in vain too, while the write waits.
+        if (unanswered) return false;
       }
       return false;
     },

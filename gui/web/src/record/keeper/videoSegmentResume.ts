@@ -195,7 +195,8 @@ export async function resumeVideoSegments(
             ...entry,
             ...facts,
             state: "sent",
-            landed: !onDisk,
+            // A copy removed for room may not be on the timeline; the host says.
+            landed: !onDisk && !(record.state === "sent" && record.freed),
             kept: false,
             device,
             ...(onDisk && record.state === "sent" && record.unplaced
