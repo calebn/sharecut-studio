@@ -75,7 +75,7 @@ def test_docs_site_maturity_pack_files_exist():
     assert "ShareCreateRequest" not in schemas
 
 
-def test_mcp_guest_submit_schema_matches_export():
+def test_mcp_guest_submit_schema_names_every_exported_command():
     mcp_schema = tool_input_schema("guest_submit_document_command")
     published = document_command_json_schema()
     assert mcp_schema["properties"]["type"]["enum"] == list(published["discriminator"]["mapping"])
