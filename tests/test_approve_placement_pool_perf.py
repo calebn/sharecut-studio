@@ -149,22 +149,21 @@ def test_pool_project_copy_isolation_dump_parity_and_speed(tmp_path: Path) -> No
     assert copied.meta.ingest_alignment is not None
     assert "extra" not in copied.meta.ingest_alignment
 
-    # Benchmark 3h x 4-track snapshot copy (< 15 ms).
+    # A bound in milliseconds fails under CI's coverage tracer, so compare with the deep copy.
     bench_proj = _build_3h_4track_project(tmp_path / "bench")
     _ = room_tone_pool._pool_project_copy(bench_proj)
-    best_ms = min(
-        (
-            (
-                lambda t0: (
-                    room_tone_pool._pool_project_copy(bench_proj),
-                    time.perf_counter() - t0,
-                )[1]
-            )(time.perf_counter())
-            * 1000.0
-        )
-        for _ in range(5)
+    pool_ms: list[float] = []
+    deep_ms: list[float] = []
+    for _ in range(5):
+        start = time.perf_counter()
+        room_tone_pool._pool_project_copy(bench_proj)
+        middle = time.perf_counter()
+        bench_proj.model_copy(deep=True)
+        deep_ms.append((time.perf_counter() - middle) * 1000)
+        pool_ms.append((middle - start) * 1000)
+    assert min(pool_ms) < min(deep_ms) / 4, (
+        f"_pool_project_copy took {min(pool_ms):.2f} ms, deep copy {min(deep_ms):.2f} ms"
     )
-    assert best_ms < 15.0, f"_pool_project_copy took {best_ms:.2f} ms (expected < 15 ms)"
 
 
 def _reference_placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
