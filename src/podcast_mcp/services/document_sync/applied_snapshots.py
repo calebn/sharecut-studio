@@ -121,7 +121,7 @@ def hold_system_predecessor(
     ``page_views`` already holds a single-token view at the current ``server_seq`` matching
     the pre-mutation state; cold ``page_views`` falls back cleanly to one replacement snapshot.
     """
-    from podcast_mcp.services.collaboration import hidden_edit_ids, host_only_comment_ids
+    from podcast_mcp.services.collaboration import hidden_edit_ids
 
     if not need_snapshot:
         return Predecessor()
@@ -145,12 +145,7 @@ def hold_system_predecessor(
             elif ROWS in sections and WORDS not in sections:
                 return Predecessor(words=words)
         held = PageView(key.head, frozenset({token}), sections)
-        return Predecessor(
-            held,
-            words,
-            hidden_edit_ids(before_project),
-            host_only_comment_ids(before_project),
-        )
+        return Predecessor(held, words, hidden_edit_ids(before_project))
     except Exception:
         log.warning("System predecessor projection failed; falling back to shell", exc_info=True)
         return Predecessor(words=words)

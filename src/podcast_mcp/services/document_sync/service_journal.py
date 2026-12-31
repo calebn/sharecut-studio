@@ -464,14 +464,9 @@ def publish_external_mutate(
     )
     predecessor: Predecessor | None = None
     if pages is not None and pages.sections is not None and len(pages.tokens) == 1:
-        from podcast_mcp.services.collaboration import hidden_edit_ids, host_only_comment_ids
+        from podcast_mcp.services.collaboration import hidden_edit_ids
 
-        predecessor = Predecessor(
-            pages,
-            None,
-            hidden_edit_ids(ws.project),
-            host_only_comment_ids(ws.project),
-        )
+        predecessor = Predecessor(pages, None, hidden_edit_ids(ws.project))
     row, _snap, _idempotent = store.append_and_apply(
         command_id=uuid4().hex,
         client_id=EXTERNAL_MUTATE_CLIENT_ID,
