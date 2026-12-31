@@ -48,6 +48,10 @@ def _no_space(before: str, after: str) -> bool:
 
 def spaces_before(texts: Sequence[str]) -> list[str]:
     """What stands before each of *texts* in a line: a space, or nothing."""
+    if len(texts) <= 1:
+        return [""] if texts else []
+    if all(t.isascii() for t in texts):
+        return ["", *(" " for _ in range(len(texts) - 1))]
     joints = ("" if _no_space(before, after) else " " for before, after in pairwise(texts))
     return ["", *joints][: len(texts)]
 

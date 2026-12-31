@@ -20,9 +20,10 @@ from podcast_mcp.engines.utterance_runs import (
     transcript_word_runs,
 )
 from podcast_mcp.engines.video_caption_text import (
-    columns,
     from_vtt_cues,
+    split_cue_ranges,
     vtt_cue_text,
+    wrap_cue_lines,
 )
 from podcast_mcp.export.caption_neighbours import (
     OtherTracks,
@@ -43,9 +44,8 @@ from podcast_mcp.export.readable_placements import ReadablePlacements, inserted_
 from podcast_mcp.export.readable_transcript import ReadableEntry, readable_turns
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.coded_error import CodedError
-from podcast_mcp.util.sentences import CLAUSE_MARKS, CLOSERS, SENTENCE_MARKS
 from podcast_mcp.util.timebase import SourceSec
-from podcast_mcp.util.word_spacing import spaced, spaces_before
+from podcast_mcp.util.word_spacing import spaced
 
 # Common caption guidance: at most ~2 lines of ~42 characters, at most ~7s on screen.
 DEFAULT_CAPTION_MAX_DURATION_SEC = 7.0
@@ -167,9 +167,13 @@ def timeline_utterances(
 
 
 def combined_transcript_markdown(
-    project: EpisodeProject, defaults: EffectiveConfig, window: TimeWindow | None = None
+    project: EpisodeProject,
+    defaults: EffectiveConfig,
+    window: TimeWindow | None = None,
+    *,
+    _utterances: Sequence[TimelineUtterance] | None = None,
 ) -> str:
-    said = timeline_utterances(project, defaults, window)
+    said = timeline_utterances(project, defaults, window) if _utterances is None else _utterances
     lines = [f"**{u.speaker}** [{format_clock(u.start)}]: {u.text}\n" for u in said]
     return "\n".join([f"# {project.name}\n", *lines])
 
@@ -189,14 +193,19 @@ def transcript_language(project: EpisodeProject) -> str:
 
 
 def render_reading_text(
-    project: EpisodeProject, defaults: EffectiveConfig, window: TimeWindow | None = None
+    project: EpisodeProject,
+    defaults: EffectiveConfig,
+    window: TimeWindow | None = None,
+    *,
+    _utterances: Sequence[TimelineUtterance] | None = None,
 ) -> str:
     """Plain reading text of the edited episode: what the preview, Copy and ``.txt`` share.
 
     A ``Title`` line, ``Language: xx``, then one ``Speaker  m:ss`` block per turn.
     """
+    said = timeline_utterances(project, defaults, window) if _utterances is None else _utterances
     lines = [project.name, f"Language: {transcript_language(project)}", ""]
-    for u in timeline_utterances(project, defaults, window):
+    for u in said:
         lines.extend([f"{u.speaker}  {format_clock(u.start)}", u.text, ""])
     return "\n".join(lines)
 
@@ -339,11 +348,28 @@ def render_transcript_formats(
     """
     if window is not None and READABLE_TRANSCRIPT_FORMAT in formats:
         raise ValueError("The reading copy cannot be cut to a time range.")
+    utterances: list[TimelineUtterance] | None = None
+    cues: list[_Cue] | None = None
+
+    def get_utterances() -> list[TimelineUtterance]:
+        nonlocal utterances
+        if utterances is None:
+            utterances = timeline_utterances(project, defaults, window)
+        return utterances
+
+    def get_cues() -> list[_Cue]:
+        nonlocal cues
+        if cues is None:
+            cues = _timeline_cues(project, limits or CaptionLimits(), window)
+        return cues
+
     renderers = {
-        "txt": lambda: render_reading_text(project, defaults, window),
-        "md": lambda: combined_transcript_markdown(project, defaults, window),
-        "srt": lambda: utterances_to_srt(project, limits=limits, window=window),
-        "vtt": lambda: utterances_to_vtt(project, limits=limits, window=window),
+        "txt": lambda: render_reading_text(project, defaults, window, _utterances=get_utterances()),
+        "md": lambda: combined_transcript_markdown(
+            project, defaults, window, _utterances=get_utterances()
+        ),
+        "srt": lambda: utterances_to_srt(project, limits=limits, window=window, _cues=get_cues()),
+        "vtt": lambda: utterances_to_vtt(project, limits=limits, window=window, _cues=get_cues()),
         READABLE_TRANSCRIPT_FORMAT: lambda: render_readable_format(project),
     }
     return {fmt: renderers[fmt]() for fmt in formats}
@@ -466,28 +492,8 @@ def _timeline_runs(runs: Sequence[HeardRun]) -> list[tuple[str, str, list[_CueWo
 
 
 def _wrap_cue_lines(texts: list[str], limits: CaptionLimits) -> list[str] | None:
-    """Greedy word-wrap; ``None`` if it needs more than ``max_lines`` or overflows a line.
-
-    Never splits inside a word: a single word longer than ``max_chars_per_line``
-    still gets its own (overlong) line, which is what makes the result invalid here.
-    A Chinese, Japanese or Korean letter counts as two, since it is as wide.
-    """
-    lines: list[str] = []
-    current = ""
-    for space, text in zip(spaces_before(texts), texts, strict=True):
-        candidate = f"{current}{space}{text}" if current else text
-        if current and columns(candidate) > limits.max_chars_per_line:
-            lines.append(current)
-            current = text
-        else:
-            current = candidate
-    if current:
-        lines.append(current)
-    if len(lines) > limits.max_lines or any(
-        columns(line) > limits.max_chars_per_line for line in lines
-    ):
-        return None
-    return lines
+    """Greedy word-wrap; ``None`` if it needs more than ``max_lines`` or overflows a line."""
+    return wrap_cue_lines(texts, limits.max_chars_per_line, limits.max_lines)
 
 
 def _cue_fits(candidate: list[_CueWord], limits: CaptionLimits) -> bool:
@@ -523,31 +529,15 @@ def _split_run_into_cues(
     one-word lead cue (#790). When everything remaining fits, it stays one cue even if
     it contains internal punctuation: `` "Yeah, totally." `` is one cue, not two.
     """
-    cues: list[_Cue] = []
-    i, total = 0, len(words)
-    while i < total:
-        last_good = i + 1
-        sentence_break: int | None = None
-        phrase_break: int | None = None
-        j = i + 1
-        truncated = False
-        while j <= total:
-            candidate = words[i:j]
-            if not _cue_fits(candidate, limits):
-                truncated = True
-                break
-            last_good = j
-            if j < total and j - i >= 2:
-                last_text = candidate[-1].text.rstrip(CLOSERS)
-                if last_text.endswith(SENTENCE_MARKS):
-                    sentence_break = j
-                elif last_text.endswith(CLAUSE_MARKS):
-                    phrase_break = j
-            j += 1
-        end = (sentence_break or phrase_break or last_good) if truncated else last_good
-        cues.append(_render_cue(words[i:end], limits, track_id))
-        i = end
-    return cues
+    ranges = split_cue_ranges(
+        [w.text for w in words],
+        [w.start for w in words],
+        [w.end for w in words],
+        limits.max_chars_per_line,
+        limits.max_lines,
+        limits.max_duration_sec,
+    )
+    return [_render_cue(words[lo:hi], limits, track_id) for lo, hi in ranges]
 
 
 def _by_track(cues: list[_Cue]) -> list[list[_Cue]]:
@@ -778,22 +768,30 @@ def captions_match(text: str, project: EpisodeProject) -> bool:
 
 
 def utterances_to_srt(
-    project: EpisodeProject, limits: CaptionLimits | None = None, window: TimeWindow | None = None
+    project: EpisodeProject,
+    limits: CaptionLimits | None = None,
+    window: TimeWindow | None = None,
+    *,
+    _cues: Sequence[_Cue] | None = None,
 ) -> str:
-    limits = limits or CaptionLimits()
+    cues = _timeline_cues(project, limits or CaptionLimits(), window) if _cues is None else _cues
     blocks = [
         f"{i}\n{_format_srt_time(cue.start)} --> {_format_srt_time(cue.end)}\n{cue.text}\n"
-        for i, cue in enumerate(_timeline_cues(project, limits, window), 1)
+        for i, cue in enumerate(cues, 1)
     ]
     return "\n".join(blocks)
 
 
 def utterances_to_vtt(
-    project: EpisodeProject, limits: CaptionLimits | None = None, window: TimeWindow | None = None
+    project: EpisodeProject,
+    limits: CaptionLimits | None = None,
+    window: TimeWindow | None = None,
+    *,
+    _cues: Sequence[_Cue] | None = None,
 ) -> str:
-    limits = limits or CaptionLimits()
+    cues = _timeline_cues(project, limits or CaptionLimits(), window) if _cues is None else _cues
     lines = ["WEBVTT", ""]
-    for cue in _timeline_cues(project, limits, window):
+    for cue in cues:
         start, end = (_format_srt_time(at).replace(",", ".") for at in (cue.start, cue.end))
         lines.append(f"{start} --> {end}\n{vtt_cue_text(cue.text)}\n")
     return "\n".join(lines)
