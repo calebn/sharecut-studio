@@ -3,6 +3,7 @@ import {
   anchoringOff,
   BODY,
   bodyOverflows,
+  cutInPlace,
   expectNoBlankFrame,
   frames,
   placeInView,
@@ -15,10 +16,11 @@ import {
   withGuest,
 } from "../e2e/guestTranscript";
 
-test("a scrolled reader's word stays where it was through a host cut above it", async ({
-  browser,
-  page,
-}) => {
+async function readerHoldsStill(
+  browser: Browser,
+  page: Page,
+  socket: "live" | "down",
+) {
   await withGuest(
     browser,
     page,
@@ -46,7 +48,11 @@ test("a scrolled reader's word stays where it was through a host cut above it", 
       const anchorKey = await visiblePlace(view, "first");
       expect(anchorKey, "a word is visible to anchor on").not.toBeNull();
 
-      const seen = await frames(guest, page, "cut", 1, anchorKey, 0.5);
+      if (socket === "down") await guest.dropSocket();
+      const seen =
+        socket === "live"
+          ? await cutInPlace(guest, page, 0.5, anchorKey)
+          : await frames(guest, page, "cut", 1, anchorKey, 0.5);
       expectNoBlankFrame(
         seen.frames,
         seen.from,
@@ -70,6 +76,20 @@ test("a scrolled reader's word stays where it was through a host cut above it", 
       ).toBeLessThan(2);
     },
   );
+}
+
+test("a scrolled reader's word stays where it was through a host cut above it", async ({
+  browser,
+  page,
+}) => {
+  await readerHoldsStill(browser, page, "live");
+});
+
+test("a scrolled reader's word stays where it was through a refresh for a host cut above it", async ({
+  browser,
+  page,
+}) => {
+  await readerHoldsStill(browser, page, "down");
 });
 
 async function followerHoldsStill(
@@ -111,6 +131,7 @@ async function followerHoldsStill(
           { timeout: 10_000 },
         );
       }
+      guest.missEdits();
       await scrollIdle(view);
       if (mode === "paused")
         expect(await placeInView(view, playheadPlace)).toBe(true);
@@ -196,6 +217,7 @@ test("a following guest holds its view still through a second refresh, wherever 
       await expect
         .poll(async () => (await bodyOverflows(body)).over)
         .toBeGreaterThan(100);
+      await guest.dropSocket();
       guest.detail.delayMs = 1_000;
       const firstCut = await frames(
         guest,

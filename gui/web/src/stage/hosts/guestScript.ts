@@ -40,13 +40,17 @@ type Heard = {
 };
 
 function heardWords(utterance: CombinedUtterance): Heard[] {
-  return (utterance.words ?? [])
-    .flatMap((word, at) => {
-      const start = wordSeekSec(word);
-      if (word.suppressed || word.ignored || start === null) return [];
-      return [{ start, word, at }];
-    })
-    .sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+  const words = utterance.words;
+  if (!words?.length) return [];
+  const out: Heard[] = [];
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at]!;
+    const start = wordSeekSec(word);
+    if (word.suppressed || word.ignored || start === null) continue;
+    out.push({ start, word, at });
+  }
+  out.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+  return out;
 }
 
 type Entry = {
@@ -68,15 +72,17 @@ function entryOf(row: ShownRow): Entry | null {
     const heard = heardWords(utterance);
     const first = heard[0];
     if (!first) return null;
+    let until = first.word.timeline_end ?? first.word.timeline_start ?? 0;
+    for (let i = 1; i < heard.length; i += 1) {
+      const { word } = heard[i]!;
+      const t = word.timeline_end ?? word.timeline_start ?? 0;
+      if (t > until) until = t;
+    }
     return {
       utterance,
       heard,
       first: first.start ?? 0,
-      until: Math.max(
-        ...heard.map(
-          ({ word }) => word.timeline_end ?? word.timeline_start ?? 0,
-        ),
-      ),
+      until,
     };
   }
   if (row.kind === "held") {
@@ -100,18 +106,25 @@ function entryOf(row: ShownRow): Entry | null {
 }
 
 export function guestScriptOf(rows: readonly ShownRow[]): GuestScriptModel {
-  const live = rows.flatMap((row) =>
-    row.kind === "live" ? (row.utterance.words ?? []) : [],
-  );
-  const cut = (word: TranscriptWordView) =>
-    word.suppressed || word.ignored || word.mappable === false;
-  const unplaced = live.some(
-    (word) => !cut(word) && wordSeekSec(word) === null,
-  );
-  const anyCut = live.some(cut);
-  const spoken = rows
-    .flatMap((row) => entryOf(row) ?? [])
-    .sort((a, b) => a.first - b.first);
+  let unplaced = false;
+  let anyCut = false;
+  const spoken: Entry[] = [];
+  for (const row of rows) {
+    if (row.kind === "live") {
+      for (const word of row.utterance.words ?? []) {
+        const isCut =
+          word.suppressed || word.ignored || word.mappable === false;
+        if (isCut) {
+          anyCut = true;
+        } else if (!unplaced && wordSeekSec(word) === null) {
+          unplaced = true;
+        }
+      }
+    }
+    const entry = entryOf(row);
+    if (entry) spoken.push(entry);
+  }
+  spoken.sort((a, b) => a.first - b.first);
   const colors = new Map<string, number>();
   const turns: ScriptTurn[] = [];
   const spans: TurnSpan[] = [];

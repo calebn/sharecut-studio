@@ -339,7 +339,8 @@ export function useGuestRoom(
     !accessEnded &&
     consented === true;
   const keeper = useKeeperCapture({
-    enabled: captureEnabled && sink !== null,
+    // Leaving ends the session: the room sends no more word to settle an open file.
+    enabled: captureEnabled && !left && sink !== null,
     role: "guest",
     snapshot,
     participantId: me?.participant_id ?? null,

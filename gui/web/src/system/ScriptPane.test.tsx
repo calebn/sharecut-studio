@@ -600,6 +600,15 @@ describe("ScriptPane keyboard", () => {
     expect(word("That")).toHaveFocus();
   });
 
+  it("hands focus on without scrolling the reader to it", () => {
+    const { rerender } = render(<ScriptPane {...props()} />);
+    word("Thanks").focus();
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    rerender(<ScriptPane {...props({ turns: SCRIPT_TURNS.slice(2) })} />);
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    focus.mockRestore();
+  });
+
   it("does not take focus back when it was elsewhere", () => {
     const { rerender } = render(
       <>

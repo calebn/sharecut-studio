@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo } from "react";
 import { commitSeamRoll, seamRollLimits } from "../commands/seamRoll";
 import { clipsTouch } from "../edit/joinRender";
-import { type Seam, seamsOnTrack, seamTitle } from "../edit/seam";
+import { type Seam, seamsForLane, seamTitle } from "../edit/seam";
 import { canApplyPass12 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
@@ -123,19 +123,20 @@ export const SeamLayer = memo(function SeamLayer({
   viewWindow = null,
   retainClipIds,
 }: SeamLayerProps) {
-  const project = useDaw((s) => s.project);
-  const selectedId = useDaw((s) =>
-    s.selection?.kind === "seam" &&
-    (!s.selection.trackId || s.selection.trackId === trackId)
-      ? s.selection.id
-      : null,
-  );
-  const canEdit = useDaw((s) =>
-    canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities),
-  );
+  const { lane, boundaries, records, selectedId, canEdit } = useDaw((s) => ({
+    lane: s.project?.clips.tracks[trackId],
+    boundaries: s.project?.edit_boundaries,
+    records: s.project?.applied_edits.records,
+    selectedId:
+      s.selection?.kind === "seam" &&
+      (!s.selection.trackId || s.selection.trackId === trackId)
+        ? s.selection.id
+        : null,
+    canEdit: canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities),
+  }));
   const seams = useMemo(
-    () => (project ? seamsOnTrack(project, trackId) : []),
-    [project, trackId],
+    () => seamsForLane(lane, boundaries, records, trackId),
+    [lane, boundaries, records, trackId],
   );
   const drawnSeams = useMemo(
     () =>

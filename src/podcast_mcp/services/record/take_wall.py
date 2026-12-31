@@ -35,17 +35,21 @@ def _pauses(take: TakeState) -> list[FinishedPause]:
     return finished_pauses(take, before_wall_ms=_FOR_EVER_MS)
 
 
+def _since_start(pauses: list[FinishedPause], start_sec: float) -> float:
+    latest = (start_sec + _ROUNDING_SEC) * 1000
+    return start_sec + sum(p.length_ms for p in pauses if p.at_ms <= latest) / 1000
+
+
 def take_sec(take: TakeState, start_sec: float) -> float:
     """Seconds since Start, pauses included, of *start_sec* on the take's clock."""
-    latest = (start_sec + _ROUNDING_SEC) * 1000
-    return start_sec + sum(p.length_ms for p in _pauses(take) if p.at_ms <= latest) / 1000
+    return _since_start(_pauses(take), start_sec)
 
 
-def _spans(take: TakeState) -> list[tuple[float, float]]:
+def _spans(pauses: list[FinishedPause]) -> list[tuple[float, float]]:
     """The finished pauses, in seconds since Start."""
     spans: list[tuple[float, float]] = []
     before_ms = 0
-    for pause in _pauses(take):
+    for pause in pauses:
         start_ms = pause.at_ms + before_ms
         before_ms += pause.length_ms
         spans.append((start_ms / 1000, (start_ms + pause.length_ms) / 1000))
@@ -72,13 +76,13 @@ def beyond_a_new_pause(start_sec: float, clock_ms: int) -> bool:
 
 def clock_sec(take: TakeState, at_sec: float) -> float:
     """The take's clock at *at_sec* since Start. It goes on in a pause that never ended."""
-    return at_sec - sum(max(0.0, min(end, at_sec) - start) for start, end in _spans(take))
+    return at_sec - sum(max(0.0, min(end, at_sec) - start) for start, end in _spans(_pauses(take)))
 
 
-def _missed_a_pause(take: TakeState, start_sec: float, end_sec: float) -> bool:
+def _missed_a_pause(spans: list[tuple[float, float]], start_sec: float, end_sec: float) -> bool:
     return any(
         start_sec < start < end_sec and (end <= end_sec or end_sec - start > _HEARD_LATE_SEC)
-        for start, end in _spans(take)
+        for start, end in spans
     )
 
 
@@ -95,14 +99,16 @@ def starts_in_take(
     starts: list[float] = []
     begun = begun_at = free_at = 0.0
     ended: float | None = None
+    pauses = _pauses(take)
+    spans = _spans(pauses)
     for start, length in files:
         same_clock = (
             ended is not None
             and abs(start - ended) <= _ROUNDING_SEC
-            and _missed_a_pause(take, begun_at, begun_at + ended - begun)
+            and _missed_a_pause(spans, begun_at, begun_at + ended - begun)
         )
         if not same_clock:
-            begun, begun_at = start, take_sec(take, start)
+            begun, begun_at = start, _since_start(pauses, start)
             if apart and SEGMENT_OVERLAP_MAX_SEC < free_at - begun_at <= _CAMERA_EARLY_SEC:
                 begun_at = free_at
         starts.append(begun_at + (start - begun))

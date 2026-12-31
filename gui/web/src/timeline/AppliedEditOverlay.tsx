@@ -13,6 +13,30 @@ interface AppliedEditOverlayProps {
   viewWindow?: LaneViewportWindow | null;
 }
 
+const nonRestorableCache = new WeakMap<
+  readonly AppliedEditRecord[],
+  readonly AppliedEditRecord[]
+>();
+
+function nonRestorableRecordsOf(
+  records: readonly AppliedEditRecord[],
+): readonly AppliedEditRecord[] {
+  const cached = nonRestorableCache.get(records);
+  if (cached) return cached;
+  let filtered: AppliedEditRecord[] | null = null;
+  for (let i = 0; i < records.length; i += 1) {
+    const rec = records[i]!;
+    if (isRestorableMuteRecord(rec)) {
+      if (filtered === null) filtered = records.slice(0, i);
+    } else if (filtered !== null) {
+      filtered.push(rec);
+    }
+  }
+  const result = filtered ?? records;
+  nonRestorableCache.set(records, result);
+  return result;
+}
+
 /**
  * Visual markers for applied mutes and edges, projected through the lane's current clips
  * (#527) so later ripples move them to the post-edit join instead of the stale
@@ -34,7 +58,7 @@ export const AppliedEditOverlay = memo(function AppliedEditOverlay({
   // Individually restorable automatic mutes are rendered interactively by `AppliedMuteLayer`.
   const { ticks, secs, sorted } = useMemo(() => {
     const out = appliedEditTicks(
-      records.filter((record) => !isRestorableMuteRecord(record)),
+      nonRestorableRecordsOf(records),
       trackId,
       clips,
     );

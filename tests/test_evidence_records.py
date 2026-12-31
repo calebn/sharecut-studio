@@ -710,9 +710,11 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # map_source_span + exposes source_index_key without changing evaluated samples or keys.
 # #7542: media_probe.py fast-paths canonical RIFF PCM WAV headers and adds per-key
 # single-flight locking without changing evaluated samples or keys.
+# #7594: media_probe.py batch-scopes _is_riff_wave inside audio_start_sec without changing
+# evaluated samples or keys.
 # #1449: a mute beside a lowered part fades between their gains; an envelope in the key holds both,
 # so an unchanged key evaluates to the same samples.
-EVIDENCE_CODE_PIN = "7ec7c66fbba0f343"
+EVIDENCE_CODE_PIN = "dfbf0005a53e53e0"
 EVIDENCE_RECORD_REV_PIN = 5
 
 

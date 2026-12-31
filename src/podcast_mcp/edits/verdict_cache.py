@@ -31,6 +31,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
+from operator import itemgetter
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from podcast_mcp import settings
@@ -51,9 +52,9 @@ from podcast_mcp.edits.cut_quality import fade_reach_sec
 from podcast_mcp.edits.cut_speech import SourceExtent, _chosen_on_timeline
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.edits.verdict_cache_inputs import (
+    Encoded,
     _kept_word_index,
     _outside_ramp_edges,
-    _outside_ramps,
     _ramp_word_range,
     _word_index,
     _words_near,
@@ -62,6 +63,7 @@ from podcast_mcp.edits.verdict_cache_inputs import (
     cuts_overlapping_window,
     encoded_models,
     encoded_value,
+    outside_ramps_encoded,
     setup_context_digest,
     volume_envelopes,
 )
@@ -418,7 +420,7 @@ def key_parts(
 class _WindowScan(NamedTuple):
     heard: list[Any]
     elsewhere: list[Any]
-    downstream: list[Any]
+    downstream: Encoded
     heard_ids_by_track: dict[str, set[str]]
     earlier_crossfade_tracks: set[str]
 
@@ -432,7 +434,7 @@ def _scan_window_clips(
     lo, hi, s_lo, s_hi = bounds
     heard: list[Any] = []
     elsewhere: list[Any] = []
-    downstream: list[Any] = []
+    downstream: list[tuple[str, str]] = []
     heard_ids_by_track: dict[str, set[str]] = {}
     earlier_crossfade_tracks: set[str] = set()
     for c in project.clips:
@@ -441,23 +443,21 @@ def _scan_window_clips(
             or c.fade_out_ms > LONG_FADE_NO_CACHE_SEC * 1000
         ) and any(ms > LONG_FADE_NO_CACHE_SEC * 1000 for ms in _ramps_in_window(c, lo, hi)):
             return None
-        in_window = c.timeline_start < hi and c.timeline_end > lo
+        c_start, c_end = c.timeline_start, c.timeline_end
+        in_window = c_start < hi and c_end > lo
         if in_window:
             played = _heard(c, lo, hi)
             if played is None:
                 return None
             heard.append(played)
             heard_ids_by_track.setdefault(c.track_id, set()).add(c.id)
-        elif c.timeline_end <= lo and c.join_in_mode == ClipJoinMode.CROSSFADE:
+        elif c_end <= lo and c.join_in_mode == ClipJoinMode.CROSSFADE:
             earlier_crossfade_tracks.add(c.track_id)
-        if in_window or c.timeline_end >= lo:
+        if in_window or c_end >= lo:
             # The check assesses every ramp, so one outside the window (the far end of a clip
             # straddling its edge, or a whole clip past it) still moves the verdict.
-            ramps = _outside_ramps(
-                c,
-                near,
-                c.timeline_start < lo or not in_window,
-                c.timeline_end > hi or not in_window,
+            ramps = outside_ramps_encoded(
+                c, near, c_start < lo or not in_window, c_end > hi or not in_window
             )
             if ramps:
                 downstream.append(ramps)
@@ -472,8 +472,9 @@ def _scan_window_clips(
             )
     heard.sort(key=repr)
     elsewhere.sort(key=repr)
-    downstream.sort(key=repr)
-    return _WindowScan(heard, elsewhere, downstream, heard_ids_by_track, earlier_crossfade_tracks)
+    downstream.sort(key=itemgetter(0))
+    ramps_json = Encoded.from_raw("[" + ",".join(raw for _, raw in downstream) + "]")
+    return _WindowScan(heard, elsewhere, ramps_json, heard_ids_by_track, earlier_crossfade_tracks)
 
 
 def _collect_join_folds(
@@ -574,10 +575,13 @@ def _payload(
             "disk": _disk_stamps(project),
             "semantics": [SEMANTICS, *(s.id for s in project.editorial.speaker_splits)],
             "base_profile": base_profile,
-            "policy": [
-                repr(sorted(cut_policy.CUT_ACTION_TABLE.items())),
-                repr(cut_policy.CUT_EDGE_CHECKS),
-            ],
+            "policy": encoded_value(
+                "verdict_policy",
+                [
+                    repr(sorted(cut_policy.CUT_ACTION_TABLE.items())),
+                    repr(cut_policy.CUT_EDGE_CHECKS),
+                ],
+            ),
         }
 
 

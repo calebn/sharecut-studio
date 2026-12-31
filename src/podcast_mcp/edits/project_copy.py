@@ -48,7 +48,7 @@ def _meta_copy(meta: ProjectMeta) -> ProjectMeta:
 def timeline_copy(timeline: TimelineSection) -> TimelineSection:
     return _replaced(
         timeline,
-        tracks=copy.deepcopy(timeline.tracks),
+        tracks=[track.model_copy(deep=True) for track in timeline.tracks],
         clips=[shell_copy_clip(clip) for clip in timeline.clips],
     )
 

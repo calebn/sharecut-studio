@@ -48,6 +48,7 @@ from podcast_mcp.edits.cut_effects_cache import (
 from podcast_mcp.edits.cut_effects_cache import (
     placed_before_and_after as _cached_placed_before_and_after,
 )
+from podcast_mcp.edits.cut_effects_cache import ramps_match_in_source
 from podcast_mcp.edits.cut_placement import (
     SOURCE_GEOMETRY_TOLERANCE_SEC,
     CutScopeHold,
@@ -258,13 +259,11 @@ def _collect_track_effects(
                 before_leaf is not None
                 and not leaf.source.mute_spans
                 and leaf.source == before_leaf.source
-                and leaf.ramps == before_leaf.ramps
-                and (
-                    not leaf.ramps
-                    or (
-                        leaf.timeline_start == before_leaf.timeline_start
-                        and leaf.rate == before_leaf.rate
-                    )
+                and ramps_match_in_source(
+                    leaf,
+                    before_leaf,
+                    is_manual_long_fade=_is_manual_long_fade,
+                    tolerance=SOURCE_GEOMETRY_TOLERANCE_SEC,
                 )
             ):
                 continue

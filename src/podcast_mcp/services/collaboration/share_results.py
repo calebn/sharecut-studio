@@ -122,6 +122,10 @@ class RecordRecoveryUploadStatus(TypedDict):
     room_tone_status: list[dict[str, Any]]
 
 
+class RecordRecoveryInbox(TypedDict):
+    broker_origin: str
+
+
 class RecordBootstrapLivePayload(TypedDict):
     mode: Literal["record"]
     kind: str
@@ -152,6 +156,7 @@ class RecordBootstrapRecoveryPayload(TypedDict):
     takes: list[RecordRecoveryBootstrapTake]
     uploads: RecordRecoveryUploadStatus
     expires_at: str | None
+    inbox: NotRequired[RecordRecoveryInbox]
 
 
 RecordBootstrapPayload = RecordBootstrapLivePayload | RecordBootstrapRecoveryPayload

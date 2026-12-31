@@ -494,7 +494,8 @@ def test_a_curve_only_change_moves_the_render_hash_and_the_fingerprint(
 
 
 def test_the_verdict_cache_key_sees_a_curve_only_edit_and_stays_put_without_one() -> None:
-    from podcast_mcp.edits.verdict_cache import _heard, _outside_ramps
+    from podcast_mcp.edits.verdict_cache import _heard
+    from podcast_mcp.edits.verdict_cache_inputs import _outside_ramps
 
     plain = _clip("a", 0.0, 4.0, 1.0, fade_in_ms=20, fade_out_ms=20)
     explicit = plain.model_copy(update={"fade_in_curve": LINEAR, "fade_out_curve": LINEAR})

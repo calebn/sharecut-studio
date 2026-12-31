@@ -1134,6 +1134,7 @@ read pipeline settings.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `PODCAST_GUEST_INBOX_ORIGIN` |  | Origin of the guest upload service, https only except on loopback; empty turns it off. |
 | `PODCAST_ICE_STUN_URLS` | `stun:stun.l.google.com:19302` | Comma-separated STUN URLs (stun:/stuns:) for recording WebRTC monitor audio. |
 | `PODCAST_TURN_URLS` |  | Comma-separated TURN URLs (turn:/turns:, e.g. UDP/TCP 3478 and TLS 443) for NAT-traversed monitor audio. |
 | `PODCAST_TURN_SECRET` |  | Shared secret for short-lived RFC 5389 / coturn TURN REST HMAC-SHA1 monitor credentials. |

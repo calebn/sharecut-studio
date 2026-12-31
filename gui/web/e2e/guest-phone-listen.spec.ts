@@ -273,6 +273,9 @@ test("a Commenter can scrub a folded dock with Chapters at 32 px text on a 320 p
   // The guest loads its audio chunks as soon as the link opens, so the
   // failure has to be in place before it opens, not after the first tap.
   let failAudio = true;
+  let fetched = 0;
+  const isChunk = (url: URL) =>
+    /\/daw\/proxy\/[^/]+\/[^/]+\/\d+$/.test(url.pathname);
   await withPhoneGuest(
     browser,
     PROFILES[0],
@@ -309,12 +312,13 @@ test("a Commenter can scrub a folded dock with Chapters at 32 px text on a 320 p
       await play.tap();
       await expect(
         guest.locator(".sys-player-pill.sys-pill--danger"),
-      ).toHaveAttribute("data-tip", "Audio failed to load");
+      ).toHaveAttribute("data-tip", "Can't reach the server");
       const retry = guest.getByRole("button", { name: "Retry", exact: true });
       await expectReached(guest.locator(".sys-listen-dock-elapsed"));
+      // Held playback keeps the press: the button offers Pause, not Play.
       for (const control of [
         overview,
-        play,
+        guest.getByRole("button", { name: "Pause", exact: true }),
         chapters,
         commentButton(guest),
         retry,
@@ -322,16 +326,25 @@ test("a Commenter can scrub a folded dock with Chapters at 32 px text on a 320 p
         await expectReached(control);
         await expectTouchTarget(control);
       }
+      // Held playback also asks again on a timer. With the page's clock stopped,
+      // only Retry can ask.
+      await guest.clock.pauseAt((await guest.evaluate(() => Date.now())) + 500);
       failAudio = false;
+      expect(fetched).toBe(0);
       await retry.tap();
       await expect(retry).toHaveCount(0);
+      await expect.poll(() => fetched).toBeGreaterThan(0);
+      await guest.clock.resume();
     },
     "light",
     size,
     async (guest) => {
-      await guest.route(
-        (url) => /\/daw\/proxy\/[^/]+\/[^/]+\/\d+$/.test(url.pathname),
-        (route) => (failAudio ? route.abort("failed") : route.continue()),
+      await guest.clock.install();
+      guest.on("requestfinished", (request) => {
+        if (isChunk(new URL(request.url()))) fetched += 1;
+      });
+      await guest.route(isChunk, (route) =>
+        failAudio ? route.abort("failed") : route.continue(),
       );
     },
   );

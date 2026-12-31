@@ -12,6 +12,8 @@ import contextlib
 import random
 from dataclasses import dataclass
 
+import pytest
+
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.reducer import RecordStateError, apply_record_command
 from podcast_mcp.services.record.state import (
@@ -164,9 +166,10 @@ def test_a_resume_is_old_before_anything_is_held() -> None:
     assert _asked(room, said, room.now + HOLD_MARGIN_MS + 1)
 
 
-def test_a_yes_to_holding_is_never_a_no_later() -> None:
+@pytest.mark.parametrize("first_seed", range(0, 1500, 375))
+def test_a_yes_to_holding_is_never_a_no_later(first_seed: int) -> None:
     yes_mid_take = yes_after = declined_after = removed_after = paused_after = 0
-    for seed in range(1500):
+    for seed in range(first_seed, first_seed + 375):
         rng = random.Random(seed)
         room = Room(rng)
         if not room.snap.takes:

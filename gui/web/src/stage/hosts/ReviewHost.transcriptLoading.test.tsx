@@ -322,8 +322,7 @@ describe("guest transcript detail loading in Review", () => {
           hydration: { transcript_words: true },
         },
       });
-      const currentSeq =
-        outcome === "rejection after sequence advances" ? 1 : 0;
+      const currentSeq = outcome === "no drift" ? 0 : 1;
       if (outcome !== "no drift") {
         await act(async () => {
           if (outcome === "newer reply") {
@@ -338,6 +337,9 @@ describe("guest transcript detail loading in Review", () => {
           }
         });
         expect(loadDetail).toHaveBeenCalledTimes(3);
+        expect(loadDetail.mock.calls[2]?.[1]).toBe(
+          outcome === "newer reply" ? "full" : "detail",
+        );
         expect(
           useDawStore.getState().project?.meta.hydration?.transcript_words,
         ).toBe(false);
