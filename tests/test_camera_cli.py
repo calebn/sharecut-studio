@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from pathlib import Path
 from typing import Any
 
@@ -104,8 +103,9 @@ def test_another_file_of_the_same_size_shows_as_changed_and_does_not_export(
     swapped[-1] ^= 1
     other = tmp_path / "other.mov"
     other.write_bytes(swapped)
-    time.sleep(0.05)
+    prev_mtime_ns = kept.stat().st_mtime_ns
     os.replace(other, kept)
+    os.utime(kept, ns=(kept.stat().st_atime_ns, prev_mtime_ns + 10_000_000_000))
 
     _video_file_check._QUICK_FP.clear()
     assert _tool(ws)["cameras"][0]["files"][0]["state"] == "changed"
@@ -121,8 +121,8 @@ def test_a_touched_camera_file_without_a_record_is_read_once(
     ann = _camera(tmp_path / "ann.mov", heard(lead_part(10.0, 60.0)))
     _cli(ws, "import", ann, "--track", "host", "--storage", "reference")
     next(ws.path.parent.glob("artifacts/video/*/verified.json")).unlink()
-    time.sleep(0.05)
-    ann.touch()
+    prev_stat = ann.stat()
+    os.utime(ann, ns=(prev_stat.st_atime_ns, prev_stat.st_mtime_ns + 10_000_000_000))
     _video_file_check._QUICK_FP.clear()
     assert _tool(ws)["cameras"][0]["files"][0]["state"] == "present"
     _video_file_check._QUICK_FP.clear()
