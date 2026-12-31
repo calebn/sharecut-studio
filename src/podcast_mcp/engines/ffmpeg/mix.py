@@ -7,14 +7,13 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from podcast_mcp.engines import render_clock
+from podcast_mcp.engines import mix_spans, render_clock
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.engines.mastering import safety_limiter_af
 from podcast_mcp.engines.media_seek import MediaSeek
-from podcast_mcp.engines.mix_spans import quiet_spans
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.parallel import run_parallel
+from podcast_mcp.util.parallel import FLOOR_CORES, run_parallel, spare_core_workers
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
 from podcast_mcp.util.wav import long_wav_args, open_wav
 
@@ -27,6 +26,7 @@ log = logging.getLogger("podcast_mcp.engines.ffmpeg")
 MAX_SHARED_RATE = 48_000
 # Above it, a track's rate adds nothing that anyone hears, only a bigger file.
 MAX_RECORDED_RATE = 96_000
+_EDGE_TAPER_SEC = 0.01
 
 
 def logged_headroom_trim_db(true_peak_db: float | None, ceiling_db: float) -> float:
@@ -74,6 +74,88 @@ def _concat_list_entry(path: Path) -> str:
     # FFmpeg concat: escape embedded single quotes as '\''
     escaped = resolved.replace("'", r"'\''")
     return f"file '{escaped}'"
+
+
+def _probe_duration_sec(eng: FFmpegSelf, path: Path) -> float | None:
+    try:
+        return eng.probe(path).duration_sec
+    except (CalledProcessError, SpawnUnavailableError, OSError, ValueError):
+        return None
+
+
+def _build_sum_graph(
+    eng: FFmpegSelf,
+    track_wavs: list[tuple[Path, float]],
+    tail: str | None,
+    scratch: ExitStack,
+    span: tuple[float, float | None] = (0.0, None),
+    heads: list[str] | None = None,
+) -> list[str]:
+    """ffmpeg input + filtergraph args: each input at its gain, summed at unity (amix
+    normalize=0, not 1/N), then ``tail`` (e.g. a trim or ebur128), ending at ``[out]``.
+
+    ``span`` is the ``(start, end)`` seconds of every input to read; ``end`` None is EOF.
+    A graph too long for the command line goes to a file that ``scratch`` owns.
+    """
+    start, end = span
+    seek = MediaSeek.at(start, lead_sec=0.0)
+    trim = f"atrim=start={seek.offset(start)},asetpts=PTS-STARTPTS," if start else ""
+    inputs: list[str] = []
+    filters: list[str] = []
+    n = len(track_wavs)
+    resolved_heads = (
+        heads if heads is not None else eng._shared_format([wav for wav, _ in track_wavs])
+    )
+    suffix = f",{tail}" if tail else ""
+    for i, (wav, gain_db) in enumerate(track_wavs):
+        inputs.extend([*seek.input_args(end), "-i", str(wav)])
+        label = f"{suffix}[out]" if n == 1 else f"[a{i}]"
+        filters.append(f"[{i}:a]{trim}{resolved_heads[i]}volume={gain_db}dB{label}")
+    if n > 1:
+        mix_inputs = "".join(f"[a{i}]" for i in range(n))
+        filters.append(f"{mix_inputs}amix=inputs={n}:duration=longest:normalize=0{suffix}[out]")
+    return [
+        *inputs,
+        *render_clock.filter_complex_args(";".join(filters), scratch),
+        "-map",
+        "[out]",
+    ]
+
+
+def _measure_span_true_peak_db(
+    eng: FFmpegSelf,
+    track_wavs: list[tuple[Path, float]],
+    span: tuple[float, float | None],
+    *,
+    taper_in: bool = False,
+    taper_out: bool = False,
+    heads: list[str] | None = None,
+) -> float | None:
+    """True peak (dBTP) of the unity sum over ``span``, measured on the float graph."""
+    start, end = span
+    dur = None if end is None else end - start
+    fades: list[str] = []
+    if taper_in and (dur is None or dur > 2 * _EDGE_TAPER_SEC):
+        fades.append(f"afade=t=in:st=0:d={_EDGE_TAPER_SEC}")
+    if taper_out and dur is not None and dur > 2 * _EDGE_TAPER_SEC:
+        fades.append(f"afade=t=out:st={dur - _EDGE_TAPER_SEC:.6f}:d={_EDGE_TAPER_SEC}")
+    tail = ",".join([*fades, "ebur128=peak=true"])
+    with ExitStack() as stack:
+        cmd = [
+            eng.ffmpeg,
+            "-hide_banner",
+            "-nostats",
+            *_build_sum_graph(eng, track_wavs, tail, stack, span, heads=heads),
+            "-f",
+            "null",
+            "-",
+        ]
+        r = render_clock.spawn_or_too_long(
+            runtime.run, cmd, check=True, capture_output=True, text=True
+        )
+    # FFmpeg may emit an empty summary while initializing the graph.
+    peaks = _SUMMARY_TRUE_PEAK_RE.findall(r.stderr or "")
+    return float(peaks[-1]) if peaks else None
 
 
 class MixMixin:
@@ -264,27 +346,7 @@ class MixMixin:
         ``span`` is the ``(start, end)`` seconds of every input to read; ``end`` None is EOF.
         A graph too long for the command line goes to a file that ``scratch`` owns.
         """
-        start, end = span
-        seek = MediaSeek.at(start, lead_sec=0.0)
-        trim = f"atrim=start={seek.offset(start)},asetpts=PTS-STARTPTS," if start else ""
-        inputs: list[str] = []
-        filters: list[str] = []
-        n = len(track_wavs)
-        heads = self._shared_format([wav for wav, _ in track_wavs])
-        suffix = f",{tail}" if tail else ""
-        for i, (wav, gain_db) in enumerate(track_wavs):
-            inputs.extend([*seek.input_args(end), "-i", str(wav)])
-            label = f"{suffix}[out]" if n == 1 else f"[a{i}]"
-            filters.append(f"[{i}:a]{trim}{heads[i]}volume={gain_db}dB{label}")
-        if n > 1:
-            mix_inputs = "".join(f"[a{i}]" for i in range(n))
-            filters.append(f"{mix_inputs}amix=inputs={n}:duration=longest:normalize=0{suffix}[out]")
-        return [
-            *inputs,
-            *render_clock.filter_complex_args(";".join(filters), scratch),
-            "-map",
-            "[out]",
-        ]
+        return _build_sum_graph(self, track_wavs, tail, scratch, span)
 
     def _mix_sample_rate(self: FFmpegSelf, track_wavs: list[tuple[Path, float]]) -> int:
         """Sample rate of the mix graph (the one its inputs share, else 48 kHz)."""
@@ -315,22 +377,7 @@ class MixMixin:
         self: FFmpegSelf, track_wavs: list[tuple[Path, float]], span: tuple[float, float | None]
     ) -> float | None:
         """True peak (dBTP) of the unity sum over ``span``, measured on the float graph."""
-        with ExitStack() as stack:
-            cmd = [
-                self.ffmpeg,
-                "-hide_banner",
-                "-nostats",
-                *self._sum_graph(track_wavs, "ebur128=peak=true", stack, span),
-                "-f",
-                "null",
-                "-",
-            ]
-            r = render_clock.spawn_or_too_long(
-                runtime.run, cmd, check=True, capture_output=True, text=True
-            )
-        # FFmpeg may emit an empty summary while initializing the graph.
-        peaks = _SUMMARY_TRUE_PEAK_RE.findall(r.stderr or "")
-        return float(peaks[-1]) if peaks else None
+        return _measure_span_true_peak_db(self, track_wavs, span)
 
     def silence(
         self: FFmpegSelf,
@@ -416,11 +463,29 @@ class MixMixin:
         """True peak (dBTP) of the unity sum, or None when ffmpeg did not report one.
 
         Measures on the float graph (ebur128 to a null output), one span per worker in
-        parallel. The spans meet in quiet blocks (``mix_spans.quiet_spans``), so their
-        loudest peak is the single-pass peak.
+        parallel. Prefers quiet-block splits (``mix_spans.quiet_spans``) and falls back
+        on long dense spans to overlapping sub-spans with tapered internal cut edges.
         """
-        spans = quiet_spans(track_wavs, ceiling_db)
-        peaks = run_parallel(spans, lambda span: self._sum_true_peak_db(track_wavs, span))
+        workers = min(mix_spans.MAX_SPANS, spare_core_workers(FLOOR_CORES))
+        spans = mix_spans.peak_spans(
+            track_wavs,
+            ceiling_db,
+            count=workers,
+            duration_fn=lambda path: _probe_duration_sec(self, path),
+        )
+        heads = self._shared_format([wav for wav, _ in track_wavs]) if len(spans) > 1 else None
+        peaks = run_parallel(
+            spans,
+            lambda span: _measure_span_true_peak_db(
+                self,
+                track_wavs,
+                (span.start, span.end),
+                taper_in=span.taper_in,
+                taper_out=span.taper_out,
+                heads=heads,
+            ),
+            max_workers=workers,
+        )
         return None if None in peaks else max(p for p in peaks if p is not None)
 
     def peak_trim_db(
