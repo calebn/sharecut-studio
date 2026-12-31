@@ -43,20 +43,15 @@ class Answer:
     """What it plays, in that order."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Said:
     run: TranscriptWordRun
     heard: HeardWord
     turn: int
     """Which of the recording's turns it is from."""
-
-    @property
-    def start(self) -> float:
-        return self.heard.start
-
-    @property
-    def end(self) -> float:
-        return self.heard.end
+    start: float
+    end: float
+    """When it is heard, as ``heard`` has it."""
 
 
 def answers(project: EpisodeProject, *, defaults: EffectiveConfig) -> Iterator[Answer]:
@@ -74,7 +69,7 @@ def answers(project: EpisodeProject, *, defaults: EffectiveConfig) -> Iterator[A
     for run, words in heard_word_runs(project):
         starts = begun[run.track_id, run.source_id]
         lanes[run.track_id].extend(
-            _Said(run, heard, bisect_right(starts, heard.word.start))
+            _Said(run, heard, bisect_right(starts, heard.word.start), heard.start, heard.end)
             for heard in words
             if not _torn(heard)
         )

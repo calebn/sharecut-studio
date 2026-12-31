@@ -13,6 +13,9 @@ _AFTER_SENTENCE = re.compile(
     "(?<=[\u3002\uff01\uff1f])(?=[^\u3002\uff01\uff1f\u300d\u300f\uff09\u201d\u2019])"
 )
 
+_BLANKS = re.compile(r"[ \t]+")
+_PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
+
 
 @dataclass(frozen=True)
 class ReadableEntry:
@@ -35,7 +38,8 @@ class ReadableTurn:
 def readable_turns(entries: Iterable[ReadableEntry]) -> tuple[ReadableTurn, ...]:
     turns: list[ReadableTurn] = []
     for entry in sorted(entries, key=lambda item: item.start):
-        text = re.sub(r"[ \t]+", " ", entry.text).strip()
+        raw = entry.text
+        text = raw.strip() if "\t" not in raw and "  " not in raw else _BLANKS.sub(" ", raw).strip()
         if not text:
             continue
         if turns and turns[-1].speaker == entry.speaker:
@@ -63,14 +67,18 @@ def _paragraphs(fragments: tuple[str, ...]) -> tuple[str, ...]:
 
     def append_text(text: str) -> None:
         nonlocal length
-        for word in chain.from_iterable(map(_AFTER_SENTENCE.split, text.split())):
+        words = text.split()
+        # Only the marks of Chinese and Japanese are split after.
+        for word in (
+            words if text.isascii() else chain.from_iterable(map(_AFTER_SENTENCE.split, words))
+        ):
             current.append(word)
             length += max(1, word_count(word)) if is_unspaced(word) else 1
             if length >= 80 and word.rstrip(CLOSERS).endswith(SENTENCE_MARKS):
                 end_paragraph()
 
     for fragment in fragments:
-        parts = re.split(r"\n[ \t]*\n+", fragment)
+        parts = (fragment,) if "\n" not in fragment else _PARAGRAPH_BREAK.split(fragment)
         for index, part in enumerate(parts):
             append_text(part)
             if index < len(parts) - 1 and current:
