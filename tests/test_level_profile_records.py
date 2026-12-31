@@ -665,3 +665,98 @@ def test_a_change_to_the_recorded_profile_needs_a_new_stem_record_rev() -> None:
         abs=1e-3,
     ), changed
     assert level_profile.STEM_RECORD_REV == 1, changed
+
+
+def _write_pcm16_wav(path: Path, samples: np.ndarray, *, rate: int) -> None:
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(pcm.tobytes())
+
+
+def test_continuous_long_wav_bails_before_chunk_resamples_with_exact_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections.abc import Iterable, Iterator
+
+    from podcast_mcp.engines.ffmpeg import FFmpegEngine
+
+    rate = 48_000
+    seconds = 200
+    t = np.arange(seconds * rate) / rate
+    wav = tmp_path / "continuous.wav"
+    _write_pcm16_wav(wav, 0.08 * np.sin(2.0 * np.pi * 180.0 * t), rate=rate)
+
+    # Calibrate resampler_locality before spying so we count only chunked-loop spawns.
+    assert level_profile.resampler_locality(rate, WAVEFORM_SAMPLE_RATE) is not None
+    expected = level_profile.file_frame_levels_db(wav, WAVEFORM_SAMPLE_RATE)
+    resample_calls = 0
+    real_resample = FFmpegEngine.resample_streams
+
+    def spy_resample(
+        chunks: Iterator[np.ndarray], from_rate: int, to_rates: Iterable[int]
+    ) -> dict[int, np.ndarray]:
+        nonlocal resample_calls
+        resample_calls += 1
+        return real_resample(chunks, from_rate, to_rates)
+
+    monkeypatch.setattr(FFmpegEngine, "resample_streams", staticmethod(spy_resample))
+    with level_profile.open_wav(wav) as wf:
+        fast = level_profile._wav_resampled_frame_levels_db(
+            wf,
+            in_rate=rate,
+            out_rate=WAVEFORM_SAMPLE_RATE,
+            channels=1,
+            width=2,
+            nframes=wf.getnframes(),
+        )
+    assert fast is None
+    assert resample_calls == 0
+
+    level_profile._FILE_PROFILES.clear()
+    got_prof = level_profile.file_level_profile(wav, sample_rate=WAVEFORM_SAMPLE_RATE)
+    expected_prof = level_profile.profile_from_levels(expected, whole_track=True)
+    assert got_prof == expected_prof
+
+
+def test_gated_long_wav_still_uses_zero_skip_resampling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections.abc import Iterable, Iterator
+
+    from podcast_mcp.engines.ffmpeg import FFmpegEngine
+
+    rate = 48_000
+    seconds = 200
+    samples = np.zeros(seconds * rate, dtype=np.float64)
+    # 5 seconds of speech in chunk 1 surrounded by digital silence in chunk 0 and tail.
+    t_burst = np.arange(5 * rate) / rate
+    samples[35 * rate : 40 * rate] = 0.1 * np.sin(2.0 * np.pi * 200.0 * t_burst)
+    wav = tmp_path / "gated.wav"
+    _write_pcm16_wav(wav, samples, rate=rate)
+
+    assert level_profile.resampler_locality(rate, WAVEFORM_SAMPLE_RATE) is not None
+    resample_calls = 0
+    real_resample = FFmpegEngine.resample_streams
+
+    def spy_resample(
+        chunks: Iterator[np.ndarray], from_rate: int, to_rates: Iterable[int]
+    ) -> dict[int, np.ndarray]:
+        nonlocal resample_calls
+        resample_calls += 1
+        return real_resample(chunks, from_rate, to_rates)
+
+    monkeypatch.setattr(FFmpegEngine, "resample_streams", staticmethod(spy_resample))
+    with level_profile.open_wav(wav) as wf:
+        got = level_profile._wav_resampled_frame_levels_db(
+            wf,
+            in_rate=rate,
+            out_rate=WAVEFORM_SAMPLE_RATE,
+            channels=1,
+            width=2,
+            nframes=wf.getnframes(),
+        )
+    assert got is not None
+    assert resample_calls == 1

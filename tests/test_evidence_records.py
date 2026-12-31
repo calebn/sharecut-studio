@@ -708,7 +708,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # metadata caching and pre-allocation bounds checks without changing evaluated samples or keys.
 # #7515: media_probe.py batch-scopes _is_riff_wave and session_timeline.py memoizes frozen
 # map_source_span + exposes source_index_key without changing evaluated samples or keys.
-EVIDENCE_CODE_PIN = "db6a6a695fb2c5d4"
+# #7542: media_probe.py fast-paths canonical RIFF PCM WAV headers and adds per-key
+# single-flight locking without changing evaluated samples or keys.
+EVIDENCE_CODE_PIN = "1aab73bcc83a2a9d"
 EVIDENCE_RECORD_REV_PIN = 5
 
 

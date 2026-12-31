@@ -350,3 +350,77 @@ def _rendered_wav_is_complete(stream: BinaryIO) -> bool:
             return False
         stream.seek(end)
     return False
+
+
+_PCM_SAMPLE_FMT = {8: "u8", 16: "s16", 24: "s32", 32: "s32"}
+
+
+def _plain_pcm_fmt_info(body: bytes) -> tuple[int, int, int, str] | None:
+    """Return ``(sample_rate, channels, block_align, sample_fmt)`` for plain PCM ``fmt `` bodies."""
+    if len(body) not in (16, 18):
+        return None
+    if len(body) == 18 and body[16:18] != b"\x00\x00":
+        return None
+    tag, channels, rate, byte_rate, align, bits = struct.unpack_from("<HHIIHH", body)
+    sample_fmt = _PCM_SAMPLE_FMT.get(bits)
+    if (
+        tag != _FORMAT_PCM
+        or channels not in (1, 2)
+        or rate <= 0
+        or sample_fmt is None
+        or align != channels * (bits // 8)
+        or byte_rate != rate * align
+    ):
+        return None
+    return rate, channels, align, sample_fmt
+
+
+def pcm_wav_probe_info(path: Path) -> tuple[float, int, int, str] | None:
+    """Fast local probe tuple ``(duration_sec, sample_rate, channels, sample_fmt)`` for canonical PCM RIFF WAVs.
+
+    Returns ``None`` for RF64, non-RIFF, extensible, compressed, >2ch, malformed, or truncated files
+    so the caller falls back to ``ffprobe``.
+    """
+    try:
+        with path.open("rb") as stream:
+            physical_end = stream.seek(0, 2)
+            stream.seek(0)
+            header = stream.read(12)
+            if len(header) != 12 or header[:4] != b"RIFF" or header[8:12] != b"WAVE":
+                return None
+            container_end = struct.unpack_from("<I", header, 4)[0] + 8
+            if container_end < 12 or container_end != physical_end:
+                return None
+            fmt_info: tuple[int, int, int, str] | None = None
+            data_bytes: int | None = None
+            for _ in range(64):
+                pos = stream.tell()
+                if pos == container_end:
+                    if fmt_info is None or data_bytes is None:
+                        return None
+                    rate, channels, align, sample_fmt = fmt_info
+                    return (data_bytes // align) / rate, rate, channels, sample_fmt
+                if pos + 8 > container_end:
+                    return None
+                name, length = struct.unpack("<4sI", stream.read(8))
+                end = stream.tell() + length + (length & 1)
+                if end > container_end:
+                    return None
+                if name == b"fmt ":
+                    if fmt_info is not None or data_bytes is not None or length not in (16, 18):
+                        return None
+                    fmt_info = _plain_pcm_fmt_info(stream.read(length))
+                    if fmt_info is None:
+                        return None
+                elif name == b"data":
+                    if data_bytes is not None or fmt_info is None:
+                        return None
+                    if length <= 0 or length % fmt_info[2] != 0:
+                        return None
+                    data_bytes = length
+                elif name == b"ds64":
+                    return None
+                stream.seek(end)
+    except (OSError, struct.error):
+        return None
+    return None

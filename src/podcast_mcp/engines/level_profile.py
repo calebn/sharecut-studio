@@ -369,6 +369,26 @@ def _wav_native_frame_levels_db(
     return parts[0] if len(parts) == 1 else np.concatenate(parts)
 
 
+def _resample_pcm_chunk(
+    raw: bytes,
+    *,
+    width: int,
+    channels: int,
+    in_rate: int,
+    out_rate: int,
+    drop: int,
+    chunk_out: int,
+    out_frame: int,
+    is_last: bool,
+) -> np.ndarray | None:
+    samples = decode_integer_pcm_mono(raw, width=width, channels=channels).astype(np.float32)
+    resampled = FFmpegEngine.resample_streams(iter([samples]), in_rate, [out_rate])[out_rate]
+    core = resampled[drop:] if is_last else resampled[drop : drop + chunk_out]
+    if core.size < out_frame:
+        return None
+    return frame_rms_db(core, out_frame, out_frame, floor_db=DIGITAL_SILENCE_DB)
+
+
 def _wav_resampled_frame_levels_db(
     wf: wave.Wave_read, *, in_rate: int, out_rate: int, channels: int, width: int, nframes: int
 ) -> np.ndarray | None:
@@ -385,9 +405,13 @@ def _wav_resampled_frame_levels_db(
     chunk_sec = min(_RESAMPLE_CHUNK_SEC, _PROFILE_CHUNK_SEC)
     chunk_units = max(1, round((chunk_sec * out_rate) / unit_out))
     chunk_in = chunk_units * unit_in
+    chunk_out = chunk_units * unit_out
     frame_bytes = channels * width
+    long_continuous = nframes > _MAX_RESAMPLED_NONZERO_CHUNKS * chunk_in
     parts: list[np.ndarray] = []
     nonzero_chunks = 0
+    saw_zero = False
+    pending: tuple[bytes, int] | None = None
     pos = 0
     while pos < nframes:
         end = min(nframes, pos + chunk_in)
@@ -399,12 +423,27 @@ def _wav_resampled_frame_levels_db(
         if len(raw) // frame_bytes != read_hi - read_lo:
             return None
         if _is_all_zero_pcm(raw):
-            if not is_last:
-                parts.append(
-                    np.full(
-                        (chunk_units * unit_out) // out_frame, DIGITAL_SILENCE_DB, dtype=np.float64
+            saw_zero = True
+            if pending is not None:
+                p_raw, p_drop = pending
+                pending = None
+                nonzero_chunks += 1
+                if (
+                    levels := _resample_pcm_chunk(
+                        p_raw,
+                        width=width,
+                        channels=channels,
+                        in_rate=in_rate,
+                        out_rate=out_rate,
+                        drop=p_drop,
+                        chunk_out=chunk_out,
+                        out_frame=out_frame,
+                        is_last=False,
                     )
-                )
+                ) is not None:
+                    parts.append(levels)
+            if not is_last:
+                parts.append(np.full(chunk_out // out_frame, DIGITAL_SILENCE_DB, dtype=np.float64))
                 pos = end
                 continue
             if (end - pos) % inputs == 0 and (end - pos) >= 4 * (warm_up + guard):
@@ -413,15 +452,51 @@ def _wav_resampled_frame_levels_db(
                     parts.append(np.full(n_frames, DIGITAL_SILENCE_DB, dtype=np.float64))
                 pos = end
                 continue
+        drop = ((pos - read_lo) // inputs) * outputs
+        if long_continuous and pending is None and not saw_zero and not is_last:
+            # Hold chunk 0 once: two consecutive leading non-zero chunks on a file exceeding
+            # _MAX_RESAMPLED_NONZERO_CHUNKS mean continuous audio, where one persistent ffmpeg
+            # decode beats chunk spawns.
+            pending = (raw, drop)
+            pos = end
+            continue
+        if pending is not None:
+            if not saw_zero and not is_last:
+                return None
+            p_raw, p_drop = pending
+            pending = None
+            nonzero_chunks += 1
+            if (
+                levels := _resample_pcm_chunk(
+                    p_raw,
+                    width=width,
+                    channels=channels,
+                    in_rate=in_rate,
+                    out_rate=out_rate,
+                    drop=p_drop,
+                    chunk_out=chunk_out,
+                    out_frame=out_frame,
+                    is_last=False,
+                )
+            ) is not None:
+                parts.append(levels)
         nonzero_chunks += 1
         if nonzero_chunks >= _MAX_RESAMPLED_NONZERO_CHUNKS and not is_last:
             return None
-        samples = decode_integer_pcm_mono(raw, width=width, channels=channels).astype(np.float32)
-        resampled = FFmpegEngine.resample_streams(iter([samples]), in_rate, [out_rate])[out_rate]
-        drop = ((pos - read_lo) // inputs) * outputs
-        core = resampled[drop:] if is_last else resampled[drop : drop + chunk_units * unit_out]
-        if core.size >= out_frame:
-            parts.append(frame_rms_db(core, out_frame, out_frame, floor_db=DIGITAL_SILENCE_DB))
+        if (
+            levels := _resample_pcm_chunk(
+                raw,
+                width=width,
+                channels=channels,
+                in_rate=in_rate,
+                out_rate=out_rate,
+                drop=drop,
+                chunk_out=chunk_out,
+                out_frame=out_frame,
+                is_last=is_last,
+            )
+        ) is not None:
+            parts.append(levels)
         pos = end
     if not parts:
         return np.empty(0, dtype=np.float64)
