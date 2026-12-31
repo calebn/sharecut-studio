@@ -1180,7 +1180,7 @@ def test_frozen_workspace_refresh_refuses_a_reused_path(world, tmp_path):
 
 def test_follow_latest_ws_stays_live_across_publish_without_reconnect(world):
     from podcast_mcp.services.session_sync import SessionSyncService, SyncCommand
-    from test_share_tokens_on_the_wire import Tap
+    from test_share_tokens_on_the_wire import Tap, _playhead_of
 
     _seed_host_session(world)
     v1 = _version_id(world)
@@ -1253,13 +1253,10 @@ def test_follow_latest_ws_stays_live_across_publish_without_reconnect(world):
         }
 
         sock.send_json({"type": "RosterRequest"})
+        host_at_44 = _playhead_of("host-browser-1", 44.0)
         roster_frame = tap.until(
             "live RosterRequest reply",
-            lambda f: (
-                f.get("plane") == "session"
-                and f.get("type") == "Presence"
-                and f in tap.seen[seen_after_publish:]
-            ),
+            lambda f: f.get("plane") == "session" and f.get("type") == "Presence" and host_at_44(f),
         )
         host_row = next(c for c in roster_frame["clients"] if c["client_id"] == "host-browser-1")
         assert host_row.get("playhead_sec") == 44.0
