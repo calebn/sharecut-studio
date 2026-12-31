@@ -299,7 +299,11 @@ class SetupRunQueue:
                 continue
             while job.status in LIVE_JOB_STATUSES:
                 if stop.wait(_POLL_SECONDS):
-                    return
+                    if not job.cancel_requested:
+                        return
+                    break
+            if job.interrupted_by_shutdown and job.status != "ok":
+                return
             if job.error_code == "model_needed":
                 self._parked[entry.path] = epoch
             else:

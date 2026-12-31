@@ -80,8 +80,7 @@ _runner_lock = threading.Lock()
 _detach_lock = threading.RLock()
 _detach_depth = 0
 _detached: weakref.WeakSet[subprocess.Popen[Any]] = weakref.WeakSet()
-_track_depth = 0
-_tracked: weakref.WeakSet[subprocess.Popen[Any]] = weakref.WeakSet()
+_owner: ContextVar[ChildProcesses | None] = ContextVar("child_process_owner", default=None)
 
 
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -190,23 +189,33 @@ def kill_detached_children() -> None:
         _kill_unless_reaped(proc)
 
 
-@contextmanager
-def tracked_children() -> Iterator[None]:
-    global _track_depth
-    with _detach_lock:
-        _track_depth += 1
-    try:
-        yield
-    finally:
+class ChildProcesses:
+    """Programs started by one owner, including workers that copy its context."""
+
+    def __init__(self) -> None:
+        self._children: weakref.WeakKeyDictionary[subprocess.Popen[Any], bool] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._closed = False
+
+    @staticmethod
+    def current() -> ChildProcesses | None:
+        return _owner.get()
+
+    @contextmanager
+    def track(self) -> Iterator[None]:
+        token = _owner.set(self)
+        try:
+            yield
+        finally:
+            _owner.reset(token)
+
+    def close(self) -> None:
         with _detach_lock:
-            _track_depth -= 1
-
-
-def kill_tracked_children() -> None:
-    with _detach_lock:
-        procs = [(proc, proc in _detached) for proc in _tracked]
-    for proc, own_group in procs:
-        _kill_unless_reaped(proc, own_group=own_group)
+            self._closed = True
+            procs = list(self._children.items())
+        for proc, own_group in procs:
+            _kill_unless_reaped(proc, own_group=own_group)
 
 
 def kill_child(proc: Child | subprocess.Popen[Any]) -> None:
@@ -475,16 +484,19 @@ def _desktop_spawn_impl(
             **_fd_flags(pass_fds),
         )
 
-    if not (_detach_depth or _track_depth):
+    owner = _owner.get()
+    if not _detach_depth and owner is None:
         return cast(Child, popen_(detach=False))
     # Spawn and register under the lock so a concurrent kill never misses this child.
     with _detach_lock:
+        if owner is not None and owner._closed:
+            raise SpawnUnavailableError(errno.ECANCELED, "The job is shutting down.")
         detach = _detach_depth > 0
         proc = popen_(detach=detach)
         if detach:
             _detached.add(proc)
-        if _track_depth:
-            _tracked.add(proc)
+        if owner is not None:
+            owner._children[proc] = detach or start_new_session
     return cast(Child, proc)
 
 

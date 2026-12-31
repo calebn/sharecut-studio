@@ -118,6 +118,7 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
         self._host_tool_lock = threading.Lock()
         self._host_tool_calls: set[object] = set()
         self._removing_model = False
+        self._closed = False
         self._job_threads = JobThreads()
         self.auto_copy = AutoCopy(self, lambda: self._catalog.served_project)
 
@@ -464,10 +465,11 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
             time.sleep(RECONCILE_POLL_S)
 
     @staticmethod
-    def _cancel_slot(job: Job | None, job_id: str | None) -> Job | None:
+    def _cancel_slot(job: Job | None, job_id: str | None, *, shutdown: bool = False) -> Job | None:
         if job is None or (job_id is not None and job.id != job_id):
             return None
         if job.status in LIVE_JOB_STATUSES:
+            job.interrupted_by_shutdown = shutdown
             job.cancel_requested = True
             job.message = "Cancel requested…"
         return job
@@ -479,8 +481,14 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
             return self._cancel_slot(job, job_id)
 
     def close(self) -> None:
-        for job in self.slot_jobs():
-            self.interrupt(job.id)
+        with self._catalog._lock:
+            if self._closed:
+                return
+            self._closed = True
+            for job in self._catalog._slot_jobs_locked():
+                if not job.cancel_requested:
+                    self._cancel_slot(job, job.id, shutdown=True)
+            self._cancel_slot(self._catalog._bootstrap_job, None)
         self._job_threads.join()
 
     @contextmanager
@@ -596,6 +604,8 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
             if validate is not None:
                 validate()
             with self._model_removal_lock, self._catalog._lock:
+                if self._closed:
+                    raise JobSlotBusyError("Studio is shutting down. Reopen Studio to start a job.")
                 self._catalog.assert_slot_available_locked(project_path, kind)
                 current = self._catalog.slot_job_locked(kind)
                 if current is not None and current.status in TERMINAL_JOB_STATUSES:
@@ -625,17 +635,12 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
                 )
                 self._catalog.set_slot_job_locked(kind, job)
 
-            try:
-                with lease_worker(workspace, self._run_job) as run:
-                    self._job_threads.start(run, job)
-            except Exception:
-                with job._lock:
-                    job.status = "error"
-                    job.finished_at = time.monotonic()
-                with self._catalog._lock:
-                    if self._catalog.slot_job_locked(kind) is job:
-                        self._catalog.set_slot_job_locked(kind, current)
-                raise
+                try:
+                    with lease_worker(workspace, self._run_job) as run:
+                        self._job_threads.start(run, job)
+                except Exception:
+                    self._catalog.set_slot_job_locked(kind, current)
+                    raise
             return job
 
     def _run_job(self, job: Job) -> None:

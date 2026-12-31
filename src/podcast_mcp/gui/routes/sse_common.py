@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection
 from pathlib import Path
 
+from fastapi import Request
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
@@ -23,9 +24,11 @@ SSE_HEADERS = {
 }
 
 
-def job_events_response(job: StreamableJob) -> StreamingResponse:
+def job_events_response(request: Request, job: StreamableJob) -> StreamingResponse:
     return StreamingResponse(
-        stream_job_events(job), media_type="text/event-stream", headers=SSE_HEADERS
+        stream_job_events(job, is_closing=getattr(request.app.state, "is_closing", None)),
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
     )
 
 

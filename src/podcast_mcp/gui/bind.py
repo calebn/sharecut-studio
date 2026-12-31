@@ -172,6 +172,9 @@ def run_gui_server(
             ssl_certfile=ssl_certfile,
             ssl_keyfile=ssl_keyfile,
         ).run(sockets=[sock])
+    except KeyboardInterrupt as exc:
+        # Uvicorn replays captured interrupts after shutdown.
+        raise SystemExit(130) from exc
     finally:
         if listen_written is not None:
             listen_written.unlink(missing_ok=True)
@@ -182,8 +185,8 @@ def _stop_background_work_before_drain(server: Any, app: Any) -> None:
     """Stop work that holds a connection to this server when it starts shutting down.
 
     uvicorn runs the app's shutdown only after every open connection has closed. A handed-off
-    CLI command's stream, a job's event stream and a guest stream the host tunnel proxies back to
-    this server are such connections, so the lifespan hook alone would wait for them to finish.
+    CLI command or guest stream proxied by the host tunnel can hold one open. Pipeline and
+    bootstrap event streams check ``is_closing`` so they can end even if a job is still stopping.
     """
     state = getattr(app, "state", None)
     studio_host = getattr(state, "studio_host", None)
@@ -204,5 +207,8 @@ def _stop_background_work_before_drain(server: Any, app: Any) -> None:
         if jobs is not None:
             await asyncio.to_thread(jobs.close)
         await original(sockets=sockets)
+        # A second Ctrl+C skips uvicorn's lifespan shutdown unless it was already underway.
+        if getattr(server, "force_exit", False) and not server.lifespan.shutdown_event.is_set():
+            await server.lifespan.shutdown()
 
     server.shutdown = shutdown

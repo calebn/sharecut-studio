@@ -17,6 +17,7 @@ from podcast_mcp.util.progress import CancelledProgress, ProgressReporter
 
 if TYPE_CHECKING:
     from podcast_mcp.services.jobs.catalog import JobCatalog
+    from podcast_mcp.services.jobs.job_threads import JobThreads
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,8 @@ class BootstrapJobStarts:
     """First-run model download slot on ``JobManager``."""
 
     _catalog: JobCatalog
+    _closed: bool
+    _job_threads: JobThreads
     _model_removal_lock: threading.Lock
 
     @staticmethod
@@ -62,6 +65,12 @@ class BootstrapJobStarts:
             components, whisper_model=whisper_model, force=force, catalog_only=True
         )
         with self._model_removal_lock, self._catalog._lock:
+            if self._closed:
+                raise BootstrapSlotBusyError(
+                    "Studio is shutting down. Reopen Studio to download models.",
+                    running=[],
+                    cancelling=True,
+                )
             current = self._catalog._bootstrap_job
             if current is not None and current.status in LIVE_JOB_STATUSES:
                 running = list(current.components)
@@ -87,22 +96,11 @@ class BootstrapJobStarts:
             )
             self._catalog._bootstrap_job = job
 
-        thread = threading.Thread(
-            target=self._run_bootstrap_job,
-            args=(job,),
-            daemon=True,
-            name=f"bootstrap-job-{job.id}",
-        )
-        try:
-            thread.start()
-        except Exception:
-            with job._lock:
-                job.status = "error"
-                job.finished_at = time.monotonic()
-            with self._catalog._lock:
-                if self._catalog._bootstrap_job is job:
-                    self._catalog._bootstrap_job = current
-            raise
+            try:
+                self._job_threads.start(self._run_bootstrap_job, job)
+            except Exception:
+                self._catalog._bootstrap_job = current
+                raise
         return job, False
 
     @staticmethod
