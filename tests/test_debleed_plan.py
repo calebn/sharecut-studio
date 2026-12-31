@@ -42,6 +42,8 @@ from test_debleed_pipeline import _build_v2_pipeline_project, _make_lab_bleed_wo
 from test_guest_document_gate import COMMENTER, EDITOR, pending_baseline
 from test_held_debleed import _set_review
 
+pytestmark = pytest.mark.agent_review_required
+
 
 def _stems(ws: ProjectWorkspace) -> None:
     for track in ws.project.tracks:

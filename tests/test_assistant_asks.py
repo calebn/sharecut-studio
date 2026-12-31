@@ -19,6 +19,8 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.util.coded_error import CodedError
 from test_held_times import CUT, _approve, _suggest
 
+pytestmark = pytest.mark.agent_review_required
+
 SAID = [
     "Hello,",
     "and",

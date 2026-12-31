@@ -27,6 +27,8 @@ from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
+pytestmark = pytest.mark.agent_review_required
+
 
 @pytest.fixture(scope="module")
 def template(tmp_path_factory: pytest.TempPathFactory) -> Path:

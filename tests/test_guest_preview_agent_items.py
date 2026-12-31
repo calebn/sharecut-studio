@@ -20,6 +20,8 @@ from podcast_mcp.services.collaboration import (
 from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_command_result
 from podcast_mcp.util.coded_error import CodedError
 
+pytestmark = pytest.mark.agent_review_required
+
 
 @pytest.fixture
 def token(minimal_project: Path, sample_wav: Path) -> str:

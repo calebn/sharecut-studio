@@ -35,7 +35,7 @@ from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.pipeline import config_store, run_defaults_for
 
-pytestmark = pytest.mark.refine_gate
+pytestmark = [pytest.mark.refine_gate, pytest.mark.agent_review_required]
 
 CLAUDE = Implementation(name="claude-code", version="1")
 GATES = ("require_transcript_refine", "require_align_accept")

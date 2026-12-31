@@ -26,7 +26,7 @@ from podcast_mcp.services.document_sync.command_summary import describe_stamp_re
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.util.coded_error import CodedError
 
-pytestmark = pytest.mark.refine_gate
+pytestmark = [pytest.mark.refine_gate, pytest.mark.agent_review_required]
 
 CLAUDE = Implementation(name="claude-code", version="1")
 TOOLS = [

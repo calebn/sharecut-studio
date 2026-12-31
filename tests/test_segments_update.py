@@ -38,6 +38,8 @@ from podcast_mcp.services.document_sync.handlers.edits import update_segment
 from podcast_mcp.util.coded_error import CodedValueError
 from test_late_recording import _range_cut
 
+pytestmark = pytest.mark.agent_review_required
+
 DEFAULTS = load_defaults()
 
 

@@ -29,6 +29,8 @@ from test_held_speaker_plans import (
     _set_review,
 )
 
+pytestmark = pytest.mark.agent_review_required
+
 TOOL = "speaker_split_tool"
 APPLY = {"track_id": "host", "speaker_count": 2, "names": ["Ana", "Ben"], "dry_run": False}
 PREVIEW = {**APPLY, "dry_run": True}

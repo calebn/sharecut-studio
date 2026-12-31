@@ -20,6 +20,8 @@ from podcast_mcp.services.document.timeline import TimelineService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from test_held_times import _layout
 
+pytestmark = pytest.mark.agent_review_required
+
 
 @pytest.fixture
 def show(minimal_project: Path) -> Show:

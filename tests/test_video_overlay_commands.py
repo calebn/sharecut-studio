@@ -28,6 +28,8 @@ from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.host_submit import submit_host_command_result
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
+pytestmark = pytest.mark.agent_review_required
+
 BOX = {"16:9": {"aspect": "16:9", "cx": 0.4, "zoom": 1.5}}
 EDITS: list[tuple[str, dict[str, Any]]] = [
     ("AddOverlay", {"kind": "lower_third", "ref": "track-0", "start": 40.0, "end": 44.0}),

@@ -65,6 +65,8 @@ from podcast_mcp.util.progress.task import CancelledProgress
 from podcast_mcp.util.project_state import project_or_render_lock_held, render_cancel_scope
 from podcast_mcp.util.workspace_admission import project_ref
 
+pytestmark = pytest.mark.agent_review_required
+
 Edit = Callable[[EpisodeProject], None]
 WAYS = ("sound", "timecode", "hand")
 

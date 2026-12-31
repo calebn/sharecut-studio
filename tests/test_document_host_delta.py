@@ -60,6 +60,8 @@ from podcast_mcp.services.document_sync.snapshot_cache import snapshot_cache
 from podcast_mcp.services.document_sync.word_views import word_views, words_inputs
 from podcast_mcp.services.session_sync.hub import get_hub
 
+pytestmark = pytest.mark.agent_review_required
+
 FIXTURE = Path(__file__).parent / "fixtures" / "document_delta" / "host_cuts.json"
 SESSIONS = FIXTURE.with_name("host_sessions.json")
 SESSION_NAMES = ("cut_undo_cut", "cut_cut_correct_cut")

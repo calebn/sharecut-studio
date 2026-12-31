@@ -46,6 +46,8 @@ from podcast_mcp.services.document_sync.host_submit import (
 from podcast_mcp.services.pipeline import PipelineService
 from podcast_mcp.util.coded_error import CodedError
 
+pytestmark = pytest.mark.agent_review_required
+
 Span = tuple[float, float]
 Edit = Callable[[Path], Any]
 BOTH = ["track-0", "track-1"]

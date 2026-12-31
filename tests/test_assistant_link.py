@@ -52,6 +52,8 @@ from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.remote_mcp.tools import TOOL_HANDLERS
 from podcast_mcp.util.coded_error import CodedError
 
+pytestmark = pytest.mark.agent_review_required
+
 LIMITED = tuple(a for a in ACTIONS if a.rule in REFUSING_RULES)
 ROLES = (ReviewRole.COMMENTER, ReviewRole.EDITOR)
 _READS = frozenset({"GET", "HEAD", "OPTIONS"})

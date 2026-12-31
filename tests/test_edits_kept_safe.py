@@ -30,6 +30,8 @@ from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.session_sync import SyncStore, drop_cached_stores_under
 
+pytestmark = pytest.mark.agent_review_required
+
 _SEQ = itertools.count(1)
 
 

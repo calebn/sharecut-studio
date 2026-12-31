@@ -44,6 +44,8 @@ from podcast_mcp.services.document_sync.policy import open_gate
 from podcast_mcp.services.session_sync import guest_display_name, sanitize_display_name
 from test_propose_tighten_tool_pin import _decisions, _path, _run, _stale
 
+pytestmark = pytest.mark.agent_review_required
+
 CLAUDE = Implementation(name="claude-code", version="1")
 EDITOR = capabilities_for_role("editor")
 SCHEMA = Path(__file__).resolve().parents[1] / "schemas" / "episode.project.schema.json"

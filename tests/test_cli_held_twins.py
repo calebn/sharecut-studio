@@ -22,6 +22,8 @@ from podcast_mcp.services.document_sync import DocumentSyncService, HeldForHost
 from test_combined_commit_contract import _host_friend_is_bleed, _speaker_seams, _split_seams
 from test_held_speaker_plans import _split_host
 
+pytestmark = pytest.mark.agent_review_required
+
 RUN = CliRunner()
 QUEUE_FILES = ("history/", "artifacts/session/")
 PLANNED = {"speaker.attribute", "speaker.gate-track", "speaker.split"}

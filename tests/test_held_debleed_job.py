@@ -26,6 +26,8 @@ from podcast_mcp.util.project_state import render_lock, render_lock_path
 from test_debleed_pipeline import _build_v2_pipeline_project, _make_lab_bleed_workspace
 from test_debleed_plan import _reconcile, _stems
 
+pytestmark = pytest.mark.agent_review_required
+
 
 @pytest.fixture(scope="module")
 def lab(tmp_path_factory: pytest.TempPathFactory) -> Path:

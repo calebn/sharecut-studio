@@ -45,7 +45,7 @@ from podcast_mcp.services.pipeline import config as pipeline_config
 from podcast_mcp.util.model_missing import ModelMissing
 from sign_off_helpers import drop, keep
 
-pytestmark = pytest.mark.refine_gate
+pytestmark = [pytest.mark.refine_gate, pytest.mark.agent_review_required]
 
 CLAUDE = Implementation(name="claude-code", version="1")
 AUTHOR = "agent:claude-code"

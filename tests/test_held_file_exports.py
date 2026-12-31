@@ -34,6 +34,8 @@ from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_ti
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
 
+pytestmark = pytest.mark.agent_review_required
+
 CLAUDE = Implementation(name="claude-code", version="1")
 LAST_LINE = "Uses the episode as it is when you approve."
 

@@ -49,6 +49,8 @@ from podcast_mcp.services.media.camera_sync import SyncEvidence, sync_camera_to_
 from podcast_mcp.util.coded_error import CodedError
 from ripple_helpers import ripple_cut
 
+pytestmark = pytest.mark.agent_review_required
+
 REPLY_KEYS = {
     "changed",
     "switch_count",

@@ -106,6 +106,8 @@ from podcast_mcp.util.object_store import (
 from podcast_mcp.util.progress import RecordingProgress, bind_progress
 from podcast_mcp.util.workspace_admission import project_ref
 
+pytestmark = pytest.mark.agent_review_required
+
 _S = VideoSegmentState
 _R = VideoSegmentReason
 

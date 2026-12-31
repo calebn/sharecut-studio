@@ -17,6 +17,8 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 
+pytestmark = pytest.mark.agent_review_required
+
 
 @pytest.fixture
 def pending_project(minimal_project):
