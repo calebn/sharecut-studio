@@ -1,7 +1,8 @@
 """Write a damaged project file again from the newest step in ``history/`` that can be read.
 
-A step holds everything an edit can change. The rest starts again as in a new episode: whether an
-assistant's edits wait for approval, and what was last rendered.
+A step holds everything an edit can change. What was last rendered starts again as in a new
+episode. Whether an assistant's edits wait for approval comes back from the damaged file or the
+edit journal, and they wait when those can't be read.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from podcast_mcp.models import EpisodeProject, load_project, save_project
+from podcast_mcp.models.agent_review_choice import review_to_restore
 from podcast_mcp.models.history import HistoryEntry, ProjectHistory
 from podcast_mcp.models.project_errors import ProjectUnreadableError
 from podcast_mcp.models.storage import ProjectStorage
@@ -77,6 +79,8 @@ def restore_damaged_file(
         project.storage = storage_of(project)
         kept = _free_path(project_file)
         try:
+            damaged = project_file.read_bytes()
+            project.meta.agent_review = review_to_restore(damaged, project_file.parent)
             copy_file_atomic(project_file, kept)
             save_project(project, project_file)
         except OSError as exc:

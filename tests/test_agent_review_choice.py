@@ -16,12 +16,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from typer.testing import CliRunner
 
 from actors import HOST_PERSON
 from fixtures.command_samples import build_fixture_project
+from hold_support import held_items, host_reply
+from podcast_mcp.cli.main import app
 from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.project.archive import project_archive
+from podcast_mcp.project.damaged_file import restore_damaged_file
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.upgrade import upgrade_workspace
@@ -33,6 +37,7 @@ CAPTURED_2_44 = Path(__file__).parent / "fixtures/project_compat/released/develo
 NEVER = (), "off"
 OFF_THEN_REQUIRED = ("off", "required"), "required"
 REQUIRED_AGAIN = ("required", "required"), "required"
+MUTE_B = json.dumps({"track_id": "b", "muted": True})
 
 
 @pytest.fixture(scope="module")
@@ -285,3 +290,93 @@ def test_a_required_key_deleted_by_hand_is_reported_as_changed_in_the_file(
     path.write_text(json.dumps(data), encoding="utf-8")
 
     assert _notice(path) == {"at": None, "actor_kind": "unknown", "surface": "file"}
+
+
+@pytest.fixture
+def edited(template: Path, tmp_path: Path) -> Path:
+    """An episode with a step in History, so its project file can be restored."""
+    folder = tmp_path / "edited"
+    shutil.copytree(template.parent, folder)
+    path = folder / template.name
+    host_reply(DocumentSyncService.open(path), "SetTrackMute", track_id="a", muted=True)
+    return path
+
+
+def _cut_short(path: Path) -> None:
+    path.write_bytes(path.read_bytes()[:500])
+
+
+def _restored(path: Path) -> str:
+    restore_damaged_file(path)
+    return load_project(path).meta.agent_review
+
+
+@pytest.mark.parametrize("version", ["2.45", "2.44"])
+@pytest.mark.parametrize(
+    ("switches", "expected"),
+    [
+        NEVER,
+        (("required",), "required"),
+        (("off",), "off"),
+        (("required", "off"), "off"),
+        OFF_THEN_REQUIRED,
+        REQUIRED_AGAIN,
+        (("required", "off", "off"), "off"),
+    ],
+)
+def test_a_restored_file_has_the_last_choice(
+    edited: Path, switches: tuple[str, ...], expected: str, version: str
+) -> None:
+    for mode in switches:
+        _switch(edited, mode)
+    if version == "2.44":
+        _as_saved_by_2_44(edited)
+    _cut_short(edited)
+
+    assert _restored(edited) == expected
+
+
+@pytest.mark.parametrize("damage", [_zeroed, _halved, _emptied, _already_replaced])
+def test_a_restore_with_a_journal_that_lost_its_rows_turns_review_on(
+    edited: Path, damage: Callable[[Path], None]
+) -> None:
+    _switch(edited, "required")
+    damage(_journal(edited))
+    edited.write_bytes(b"")
+
+    assert _restored(edited) == "required"
+
+
+def test_a_choice_of_off_after_a_journal_was_set_aside_is_newer(edited: Path) -> None:
+    _switch(edited, "required")
+    _already_replaced(_journal(edited))
+    _switch(edited, "off")
+    edited.write_bytes(b"")
+
+    assert _restored(edited) == "off"
+
+
+def test_the_damaged_file_is_enough_to_restore_required(edited: Path) -> None:
+    _switch(edited, "required")
+    shutil.rmtree(edited.parent / "artifacts")
+    edited.write_bytes(edited.read_bytes()[:-5])
+
+    assert _restored(edited) == "required"
+
+
+def test_an_assistant_that_restores_the_file_still_waits_for_the_host(edited: Path) -> None:
+    _switch(edited, "required")
+    _cut_short(edited)
+
+    done = CliRunner().invoke(
+        app, ["episode", "restore-file", "--project", str(edited)], env={"CLAUDECODE": "1"}
+    )
+    assert done.exit_code == 0, done.output
+    muted = CliRunner().invoke(
+        app,
+        ["doc", "submit", "SetTrackMute", "--project", str(edited), "--payload", MUTE_B],
+        env={"CLAUDECODE": "1"},
+    )
+
+    assert "Held for host review" in muted.output
+    assert len(held_items(DocumentSyncService.open(edited))) == 1
