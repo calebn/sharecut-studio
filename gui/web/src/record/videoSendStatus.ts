@@ -122,7 +122,7 @@ function keptOf(
     deviceCopy:
       removed === 0 ? "all" : removed === sent.length ? "none" : "some",
     freedForRoom: freedParts(entries).includes("has"),
-    freedLost: freedParts(entries).includes("lost"),
+    freedLost: sent.some((entry) => entry.host === "lost"),
   };
 }
 
