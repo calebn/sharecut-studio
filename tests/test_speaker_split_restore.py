@@ -211,7 +211,7 @@ def test_a_move_keeps_what_the_other_lane_cannot_play(project: EpisodeProject) -
     alone = alone.model_copy(deep=True)
     _split(project)
     record.inverse, record.track_ids = alone, tracks
-    move_lane_span(project, LaneSpanMove("room", "room_ben", 3.0, 5.0))
+    move_lane_span(project, LaneSpanMove("room", "room_ben", 3.0, 5.0), defaults=DEFAULTS)
     _restore(project)
     assert _words(project)["room"] == ["ann", "ate"]
     [clip] = [c for c in project.clips if c.track_id == "room" and c.source_start == 3.2]
@@ -224,7 +224,7 @@ def test_a_span_moved_to_another_lane_comes_back_there(
 ) -> None:
     _edit(project, action, 3.0, 5.0)
     _split(project)
-    move_lane_span(project, LaneSpanMove("room", "room_ben", 3.4, 4.0))
+    move_lane_span(project, LaneSpanMove("room", "room_ben", 3.4, 4.0), defaults=DEFAULTS)
     _restore(project)
     assert _words(project) == {"room": ["ann"], "room_ben": ["ate", "ben", "bit"]}
     heard = _heard(project)

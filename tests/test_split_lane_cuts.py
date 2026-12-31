@@ -240,7 +240,7 @@ def test_moving_a_span_takes_its_suggestion_along(recording: EpisodeProject) -> 
     recording.edit_decisions = [_waiting(ANA, 10.4, 11.1)]
     _split(recording)
     assert recording.edit_decisions[0].track_id == BEN
-    move_lane_span(recording, LaneSpanMove(BEN, ANA, 10.2, 11.2))
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 10.2, 11.2), defaults=DEFAULTS)
     assert recording.edit_decisions[0].track_id == ANA
 
 
@@ -248,14 +248,14 @@ def test_a_shared_suggestion_survives_moves_between_the_lanes(recording: Episode
     recording.edit_decisions = [_waiting(ANA, 7.6, 10.3, type=EditDecisionType.MUTE)]
     _split(recording)
     for source, target in ((ANA, BEN), (BEN, ANA), (ANA, BEN)):
-        move_lane_span(recording, LaneSpanMove(source, target, 7.7, 8.7))
+        move_lane_span(recording, LaneSpanMove(source, target, 7.7, 8.7), defaults=DEFAULTS)
     assert sorted(str(e.track_id) for e in recording.edit_decisions) == [ANA, BEN]
     assert len({e.id for e in recording.edit_decisions}) == 2
 
 
 def test_a_moved_line_belongs_to_its_new_lane(recording: EpisodeProject) -> None:
     _split(recording)
-    move_lane_span(recording, LaneSpanMove(BEN, ANA, 9.2, 12.6))
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 9.2, 12.6), defaults=DEFAULTS)
     turns = recording.editorial.speaker_splits[0].turns
     assert [(t.start_s, t.end_s, t.speakers) for t in turns] == [
         (0.0, 9.0, [ANA]),
@@ -309,7 +309,7 @@ def test_a_moved_stretch_of_crosstalk_plays_where_its_turn_says(
     speakers: list[str],
 ) -> None:
     _split(recording, crosstalk=(9.2, 10.3), mode=mode, names=("Ana", "Ben", "Cy"))
-    move_lane_span(recording, LaneSpanMove(source, target, 9.2, 10.3))
+    move_lane_span(recording, LaneSpanMove(source, target, 9.2, 10.3), defaults=DEFAULTS)
     split = recording.editorial.speaker_splits[0]
     turns = {turn.start_s: turn.speakers for turn in split.turns}
     assert turns[9.2] == speakers
@@ -318,7 +318,7 @@ def test_a_moved_stretch_of_crosstalk_plays_where_its_turn_says(
 
 def test_a_line_moved_to_the_crosstalk_lane_plays_only_there(recording: EpisodeProject) -> None:
     _split(recording, crosstalk=(9.2, 10.3), mode="lane")
-    move_lane_span(recording, LaneSpanMove(BEN, CROSSTALK, 11.3, 12.6))
+    move_lane_span(recording, LaneSpanMove(BEN, CROSSTALK, 11.3, 12.6), defaults=DEFAULTS)
     assert _open_at(recording, 11.8) == [CROSSTALK]
     split = recording.editorial.speaker_splits[0]
     assert {t.start_s: t.speakers for t in split.turns}[11.3] == [BEN, ANA]
@@ -331,7 +331,7 @@ def test_a_line_moved_to_the_crosstalk_lane_plays_only_there(recording: EpisodeP
 def test_a_mute_waiting_on_moved_crosstalk_covers_a_third_lane(recording: EpisodeProject) -> None:
     _split(recording, crosstalk=(9.2, 10.3), mode="both", names=("Ana", "Ben", "Cy"))
     recording.edit_decisions = [_waiting(BEN, 9.3, 10.2, type=EditDecisionType.MUTE)]
-    move_lane_span(recording, LaneSpanMove(BEN, "room_cy", 9.2, 10.3))
+    move_lane_span(recording, LaneSpanMove(BEN, "room_cy", 9.2, 10.3), defaults=DEFAULTS)
     ids = [edit.id for edit in recording.edit_decisions]
     assert approve_edits(recording, ids, defaults=DEFAULTS) == 2
     assert _open_at(recording, 9.8) == []
@@ -342,11 +342,11 @@ def test_a_move_leaves_suggestions_elsewhere_alone(recording: EpisodeProject) ->
     _split(recording)
     split = recording.editorial.speaker_splits[0]
     stale = [turn.model_copy(deep=True) for turn in split.turns]
-    move_lane_span(recording, LaneSpanMove(BEN, ANA, 9.2, 12.6))
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 9.2, 12.6), defaults=DEFAULTS)
     split.turns = stale
     assert any(start <= 10.5 and end >= 11.0 for start, end in given_spans(recording, BEN))
     recording.edit_decisions = [_waiting(ANA, 10.4, 11.1, type=EditDecisionType.MUTE)]
-    move_lane_span(recording, LaneSpanMove(ANA, BEN, 7.7, 8.7))
+    move_lane_span(recording, LaneSpanMove(ANA, BEN, 7.7, 8.7), defaults=DEFAULTS)
     assert [edit.track_id for edit in recording.edit_decisions] == [ANA]
     assert approve_edits(recording, ["cut"], defaults=DEFAULTS) == 1
     assert _open_at(recording, 10.75) == []
@@ -357,7 +357,7 @@ def test_a_mute_waiting_on_words_that_leave_the_crosstalk_mutes_them(
 ) -> None:
     recording.edit_decisions = [_waiting(ANA, 7.0, 10.2, type=EditDecisionType.MUTE)]
     _split(recording, crosstalk=(9.2, 10.3), mode="lane")
-    move_lane_span(recording, LaneSpanMove("room_crosstalk", BEN, 9.2, 10.3))
+    move_lane_span(recording, LaneSpanMove("room_crosstalk", BEN, 9.2, 10.3), defaults=DEFAULTS)
     ids = [edit.id for edit in recording.edit_decisions]
     assert approve_edits(recording, ids, defaults=DEFAULTS) == len(ids)
     assert _open_at(recording, 8.0) == _open_at(recording, 9.8) == []
@@ -497,7 +497,7 @@ def test_a_muted_original_does_not_hide_its_open_copy(recording: EpisodeProject)
         )
     )
     add_source_mute(ben, ClipMuteRegion(start_s=9.4, end_s=10.1))
-    move_lane_span(recording, LaneSpanMove(BEN, ANA, 11.3, 12.3))
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 11.3, 12.3), defaults=DEFAULTS)
     assert given_spans(recording, BEN) == [(0.0, 9.0), (11.3, 12.3), (19.0, SECONDS)]
     assert carried_spans(recording, BEN, [(SECONDS, SECONDS + 0.7)], 0.03) == [
         (0, (SECONDS, SECONDS + 0.7))
@@ -524,7 +524,7 @@ def test_carried_spans_matches_intersect_intervals_and_caches_under_frozen_state
     from podcast_mcp.util.intervals import intersect_intervals, merge_intervals
 
     _split(recording)
-    move_lane_span(recording, LaneSpanMove(BEN, ANA, 11.0, 12.5))
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 11.0, 12.5), defaults=DEFAULTS)
     ana = recording.track_by_id(ANA)
     assert ana is not None
     carried = merge_intervals((p.tl_start, p.tl_end) for p in carried_placements(recording, ana))

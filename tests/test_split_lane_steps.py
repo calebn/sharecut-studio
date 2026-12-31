@@ -222,7 +222,7 @@ def test_a_moved_line_is_transcribed_on_its_new_lane(
     _split(recording)
     split = recording.editorial.speaker_splits[0]
     before = [turn.model_copy(deep=True) for turn in split.turns]
-    move_lane_span(recording, LaneSpanMove(ANA, BEN, 1.35, 2.5))
+    move_lane_span(recording, LaneSpanMove(ANA, BEN, 1.35, 2.5), defaults=load_defaults())
     if stale:  # Older versions moved a line and left the turns as they were.
         split.turns = before
     _transcribe(recording)
@@ -252,7 +252,7 @@ def test_a_lane_given_its_own_file_keeps_all_the_words_of_it(
 
     line = LaneSpanMove(ANA, BEN, 1.5, 2.2)
     with pytest.raises(CodedValueError, match="same speaker split"):
-        move_lane_span(recording, line)
+        move_lane_span(recording, line, defaults=load_defaults())
     assert ensure_splittable(recording, BEN)[1] == "raw/ben.wav"
 
 
@@ -291,7 +291,7 @@ def test_a_waiting_suggestion_goes_to_no_lane_that_left(tmp_path: Path) -> None:
         EditDecision(id="pause", track_id=ana, start=1.3, end=4.9, applied=False, scope="track")
     ]
     _remove(project, cy)
-    move_lane_span(project, LaneSpanMove(ana, ben, 0.2, 1.8))
+    move_lane_span(project, LaneSpanMove(ana, ben, 0.2, 1.8), defaults=load_defaults())
     assert {edit.track_id for edit in project.edit_decisions} <= {ana, ben}
 
 
@@ -311,7 +311,7 @@ def test_a_line_does_not_move_to_a_lane_that_was_removed(recording: EpisodeProje
     _remove(recording, BEN)
     before = recording.model_dump()
     with pytest.raises(CodedValueError, match="same speaker split"):
-        move_lane_span(recording, LaneSpanMove(ANA, BEN, 1.5, 2.2))
+        move_lane_span(recording, LaneSpanMove(ANA, BEN, 1.5, 2.2), defaults=load_defaults())
     assert recording.model_dump() == before
 
 
@@ -361,7 +361,7 @@ def test_a_quiet_speaker_is_balanced_by_their_own_part(
 def test_moving_a_line_makes_a_lanes_level_stale(recording: EpisodeProject) -> None:
     _split(recording)
     balance_tracks(recording, load_defaults())
-    move_lane_span(recording, LaneSpanMove(ANA, BEN, 1.35, 2.5))
+    move_lane_span(recording, LaneSpanMove(ANA, BEN, 1.35, 2.5), defaults=load_defaults())
     assert [balance_status(recording, track)["stale"] for track in recording.tracks] == [True, True]
 
 
@@ -406,7 +406,7 @@ def test_a_lowered_laugh_stays_lowered_when_it_moves_to_the_other_person(
         recording, _laugh(BEN).model_copy(update={"start": 6.0, "end": 7.0}), "leave"
     )
 
-    move_lane_span(recording, LaneSpanMove(BEN, ANA, 3.4, 4.4))
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 3.4, 4.4), defaults=load_defaults())
     soft = [region for region in clips[ANA].mute_regions if region.gain_db is not None]
     assert [(region.start_s, region.end_s, region.gain_db) for region in soft] == [
         (3.62, 4.2, -12.0)
@@ -425,7 +425,7 @@ def test_a_cut_laugh_comes_back_lowered_for_the_person_it_moved_to(
             assert add_source_mute(clip, lowered)
     removal = RippleRemoval.of([TrackExtent(lane, 3.5, 4.3) for lane in (ANA, BEN)])
     _write_ripple_delete(recording, removal, defaults=load_defaults())
-    move_lane_span(recording, LaneSpanMove(BEN, ANA, 3.4, 4.4))
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 3.4, 4.4), defaults=load_defaults())
     record = recording.editorial.edit_log[-1]
     assert isinstance(record.inverse, ReinsertClips)
     apply_reinsert(recording, record, record.inverse, defaults=load_defaults())
@@ -449,7 +449,7 @@ def test_a_laugh_lowered_after_an_earlier_cut_does_not_lower_what_the_cut_brings
     for clip in recording.clips:
         if clip.track_id == BEN:
             add_source_mute(clip, lowered)
-    move_lane_span(recording, LaneSpanMove(BEN, ANA, 3.4, 6.0))
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 3.4, 6.0), defaults=load_defaults())
     record = recording.editorial.edit_log[-1]
     assert isinstance(record.inverse, ReinsertClips)
     cut = [clip for seam in record.inverse.tracks for clip in seam.removed]
@@ -463,7 +463,7 @@ def test_audio_that_joins_a_lowered_laugh_leaves_it_lowered(recording: EpisodePr
     clips = {clip.track_id: clip for clip in recording.clips}
     lowered = ClipMuteRegion(start_s=3.62, end_s=4.2, fade_out_ms=40, fade_in_ms=40, gain_db=-12.0)
     assert add_source_mute(clips[BEN], lowered)
-    move_lane_span(recording, LaneSpanMove(ANA, BEN, 3.4, 4.4))
+    move_lane_span(recording, LaneSpanMove(ANA, BEN, 3.4, 4.4), defaults=load_defaults())
     soft = [region for region in clips[BEN].mute_regions if region.gain_db is not None]
     assert [(region.start_s, region.end_s) for region in soft] == [(3.62, 4.2)]
 
@@ -526,7 +526,7 @@ def test_a_take_added_to_a_split_lane_is_left_out_of_a_moved_turn(
     for start, end, code in (
         (9.0, 9.7, "speaker_move_lane_span_take"),
         (7.5, 9.0, "speaker_move_lane_span_take"),
-        (20.2, 20.8, "speaker_move_lane_span_timeline"),
+        (20.2, 20.8, "speaker_move_lane_span_other_audio"),
     ):
         with pytest.raises(CodedValueError) as refused:
             speakers.move_lane_span(ANA, BEN, timeline_start=start, timeline_end=end)
@@ -552,5 +552,5 @@ def test_a_cut_word_stays_cut_when_its_turn_moves_to_a_lane_with_a_take(
             timeline_start=20.0,
         )
     )
-    move_lane_span(recording, LaneSpanMove(ANA, BEN, 0.4, 2.3))
+    move_lane_span(recording, LaneSpanMove(ANA, BEN, 0.4, 2.3), defaults=load_defaults())
     assert _words(recording) == {BEN: ["there", "both", "hi"]}

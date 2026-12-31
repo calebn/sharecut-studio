@@ -29,7 +29,7 @@ from podcast_mcp.util.workspace_paths import resolve_under_workspace
 _HEARD_SEC = 1e-5
 # A fade this short is the seam a split, a cut, its pad or its Restore leaves, not one somebody
 # drew. The longest is the fade in after a padded filler (``filler_post_pad_fade_in_max_ms``).
-_SEAM_FADE_MS = 120
+SEAM_FADE_MS = 120
 
 
 class RangeChangedError(CodedError, ValueError):
@@ -253,7 +253,7 @@ def _clip_edges(clip: Clip, interval: RangeInterval) -> Iterator[_Row]:
         ("in", head, clip.fade_in_ms, (clip.fade_in_curve, clip.join_in_mode)),
         ("out", tail, clip.fade_out_ms, (clip.fade_out_curve,)),
     ):
-        plain = fade_ms <= _SEAM_FADE_MS and ClipJoinMode.CROSSFADE not in look
+        plain = fade_ms <= SEAM_FADE_MS and ClipJoinMode.CROSSFADE not in look
         fade_sec = min(fade_ms / 1000, clip.timeline_end - clip.timeline_start)
         reaches = _HEARD_SEC - fade_sec < depth < length - _HEARD_SEC
         if reaches and not plain:
@@ -307,6 +307,14 @@ def _same_audio(a: Sequence[_Row], b: Sequence[_Row]) -> bool:
     return len(a) == len(b) and all(
         x[0] == y[0] and _near(x[1], y[1]) for x, y in zip(a, b, strict=True)
     )
+
+
+def plays_alike(a: Sequence[Clip], b: Sequence[Clip]) -> bool:
+    """Whether the clips of two lanes play one recording alike, whatever is muted in them."""
+    whole = [RangeInterval(start=0.0, end=1e9)]
+    bare: dict[str, object] = {"track_id": "", "source_id": None, "mute_regions": []}
+    plain = [[c.model_copy(update=bare) for c in clips] for clips in (a, b)]
+    return _same_audio(*(_heard(clips, whole) for clips in plain))
 
 
 def moved_range(

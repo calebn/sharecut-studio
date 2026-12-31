@@ -5,9 +5,11 @@ import math
 import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from podcast_mcp.edits.lane_ranges import line_spans, move_lane_range
 from podcast_mcp.edits.speaker_split import (
     CROSSTALK_MODES as CROSSTALK_MODES,
 )
@@ -17,11 +19,10 @@ from podcast_mcp.edits.speaker_split import (
     SplitMediaIdentity,
     ensure_splittable,
     move_lane_span,
-    own_clips,
+    split_of_lanes,
     split_track_by_speaker,
 )
 from podcast_mcp.engines.agent_files import refuse_agent_voiceprint
-from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.debleed_samples import Samples, SampleScratch
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.speaker_id import (
@@ -69,7 +70,7 @@ from podcast_mcp.util.progress import (
     resolve_progress,
     resolve_progress_task,
 )
-from podcast_mcp.util.timebase import SourceSec, TimelineSec
+from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.write_failure import DiskSpaceShortError, is_disk_full, is_not_writable
 
@@ -541,47 +542,35 @@ class SpeakerService:
         timeline_end: float | None = None,
     ) -> Mapping[str, Any]:
         """Move a source span from one speaker-split lane to a sibling lane (one undo step)."""
-        project = self.ws.project
-        if source_start is None or source_end is None:
-            if timeline_start is None or timeline_end is None:
-                raise CodedValueError(
-                    "pass source_start and source_end or timeline_start and timeline_end",
-                    code="speaker_move_lane_span_range_required",
-                )
-            takes = project.editorial.accepted_take_sources()
-            own = {clip.id for clip in own_clips(project, from_lane)}
-            added = {
-                clip.source_id
-                for clip in clips_for_track(project, from_lane)
-                if clip.id not in own
-                and clip.timeline_start < timeline_end - 1e-6
-                and clip.timeline_end > timeline_start + 1e-6
-            }
-            if added:
-                raise CodedValueError(
-                    "timeline range plays audio that is not part of the split",
-                    code="speaker_move_lane_span_take"
-                    if added & takes
-                    else "speaker_move_lane_span_timeline",
-                )
-            mapped = SessionTimeline(project).map_timeline_span(
-                from_lane,
-                TimelineSec(timeline_start),
-                TimelineSec(timeline_end),
+        defaults = self.ws.effective_config()
+        change: Callable[[EpisodeProject], dict[str, Any]]
+        if source_start is not None and source_end is not None:
+            move = LaneSpanMove(from_lane, to_lane, source_start, source_end)
+            change = partial(move_lane_span, move=move, defaults=defaults)
+            params = asdict(move)
+        elif timeline_start is not None and timeline_end is not None:
+            split_of_lanes(self.ws.project, from_lane, to_lane)
+            change = partial(
+                move_lane_range,
+                from_lane=from_lane,
+                to_lane=to_lane,
+                start=timeline_start,
+                end=timeline_end,
+                defaults=defaults,
             )
-            if len(mapped) != 1:
-                raise CodedValueError(
-                    "timeline range must map to one continuous source span on the lane",
-                    code="speaker_move_lane_span_timeline",
-                )
-            source_start, source_end = float(mapped[0][0]), float(mapped[0][1])
-        move = LaneSpanMove(from_lane, to_lane, source_start, source_end)
+            spans = line_spans(self.ws.project, from_lane, timeline_start, timeline_end)
+            params = asdict(LaneSpanMove(from_lane, to_lane, spans[0][0], spans[-1][1]))
+        else:
+            raise CodedValueError(
+                "pass source_start and source_end or timeline_start and timeline_end",
+                code="speaker_move_lane_span_range_required",
+            )
         from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 
         result = submit_system_mutation(
             self.ws,
             "move lane span",
-            lambda p: move_lane_span(p, move),
+            change,
             mode="mutate",
             client_id="system:speaker",
             projection="full",
@@ -589,7 +578,7 @@ class SpeakerService:
                 before=f"before move lane span on {from_lane}",
                 after=f"after move lane span to {to_lane}",
                 operation="move_lane_span",
-                params=asdict(move),
+                params=params,
             ),
         )
         return {

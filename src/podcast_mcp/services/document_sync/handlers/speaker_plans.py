@@ -106,7 +106,7 @@ def move_lane_span_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[s
     result = ws.mutate(
         f"before move lane span on {move.from_lane}",
         f"after move lane span to {move.to_lane}",
-        lambda project: move_lane_span(project, move),
+        lambda project: move_lane_span(project, move, defaults=ws.effective_config()),
         operation="move_lane_span",
         params=asdict(move),
     )

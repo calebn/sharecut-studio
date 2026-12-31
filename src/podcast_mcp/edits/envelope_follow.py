@@ -475,9 +475,43 @@ def levels_follow_moves(
     yield
     now = {clip.id: _Place.of(clip) for clip in project.clips}
     dragged = [(was[i], now[i]) for i in was if was[i] != now[i]]
-    if not dragged:
+    if dragged:
+        still = [place for i, place in now.items() if i not in was or was[i] == place]
+        _drag_levels(project, dragged, still, defaults)
+
+
+def levels_follow_line(
+    project: EpisodeProject,
+    lanes: tuple[str, str],
+    line: Sequence[_Span],
+    heard: Mapping[str, Sequence[_Span]],
+    defaults: Mapping[str, Any],
+) -> None:
+    """Take the volume points over a line from the first of two split lanes to the second.
+
+    Both lanes have clips there, so ``line`` and ``heard`` say when each has the audio: the line
+    itself before it changed lanes, and what every lane had besides it.
+    """
+    source, target = (project.volume_envelope_for(lane) for lane in lanes)
+    curves = [_Line(envelope_points(env.points if env else [])) for env in (source, target)]
+
+    def levels(curve: _Line, span: _Span) -> list[_Span]:
+        return [(p.time, p.value) for p in curve.near(*span)]
+
+    moved = [span for span in line if levels(curves[0], span) != levels(curves[1], span)]
+    if not moved:
         return
-    still = [place for i, place in now.items() if i not in was or was[i] == place]
+    dragged = [(_Place(lanes[0], *span), _Place(lanes[1], *span)) for span in moved]
+    still = [_Place(lane, *span) for lane, spans in heard.items() for span in spans]
+    _drag_levels(project, dragged, still, defaults)
+
+
+def _drag_levels(
+    project: EpisodeProject,
+    dragged: Sequence[tuple[_Place, _Place]],
+    still: Sequence[_Place],
+    defaults: Mapping[str, Any],
+) -> None:
     blocks, stays = _blocks(dragged, still), _Lanes.of(still)
     sources = {b.was.track_id for b in blocks}
     lines = {

@@ -265,10 +265,10 @@ def _span_is_muted(
     return any(is_muted(clip, span) for clip in span_clips(project, record, span))
 
 
-def _later_source_spans(
+def recorded_source_spans(
     record: AppliedEditRecord, track_id: str
 ) -> list[tuple[float, float, str | None]] | None:
-    """Source seconds a later mute record covered on ``track_id``; None when it cannot be told."""
+    """Source seconds a mute or a one-track cut covered on ``track_id``; None when it cannot be told."""
     if record.operation == RANGE_MUTE_OPERATION and RANGE_MUTE_SOURCE_SPANS in record.params:
         stored = record.params[RANGE_MUTE_SOURCE_SPANS]
         if not isinstance(stored, list) or not stored:
@@ -331,7 +331,7 @@ def history_only_mute_spans(record: AppliedEditRecord) -> list[UnmuteSpan]:
     return [
         UnmuteSpan(track_id=track_id, source_id=source_id, start=start, end=end)
         for track_id in record.track_ids
-        for start, end, source_id in _later_source_spans(record, track_id) or []
+        for start, end, source_id in recorded_source_spans(record, track_id) or []
     ]
 
 
@@ -355,7 +355,7 @@ def _later_mute_may_cover(record: AppliedEditRecord, span: UnmuteSpan, off_speak
         tracks.update(exact.get("track_ids") or [])
     if span.track_id not in tracks:
         return False
-    spans = _later_source_spans(record, span.track_id)
+    spans = recorded_source_spans(record, span.track_id)
     if spans is None:
         return True
     return any(

@@ -578,11 +578,20 @@ more is crosstalk) and a confidence. `edits/speaker_split.py` applies it in one
 - Transcript words of the original lane go to the most likely speaker of the turn that
   holds their midpoint, and so do the words that earlier cuts took.
 - Restore of a cut or a mute made before the split brings each part back on the lane that
-  owns it. Moving a span to another lane moves those parts too.
+  owns it.
 - Cuts and mutes that still wait for review go to the lane that has most of their audio. A
-  mute, or a cut on that track alone, over words of several speakers becomes one for each.
-  Moving a span to another lane takes its waiting suggestions along, and its turn. Restore of a mute on a
+  mute, or a cut on that track alone, over words of several speakers becomes one for each. A
+  suggestion on a chosen range names every lane that has some of it. Restore of a mute on a
   lane never opens what the split mutes there.
+- Comments go to the lane of whoever says the words they are on.
+- Moving a span to another lane changes who says it and nothing you hear, but for the new
+  lane's own track volume and effects. Its turn, words, mutes, one-lane gaps, volume points,
+  comments and waiting suggestions go along, and so does what cuts took out of it, so Restore
+  works on the new lane. As a rule both lanes have the same clips, and only the mutes change.
+  Where they differ (a gap, a clip's level, a drawn fade, a nudge) the lanes swap their clips
+  there (`edits/lane_pieces.py`), and moving the span back swaps them back. A waiting mute or gap
+  never grows: where the new lane has other words in its range, it is narrowed to its own. The
+  move is refused where the new lane is heard with something else at that time.
 - Every lane's file holds the whole recording, so the cut checks and Tighten read a lane only
   where it plays (`engines/split_lanes.py`): a sound counts on the lane that owns it, never
   as another speaker talking on the muted ones.
@@ -744,7 +753,7 @@ What to do:
 
 - Listen to each lane at hand-overs after `--apply`, as the [speaker attribution skill](../.agents/skills/podcast-speaker-attribution/SKILL.md) says, and use `--dry-run` first to read `low_confidence_sec`.
 - To try more enrollment, have the host undo the split (an agent cannot run `history_undo` by default), then rerun `speaker_split_tool` with `enrollment` (the host's CLI: `podcast speaker split --enroll NAME=START:END`, repeatable per speaker), dry-run first. Give several clean spans, each at least a few seconds of only that speaker. This may not move the reply: #1204's tests with whole declared spans still chose the wrong speaker.
-- If a reply stays on the wrong lane, select that span on the wrong lane and use **Move to {speaker}** in range actions (the host's CLI `podcast speaker move-lane-span`, MCP `speaker_move_lane_span_tool`, which waits for the host's approval when an agent calls it) to mute it there and reopen the sibling lane. One undo step. Range mute alone only silences the wrong lane; it does not reopen the right one.
+- If a reply stays on the wrong lane, select that span on the wrong lane and use **Move to {speaker}** in range actions (the host's CLI `podcast speaker move-lane-span`, MCP `speaker_move_lane_span_tool`, which waits for the host's approval when an agent calls it) to give it to the sibling lane; the range may hold cuts. One undo step. Range mute alone only silences the wrong lane; it does not reopen the right one.
 
 Reopen #1204 on a user report, or when a method for short utterances passes the actual-run gate named in the block.
 
