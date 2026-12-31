@@ -1,9 +1,15 @@
+import sys
 import threading
+import time
 
+import httpx
 from fastapi.testclient import TestClient
 
+from podcast_mcp.gui.bind import build_gui_server, exclusive_listen_socket
 from podcast_mcp.gui.server import create_app
+from podcast_mcp.services.jobs import job_threads
 from podcast_mcp.services.jobs.manager import JobManager
+from podcast_mcp.util import process
 from podcast_mcp.util.progress import CancelledProgress
 
 
@@ -22,3 +28,56 @@ def test_studio_shutdown_cancels_its_jobs_and_waits_for_their_threads(minimal_pr
         assert job.status == "cancelled"
     finally:
         job.cancel_requested = True
+
+
+def test_shutdown_kills_the_program_of_a_job_that_ignores_the_cancel(minimal_project, monkeypatch):
+    started = threading.Event()
+
+    def inside_a_long_program(_self, _job, _reporter):
+        with process.popen([sys.executable, "-c", "import time; time.sleep(60)"]) as child:
+            started.set()
+            child.wait()
+        raise CancelledProgress("cancelled")
+
+    monkeypatch.setattr(JobManager, "_execute_job", inside_a_long_program)
+    monkeypatch.setattr(job_threads, "SHUTDOWN_WAIT_S", 0.1)
+    jobs = JobManager()
+    job = jobs.start_analyze(minimal_project, apply=False)
+    assert started.wait(10)
+    jobs.close()
+    assert job.status == "cancelled"
+
+
+def test_server_stop_cancels_the_job_an_open_event_stream_waits_for(minimal_project, monkeypatch):
+    def until_cancelled(_self, job, _reporter):
+        while not job.cancel_requested:
+            threading.Event().wait(0.01)
+        raise CancelledProgress("cancelled")
+
+    monkeypatch.setattr(JobManager, "_execute_job", until_cancelled)
+    app = create_app(served_project=minimal_project)
+    sock = exclusive_listen_socket("127.0.0.1", 0)
+    server = build_gui_server(app, sock, log_level="warning")
+    serving = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
+    serving.start()
+    try:
+        deadline = time.monotonic() + 30
+        while not server.started:
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        job = app.state.jobs.start_analyze(minimal_project, apply=False)
+        url = f"http://127.0.0.1:{sock.getsockname()[1]}/api/pipeline/events?job_id={job.id}"
+        with httpx.stream("GET", url, timeout=30) as events:
+            lines = events.iter_lines()
+            next(lines)
+            server.should_exit = True
+            list(lines)
+        serving.join(30)
+        assert not serving.is_alive()
+        assert job.status == "cancelled"
+    finally:
+        for job in app.state.jobs.slot_jobs():
+            job.cancel_requested = True
+        server.should_exit = True
+        serving.join(30)
+        sock.close()
