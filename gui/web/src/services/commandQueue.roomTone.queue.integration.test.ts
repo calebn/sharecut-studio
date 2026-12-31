@@ -85,4 +85,23 @@ describe.each([
     expect(filed).toEqual([]);
     expect(rows).toHaveLength(1);
   });
+
+  it.runIf(side === "guest")(
+    "keeps the landing while the host pauses the link",
+    async () => {
+      const first = await approve("f1");
+      const landed = vi.fn();
+      void first.landing?.then(landed);
+      post.mockResolvedValue({
+        ok: false,
+        status: 403,
+        failure: new ApiError("m", "share_paused", 403),
+      });
+      const drain = await import("./offlineQueue/drainOfflineQueue");
+      await drain.requestGuestDrain(path.slice("share:".length));
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(landed).not.toHaveBeenCalled();
+      expect(rows).toHaveLength(1);
+    },
+  );
 });
