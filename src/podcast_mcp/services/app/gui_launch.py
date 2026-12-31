@@ -15,6 +15,7 @@ from typing import Protocol
 
 from podcast_mcp import settings
 from podcast_mcp.config.runtime import is_loopback_host
+from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path, resolve_project_path
 from podcast_mcp.services.app.local_tls import LocalTlsCert, ensure_local_tls_cert
 from podcast_mcp.services.app.studio_handoff import own_page_session
@@ -85,11 +86,15 @@ def viewer_url(
     session_token: str | None = None,
     tls: bool = False,
 ) -> str:
-    """The URL for a viewer bound to ``host``; a wildcard bind gets the loopback address."""
+    """The URL for a viewer bound to ``host``; a wildcard bind gets the loopback address.
+
+    Every launch link is built here, so this is where an assistant is refused the token:
+    it is the owner's access from the network, and approving a launch does not hand it over.
+    """
     from urllib.parse import urlencode
 
     q = {"project": str(project_path.resolve())}
-    if session_token:
+    if session_token and not isinstance(peek_actor(), HostAgent):
         q["session_token"] = session_token
     scheme = "https" if tls else "http"
     return f"{scheme}://{_format_url_host(local_address(host))}:{port}/?{urlencode(q)}"
@@ -272,8 +277,7 @@ def _prepare_launch_context(
         import logging
 
         logging.getLogger(__name__).warning(
-            "GUI bound to %s - PODCAST_SESSION_AUTHZ=strict is enabled; "
-            "open the printed URL (includes session_token).",
+            "GUI bound to %s - PODCAST_SESSION_AUTHZ=strict is enabled; open the printed URL.",
             host,
         )
 

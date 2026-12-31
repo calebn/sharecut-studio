@@ -200,7 +200,10 @@ NETWORK_ADDRESSES = [("0.0.0.0", OWN_ADDRESS), ("", OWN_ADDRESS), ("::", OWN_V6_
 
 @pytest.mark.parametrize(("bind", "named"), NETWORK_ADDRESSES)
 def test_cli_gui_prints_the_network_address(minimal_project, network_interface, bind, named):
-    with patch("podcast_mcp.gui.bind.run_gui_server"):
+    with (
+        patch("podcast_mcp.gui.bind.run_gui_server"),
+        patch("podcast_mcp.cli.gui.port_is_taken", return_value=False),
+    ):
         result = CliRunner().invoke(
             app, ["gui", "--project", str(minimal_project), "--host", bind, "--no-open"]
         )
@@ -303,7 +306,10 @@ def test_all_interfaces_certificate_still_verifies_for_the_bind_address(
 
 @pytest.mark.parametrize(("bind", "named"), [("", "all interfaces"), ("0.0.0.0", "0.0.0.0")])
 def test_cli_gui_warning_names_what_it_binds(minimal_project, network_interface, bind, named):
-    with patch("podcast_mcp.gui.bind.run_gui_server"):
+    with (
+        patch("podcast_mcp.gui.bind.run_gui_server"),
+        patch("podcast_mcp.cli.gui.port_is_taken", return_value=False),
+    ):
         result = CliRunner().invoke(
             app, ["gui", "--project", str(minimal_project), "--host", bind, "--no-open"]
         )
