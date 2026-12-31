@@ -88,6 +88,10 @@ _HOP_BY_HOP_RESP = frozenset(
     }
 )
 
+_UNFORWARDED_REQ_HEADERS = frozenset(
+    {"host", "content-length", "connection", "cookie", "proxy-authorization"}
+)
+
 # Where a pending-preview file sits, for the guest's A / B playheads. The same nine names as
 # podcast_mcp.gui.audio.PENDING_PREVIEW_HEADER_NAMES (a test keeps the two lists equal).
 _PENDING_PREVIEW_RESP_HEADERS = frozenset(
@@ -296,7 +300,7 @@ async def proxy_to_host(
                 headers={
                     k: v
                     for k, v in request.headers.items()
-                    if k.lower() not in ("host", "content-length", "connection")
+                    if k.lower() not in _UNFORWARDED_REQ_HEADERS
                 },
                 body_b64=base64.b64encode(body).decode("ascii") if body else "",
                 share_token=token,
