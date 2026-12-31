@@ -51,7 +51,12 @@ def approve_social_clips_tool(project_path: str, ids: list[str]) -> str:
 
 
 def reject_social_clips_tool(project_path: str, ids: list[str]) -> str:
-    """Reject social clips by id. An agent call is held for host approval at agent review `required` (agent review off applies it)."""
+    """Reject social clips by id.
+
+    At agent review `off` (the default) an agent may reject only unapproved clips it created
+    (others, and any call from an unnamed agent: ``actor_not_permitted``). At `required` the
+    call is held for the host.
+    """
     result = submit_host_command_result(project_path, "RejectSocialClips", {"ids": ids})
     return f"Rejected {result.get('rejected', len(ids))} clip(s)"
 

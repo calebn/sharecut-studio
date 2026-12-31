@@ -749,7 +749,7 @@ leaks no share credential. The id belongs to one share, not its slug: revoking a
 recreating a link, or a coolname recycled after cooldown, gets a new id, and the
 old suggestions belong to no guest. Host edits, and edits saved before
 authorship, have no author and belong to no guest. An agent's edit carries `agent:<slug>` and
-is held for the host at `agent_review` `required` ( at `off` it applies as the agent's own step); a guest never receives agent-authored held rows. A Commenter retimes only
+is held for the host at `agent_review` `required` (at `off` it applies as the agent's own step); a guest never receives agent-authored held rows. A Commenter retimes only
 edits whose author is its own share, and coalescing never merges pending edits
 with different authors (`transcript_cuts.coalesce_edits`). Every pending-edit row
 in the projection carries its `author`, the same row for every guest, and the guest
@@ -1772,9 +1772,11 @@ back at `required`, speaker split and moving a lane span.
 chosen `required` out of the file, so opening a 2.24 to 2.44 episode recovers it from the
 command journal (`artifacts/session/document.db`, the sync state's last command, or a
 damaged journal set aside beside it) and writes `required` into the file
-(`models/agent_review_choice.py`). A journal that cannot be read counts as `required`.
+(`models/agent_review_choice.py`). A journal that cannot be read counts as `required`,
+and so does an `artifacts` link with no folder behind it, also after ShareCut has made that folder
+(it marks it `.made-for-a-missing-link`).
 Accepted limit: with no evidence the episode opens at `off`. That is an episode copied
-without its `artifacts` folder, a project file restored on its own, or a copy duplicated or
+without its `artifacts` folder, a project file copied back on its own, or a copy duplicated or
 downloaded by a build from before 2.45. The host turns review on again there.
 
 Known limits, accepted: no MCP tool changes the value, and the CLI refuses to change it from a coding agent's terminal, but detection is cooperative: an agent that removes the marker (`env -u`), sets `PODCAST_ACTOR=host`, or runs where no marker is set is the host person and can run `podcast episode set-agent-review`; the skills tell agents never to run it. The CLI's refusals read the setting before the command runs, so a switch to `required` in that moment does not stop that command. An HTTP client holding the owner credential is the host person unless it sends role `agent`, and the role defaults to `viewer`. Any process that can write the project file, an agent's shell or a script included, can change `meta.agent_review` directly; that change writes no journal row and no audit, and the gate adopts it. Studio's notice reads the host view's `agent_review_changed` (`{at, actor_kind, surface}`, host only). With no `SetAgentReview` row there is no notice, whatever the value, so a copy without a journal shows none. It reports the last such row while the current value is the value that row set, and `{at: null, actor_kind: unknown, surface: file}` for any other value (`surface: unknown` when the journal cannot be read, except at the default), so the Settings line says "Last changed outside ShareCut" and an open Studio shows a toast. The surface is the role the client sent: on a trusted loopback any local process can send `viewer` and read as Studio, or `cli` and read as the command line, so the line says where a change came from as the client reported it, not who made it. The notice compares only the current value with that row, so a file write that is reverted before the host looks (review turned off in the file, agent edits applied directly, then `required` again) leaves no notice, though the agent's edits stay in History under its credit; a file write that restores the row's value reads as that row. The journal in `document.db` is as writable as the project file. Recording the value each agent command was judged under is a #3125 follow-up.

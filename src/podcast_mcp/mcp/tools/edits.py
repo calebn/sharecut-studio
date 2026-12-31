@@ -403,7 +403,8 @@ def update_pending_edit_tool(
     changes (``pending_edit_changed``). At agent review `required` an agent's call is held for the
     host, and the baseline is checked when the host approves (a changed edit then stays in the
     Review Queue with ``pending_edit_changed`` for the host to reject). At agent review ``off`` it
-    is checked at once.
+    is checked at once, and an agent may change only its own pending edit
+    (``actor_not_permitted`` otherwise).
 
     ``override_audio_checks=true`` keeps the exact bounds given (no snapping or holds from the
     automatic cut-position checks) and records the override.
