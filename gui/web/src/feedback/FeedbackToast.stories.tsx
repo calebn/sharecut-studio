@@ -146,19 +146,6 @@ export const WordListAdded: Story = {
   },
 };
 
-export const WordListStillListed: Story = {
-  parameters: {
-    episode: {
-      state: {
-        feedbackToast: toast({
-          message: "Undid the fix. \u201cWazzu\u201d stays in the word list",
-          action: { label: "Remove from word list", run: () => undefined },
-        }),
-      },
-    },
-  },
-};
-
 export const WordListOfferPhone: Story = {
   globals: { viewport: { value: "mobile360", isRotated: false } },
   parameters: { episode: { state: { feedbackToast: fixToast({}) } } },

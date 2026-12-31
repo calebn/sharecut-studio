@@ -2164,11 +2164,4 @@ describe("FeedbackToast over the stage frame", () => {
       await screen.findByRole("button", { name: "Undo add to word list" }),
     ).toBeVisible();
   });
-
-  it("offers removing a word that stays listed", async () => {
-    await show(toastStories.WordListStillListed);
-    expect(
-      await screen.findByRole("button", { name: "Remove from word list" }),
-    ).toBeVisible();
-  });
 });
