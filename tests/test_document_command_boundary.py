@@ -58,7 +58,7 @@ def _edit_share(ws: ProjectWorkspace, monkeypatch, tmp_workspace) -> dict:
 
 
 def test_openapi_document_command_matches_published_schema():
-    """Live OpenAPI oneOf set matches the checked-in / MCP-exported schema."""
+    """Live OpenAPI oneOf set matches the checked-in schema, and MCP names the same commands."""
     published = document_command_json_schema()
     mcp = tool_input_schema("guest_submit_document_command")
     assert mcp["properties"]["type"]["enum"] == list(published["discriminator"]["mapping"])

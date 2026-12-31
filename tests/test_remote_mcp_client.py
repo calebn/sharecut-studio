@@ -25,7 +25,6 @@ from podcast_mcp.services.remote_mcp.tools import TOOL_HANDLERS, list_tool_defs
 
 ROLES = ("viewer", "commenter", "editor")
 COMMENT = "0" * 31 + "1"
-WAV = base64.b64encode(b"RIFF" + bytes(64)).decode()
 
 
 @pytest.fixture
