@@ -10,6 +10,7 @@ _DOUBLE_INTERRUPT = """
 import asyncio
 import os
 import signal
+import sys
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
@@ -25,26 +26,36 @@ async def lifespan(app):
     print("cleanup completed")
 
 
-def close():
-    os.kill(os.getpid(), signal.SIGINT)
+def interrupt(phase):
+    if sys.argv[1] == phase:
+        print(phase)
+        os.kill(os.getpid(), signal.SIGINT)
 
 
 app = FastAPI(lifespan=lifespan)
-app.state.jobs = SimpleNamespace(close=close)
+app.state.jobs = SimpleNamespace(
+    close=lambda: interrupt("closing jobs"),
+    wait_for_pipeline_exit=lambda: interrupt("waiting for decoder"),
+)
 run_gui_server(app, host="127.0.0.1", port=0, log_level="warning")
 """
 
 
 @pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX signal delivery")
-def test_second_interrupt_during_job_shutdown_still_cleans_up() -> None:
+@pytest.mark.parametrize("phase", ["closing jobs", "waiting for decoder"])
+def test_second_interrupt_during_job_shutdown_still_cleans_up(phase: str) -> None:
     done = subprocess.run(
-        [sys.executable, "-c", _DOUBLE_INTERRUPT],
+        [sys.executable, "-c", _DOUBLE_INTERRUPT, phase],
         capture_output=True,
         text=True,
         timeout=30,
         check=False,
     )
-    assert done.stdout.splitlines().count("cleanup completed") == 1, done.stderr
+    lines = done.stdout.splitlines()
+    assert lines.count("cleanup completed") == 1, done.stderr
+    assert lines.count(phase) == 1
+    if phase == "waiting for decoder":
+        assert lines.index("cleanup completed") < lines.index(phase)
     assert "Traceback" not in done.stderr
     assert done.returncode == 130
 

@@ -38,6 +38,11 @@ class JobThreads:
         for thread in self._wait(KILLED_WAIT_S):
             logger.warning("%s did not stop before shutdown", thread.name)
 
+    def wait_for_pipeline_exit(self) -> None:
+        for thread in list(self._threads):
+            if not thread.daemon:
+                thread.join()
+
     def _wait(self, timeout: float) -> list[threading.Thread]:
         deadline = time.monotonic() + timeout
         for thread in list(self._threads):

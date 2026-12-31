@@ -135,6 +135,24 @@ class JobCatalog:
         main = [] if self._job is None else [self._job]
         return [*main, *self._side_jobs.values()]
 
+    @staticmethod
+    def cancel_slot_locked(
+        job: Job | None, job_id: str | None, *, shutdown: bool = False
+    ) -> Job | None:
+        if job is None or (job_id is not None and job.id != job_id):
+            return None
+        if job.status in LIVE_JOB_STATUSES:
+            job.interrupted_by_shutdown = shutdown
+            job.cancel_requested = True
+            job.message = "Cancel requested…"
+        return job
+
+    def interrupt_all_locked(self) -> None:
+        for job in self._slot_jobs_locked():
+            if not job.cancel_requested:
+                self.cancel_slot_locked(job, job.id, shutdown=True)
+        self.cancel_slot_locked(self._bootstrap_job, None)
+
     def slot_jobs(self) -> list[Job]:
         """The latest job of every slot."""
         with self._lock:

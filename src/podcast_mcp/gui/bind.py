@@ -103,6 +103,7 @@ def build_gui_server(
     log_level: str = "info",
     access_log: bool = True,
     graceful_shutdown_sec: int | None = None,
+    wait_for_pipeline_exit: bool = False,
     ssl_certfile: str | Path | None = None,
     ssl_keyfile: str | Path | None = None,
 ) -> Any:
@@ -143,7 +144,7 @@ def build_gui_server(
     server = uvicorn.Server(config)
     if state is not None:  # for a request that waits for a slow drive
         state.is_closing = lambda: server.should_exit
-    _stop_background_work_before_drain(server, app)
+    _stop_background_work_before_drain(server, app, wait_for_pipeline_exit=wait_for_pipeline_exit)
     return server
 
 
@@ -169,6 +170,7 @@ def run_gui_server(
             app,
             sock,
             log_level=log_level,
+            wait_for_pipeline_exit=True,
             ssl_certfile=ssl_certfile,
             ssl_keyfile=ssl_keyfile,
         ).run(sockets=[sock])
@@ -181,7 +183,9 @@ def run_gui_server(
         sock.close()
 
 
-def _stop_background_work_before_drain(server: Any, app: Any) -> None:
+def _stop_background_work_before_drain(
+    server: Any, app: Any, *, wait_for_pipeline_exit: bool = False
+) -> None:
     """Stop work that holds a connection to this server when it starts shutting down.
 
     uvicorn runs the app's shutdown only after every open connection has closed. A handed-off
@@ -210,5 +214,8 @@ def _stop_background_work_before_drain(server: Any, app: Any) -> None:
         # A second Ctrl+C skips uvicorn's lifespan shutdown unless it was already underway.
         if getattr(server, "force_exit", False) and not server.lifespan.shutdown_event.is_set():
             await server.lifespan.shutdown()
+        if wait_for_pipeline_exit and jobs is not None:
+            # Keep Uvicorn's signal handlers installed until native decoding has returned.
+            await asyncio.to_thread(jobs.wait_for_pipeline_exit)
 
     server.shutdown = shutdown

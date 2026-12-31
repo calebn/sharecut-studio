@@ -31,10 +31,6 @@ class BootstrapJobStarts:
     _model_removal_lock: threading.Lock
 
     @staticmethod
-    def _cancel_slot(job: Job | None, job_id: str | None) -> Job | None:
-        raise NotImplementedError
-
-    @staticmethod
     def _invoke_bootstrap(
         components: list[str] | None,
         *,
@@ -114,7 +110,7 @@ class BootstrapJobStarts:
 
     def cancel_bootstrap(self, job_id: str | None = None) -> Job | None:
         with self._catalog._lock:
-            return self._cancel_slot(self._catalog._bootstrap_job, job_id)
+            return self._catalog.cancel_slot_locked(self._catalog._bootstrap_job, job_id)
 
     def _run_bootstrap_job(self, job: Job) -> None:
         job.status = "running"
