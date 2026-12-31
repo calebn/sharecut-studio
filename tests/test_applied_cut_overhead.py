@@ -747,6 +747,7 @@ def test_converted_hot_paths_never_call_project_deep_model_copy(tmp_path, monkey
         f"cut_{name}.py"
         for name in [
             "application",
+            "batch",
             "holds",
             "inspect",
             "mutes",
