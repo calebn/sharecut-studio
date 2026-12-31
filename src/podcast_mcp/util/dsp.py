@@ -707,3 +707,62 @@ def valley_basins(levels: np.ndarray, depth_db: float) -> np.ndarray:
             hi += 1
         basin[lo : hi + 1] = True
     return basin
+
+
+_PERCENTILE_DTYPES = (np.dtype(np.float32), np.dtype(np.float64))
+
+
+def percentile_linear(
+    values: np.ndarray, q: float, *, overwrite_input: bool = False
+) -> np.floating[Any]:
+    """``np.percentile(values, q)`` without numpy's per-call argument handling.
+
+    On the tiny arrays the level detectors reduce (tens of 10 ms frames) numpy spends
+    nearly all of its ~40 us in validating arguments, not in the partition. For a 1-D,
+    non-empty float32 or float64 ndarray and a Python ``int``/``float`` ``q`` in
+    [0, 100], this returns what ``np.percentile`` returns, bit for bit and in the same
+    scalar dtype: numpy's ``linear`` method (virtual index ``(n - 1) * q / 100``, the two
+    bracketing ranks, then its own lerp, switching to ``b - (b - a) * (1 - t)`` once
+    ``t >= 0.5``), with a Python-float weight so float32 input stays float32. That is
+    numpy 2.4's ``_quantile``/``_lerp``; ``tests/test_percentile_linear_perf.py`` fuzzes
+    it against ``np.percentile`` and fails if a numpy release changes either.
+
+    Anything else (empty or multi-dimensional input, other dtypes or ndarray subclasses,
+    a NaN in ``values``, ``q`` outside [0, 100], a numpy-scalar ``q``) is handed to
+    ``np.percentile``. ``overwrite_input`` lets the caller's array be partitioned in
+    place, as for numpy.
+    """
+    count = values.size
+    if (
+        type(values) is not np.ndarray
+        or values.ndim != 1
+        or count == 0
+        or values.dtype not in _PERCENTILE_DTYPES
+        or type(q) not in (int, float)
+        or not 0 <= q <= 100
+    ):
+        return np.percentile(values, q, overwrite_input=overwrite_input)
+    virtual = (count - 1) * (q / 100)
+    if virtual >= count - 1:
+        low = high = -1
+        weight = virtual + 1.0
+    else:
+        low = math.floor(virtual)
+        high = low + 1
+        weight = virtual - low
+    # numpy's own rank set: the same introselect run leaves ties (a -0.0 beside a 0.0) in
+    # the same order, so the same one is read.
+    ranks = sorted({-1, 0, low, high})
+    if overwrite_input:
+        ordered = values
+        ordered.partition(ranks)
+    else:
+        ordered = np.partition(values, ranks)
+    if np.isnan(ordered[-1]):
+        return np.percentile(values, q, overwrite_input=overwrite_input)
+    below = ordered[low]
+    above = ordered[high]
+    step = above - below
+    if weight >= 0.5:
+        return above - step * (1 - weight)
+    return below + step * weight

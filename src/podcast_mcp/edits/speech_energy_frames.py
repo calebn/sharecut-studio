@@ -40,7 +40,7 @@ from podcast_mcp.engines.sample_grid import Piece, PieceCells, lay_out
 from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, bool_runs
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, bool_runs, percentile_linear
 from podcast_mcp.util.intervals import (
     HalfOpenIntervalIndex,
     intersect_intervals,
@@ -395,13 +395,16 @@ def _without_bleed_tails(levels: np.ndarray, own: np.ndarray, dominated: np.ndar
     for first, last in bool_runs(own):
         if first == 0 or not dominated[first - 1]:
             continue
-        settled = float(np.percentile(levels[first:last], _OWN_ROOM_PERCENTILE))
+        settled: float | None = None
         for frame in range(first, last):
             if (
                 levels[frame] > levels[first - 1]
                 or smooth[frame] > smooth[frame - 1] * _TAIL_DECAY_PER_FRAME
-                or levels[frame] <= settled + VOICE_FLOOR_OVER_ROOM_DB
             ):
+                break
+            if settled is None:
+                settled = float(percentile_linear(levels[first:last], _OWN_ROOM_PERCENTILE))
+            if levels[frame] <= settled + VOICE_FLOOR_OVER_ROOM_DB:
                 break
             kept[frame] = False
     return kept
