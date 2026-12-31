@@ -78,6 +78,52 @@ const outcomeOf = (
   });
 
 describe("ownTakeOutcome", () => {
+  it("owes nothing for a discarded take, whose files stay on the device", () => {
+    const kept = windows([
+      [1_000, 11_000],
+      [20_000, 30_000],
+    ]);
+    const takes = kept.takes ?? [];
+    const snapshot = {
+      ...kept,
+      takes: [takes[0]!, { ...takes[1]!, discarded: true }],
+    };
+    const local: LocalKeeper = {
+      kind: "read",
+      found: true,
+      settled: true,
+      takes: new Map([
+        [
+          0,
+          {
+            segments: 1,
+            spans: [{ startMs: 0, durationMs: 10_000 }],
+            unsent: false,
+          },
+        ],
+        [
+          1,
+          {
+            segments: 1,
+            spans: [{ startMs: 0, durationMs: 10_000 }],
+            unsent: true,
+          },
+        ],
+      ]),
+    };
+    const acked = upload({
+      takes: new Map([[0, { segments: 1, acked: true, landed: true }]]),
+    });
+    expect(outcomeOf({ snapshot, local, upload: acked })).toEqual({
+      kind: "saved",
+    });
+    const only = {
+      ...snapshot,
+      takes: snapshot.takes.map((t) => ({ ...t, discarded: true })),
+    };
+    expect(outcomeOf({ snapshot: only, local, upload: upload() })).toBeNull();
+  });
+
   it("is saved once the host holds every segment with audio the device holds", () => {
     expect(
       outcomeOf({ upload: acked([[0, 2]]), local: held([[0, 2]]) }),

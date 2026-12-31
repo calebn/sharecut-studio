@@ -227,6 +227,27 @@ describe("roomPeople", () => {
 });
 
 describe("hostRoomPhase", () => {
+  it("is ready for another take once the latest one is discarded", () => {
+    const snap = recordSnapshot({
+      state: "stopped",
+      take_index: 0,
+      participants: [host, guest],
+      takes: [
+        {
+          take_index: 0,
+          session_start_wall_ms: 1_000,
+          session_start_iso: "t",
+          stopped_wall_ms: 11_000,
+          pauses: [],
+          consented_participant_ids: ["p_host", "p_g"],
+          discarded: true,
+        },
+      ],
+    });
+    expect(hostRoomPhase(snap, { segments: [] })).toEqual({ kind: "waiting" });
+    expect(takeInputs(snap)).toEqual([]);
+  });
+
   it("waits in an empty lobby", () => {
     expect(hostRoomPhase(null)).toEqual({ kind: "waiting" });
     expect(hostRoomPhase(recordSnapshot({ state: "lobby" }))).toEqual({
