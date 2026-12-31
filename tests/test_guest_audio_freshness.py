@@ -1173,6 +1173,13 @@ CASES: dict[str, Case] = {
     "SetTrackDebleed": _once(lambda r, t: {"track_id": "guest", "enabled": False}),
     "ApplySpeakerPlan": _once(_gate_plan_payload, seams=_speaker_seams),
     "SplitSpeakers": _once(_split_plan_payload),
+    "MergeSpeakerLane": _once(
+        lambda r, t: {
+            "from_lane": r.ws.project.editorial.speaker_splits[-1].lanes[1],
+            "to_lane": "host",
+        },
+        _split_host,
+    ),
     "MoveLaneSpan": _once(
         lambda r, t: {
             "from_lane": "host",

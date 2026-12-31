@@ -1,4 +1,4 @@
-"""Document-plane speaker plans, splits and lane moves, each one credited History step."""
+"""Document-plane speaker plans, splits, lane moves and lane merges, each one credited History step."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
+from podcast_mcp.edits.lane_merge import lane_label, merge_lane
 from podcast_mcp.edits.speaker_plans import (
     MISMATCH,
     PlanCounts,
@@ -109,5 +110,19 @@ def move_lane_span_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[s
         lambda project: move_lane_span(project, move, defaults=ws.effective_config()),
         operation="move_lane_span",
         params=asdict(move),
+    )
+    return {**result, "history_head_id": ws.project.history.head_id()}
+
+
+def merge_speaker_lane(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    """Merge one lane of a split into another, worked out at approval from the lanes as they are."""
+    lanes = {"from_lane": p["from_lane"], "to_lane": p["to_lane"]}
+    names = {f"{end}_label": lane_label(ws.project, p[f"{end}_lane"]) for end in ("from", "to")}
+    result = ws.mutate(
+        f"before merge lane {p['from_lane']}",
+        f"after merge lane into {p['to_lane']}",
+        lambda project: merge_lane(project, **lanes, defaults=ws.effective_config()),
+        operation="merge_speaker_lane",
+        params={**lanes, **names},
     )
     return {**result, "history_head_id": ws.project.history.head_id()}

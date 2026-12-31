@@ -421,6 +421,25 @@ async def test_a_lane_span_move_is_held_then_computed_at_approval(
 
 
 @pytest.mark.asyncio
+async def test_a_lane_merge_is_held_then_computed_at_approval(svc: DocumentSyncService) -> None:
+    lane = _split_host(svc)
+    refused = await _call_error(svc, "speaker_merge_lane_tool", from_lane="guest", to_lane="host")
+    assert "same speaker split" in refused and held_items(svc) == []
+    reply = await _call(svc, "speaker_merge_lane_tool", from_lane=lane, to_lane="host")
+    assert reply["status"] == "pending_host_approval"
+    assert _label(svc).startswith(f"Merge speaker track {lane} into host: ")
+    svc.ws.reload()
+    assert svc.ws.project.track_by_id(lane) is not None
+    seq0 = head_seq(svc)
+    result = _approve(svc, reply["proposal_ids"])
+    assert result["held"] == [] and result["approved_ids"] == reply["proposal_ids"]
+    assert held_items(svc) == []
+    assert svc.ws.project.track_by_id(lane) is None
+    assert svc.ws.project.editorial.speaker_splits == []
+    assert len(_rows(svc, "MergeSpeakerLane", seq0)) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_lane_span_move_applies_at_once_at_off(svc: DocumentSyncService) -> None:
     lane = _split_host(svc)
     _set_review(svc, "off")

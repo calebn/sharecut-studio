@@ -23,7 +23,7 @@ export function splitSpeakersBlocker(
     return "Only a voice track can be split by speaker";
   }
   if (track.speaker_split_id) {
-    return "This track is already split by speaker. Undo the split to split it again.";
+    return "This track is already split by speaker. Merge its speaker tracks or undo the split to split it again.";
   }
   if (!track.media_path) {
     return "Import this track's audio first";
@@ -43,6 +43,18 @@ export function siblingSplitLanes<
     (candidate) =>
       candidate.speaker_split_id === track.speaker_split_id &&
       candidate.id !== trackId,
+  );
+}
+
+/** The id that a split gives the track for what several people say at once. */
+const CROSSTALK_TRACK = /_crosstalk(_\d+)?$/;
+
+/** The sibling tracks that `trackId` can be merged into: a speaker's, not the shared crosstalk. */
+export function mergeTargetLanes<
+  T extends Pick<TrackView, "id" | "speaker_split_id">,
+>(tracks: readonly T[], trackId: string): T[] {
+  return siblingSplitLanes(tracks, trackId).filter(
+    (lane) => !CROSSTALK_TRACK.test(lane.id),
   );
 }
 

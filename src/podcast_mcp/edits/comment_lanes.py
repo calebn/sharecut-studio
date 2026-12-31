@@ -239,3 +239,28 @@ def _plays(project: EpisodeProject, move: _Moved, at: float) -> bool:
         and clip.source_start - _EPS <= at < clip.source_end - _EPS
         for clip in project.clips
     )
+
+
+def comments_to_lane(project: EpisodeProject, lane: str, to: str) -> None:
+    """Put every comment on ``lane`` on ``to``, which has all of its audio now."""
+    project.review.comments = [with_lane(comment, lane, to) for comment in project.review.comments]
+
+
+def with_lane(comment: TimelineComment, lane: str, to: str) -> TimelineComment:
+    def reanchor(
+        anchors: list[CommentSourceAnchor], _start: float, _end: float
+    ) -> list[CommentSourceAnchor]:
+        if all(anchor.track_id != lane for anchor in anchors):
+            return anchors
+        out: list[CommentSourceAnchor] = []
+        for anchor in anchors:
+            moved = (
+                anchor.model_copy(update={"track_id": to}) if anchor.track_id == lane else anchor
+            )
+            if moved not in out:
+                out.append(moved)
+        return _whole_again(out)
+
+    named = [to if track_id == lane else track_id for track_id in comment.track_ids]
+    followed = _followed(comment, reanchor, {lane: [to]})
+    return followed.model_copy(update={"track_ids": list(dict.fromkeys(named))})

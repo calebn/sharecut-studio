@@ -221,6 +221,12 @@ export function historyStep(
     case "add_track":
     case "add_empty_track":
       return shown(`Added ${trackRef()}`);
+    case "merge_speaker_lane": {
+      const [from, into] = [text(params.from_label), text(params.to_label)];
+      return shown(
+        from && into ? `Merged ${from} into ${into}` : "Merged two tracks",
+      );
+    }
     case "remove_track":
       return shown(`Removed ${trackRef()}`);
     case "restore_history":

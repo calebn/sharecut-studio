@@ -78,6 +78,37 @@ describe("SessionSources routing", () => {
   });
 });
 
+describe("merging two tracks of a speaker split", () => {
+  it("names both voices, apart where they share a name, and sends both ids", async () => {
+    const handlers = actions();
+    const lanes = ["ana", "third", "ben"];
+    const named = ["Ana", "Ana", "Ben"].map((name, at) => ({
+      ...source(lanes[at]!, "ready"),
+      name,
+      mergeInto: lanes.filter((id) => id !== lanes[at]),
+    }));
+    render(
+      <SessionSources
+        session={{ ...session(), sources: named }}
+        firstIndex={1}
+        actions={handlers}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "More for Ana, voice 2" }),
+    );
+    expect(
+      screen.getByRole("menuitem", { name: "Merge Ana, voice 2 into Ben" }),
+    ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("menuitem", {
+        name: "Merge Ana, voice 2 into Ana, voice 1",
+      }),
+    );
+    expect(handlers.onMerge).toHaveBeenCalledWith("third", "ana");
+  });
+});
+
 describe("dragging a card to reorder", () => {
   const TOPS = [0, 100, 200];
 

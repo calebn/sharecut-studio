@@ -94,15 +94,19 @@ describe("SourceCard", () => {
 
   it("offers Replace audio and Merge from the More menu", async () => {
     const onMerge = vi.fn();
-    render(<Card name="Maya" onMerge={onMerge} />);
+    const lanes = [
+      { id: "ana", name: "Ana" },
+      { id: "ben", name: "Ben" },
+    ];
+    render(<Card name="Maya" mergeInto={lanes} onMerge={onMerge} />);
     await userEvent.click(screen.getByRole("button", { name: /^More for/ }));
     expect(
       screen.getByRole("menuitem", { name: "Replace audio for Maya" }),
     ).toBeVisible();
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Merge for Maya" }),
+      screen.getByRole("menuitem", { name: "Merge Maya into Ben" }),
     );
-    expect(onMerge).toHaveBeenCalled();
+    expect(onMerge).toHaveBeenCalledWith("ben");
   });
 
   it("leaves Merge out of the More menu when nothing can merge", async () => {
@@ -279,7 +283,14 @@ describe("SourceCard", () => {
   });
 
   it("tells two cards with one name apart in every control name", async () => {
-    render(<Card name="Sam" sameNameAs="Sam" onMerge={vi.fn()} />);
+    render(
+      <Card
+        name="Sam"
+        sameNameAs="Sam"
+        mergeInto={[{ id: "sam", name: "Sam, voice 1" }]}
+        onMerge={vi.fn()}
+      />,
+    );
     expect(screen.getByRole("button", { name: /^Hear/ })).toHaveAccessibleName(
       "Hear Sam, voice 2",
     );
@@ -290,7 +301,9 @@ describe("SourceCard", () => {
       screen.getByRole("button", { name: "More for Sam, voice 2" }),
     );
     expect(
-      screen.getByRole("menuitem", { name: "Merge for Sam, voice 2" }),
+      screen.getByRole("menuitem", {
+        name: "Merge Sam, voice 2 into Sam, voice 1",
+      }),
     ).toBeVisible();
   });
 

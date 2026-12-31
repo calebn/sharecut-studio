@@ -404,10 +404,11 @@ def test_a_speaker_move_carries_the_source_there_and_back() -> None:
         Transcript(track_id="a", words=[_word("x", 0.0, text_source="person", confidence=1.0)]),
         Transcript(track_id="b", words=[_word("y", 5.0)]),
     ]
-    assert _transfer_transcript_words(p, "a", "b", 0.0, 1.0) == 1
+    line = [(0.0, 1.0)]
+    assert _transfer_transcript_words(p, ("a", "b"), line, line, line) == 1
     moved = p.transcripts[1].words[0]
     assert (moved.text, moved.text_source) == ("x", "person")
-    assert _transfer_transcript_words(p, "b", "a", 0.0, 1.0) == 1
+    assert _transfer_transcript_words(p, ("b", "a"), line, line, line) == 1
     assert p.transcripts[0].words[0].text_source == "person"
 
 

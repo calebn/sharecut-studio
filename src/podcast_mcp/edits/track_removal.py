@@ -21,9 +21,9 @@ _PARTS = {"unmute": "spans", "rejoin_split": "pairs"}
 """The field that holds an inverse's per-track parts, where it isn't ``tracks``."""
 
 _TRACK_KEYS = frozenset({"track_id", "track_ids", "dialogue_track_ids", "from_lane", "to_lane"})
-_CLIP_KEYS = frozenset({"clip_id", "clip_ids", "left_clip_id", "right_clip_id"})
-_KEPT_COMMANDS = frozenset({"RemoveTrack", "AddTrack", "ImportMediaBatch"})
-"""Commands whose ``track_id`` may be the track to add, and the removal that settles its own item."""
+CLIP_KEYS = frozenset({"clip_id", "clip_ids", "left_clip_id", "right_clip_id"})
+_KEPT_COMMANDS = frozenset({"RemoveTrack", "MergeSpeakerLane", "AddTrack", "ImportMediaBatch"})
+"""Commands whose ``track_id`` may be the track to add, and the removal or merge that settles its own item."""
 
 
 def forget_track(
@@ -107,7 +107,7 @@ def _names_any(payload: Mapping[str, Any], track_id: str, clip_ids: Collection[s
         rows = value if isinstance(value, list) else [value]
         if key in _TRACK_KEYS and track_id in rows:
             return True
-        if key in _CLIP_KEYS and any(isinstance(v, str) and v in clip_ids for v in rows):
+        if key in CLIP_KEYS and any(isinstance(v, str) and v in clip_ids for v in rows):
             return True
         if any(isinstance(v, dict) and _names_any(v, track_id, clip_ids) for v in rows):
             return True

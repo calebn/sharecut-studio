@@ -767,7 +767,7 @@ rules its MCP tools follow:
   manifest, at either setting.
 - These commands wait for the host, as their MCP tools do, while agent review is `required`: `align done` and `waive`;
   `transcript refine-done`, `refine-waive`, `context set`, `glossary add` and `remove`;
-  `speaker set-speaker-count` and `move-lane-span`; `speaker attribute`, `gate-track` and `split`
+  `speaker set-speaker-count`, `move-lane-span` and `merge-lane`; `speaker attribute`, `gate-track` and `split`
   with `--apply`; `edit debleed` and `set-debleed`; and `gui --host`, `review deliver
   --lan-host` or `review deliver-record --lan-host` off loopback without an active approval ([share-tokens.md](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
   A vocabulary or glossary call, or

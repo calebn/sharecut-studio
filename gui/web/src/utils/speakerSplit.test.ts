@@ -6,6 +6,7 @@ import type {
   ProjectView,
 } from "../types/project";
 import {
+  mergeTargetLanes,
   parseSplitSpeakersPreviewResult,
   parseSplitSpeakersResult,
   siblingSplitLanes,
@@ -53,7 +54,7 @@ describe("splitSpeakersBlocker", () => {
     [
       { ...track, speaker_split_id: "split_1" },
       true,
-      "This track is already split by speaker. Undo the split to split it again.",
+      "This track is already split by speaker. Merge its speaker tracks or undo the split to split it again.",
     ],
     [{ ...track, media_path: null }, true, "Import this track's audio first"],
     [
@@ -94,6 +95,16 @@ describe("siblingSplitLanes", () => {
 
   it("is empty when the track is not a split lane", () => {
     expect(siblingSplitLanes([ana, ben, other], "call")).toEqual([]);
+  });
+
+  it("offers no merge into the track that the speakers share", () => {
+    const shared = ["room_crosstalk", "room_crosstalk_2"].map((id) => ({
+      ...ben,
+      id,
+    }));
+    const lanes = [ana, ben, ...shared];
+    expect(mergeTargetLanes(lanes, "room")).toEqual([ben]);
+    expect(mergeTargetLanes(lanes, "room_crosstalk")).toEqual([ana, ben]);
   });
 });
 

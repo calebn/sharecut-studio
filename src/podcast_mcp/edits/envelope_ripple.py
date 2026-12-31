@@ -92,7 +92,7 @@ def same_level(a: float, b: float, tolerance: float = _LEVEL_TOLERANCE) -> bool:
     return abs(a - b) <= tolerance * max(abs(a), abs(b)) + _EPS
 
 
-def _still(now: float, then: float) -> bool:
+def still_level(now: float, then: float) -> bool:
     """Whether a level is the one a cut left, allowing for what later cuts may shift it by."""
     return abs(now - then) <= _REDRAWN * max(abs(now), abs(then)) + _LEVEL_TOLERANCE
 
@@ -432,7 +432,7 @@ def _as_before(
     level: float, now: EnvPoint | None, then: float, edge: EnvPoint
 ) -> tuple[float, EnvPoint | None]:
     """The level next to the opening, and without dips: as now, or as before the cut."""
-    if now is not None and _still(now.value, then):
+    if now is not None and still_level(now.value, then):
         return level, now
     dipped = now is not None and not same_level(level, now.value)
     return level if dipped else then, edge._replace(value=then)
@@ -447,6 +447,7 @@ class CurveKey(NamedTuple):
 
 
 _Change = Callable[[CurveKey, list[EnvPoint]], list[EnvPoint]]
+_Taken = dict[CurveKey, SeamLevels]
 
 
 def envelope_points(points: Iterable[AutomationPoint | EnvelopePoint]) -> list[EnvPoint]:
@@ -735,6 +736,15 @@ def _audio_beside(
     )
 
 
+def levels_taken(project: EpisodeProject, levels: Iterable[SeamLevels]) -> _Taken:
+    """What a cut took from each curve, for a saved one from the change that was approved since."""
+    taken = {CurveKey(row.track_id, row.parameter, row.decision_id): row for row in levels}
+    for record in project.editorial.edit_log:
+        for key in [key for key in taken if key.decision_id in record.decision_ids]:
+            taken[key._replace(decision_id=None)] = taken[key]
+    return taken
+
+
 def restore_levels(
     project: EpisodeProject,
     levels: Iterable[SeamLevels],
@@ -748,10 +758,7 @@ def restore_levels(
     waiting change gets its own points back, also once it is approved, and the curve it was
     made against does too while that is still the saved one.
     """
-    taken = {CurveKey(row.track_id, row.parameter, row.decision_id): row for row in levels}
-    for record in project.editorial.edit_log:
-        for key in [key for key in taken if key.decision_id in record.decision_ids]:
-            taken[key._replace(decision_id=None)] = taken[key]
+    taken = levels_taken(project, levels)
     saved = {
         CurveKey(env.track_id, env.parameter): loosened(envelope_points(env.points))
         for env in project.mix.automation_envelopes
@@ -780,10 +787,10 @@ def restore_levels(
         if not (
             at <= _EPS
             or (edge_of_ramp(removed[:2]) and any(map(is_fade, _at_or_before(beside, at))))
-            or any(_still(level, row.level_out) for level in before)
+            or any(still_level(level, row.level_out) for level in before)
         ) or not (
             (edge_of_ramp(removed[:-3:-1]) and any(map(is_fade, _at_or_after(beside, at))))
-            or any(_still(level, row.level_in) for level in after)
+            or any(still_level(level, row.level_in) for level in after)
         ):
             return open_points(points, at, duration)
         filled = fill_points(opened, at, duration, piece, (row.level_out, row.level_in))

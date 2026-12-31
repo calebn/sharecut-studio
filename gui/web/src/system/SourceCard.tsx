@@ -45,7 +45,9 @@ export type SourceCardProps = {
   onDropAudio?: (files: File[]) => void;
   /** True while audio is dragged over the card, so the stage can label the drop. */
   onDropHover?: (over: boolean) => void;
-  onMerge?: () => void;
+  /** The other tracks of the same speaker split, which this one can be merged into. */
+  mergeInto?: readonly { id: string; name: string }[];
+  onMerge?: (intoId: string) => void;
   /** Reorder within the session without dragging. Omit at the ends. */
   onMoveUp?: () => void;
   onMoveDown?: () => void;
@@ -104,6 +106,7 @@ export function SourceCard({
   onReplace,
   onDropAudio,
   onDropHover,
+  mergeInto = [],
   onMerge,
   onMoveUp,
   onMoveDown,
@@ -340,16 +343,17 @@ export function SourceCard({
               >
                 <Named label="Replace audio" who={who} />
               </MenuItem>
-              {onMerge ? (
+              {mergeInto.map((into) => (
                 <MenuItem
+                  key={into.id}
                   onSelect={() => {
                     setMenuOpen(false);
-                    onMerge();
+                    onMerge?.(into.id);
                   }}
                 >
-                  <Named label="Merge" who={who} />
+                  {`Merge ${who} into ${into.name}`}
                 </MenuItem>
-              ) : null}
+              ))}
               {onMoveUp ? (
                 <MenuItem
                   onSelect={() => {

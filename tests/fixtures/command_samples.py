@@ -347,6 +347,7 @@ SAMPLES: dict[str, Sample] = {
         room_tone_fill=False,
     ),
     "MoveLaneSpan": _static(from_lane="a", to_lane="b", source_start=0.0, source_end=1.0),
+    "MergeSpeakerLane": _static(from_lane="a", to_lane="b"),
     "SetActiveReviewVersion": lambda project: dict(ReviewService.version_plan(project, None)),
     "WriteFeed": _static(show_id="missing", show_title="Missing"),
     "ExportTranscript": _static(formats=["md"], files=["missing.md"]),

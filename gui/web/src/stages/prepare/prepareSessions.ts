@@ -2,6 +2,7 @@ import type { NeedTarget } from "../../models";
 import type { SourceCardProps } from "../../system/SourceCard";
 import type { PipelineJobSnapshot } from "../../types/pipeline";
 import type { TrackView } from "../../types/project";
+import { mergeTargetLanes } from "../../utils/speakerSplit";
 import { formatTimeShort } from "../../utils/time";
 import { sessionFailed } from "./agentRun";
 import { rowOutcome, rowProgress } from "./prepareMappers";
@@ -133,6 +134,9 @@ function prepareSource(track: TrackView, input: SessionsInput): PrepareSource {
     progress: split?.progress,
     cause,
     model,
+    mergeInto: input.mayManage
+      ? mergeTargetLanes(input.tracks, track.id).map((lane) => lane.id)
+      : [],
   };
 }
 

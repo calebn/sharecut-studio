@@ -46,6 +46,11 @@ CASES: dict[str, tuple[str, Tool, dict[str, Any]]] = {
         speaker.speaker_gate_track_tool,
         {"track_id": "host", "dry_run": False},
     ),
+    "speaker.merge-lane": (
+        "--from-lane {lane} --to-lane host",
+        speaker.speaker_merge_lane_tool,
+        {"from_lane": "{lane}", "to_lane": "host"},
+    ),
     "speaker.move-lane-span": (
         "--from-lane host --to-lane {lane} --start 1 --end 2",
         speaker.speaker_move_lane_span_tool,
@@ -137,7 +142,7 @@ def test_a_cli_command_waits_as_its_mcp_twin_does(
     )
     where = ["--project", str(ws.path)]
     ids = {}
-    if op == "speaker.move-lane-span":
+    if op in {"speaker.merge-lane", "speaker.move-lane-span"}:
         ids["lane"] = _split_host(DocumentSyncService.open(ws.path))
     if op == "transcript.glossary.remove":
         learn = shlex.split(CASES["transcript.glossary.add"][0])
@@ -175,7 +180,7 @@ def test_off_applies_at_once(
     where = ["--project", str(ws.path)]
     assert RUN.invoke(app, ["episode", "set-agent-review", *where, "--mode", "off"]).exit_code == 0
     ids = {}
-    if op == "speaker.move-lane-span":
+    if op in {"speaker.merge-lane", "speaker.move-lane-span"}:
         ids["lane"] = _split_host(DocumentSyncService.open(ws.path))
     if op == "transcript.glossary.remove":
         learn = shlex.split(CASES["transcript.glossary.add"][0])

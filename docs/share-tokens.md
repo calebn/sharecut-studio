@@ -1386,7 +1386,7 @@ Its document commands meet the same gate. While
 `set_transcript_vocabulary_tool`, `add_glossary_entry_tool`, `remove_glossary_entry_tool` and
 `speaker_set_count_tool` submit the command their tool submits, and so do the twins of `align_done_tool`, `align_waive_tool`,
 `transcript_refine_done_tool`, `transcript_refine_waive_tool`, `speaker_attribute_tool`,
-`speaker_gate_track_tool`, `speaker_split_tool`, `speaker_move_lane_span_tool`,
+`speaker_gate_track_tool`, `speaker_split_tool`, `speaker_move_lane_span_tool`, `speaker_merge_lane_tool`,
 `debleed_tracks_tool` and `set_track_debleed_tool`. `transcript context set` waits only for terms
 and guest names, and one that would also change another setting is refused whole. A command that
 writes without the gate and loses something (the `Effect` of its `WAITS` row) is refused at either
