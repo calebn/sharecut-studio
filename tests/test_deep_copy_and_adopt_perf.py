@@ -351,6 +351,102 @@ def test_adopt_project_state_length_change_metadata_and_aliasing_safety() -> Non
     assert target.meta is fresh_src.meta
 
 
+def test_adopt_project_state_preserves_fields_set_and_handles_duplicate_keys_and_combined_none() -> (
+    None
+):
+    # No-op adopt must not add unset scalar/None fields (e.g. version, storage) to model_fields_set.
+    p = EpisodeProject.create("m", "/tmp/m")
+    fields_before = set(p.model_fields_set)
+    unset_before = p.model_dump(exclude_unset=True)
+    adopt_project_state(p, p.model_copy(deep=True))
+    assert p.model_fields_set == fields_before
+    assert p.model_dump(exclude_unset=True) == unset_before
+
+    # Duplicate-key transcripts in source must never alias slots in target.
+    p.transcripts = [
+        Transcript(
+            track_id="t0",
+            source_id="s0",
+            words=[TranscriptWord(text="one", start=0.0, end=0.2)],
+        )
+    ]
+    dup_src = p.model_copy(deep=True)
+    dup_src.transcripts = [
+        Transcript(
+            track_id="t0",
+            source_id="s0",
+            words=[TranscriptWord(text="one", start=0.0, end=0.2)],
+        ),
+        Transcript(
+            track_id="t0",
+            source_id="s0",
+            words=[TranscriptWord(text="two", start=0.3, end=0.5)],
+        ),
+    ]
+    adopt_project_state(p, dup_src)
+    assert p == dup_src
+    assert len(p.transcripts) == 2
+    assert p.transcripts[0] is not p.transcripts[1]
+    assert p.transcripts[0].words is not p.transcripts[1].words
+    p.transcripts[0].words[0].text = "mut"
+    assert p.transcripts[1].words[0].text == "two"
+
+    # None <-> CombinedTranscript transitions.
+    cb_src = p.model_copy(deep=True)
+    cb_src.combined_transcript = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(
+                track_id="t0", source_id="s0", speaker="H", start=0.0, end=0.2, text="a"
+            )
+        ]
+    )
+    adopt_project_state(p, cb_src)
+    assert p.combined_transcript == cb_src.combined_transcript
+    assert p.combined_transcript is not cb_src.combined_transcript
+    none_cb_src = p.model_copy(deep=True)
+    none_cb_src.combined_transcript = None
+    adopt_project_state(p, none_cb_src)
+    assert p.combined_transcript is None
+
+    # Middle-span replacement + shallow-aliased tracks/archived_words breaking.
+    p.tracks = [Track(id="t0", label="T0", role=TrackRole.DIALOGUE)]
+    p.transcripts = [
+        Transcript(
+            track_id="t0",
+            source_id="s0",
+            words=[
+                TranscriptWord(text=f"w{i}", start=i * 0.5, end=i * 0.5 + 0.2) for i in range(10)
+            ],
+            archived_words=[
+                ArchivedTranscriptWord(
+                    ordinal=0, word=TranscriptWord(text="arch", start=0.0, end=0.1)
+                )
+            ],
+        )
+    ]
+    alias_src = EpisodeProject.model_construct(
+        **{fname: getattr(p, fname) for fname in EpisodeProject.model_fields}
+    )
+    alias_src.timeline = p.timeline.model_copy()
+    alias_src.transcript_data = p.transcript_data.model_copy()
+    alias_src.transcripts = [p.transcripts[0].model_copy()]
+    adopt_project_state(p, alias_src)
+    assert p.tracks is not alias_src.tracks
+    assert p.transcripts[0].archived_words is not alias_src.transcripts[0].archived_words
+    assert p.transcripts[0].words is not alias_src.transcripts[0].words
+
+    old_words = list(p.transcripts[0].words)
+    mid_src = p.model_copy(deep=True)
+    mid_src.transcripts[0].words[3:7] = [
+        TranscriptWord(text="rep1", start=1.5, end=1.7),
+        TranscriptWord(text="rep2", start=1.8, end=2.0),
+    ]
+    adopt_project_state(p, mid_src)
+    assert p == mid_src
+    assert all(a is b for a, b in zip(p.transcripts[0].words[:3], old_words[:3], strict=True))
+    assert all(a is b for a, b in zip(p.transcripts[0].words[5:], old_words[7:], strict=True))
+
+
 def test_three_hour_deep_copy_and_adopt_perf_smoke() -> None:
     proj = _three_hour_project()
     t0 = time.perf_counter()
