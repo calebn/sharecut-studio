@@ -580,9 +580,13 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
 
     @frozen_cached
     def _selected_index(self, track_id: str, source_id: str | None) -> _TrackIndex | None:
-        keys = _clip_keys(
-            c for c in self._project.clips if c.track_id == track_id and c.source_id == source_id
-        )
+        pool: Sequence[Clip]
+        if self._frozen:
+            primary, sourced = self._clips_by_primary_and_source()
+            pool = primary.get(track_id, ()) if source_id is None else sourced.get(source_id, ())
+        else:
+            pool = self._project.clips
+        keys = _clip_keys(c for c in pool if c.track_id == track_id and c.source_id == source_id)
         return _build_index(keys) if keys else None
 
     @frozen_cached

@@ -16,6 +16,7 @@ from podcast_mcp.engines.session_timeline_clips import (
     _MERGE_EPS,
     DEFAULT_MERGE_GAP_SEC,
     AnchoredTimelineSpan,
+    SourceSpanCursor,
     _virtual_pieces,
     _VirtualPiece,
     clip_media_key,
@@ -215,9 +216,34 @@ class SessionTimelineQueriesMixin:
             self, track_id: str, spans: Sequence[tuple[SourceSec, SourceSec]]
         ) -> list[list[tuple[TimelineSec, TimelineSec]]]: ...
 
+        def _placements_index(
+            self, track_id: str, source_ids: frozenset[str | None]
+        ) -> _TrackIndex | None: ...
+
+        @staticmethod
+        def _map_source_span(
+            idx: _TrackIndex | None, start: SourceSec, end: SourceSec
+        ) -> list[tuple[TimelineSec, TimelineSec]]: ...
+
         def map_timeline_spans(
             self, track_id: str, start: TimelineSec, end: TimelineSec
         ) -> list[TimelineSourceSpan]: ...
+
+    def map_placements_source_spans(
+        self,
+        track_id: str,
+        source_ids: Collection[str | None],
+        spans: Sequence[tuple[SourceSec, SourceSec]],
+    ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
+        """Map a span batch through the clips naming any of ``source_ids``, one index.
+
+        Each answer is that of :meth:`SessionTimeline.map_placements_source_span`.
+        """
+        index = self._placements_index(track_id, frozenset(source_ids))
+        if index is None:
+            return [[] for _ in spans]
+        cursor = SourceSpanCursor(index, self._map_source_span)
+        return [cursor(s, e) for s, e in spans]
 
     def anchor_source_spans(
         self, track_id: str, spans: Sequence[tuple[SourceSec, SourceSec]]
