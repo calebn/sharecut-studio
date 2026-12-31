@@ -13,6 +13,7 @@ import {
   type UploadSource,
   VideoUploadFaultError,
 } from "../upload/videoSegmentUpload";
+import { videoAllowsClose, videoSendSummary } from "../videoSendStatus";
 import type { SegmentOutcomeRecord } from "./videoKeeperWriterHelpers";
 import {
   createVideoSendQueue,
@@ -437,6 +438,28 @@ describe("video send queue reclaim", () => {
     old.h.queue.add(videoSource(0, 0), old.record, live());
     await waitFor(() => expect(old.h.only().state).toBe("sent"));
     expect(old.h.only()).toMatchObject({ device: "fixed" });
+  });
+
+  it("blocks closing when a previously landed part freed for room goes missing", async () => {
+    const { h, source, deps } = await sent();
+    expect(await h.queue.freeOldest(deps)).toBe(true);
+    const row = { ...statusRow(source, "landed"), on_host: false };
+    const mayClose = async (kept: boolean) => {
+      await h.queue.reconcile([{ ...row, kept }], h.queue.entries());
+      return videoAllowsClose(
+        videoSendSummary(
+          {
+            entries: h.queue.entries(),
+            checking: false,
+            readDisk: true,
+          },
+          null,
+        ),
+      );
+    };
+    expect(await mayClose(false)).toBe(false);
+    expect(await mayClose(true)).toBe(true);
+    expect(await mayClose(false)).toBe(false);
   });
 
   it("offers a segment only while the host keeps it", async () => {
