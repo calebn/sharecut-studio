@@ -555,6 +555,11 @@ it("keeps chrome inert and toggles the outer dialog panel inert across stacked m
   const outerPanel = outerDialog.querySelector<HTMLElement>(
     ".command-palette-panel",
   );
+  await waitFor(() =>
+    expect(
+      within(outerDialog).getByRole("button", { name: "Close" }),
+    ).toHaveFocus(),
+  );
   expect(chrome?.inert).toBe(true);
   expect(outerPanel?.inert).not.toBe(true);
 
@@ -565,6 +570,11 @@ it("keeps chrome inert and toggles the outer dialog panel inert across stacked m
   const innerDialog = screen.getByRole("dialog", { name: "Inner dialog" });
   const innerPanel = innerDialog.querySelector<HTMLElement>(
     ".command-palette-panel",
+  );
+  await waitFor(() =>
+    expect(
+      within(innerDialog).getByRole("button", { name: "Close" }),
+    ).toHaveFocus(),
   );
   expect(chrome?.inert).toBe(true);
   expect(outerPanel?.inert).toBe(true);
