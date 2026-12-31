@@ -1105,6 +1105,7 @@ read pipeline settings.
 | `PODCAST_RELAY_ENROLL_POW_BITS` | `20` | Leading zero bits of the enrollment proof of work (relay process). |
 | `PODCAST_RELAY_USAGE_DB` |  | SQLite file for the relay's monthly usage counters, for example beside the deny file. Unset keeps them in memory and a restart forgets them (relay process). |
 | `PODCAST_RELAY_INSTALL_MAX_SHARES` | `5` | Live shares one enrolled install may advertise; 0 is no cap (relay process). |
+| `PODCAST_RELAY_INSTALL_MAX_RECORDING_LINKS` | `1000` | Recording links one enrolled install may advertise, counted apart from its live shares; 0 is no cap (relay process). |
 | `PODCAST_RELAY_INSTALL_MONTHLY_BYTES` | `20000000000` | Bytes one enrolled install may proxy per calendar month, both directions; recording takes are not counted and recording still reaches the host once it is used up; 0 is no cap (relay process). |
 | `PODCAST_RELAY_SOUND_RESERVE_PERCENT` | `50` | Part of each monthly allowance kept for everything but review video: past the rest, video pauses for guests and sound plays on; 0 lets video use it all (relay process). |
 | `PODCAST_RELAY_SESSION_BYTES_PER_SEC` | `4194304` | Byte rate one host connection may sustain toward guests; 0 is no cap (relay process). |
@@ -1112,6 +1113,7 @@ read pipeline settings.
 | `PODCAST_RELAY_IDLE_SEC` | `120` | Seconds with no traffic before the relay ends a guest stream; 0 is no cutoff (relay process). |
 | `PODCAST_RELAY_LEGACY_TIER` | `1` | With a signing key set, 0 refuses hosts that still present a host token (relay process). |
 | `PODCAST_RELAY_LEGACY_MAX_SHARES` | `1` | Live shares a legacy host-token host may advertise when a signing key is set (relay process). |
+| `PODCAST_RELAY_LEGACY_MAX_RECORDING_LINKS` | `1000` | Recording links a legacy host-token host may advertise when a signing key is set (relay process). |
 | `PODCAST_RELAY_LEGACY_MAX_TUNNELS` | `4` | Concurrent tunnels one legacy host token may hold when a signing key is set; 0 is no cap (relay process). |
 | `PODCAST_RELAY_LEGACY_MONTHLY_BYTES` | `2000000000` | Bytes all tunnels of one legacy host token may proxy per calendar month; 0 is no cap (relay process). |
 | `PODCAST_RELAY_LEGACY_IP_MONTHLY_BYTES` | `4000000000` | Bytes all legacy hosts behind one address may proxy per calendar month; 0 is no cap (relay process). |

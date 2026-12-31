@@ -417,6 +417,12 @@ VARIABLES: tuple[Variable, ...] = (
             "5",
         ),
         (
+            "PODCAST_RELAY_INSTALL_MAX_RECORDING_LINKS",
+            "Recording links one enrolled install may advertise, counted apart from its live"
+            " shares; 0 is no cap (relay process).",
+            "1000",
+        ),
+        (
             "PODCAST_RELAY_INSTALL_MONTHLY_BYTES",
             "Bytes one enrolled install may proxy per calendar month, both directions; recording takes"
             " are not counted and recording still reaches the host once it is used up; 0 is no cap"
@@ -457,6 +463,12 @@ VARIABLES: tuple[Variable, ...] = (
             "Live shares a legacy host-token host may advertise when a signing key is set"
             " (relay process).",
             "1",
+        ),
+        (
+            "PODCAST_RELAY_LEGACY_MAX_RECORDING_LINKS",
+            "Recording links a legacy host-token host may advertise when a signing key is set"
+            " (relay process).",
+            "1000",
         ),
         (
             "PODCAST_RELAY_LEGACY_MAX_TUNNELS",

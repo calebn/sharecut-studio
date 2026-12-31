@@ -288,7 +288,8 @@ except the take a guest sends (see [Recordings are never stopped](#recordings-ar
 
 | Cap | Default | Env | When it is reached |
 |-----|---------|-----|--------------------|
-| Live shares per install | 5 | `PODCAST_RELAY_INSTALL_MAX_SHARES` | `register` still succeeds. Shares already live keep their place and new ones are left out; recording links take no slot. The ack carries `"limited": "shares"` (`"bandwidth"` when the month is spent too) and `"refused": N` |
+| Live shares per install | 5 | `PODCAST_RELAY_INSTALL_MAX_SHARES` | `register` still succeeds. Shares already live keep their place and new ones are left out; recording links take no slot and have their own limit (next row). The ack carries `"limited": "shares"` (`"bandwidth"` when the month is spent too) and `"refused": N` |
+| Recording links per install | 1000 | `PODCAST_RELAY_INSTALL_MAX_RECORDING_LINKS` | As above, counted apart from live shares. A link a guest is connected on is kept first, then a room's invite, then the newest links |
 | Bytes per install per UTC month | 20 GB (`20000000000`) | `PODCAST_RELAY_INSTALL_MONTHLY_BYTES` | Guests get the paused page (below) until the month turns; recording still reaches the host |
 | Bytes before review video stops | half of the month: 10 of 20 GB | `PODCAST_RELAY_SOUND_RESERVE_PERCENT` (50) | Video pauses on every link and a captured still shows where there is one; sound, comments and pages go on. The host is warned at 8 GB |
 | Byte rate per host connection | 4 MiB/s | `PODCAST_RELAY_SESSION_BYTES_PER_SEC` | Responses and a recording link's uploads are paced, not refused |
@@ -322,6 +323,11 @@ No usage cap keeps a guest's recording from reaching the host. It applies to a l
   `POST video/segments/presign` and `POST video/segments/complete`. Every other route, and every link that cannot
   record (a producer's included), gets the paused page.
 - A recording link takes no share slot, and it serves only `/rec/` and `/api/rec/` paths.
+- Recording links have their own limit of 1000 per tunnel (`PODCAST_RELAY_INSTALL_MAX_RECORDING_LINKS`, and
+  `PODCAST_RELAY_LEGACY_MAX_RECORDING_LINKS` for a legacy host). A project has one guest invite per room, shared
+  by everyone in it, and one recovery link per recorded person and session, which lasts 7 days by default. Past the
+  limit, the links left out are the oldest ones nobody is connected on, and the host is told as for too many live
+  shares (`"limited": "shares"`).
 - The bytes of `POST upload` are not counted against the month. Video goes to the object store or straight to the
   host's page, so it never crosses the relay. Body size, rate, concurrency and record-socket limits apply as usual.
 
@@ -336,7 +342,8 @@ Deliver shows it once as a toast.
 A tunnel that presents a host token on a relay that also has a signing key is the legacy tier. It
 exists for builds that cannot enroll. Its limits are keyed on what a host cannot change for free,
 never on the `host_id` it sends, which is its own choice. Each tunnel gets one share
-(`PODCAST_RELAY_LEGACY_MAX_SHARES`). All tunnels that present the same host token share one
+(`PODCAST_RELAY_LEGACY_MAX_SHARES`) and the same recording-link limit as an install
+(`PODCAST_RELAY_LEGACY_MAX_RECORDING_LINKS`). All tunnels that present the same host token share one
 monthly allowance (`PODCAST_RELAY_LEGACY_MONTHLY_BYTES`, default 2 GB, keyed on a hash of the
 token) and at most `PODCAST_RELAY_LEGACY_MAX_TUNNELS` run at once (default 4; the next is refused
 with `rate limit exceeded` and close `4429`). All legacy hosts connecting from one address share
