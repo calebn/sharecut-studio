@@ -1,6 +1,6 @@
 /**
- * What a struggling computer does to a camera's recording (`docs/video-editing.md`,
- * Pressure ladder). Pure rules: `pressureFeed.ts` says when, the recorder does it.
+ * What a struggling computer does to a camera's recording (`docs/recording-session.md`,
+ * A computer that can't keep up). Pure rules: `pressureFeed.ts` says when, the recorder does it.
  *
  * - The picture goes down one size at a time. Only a computer that stays hopeless at
  *   the smallest one loses it.

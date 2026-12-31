@@ -6,7 +6,7 @@
 
 Host-only video editing, chunked non-GPL FFmpeg rendering, Studio UI, and guest review with picture — layered over ShareCut Studio's audio-sovereign `EpisodeProject` timeline.
 
-Full contributor architecture: [docs/video-editing.md](https://github.com/calebn/sharecut-studio/blob/main/docs/video-editing.md).
+Decisions, rules and known limits: [docs/video-editing.md](https://github.com/calebn/sharecut-studio/blob/main/docs/video-editing.md).
 
 ## Edit a show with cameras
 
