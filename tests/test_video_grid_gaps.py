@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import random
 import subprocess
 import wave
@@ -18,6 +17,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.engines.video_export_presets import FrameRate
 from podcast_mcp.engines.video_handoff import HandoffMediaAsset, render_fcpxml, render_otio
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -99,7 +99,7 @@ def _episode(
             name = f"{cam_id}{n}"
             path = root / "raw" / f"{name}.mp4"
             if ffmpeg is None:
-                path.write_bytes(b"camera")
+                path.write_bytes(name.encode())
             else:
                 _write_color(ffmpeg, path, color, end - start)
             video = VideoStreamInfo(
@@ -116,9 +116,7 @@ def _episode(
                     path=f"raw/{name}.mp4",
                     duration_sec=end - start,
                     video=video,
-                    storage=MediaStorage(
-                        mode="copy", quick_fp=hashlib.sha256(name.encode()).hexdigest()[:16]
-                    ),
+                    storage=MediaStorage(mode="copy", quick_fp=compute_quick_fp(path).digest),
                 )
             )
             sync = CameraSync(

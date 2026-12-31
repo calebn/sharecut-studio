@@ -19,6 +19,7 @@ from tests.test_storage_video import (
 )
 from tests.test_video_sound_sync import heard, lead_part
 
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.video import Overlay
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -125,8 +126,9 @@ def test_lining_up_fetches_the_recording_that_a_camera_follows(freed: Path) -> N
     def has_camera(project: EpisodeProject) -> None:
         camera = project.source_by_id("cam")
         assert camera is not None and camera.storage is not None
-        camera.storage = camera.storage.model_copy(update={"remote": None})
         (freed.parent / camera.path).write_bytes(b"not a video")
+        fp = compute_quick_fp(freed.parent / camera.path).digest
+        camera.storage = camera.storage.model_copy(update={"remote": None, "quick_fp": fp})
 
     _edit(freed, has_camera)
     lead = freed.parent / load_project(freed).tracks[0].media.path

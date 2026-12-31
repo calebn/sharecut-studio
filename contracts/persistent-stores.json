@@ -789,9 +789,10 @@
       "copied_on_duplicate": false,
       "copied_on_move": true,
       "literals": [
-        "video"
+        "video",
+        "verified.json"
       ],
-      "note": "Video analysis and render cache with a manifest."
+      "note": "Video analysis and render cache with a manifest, and the stat stamp last verified for a camera file (verified.json)."
     },
     {
       "id": "video-export-pieces",

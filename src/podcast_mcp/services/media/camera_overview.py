@@ -84,7 +84,9 @@ def camera_file_state(source: SourceRecording | None, workspace: Path) -> Camera
     try:
         path, storage = stored_media_path(source, workspace), source.storage
         if path.is_file():
-            changed = storage and looks_changed(path, storage.quick_fp, storage.size_bytes)
+            changed = storage and looks_changed(
+                path, storage.quick_fp, storage.size_bytes, workspace
+            )
             return "changed" if changed else "present"
     except (OSError, RuntimeError, ValueError):
         pass
