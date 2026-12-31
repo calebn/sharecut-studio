@@ -289,7 +289,7 @@ class Waits:
 
 
 WAITS: Mapping[str, Waits] = {
-    "edit.join-label": Waits(None),
+    "edit.join-label": Waits(Effect.HOST_DECISION),
     "edit.join-train": Waits(None),
     "episode.add-track": Waits(None),
     "episode.mark-streams-current": Waits(Effect.NO_STEP),

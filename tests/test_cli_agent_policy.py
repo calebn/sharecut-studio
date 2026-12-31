@@ -345,36 +345,41 @@ def test_off_runs_a_waiting_command_but_never_the_setting(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     off = ["episode", "set-agent-review", "--project", str(project), "--mode", "off"]
-    label = ["edit", "join-label", "--project", str(project), "--join", "3"]
-    label += ["--verdict", "pass", "--track", "a"]
+    add = ["episode", "add-track", "--project", str(project), "--id", "extra"]
+    add += ["--file", str(project.parent / "raw" / "a.wav")]
     assert RUN.invoke(app, off).exit_code == 1
-    assert RUN.invoke(app, label).exit_code == 1
+    refused = RUN.invoke(app, add)
+    assert refused.exit_code == 1
+    assert "actor_not_permitted" in refused.output
     monkeypatch.setenv("PODCAST_ACTOR", "host")
-    assert RUN.invoke(app, label).exit_code == 0
     assert RUN.invoke(app, off).exit_code == 0
     monkeypatch.delenv("PODCAST_ACTOR")
-    assert RUN.invoke(app, label).exit_code == 0
+    added = RUN.invoke(app, add)
+    assert added.exit_code == 0, added.output
     assert RUN.invoke(app, [*off[:-1], "required"]).exit_code == 1
 
 
-@pytest.mark.parametrize(("named", "label_source"), [(None, "agent"), ("host", "human")])
+@pytest.mark.parametrize("mode", ["off", "required"])
 @pytest.mark.usefixtures("agent")
-def test_a_direct_write_records_who_made_it(
-    named: str | None,
-    label_source: str,
-    project: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_join_label_is_the_hosts_at_either_setting(
+    mode: str, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("PODCAST_ACTOR", "host")
-    off = ["episode", "set-agent-review", "--project", str(project), "--mode", "off"]
-    assert RUN.invoke(app, off).exit_code == 0
-    if named is None:
-        monkeypatch.delenv("PODCAST_ACTOR")
+    labels = project.parent / "artifacts" / "join_labels.jsonl"
+    switch = ["episode", "set-agent-review", "--project", str(project), "--mode", mode]
     label = ["edit", "join-label", "--project", str(project), "--join", "3"]
-    labelled = RUN.invoke(app, [*label, "--verdict", "pass", "--track", "a"])
-    assert labelled.exit_code == 0, labelled.output
-    saved = json.loads((project.parent / "artifacts" / "join_labels.jsonl").read_text("utf-8"))
-    assert saved["source"] == label_source
+    label += ["--verdict", "pass", "--track", "a"]
+    monkeypatch.setenv("PODCAST_ACTOR", "host")
+    assert RUN.invoke(app, switch).exit_code == 0
+    monkeypatch.delenv("PODCAST_ACTOR")
+
+    refused = RUN.invoke(app, label)
+    assert refused.exit_code == 1
+    assert "actor_not_permitted" in refused.output
+    assert not labels.exists()
+
+    monkeypatch.setenv("PODCAST_ACTOR", "host")
+    assert RUN.invoke(app, label).exit_code == 0
+    assert json.loads(labels.read_text("utf-8"))["source"] == "human"
 
 
 @pytest.mark.usefixtures("agent")

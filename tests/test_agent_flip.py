@@ -373,6 +373,22 @@ async def test_host_only_tools_refuse_an_agent(
     assert not list(project.parent.rglob("join_labels.jsonl"))
 
 
+@pytest.mark.asyncio
+async def test_a_join_label_is_refused_with_review_off_too(project: Path) -> None:
+    loaded = load_project(project)
+    loaded.meta.agent_review = "off"
+    save_project(loaded)
+
+    reply = await _agent_call(
+        "join_label_tool",
+        {"project_path": str(project), "track_id": "host", "join_sec": 1.0, "verdict": "pass"},
+    )
+
+    assert reply.is_error is True
+    assert "is the host's to run" in reply.content[0].text
+    assert not list(project.parent.rglob("join_labels.jsonl"))
+
+
 def test_a_host_join_label_still_writes(project: Path) -> None:
     from unittest.mock import patch
 
