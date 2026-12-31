@@ -115,6 +115,27 @@ def _token(url: str) -> list[str]:
     return parse_qs(urlsplit(url).query).get("session_token", [])
 
 
+def _opened_links(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    opened: list[str] = []
+
+    def record(url: str) -> bool:
+        opened.append(url)
+        return True
+
+    monkeypatch.setattr("podcast_mcp.services.app.gui_launch.webbrowser.open", record)
+    return opened
+
+
+def _allow_assistant(project: Path, host: str, port: int) -> None:
+    with without_actor():
+        grant_delegated_sharing_approval(
+            project,
+            action="launch_network_viewer",
+            scope_key=launch_scope_key(host, port),
+            actor_slug=ASSISTANT.slug,
+        )
+
+
 @pytest.fixture
 def lan(monkeypatch: pytest.MonkeyPatch) -> str:
     """A network address for this computer, on a machine that may have none."""
@@ -142,18 +163,41 @@ def test_second_launch_returns_the_running_studios_token(
     assert [urlsplit(u).scheme for u in (result.url, result.network_url)] == [scheme, scheme]
 
 
-def test_second_launch_for_another_project_gives_no_link(tmp_path: Path) -> None:
+def test_second_launch_for_another_project_gives_no_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lan: str
+) -> None:
     served = _project(tmp_path / "served")
     other = _project(tmp_path / "other")
+    opened = _opened_links(monkeypatch)
     with _network_studio(served) as port:
-        result = ensure_viewer(other, host="0.0.0.0", port=port, open_browser=False)
+        result = ensure_viewer(other, host="0.0.0.0", port=port)
 
     assert not result.ok
     assert result.already_running
     assert result.url == ""
     assert result.network_url is None
+    assert opened == []
     assert result.error is not None
     assert "use the link the first launch printed" in result.error
+
+
+def test_a_studio_that_cannot_give_its_token_still_opens_on_this_computer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lan: str
+) -> None:
+    """As with an older version, or when another Studio announced itself for the episode since."""
+    project = _project(tmp_path / "episode")
+    opened = _opened_links(monkeypatch)
+    with _network_studio(project) as port:
+        studio_host_path(project).unlink()
+        result = ensure_viewer(project, host="0.0.0.0", port=port)
+
+    assert result.ok, result.error
+    assert urlsplit(result.url).hostname == "127.0.0.1"
+    assert _token(result.url) == []
+    assert opened == [result.url]
+    assert result.network_url is None
+    assert result.hint is not None
+    assert "use the network link the first launch printed" in result.hint
 
 
 def test_foreground_second_launch_prints_the_running_studios_link(tmp_path: Path, lan: str) -> None:
@@ -285,11 +329,10 @@ def test_the_token_is_not_put_on_an_address_the_studio_does_not_cover(
 ) -> None:
     """Something else answers the health check there, as a squatter or another machine could."""
     project = _project(tmp_path / "episode")
-    opened: list[str] = []
+    opened = _opened_links(monkeypatch)
     launch = "podcast_mcp.services.app.gui_launch"
-    monkeypatch.setattr(f"{launch}.webbrowser.open", opened.append)
     with _network_studio(project) as port:
-        monkeypatch.setattr(f"{launch}.is_viewer_up", lambda *args, **kwargs: True)
+        monkeypatch.setattr(f"{launch}.is_viewer_up", lambda *args, path="", **kwargs: not path)
         result = ensure_viewer(project, host=host, port=port)
 
     assert not result.ok
@@ -420,6 +463,7 @@ def test_an_approved_assistant_foreground_launch_prints_no_token(
 
     assert "already running" in result.output, result.output
     assert "On your network:" in result.output
+    assert "not given to an assistant" in result.output
     assert RUNNING_TOKEN not in result.output
     assert "session_token=" not in result.output
 
@@ -437,26 +481,146 @@ def test_an_assistant_launch_inside_the_running_studio_returns_no_token(
     assert _token(result.url) == _token(result.network_url) == []
 
 
-def test_an_assistant_starting_a_viewer_is_not_given_an_inherited_token(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+ONE_ADDRESS = "192.168.1.20"
+
+
+@pytest.fixture
+def one_address(monkeypatch: pytest.MonkeyPatch) -> str:
+    """A specific address of this computer that a running Studio answers on."""
+    launch = "podcast_mcp.services.app.gui_launch"
+    monkeypatch.setattr("podcast_mcp.util.bind_address.is_own_address", lambda host: True)
+    monkeypatch.setattr(f"{launch}.is_viewer_up", lambda *args, **kwargs: True)
+    return ONE_ADDRESS
+
+
+def test_a_person_opens_the_running_studio_on_one_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, one_address: str
 ) -> None:
-    """A Studio's own process holds its token, and a viewer started from it inherits it."""
+    project = _project(tmp_path / "episode")
+    opened = _opened_links(monkeypatch)
+    with _network_studio(project) as port:
+        result = ensure_viewer(project, host=one_address, port=port)
+
+    assert result.opened_browser
+    assert opened == [result.url]
+    assert _token(result.url) == [RUNNING_TOKEN]
+
+
+def test_an_assistant_opens_no_page_that_would_be_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, one_address: str
+) -> None:
+    """The browser is a program the assistant's own process picks, so it gets no token either."""
+    project = _project(tmp_path / "episode")
+    opened = _opened_links(monkeypatch)
+    with _network_studio(project) as port:
+        _allow_assistant(project, one_address, port)
+        with acting_as(ASSISTANT):
+            result = launch_viewer_for_sharing(project, host=one_address, port=port)
+
+    assert result.ok, result.error
+    assert result.already_running
+    assert opened == []
+    assert not result.opened_browser
+    assert _token(result.url) == []
+    assert result.hint is not None
+    assert "not given to an assistant" in result.hint
+    assert "No browser was opened" in result.hint
+
+
+def test_an_approved_launch_inside_the_running_studio_opens_the_hosts_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, one_address: str
+) -> None:
     monkeypatch.setenv("PODCAST_SESSION_TOKEN", RUNNING_TOKEN)
     project = _project(tmp_path / "episode")
+    opened = _opened_links(monkeypatch)
+    with _studio_in_this_process(project) as port, acting_as(ASSISTANT):
+        result = ensure_viewer(project, host=one_address, port=port)
+
+    assert result.opened_browser
+    assert [_token(link) for link in opened] == [[RUNNING_TOKEN]]
+    assert _token(result.url) == []
+    assert result.hint is not None
+    assert "No browser was opened" not in result.hint
+
+
+@pytest.fixture
+def new_studio(monkeypatch: pytest.MonkeyPatch) -> int:
+    """A free port where a launch starts a Studio that then answers."""
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", RUNNING_TOKEN)
     launch = "podcast_mcp.services.app.gui_launch"
     child = MagicMock(pid=4242)
     child.poll.return_value = None
-    checks = iter([False, True])
-    monkeypatch.setattr(f"{launch}.is_viewer_up", lambda *args, **kwargs: next(checks))
-    monkeypatch.setattr(f"{launch}._port_in_use", lambda host, port: False)
-    monkeypatch.setattr(f"{launch}.port_is_taken", lambda host, port: False)
-    monkeypatch.setattr(f"{launch}.popen", lambda *args, **kwargs: child)
+    started: list[object] = []
 
-    with acting_as(ASSISTANT):
-        result = ensure_viewer(project, host="127.0.0.2", open_browser=False)
+    def start(*args: object, **kwargs: object) -> MagicMock:
+        started.append(args)
+        return child
+
+    monkeypatch.setattr(f"{launch}.popen", start)
+    monkeypatch.setattr(f"{launch}.is_viewer_up", lambda *args, **kwargs: bool(started))
+    monkeypatch.setattr(f"{launch}._port_in_use", lambda host, port: bool(started))
+    monkeypatch.setattr(f"{launch}.port_is_taken", lambda host, port: bool(started))
+    return _free_port()
+
+
+@pytest.mark.parametrize("actor", [None, ASSISTANT], ids=["person", "assistant"])
+def test_a_launch_that_starts_a_studio_opens_a_page_that_loads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, new_studio: int, actor: HostAgent | None
+) -> None:
+    project = _project(tmp_path / "episode")
+    opened = _opened_links(monkeypatch)
+    _allow_assistant(project, ONE_ADDRESS, new_studio)
+    with without_actor() if actor is None else acting_as(actor):
+        result = launch_viewer_for_sharing(project, host=ONE_ADDRESS, port=new_studio)
 
     assert result.ok, result.error
-    assert _token(result.url) == []
+    assert not result.already_running
+    assert result.opened_browser
+    assert [_token(link) for link in opened] == [[RUNNING_TOKEN]]
+    assert _token(result.url) == ([RUNNING_TOKEN] if actor is None else [])
+
+
+def test_a_studio_that_is_slow_to_start_keeps_its_link(tmp_path: Path, new_studio: int) -> None:
+    result = ensure_viewer(
+        _project(tmp_path / "episode"), host=ONE_ADDRESS, port=new_studio, wait_sec=0
+    )
+
+    assert not result.ok
+    assert _token(result.url) == [RUNNING_TOKEN]
+
+
+def test_launching_again_from_the_process_that_started_the_studio_opens_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, new_studio: int
+) -> None:
+    """A Studio on one network address answers no loopback request, so it is not asked."""
+    project = _project(tmp_path / "episode")
+    opened = _opened_links(monkeypatch)
+    first = ensure_viewer(project, host=ONE_ADDRESS, port=new_studio)
+    again = ensure_viewer(project, host=ONE_ADDRESS, port=new_studio)
+    with acting_as(ASSISTANT):
+        assistants = ensure_viewer(project, host=ONE_ADDRESS, port=new_studio)
+    other = ensure_viewer(_project(tmp_path / "other"), host=ONE_ADDRESS, port=new_studio)
+
+    assert again.already_running
+    assert first.url == again.url
+    assert opened == [first.url, again.url]
+    assert _token(assistants.url) == []
+    assert not other.ok
+
+
+@pytest.mark.parametrize("dev", [False, True], ids=["viewer", "dev"])
+def test_the_network_warning_describes_the_link_it_prints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dev: bool
+) -> None:
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", RUNNING_TOKEN)
+    monkeypatch.setattr("podcast_mcp.gui.bind.run_gui_server", lambda *args, **kwargs: None)
+    argv = ["gui", "--project", str(_project(tmp_path / "episode")), "--host", "0.0.0.0"]
+    argv += ["--port", str(_free_port()), "--no-open", *(["--dev"] if dev else [])]
+    result = CliRunner().invoke(app, argv)
+
+    assert result.exit_code == 0, result.output
+    promised = "Use the printed URL (includes session_token)." in result.output
+    assert promised == (f"session_token={RUNNING_TOKEN}" in result.output) == (not dev)
 
 
 def test_a_one_address_studio_covers_that_address_alone() -> None:
