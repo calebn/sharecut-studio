@@ -59,6 +59,8 @@ def test_a_bare_origin_is_returned_as_a_browser_writes_it(
         "https://127.1",
         "https://[0:0:0:0:0:0:0:1]",
         "https://[upload",
+        "https://upload.example.com/;a",
+        "https://[v1.upload.example.com]",
     ],
 )
 def test_anything_else_is_off(monkeypatch: pytest.MonkeyPatch, value: str) -> None:

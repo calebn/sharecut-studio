@@ -1,8 +1,8 @@
 import type { InboxBroker } from "./broker";
 
 /**
- * No broker exists yet, so every shipped build has the guest inbox off. There is
- * deliberately no URL, environment or storage switch.
+ * No shipped page reaches a broker, so every build has the guest inbox off. The
+ * recovery bootstrap may name an origin; nothing here reads it.
  */
 export function inboxBroker(): InboxBroker | null {
   return null;
