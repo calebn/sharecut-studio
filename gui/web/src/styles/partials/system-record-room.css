@@ -624,6 +624,18 @@
   overflow: visible;
 }
 
+/* A printed reason takes the rail's height, so Record moves up beside Mute. */
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-dock
+  > .sys-dock:has(.sys-dock-reason) {
+  grid-template-columns: 3rem 4rem;
+  grid-template-areas:
+    "reason reason"
+    "mute record"
+    "comment record"
+    "pause more";
+}
+
 .sys-room-view[data-width="phone-landscape"][data-embedded] .sys-dock-center,
 .sys-room-view[data-width="phone-landscape"][data-embedded] .sys-dock-far {
   display: contents;
