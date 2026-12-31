@@ -149,10 +149,10 @@ class _PlayCompose(_PlayStems):
         The check runs on a scratch copy, so nothing is saved, and only when the window has a
         pending edit. It covers what Approve all would run on (every pending edit that needs
         review) plus the window's own, since a cut beside a held one outside the window waits
-        with it. A held agent command the checks do not cover gets none. Each other row gets
-        ``audio_check`` as a proposal row does:
+        with it. Each window row gets ``audio_check`` as a proposal row does:
         ``{"status": "held", "reason"}`` or ``{"status": "clean"}``. When the check cannot
-        read the audio, no row claims either.
+        read the audio, no row claims either, and a held agent command the checks do not
+        cover never claims ``clean``.
         """
         from podcast_mcp.services.document.edit import EditService
 

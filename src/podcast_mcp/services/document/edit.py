@@ -250,9 +250,7 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
             return preview_held_approval(
                 self.ws,
                 wanted,
-                lambda ws, project, run, held, asked: EditService(ws)._check_edits(
-                    project, run, held, asked
-                ),
+                lambda ws, *args: EditService(ws)._check_edits(*args),
                 unchecked_out,
             )
         held: list[HeldEdit] = []

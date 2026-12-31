@@ -1,5 +1,3 @@
-"""What approving a selection with held commands would leave pending, found in memory."""
-
 from __future__ import annotations
 
 import logging
@@ -39,8 +37,6 @@ class _MemoryHistory(HistoryManager):
 
 
 class _MemoryWorkspace(ProjectWorkspace):
-    """A copy of a workspace whose mutations stay in memory."""
-
     def __init__(self, source: ProjectWorkspace) -> None:
         super().__init__(source.path, source.project.model_copy(deep=True))
         self.steps = 0
@@ -94,7 +90,6 @@ class _MemoryWorkspace(ProjectWorkspace):
 
 
 def is_unchecked_command(item: EditDecision) -> bool:
-    """Whether the item is a held command that the audio checks do not cover."""
     proposal = item.command_proposal
     if proposal is None:
         return False
@@ -103,7 +98,6 @@ def is_unchecked_command(item: EditDecision) -> bool:
 
 
 def _replay(scratch: _MemoryWorkspace, item: EditDecision) -> tuple[str, str] | None:
-    """Why approving *item* would leave it pending, or None; applies it to *scratch* if not."""
     proposal = item.command_proposal
     assert proposal is not None
     if verdict("host_agent", proposal.command_type) is not Verdict.HOLD:
@@ -142,7 +136,6 @@ def preview_held_approval(
     ],
     unchecked_out: list[HeldEdit] | None = None,
 ) -> tuple[list[HeldEdit], list[AskedEdits]]:
-    """Walk ``ids`` in the order approval does, on an in-memory copy of the project."""
     scratch = _MemoryWorkspace(ws)
     held: list[HeldEdit] = []
     asked: list[AskedEdits] = []
@@ -168,9 +161,8 @@ def preview_held_approval(
             )
             continue
         label = held_as_shown(scratch.project, item).reason or item.id
-        unchecked = is_unchecked_command(item)
         if left := _replay(scratch, item):
             held.append(HeldEdit(item.id, label, *left))
-        elif unchecked and unchecked_out is not None:
+        elif unchecked_out is not None and is_unchecked_command(item):
             unchecked_out.append(HeldEdit(item.id, label, "not checked by this preview"))
     return held, asked

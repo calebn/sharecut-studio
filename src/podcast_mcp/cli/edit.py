@@ -409,13 +409,17 @@ def edit_held_cmd(
     id_list = [x.strip() for x in ids.split(",") if x.strip()] if ids else None
     unchecked: list[HeldEdit] = []
     held, asked = EditService(ws).held_by_checks(id_list, unchecked_out=unchecked)
-    rows = [{"id": h.edit_id, "label": h.label, "reason": h.reason} for h in held]
+    rows = [{"id": h.edit_id, "label": h.label, "reason": h.reason, "status": "held"} for h in held]
     rows += [
-        {"id": i, "label": "cuts other speech", "reason": group.confirmation.message}
+        {
+            "id": i,
+            "label": "cuts other speech",
+            "reason": group.confirmation.message,
+            "status": "held",
+        }
         for group in asked
         for i in group.edit_ids
     ]
-    rows = [{**row, "status": "held"} for row in rows]
     skipped = [
         {"id": h.edit_id, "label": h.label, "reason": h.reason, "status": "not_checked"}
         for h in unchecked
@@ -434,7 +438,7 @@ def edit_held_cmd(
         typer.echo(f"Not checked {row['id']}: {row['label']}")
     if skipped:
         typer.echo(
-            f"{len(skipped)} agent command(s) are not covered by this preview. "
+            f"This preview did not check {len(skipped)} agent command(s). "
             "Approving runs them, and one that cannot run stays pending."
         )
     elif not rows:
