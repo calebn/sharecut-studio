@@ -30,6 +30,8 @@ vi.mock("./offlineQueue/offlineStore", () => ({
   enqueueCommand: vi
     .fn()
     .mockResolvedValue({ persisted: true, hadPredecessor: false }),
+  markHostRoomToneWait: vi.fn(),
+  markGuestRoomToneWait: vi.fn(),
   removeHostConflictsWhere: vi.fn(),
   removeConflictsWhere: vi.fn(),
   removeHostQueuedCommand: vi.fn(),

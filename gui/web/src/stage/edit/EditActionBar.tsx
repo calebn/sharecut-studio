@@ -21,6 +21,7 @@ import {
   makeRangeTarget,
   markScriptRange,
 } from "../../edit/rangeSelection";
+import { useRoomToneWaitIds } from "../../services/offlineQueue/offlineAttention";
 import { useDawStore } from "../../state/dawStore";
 import { ActionBar, SelectionCount } from "../../system/ActionBar";
 import { SPLIT_OPTIONS_ARG } from "../../system/actionBarSlots";
@@ -271,6 +272,8 @@ function EditActionBarImpl({
     })),
   );
   const composing = useDawStore((s) => s.commentDraft !== null);
+  // Re-renders when a suggestion starts or stops waiting for room tone, which holds its verbs.
+  useRoomToneWaitIds(useDawStore((s) => s.projectPath));
   const floating = form === "floating";
   // While a review shows a shot, its row in the Program bar has these buttons.
   const inReview = useDawStore(

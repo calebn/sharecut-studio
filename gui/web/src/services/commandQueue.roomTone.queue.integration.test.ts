@@ -27,8 +27,13 @@ const measuring = {
 describe.each([
   { side: "host", path: "/tmp/episode.sharecut" },
   { side: "guest", path: "share:tok" },
-])("the queue is what waits on the $side", ({ path }) => {
+])("the queue is what waits on the $side", ({ side, path: base }) => {
+  let path = base;
+  let run = 0;
   beforeEach(() => {
+    // Retry timers are kept per project, so each test gets its own.
+    run += 1;
+    path = `${base}-${run}`;
     Object.defineProperty(navigator, "locks", {
       configurable: true,
       value: commandLocks(),
@@ -36,7 +41,6 @@ describe.each([
     rows.length = 0;
     filed.length = 0;
     sessionStorage.clear();
-    vi.resetModules();
     vi.useFakeTimers();
     post.mockReset().mockResolvedValue(measuring);
   });
@@ -73,10 +77,11 @@ describe.each([
   it("files nothing when the resend fails offline", async () => {
     await approve("f1");
     post.mockRejectedValue(new TypeError("Failed to fetch"));
-    await vi.advanceTimersByTimeAsync(2_000);
-    await vi.dynamicImportSettled();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(post.mock.calls.length).toBeGreaterThan(1);
+    const drain = await import("./offlineQueue/drainOfflineQueue");
+    await (side === "host"
+      ? drain.requestHostDrain(path)
+      : drain.requestGuestDrain(path.slice("share:".length)));
+    expect(post).toHaveBeenCalledTimes(2);
     expect(filed).toEqual([]);
     expect(rows).toHaveLength(1);
   });

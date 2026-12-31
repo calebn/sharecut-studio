@@ -26,6 +26,7 @@ const wire = vi.hoisted(() => ({
   mark: vi.fn(),
 }));
 vi.mock("../../services/offlineQueue/offlineAttention", () => ({
+  useRoomToneWaitIds: () => new Set<string>(),
   useOfflineAttention: () => ({
     pending: 0,
     conflicts: [],

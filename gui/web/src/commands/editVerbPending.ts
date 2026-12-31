@@ -1,6 +1,7 @@
 import { rejectEdits } from "../api";
 import { playPendingPreview } from "../audio/pendingPreview";
 import type { EditFacts } from "../edit/editSelection";
+import { attentionNow } from "../services/offlineQueue/offlineAttention";
 import { canReviewPendingEdit } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { inspectorOpenFor } from "../state/selection";
@@ -10,6 +11,7 @@ import {
   REFINE_GATE_GUI_MESSAGE,
   TRANSCRIPT_REFINE_REQUIRED_CODE,
 } from "../utils/apiError";
+import { ROOM_TONE_WAIT_LABEL } from "../utils/pendingEditLabels";
 import {
   capturePendingReview,
   finishPendingReview,
@@ -95,6 +97,11 @@ export async function seekPending(facts: EditFacts): Promise<ExecuteResult> {
   return seekTransport(at, null);
 }
 
+const waitsForRoomTone = (projectPath: string | null, id: string | null) =>
+  projectPath !== null &&
+  id !== null &&
+  attentionNow(projectPath).waitingEditIds?.includes(id) === true;
+
 export function pendingVerbReason(
   facts: EditFacts,
   s: DawState,
@@ -104,7 +111,9 @@ export function pendingVerbReason(
     return facts.exactRange
       ? EXACT_RANGE_REVIEW_REASON
       : "This link cannot decide suggestions";
-  return pendingDecisionBusy(s, selectedPendingId(s)) ? busyReason : undefined;
+  const id = selectedPendingId(s);
+  if (waitsForRoomTone(s.projectPath, id)) return ROOM_TONE_WAIT_LABEL;
+  return pendingDecisionBusy(s, id) ? busyReason : undefined;
 }
 
 export async function decidePending(
@@ -123,6 +132,8 @@ export async function decidePending(
         ? EXACT_RANGE_REVIEW_REASON
         : "This link cannot decide suggestions",
     );
+  if (waitsForRoomTone(s.projectPath, edit.id))
+    return disabled(ROOM_TONE_WAIT_LABEL);
   if (pendingDecisionBusy(s, edit.id)) return disabled(busyReason);
   const { projectPath, projectEpoch } = s;
   const sameProject = () => {

@@ -87,6 +87,7 @@ export {
   replyHistoryHead,
   restoreAppliedEdit,
   rollClipJoin,
+  type SuggestedActionsOutcome,
   setClipAutoReduction,
   setClipFade,
   setClipGain,

@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { shareTokenFromKey } from "../../shareMode";
 import {
   documentActivityBusy,
@@ -30,6 +30,8 @@ export type AttentionStatus =
 export type AttentionSnapshot = {
   /** Edits queued but not yet applied. */
   pending: number;
+  /** Edits whose queued approval waits for room tone. */
+  waitingEditIds?: readonly string[];
   waitingPosts: number;
   conflicts: readonly OfflineConflict[];
   recoverySelection: OfflineConflict | null;
@@ -44,6 +46,7 @@ export const ATTENTION_POLL_MS = 2_000;
 
 const INITIAL: AttentionSnapshot = {
   pending: 0,
+  waitingEditIds: [],
   waitingPosts: 0,
   conflicts: [],
   recoverySelection: null,
@@ -77,12 +80,14 @@ export function volatileOutcomeFor(
 
 async function read(projectPath: string) {
   const token = shareTokenFromKey(projectPath);
-  const [{ pending, conflicts, queuedCommandIds }, kept] = await Promise.all([
+  const [queue, kept] = await Promise.all([
     token ? loadGuestAttention(token) : loadHostAttention(projectPath),
     token ? loadOutbox(token) : [],
   ]);
+  const { pending, conflicts, queuedCommandIds, waitingEditIds = [] } = queue;
   return {
     pending,
+    waitingEditIds,
     waitingPosts: kept.length,
     conflicts,
     queuedCommandIds: token ? queuedCommandIds : undefined,
@@ -209,13 +214,21 @@ function refresh(projectPath: string, source: Source, manual = false): void {
     });
   read(projectPath)
     .then(
-      ({ pending, waitingPosts, conflicts, queuedCommandIds, queueIds }) => {
+      ({
+        pending,
+        waitingEditIds,
+        waitingPosts,
+        conflicts,
+        queuedCommandIds,
+        queueIds,
+      }) => {
         if (reading !== source.generation) return;
         if (shareTokenFromKey(projectPath)) reportStorageOk("queue", "read");
         source.queuedCommandIds = queuedCommandIds;
         source.queueIds = queueIds;
         set(source, {
           pending,
+          waitingEditIds,
           waitingPosts,
           conflicts: withVolatileOutcomes(
             projectPath,
@@ -240,6 +253,7 @@ function refresh(projectPath: string, source: Source, manual = false): void {
           status: "ready",
           loaded: true,
           pending: 0,
+          waitingEditIds: [],
           waitingPosts: 0,
           conflicts: [],
           settling: documentActivityBusy(projectPath),
@@ -493,6 +507,7 @@ export function dismissAllConflicts(projectPath: string): void {
         .then(
           ({
             pending,
+            waitingEditIds,
             waitingPosts,
             conflicts,
             queuedCommandIds,
@@ -503,6 +518,7 @@ export function dismissAllConflicts(projectPath: string): void {
             source.queueIds = queueIds;
             set(source, {
               pending,
+              waitingEditIds,
               waitingPosts,
               conflicts: withVolatileOutcomes(
                 projectPath,
@@ -543,4 +559,14 @@ export function useOfflineAttention(
     follow,
     () => (projectPath && sources.get(projectPath)?.snapshot) || INITIAL,
   );
+}
+
+/** The edits whose approval waits for room tone, as last read from the queue. */
+export function useRoomToneWaitIds(
+  projectPath: string | null,
+): ReadonlySet<string> {
+  const ids = useOfflineAttentionSelect(projectPath, (snapshot) =>
+    JSON.stringify(snapshot.waitingEditIds ?? []),
+  );
+  return useMemo(() => new Set<string>(JSON.parse(ids)), [ids]);
 }

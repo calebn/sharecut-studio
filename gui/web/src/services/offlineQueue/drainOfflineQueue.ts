@@ -8,6 +8,7 @@ import {
 } from "../../state/documentSendOrder";
 import { editHoldOf, guestSignInNeeded } from "../../state/editHold";
 import { loadOutbox } from "../../state/outboxStore";
+import { departedLandings } from "../../state/roomToneWait";
 import type { DocumentCommandType } from "../../types/documentCommands.generated";
 import {
   isClientOutdated,
@@ -147,7 +148,9 @@ function queueReplaySource(ns: QueueNamespace): ReplaySource {
     load: async () => {
       // Read before the snapshot, so a send that finishes while it loads counts.
       finishedSeen = documentSendsFinished(projectPath);
+      const settleDeparted = departedLandings(projectPath);
       const queue = await ns.load();
+      settleDeparted(queue);
       // Live sends use fresh command ids, so a live send can dequeue only a
       // snapshot record it was already sending. Live edits made during a long
       // replay append after the snapshot and never force a re-read.
