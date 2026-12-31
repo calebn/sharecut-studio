@@ -86,4 +86,26 @@ describe.each([
     await vi.advanceTimersByTimeAsync(1);
     expect(drain).toHaveBeenCalledOnce();
   });
+
+  it("asks for a quick refusal and hands back the landing", async () => {
+    const { submitDocumentCommand } = await import("../api");
+    const identity = { client_id: "c", command_id: "cmd-1", client_seq: 3 };
+    const first = await submitDocumentCommand(
+      path,
+      "ApproveEdits",
+      { ids: ["f1"] },
+      identity,
+    );
+    expect(post.mock.calls[0]?.at(-1)).toBe(true);
+    post.mockResolvedValue({ ok: true, data: { history_head_id: "h1" } });
+    await submitDocumentCommand(
+      path,
+      "ApproveEdits",
+      { ids: ["f1"] },
+      { ...identity, replaying: true },
+    );
+    await expect(first.landing).resolves.toMatchObject({
+      history_head_id: "h1",
+    });
+  });
 });
