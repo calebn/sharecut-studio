@@ -75,6 +75,8 @@ iOS Safari zooms the page on a focused field under 16px, and `useKeyboardInset` 
 
 **Viewport pan.** After a rotation Safari can leave the visual viewport offset (3 to 20 s; 83 px on an iPhone 15 Plus, 50 px on an SE) with `scrollY` 0, putting the shell's top off screen. [`useViewportPan`](../gui/web/src/hooks/useViewportPan.ts) corrects for it (it can still show for one frame).
 
+In the iPhone Home Screen app, iOS can report the same movement in `scrollY` and `visualViewport.offsetTop` while the visible viewport still fills `innerHeight`. The hook resets page scroll once when it detects this state. Otherwise Play can open Review and the visible tabs can miss their targets. To check, start playback, turn the phone sideways and back, then tap Pause. Edit should stay selected. Tap Review and then Edit. Repeat in the other direction.
+
 ## Menu popover support
 
 Menu panels use the Popover API (Chrome 114, Firefox 125, Safari 17.0 on iOS 17

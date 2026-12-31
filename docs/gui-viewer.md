@@ -341,6 +341,8 @@ A short tablet's Edit gives the timeline the whole body, with Script toggled by 
 
 On touch phones and tablets the frames are `position: fixed` with `env(safe-area-inset-*)` padding (`viewport-fit=cover`) and the page never scrolls. iPhone Safari gives a page no way to hide its bars, so the Home Screen app (`display-mode: standalone`) is the phone's full-screen path; Home offers a dismissible Add to Home Screen card from the second visit in a Safari tab, never inside a project. A phone held sideways (at most 40rem tall) gets 72px touch lanes (64px or more when only that shows two or more tracks whole), no empty marker row, and header Undo/Redo for editors; a selected compact inspector repeats them in its pinned header and covers the Player above the tab bar ([gui-mobile.md § Browser chrome](gui-mobile.md#browser-chrome-safe-areas-and-home-screen-1077)).
 
+After rotation, the iPhone Home Screen app keeps the Player and stage tabs aligned with their tap targets when iOS reports the same movement as both a page scroll and a full-height viewport offset. See the [rotation check](gui-mobile.md#browser-chrome-safe-areas-and-home-screen-1077).
+
 Shared dialog close buttons and Share actions/checkbox labels keep the 44px touch floor; reading forms also enlarge shared actions and labels without changing dense editor controls ([component consistency audit](design-system-audit.md)). `StageFrame` is a memoized live adapter over the props-only `StageFrameView` (catalog fixtures use bounded regions; see [shell chrome](design-system.md#shell-chrome)).
 
 ### Offline and attention

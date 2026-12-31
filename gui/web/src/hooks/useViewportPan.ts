@@ -3,6 +3,8 @@ import { useEffect } from "react";
 const PAN_EPSILON_PX = 1;
 const ZOOM_EPSILON = 0.01;
 const SETTLE_MS = 1500;
+const RESET_SCROLL = Symbol("reset scroll");
+type PanKey = string | typeof RESET_SCROLL | null;
 
 function fieldFocused(): boolean {
   const focused = document.activeElement;
@@ -19,8 +21,7 @@ function clear(root: HTMLElement): void {
   root.style.removeProperty("--viewport-pan-height");
 }
 
-/** The pan to publish, or null when nothing but a pan explains the offset. */
-function panKey(viewport: VisualViewport): string | null {
+function panKey(viewport: VisualViewport): PanKey {
   if (
     viewport.offsetTop <= PAN_EPSILON_PX ||
     viewport.scale > 1 + ZOOM_EPSILON ||
@@ -29,13 +30,25 @@ function panKey(viewport: VisualViewport): string | null {
   ) {
     return null;
   }
+  // After rotation the iOS Home Screen app can report the status bar offset
+  // as both page scroll and pan. Reset the scroll once to align the
+  // full-height frame with its tap targets.
+  if (
+    "standalone" in navigator &&
+    navigator.standalone === true &&
+    Math.abs(window.scrollY - viewport.offsetTop) <= PAN_EPSILON_PX &&
+    Math.abs(window.innerHeight - viewport.height) <= PAN_EPSILON_PX
+  ) {
+    return RESET_SCROLL;
+  }
   return `${viewport.offsetTop}px ${viewport.height}px`;
 }
 
-function apply(key: string | null): void {
+function apply(key: PanKey): void {
   const root = document.documentElement;
-  if (key === null) {
+  if (key === null || key === RESET_SCROLL) {
     clear(root);
+    if (key === RESET_SCROLL) window.scrollTo(0, 0);
     return;
   }
   const [top, height] = key.split(" ");
@@ -71,7 +84,7 @@ export function useViewportPan(): void {
         published = next;
         apply(next);
       }
-      if (next !== null || timestamp < deadline)
+      if (typeof next === "string" || timestamp < deadline)
         frame = requestAnimationFrame(tick);
     };
     const kick = () => {
