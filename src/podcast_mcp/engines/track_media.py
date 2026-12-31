@@ -130,7 +130,7 @@ def record_audio(project: EpisodeProject, path: str) -> set[str]:
     for source in project.sources:
         if source.path == path and source.video is None:
             storage = source.storage or MediaStorage(mode="copy")
-            if storage.quick_fp not in (None, digest):
+            if storage.quick_fp != digest:
                 changed.add(source.id)
             source.storage = storage.model_copy(update={"quick_fp": digest})
     return changed
