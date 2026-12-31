@@ -21,6 +21,8 @@ from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.held import HeldForHost
 from podcast_mcp.util.coded_error import CodedValueError
 
+pytestmark = pytest.mark.agent_review_required
+
 COMPRESSOR = {"threshold_db": -18, "ratio": 3}
 
 
