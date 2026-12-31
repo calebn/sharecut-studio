@@ -1106,6 +1106,11 @@ curl --fail --show-error --silent --retry 12 --retry-connrefused \
   --retry-delay 5 https://share.example.com/healthz
 ```
 
+It returns `ok`, `version`, `git_sha`, `tunnels` (hosts connected now), `shares` (links routable now) and
+`recording_connections`: the guest sockets now connected through recording links, so you can tell before a restart
+whether anyone is in a recording room. It is a number only, with no names, tokens or link details. It counts room
+connections, not whether a take is rolling, and a dropped guest stays counted until the relay notices.
+
 Image publication, deployment automation, DNS, registries, cloud accounts, and
 capacity management are operator responsibilities and are not maintained in this
 public repository.

@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from podcast_mcp.util.rate_limit import Spend, allow_all
-from podcast_mcp.util.relay_protocol.protocol import msg, new_id
+from podcast_mcp.util.relay_protocol.protocol import RECORD_LEFT_CLOSE_CODE, msg, new_id
 from podcast_mcp.util.ws_delivery import SerializedWsWriter
 from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
 from podcast_mcp.util.ws_limits import (
@@ -42,6 +42,7 @@ READ_AHEAD_CHARS = 64 * 1024
 class _GuestInbox:
     def __init__(self, websocket: WebSocket) -> None:
         self.gone = asyncio.Event()
+        self.left = False
         self._frames: asyncio.Queue[str | Exception] = asyncio.Queue()
         self._chars = 0
         self._room = asyncio.Event()
@@ -55,6 +56,8 @@ class _GuestInbox:
             try:
                 text = await websocket.receive_text()
             except Exception as exc:
+                if isinstance(exc, WebSocketDisconnect):
+                    self.left = exc.code == RECORD_LEFT_CLOSE_CODE
                 self._frames.put_nowait(exc)
                 self.gone.set()
                 return
@@ -152,6 +155,8 @@ async def bridge_guest_ws(
         gate = wanted
 
     await websocket.accept()
+    if record:
+        state.recording_sockets.add(id(websocket))
     stream_id = new_id()
     opened = msg(
         "ws_open",
@@ -317,9 +322,12 @@ async def bridge_guest_ws(
     finally:
         session.ws_streams.pop(stream_id, None)
         session.ws_stream_tokens.pop(stream_id, None)
+        # The relay's own close outranks the guest's Leave.
+        left = record and inbox.left and stream.close_code == 1000
+        host_code = RECORD_LEFT_CLOSE_CODE if left else stream.close_code
         with contextlib.suppress(Exception):
             await session.enqueue_to_host(
-                msg("ws_close", id=stream_id, code=stream.close_code, reason=stream.close_reason),
+                msg("ws_close", id=stream_id, code=host_code, reason=stream.close_reason),
                 link=token,
             )
         with contextlib.suppress(Exception):
@@ -341,15 +349,18 @@ def build_guest_ws_router(state: RelayState) -> APIRouter:
     async def record_guest_ws(websocket: WebSocket, token: str) -> None:
         # The largest record frame (a media server `Live` description); the host holds each
         # command to its own limit, every command but Live and Signal to the plain guest one.
-        await bridge_guest_ws(
-            state,
-            websocket,
-            token,
-            path="api/rec/ws",
-            required_cap="monitor",
-            max_frame_bytes=RECORD_GUEST_FRAME_MAX_BYTES,
-            printable_over=RECORD_SIGNAL_FRAME_MAX_BYTES,
-            record=True,
-        )
+        try:
+            await bridge_guest_ws(
+                state,
+                websocket,
+                token,
+                path="api/rec/ws",
+                required_cap="monitor",
+                max_frame_bytes=RECORD_GUEST_FRAME_MAX_BYTES,
+                printable_over=RECORD_SIGNAL_FRAME_MAX_BYTES,
+                record=True,
+            )
+        finally:
+            state.recording_sockets.discard(id(websocket))
 
     return router

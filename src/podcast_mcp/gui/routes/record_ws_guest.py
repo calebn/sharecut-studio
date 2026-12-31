@@ -34,9 +34,8 @@ from podcast_mcp.services.record import (
     closing_frame,
     record_hub_key,
 )
+from podcast_mcp.util.relay_protocol.protocol import RECORD_LEFT_CLOSE_CODE
 
-#: A guest page closes with this code when the person chose Leave: no reconnect hold.
-RECORD_LEFT_CLOSE_CODE = 4100
 _KEEPALIVE_FRAME = {"plane": "record", "type": "Keepalive"}
 
 

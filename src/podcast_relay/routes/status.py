@@ -22,6 +22,7 @@ def build_status_router(state: RelayState) -> APIRouter:
             "git_sha": read_relay_git_sha(),
             "tunnels": len(state.tunnels),
             "shares": len(state.token_to_host),
+            "recording_connections": len(state.recording_sockets),
         }
 
     @router.get("/llms.txt")
