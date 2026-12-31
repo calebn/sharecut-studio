@@ -117,13 +117,14 @@ def test_shutdown_refuses_submissions_while_waiting_for_a_job(minimal_project, m
         raise CancelledProgress("cancelled")
 
     monkeypatch.setattr(jobs, "_execute_job", until_cancelled)
+    monkeypatch.setattr(jobs, "_invoke_bootstrap", lambda *_args, **_kwargs: {"ok": True})
     jobs.start_analyze(minimal_project, apply=False)
     closer = threading.Thread(target=jobs.close)
     closer.start()
     try:
         assert cancelling.wait(5)
         with pytest.raises(JobSlotBusyError):
-            jobs.start_analyze(minimal_project, apply=False)
+            jobs.start_bootstrap(components=["whisper"])
     finally:
         finish.set()
         closer.join(5)
