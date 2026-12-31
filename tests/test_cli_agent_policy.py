@@ -34,6 +34,8 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedPermissionError
 
+pytestmark = pytest.mark.agent_review_required
+
 RUN = CliRunner()
 
 

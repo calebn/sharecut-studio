@@ -26,6 +26,8 @@ from podcast_mcp.util.mcp_profiles import host_profile_tools, remote_profile_too
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
 from podcast_mcp.util.tool_refusal import tool_refusal
 
+pytestmark = pytest.mark.agent_review_required
+
 CODE = "X-Sharecut-Error-Code"
 runner = CliRunner()
 TOOLS = (

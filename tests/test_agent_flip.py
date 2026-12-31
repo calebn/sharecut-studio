@@ -32,6 +32,8 @@ from podcast_mcp.services.document_sync import (
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.util.coded_error import CodedValueError
 
+pytestmark = pytest.mark.agent_review_required
+
 CLAUDE = Implementation(name="claude-code", version="1")
 
 

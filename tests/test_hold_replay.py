@@ -31,7 +31,7 @@ from podcast_mcp.services.document_sync.commands import INTERACTIVE_COMMAND, Doc
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.services.session_sync.hub import get_hub
 
-pytestmark = pytest.mark.refine_gate
+pytestmark = [pytest.mark.refine_gate, pytest.mark.agent_review_required]
 
 
 @pytest.fixture(scope="module")

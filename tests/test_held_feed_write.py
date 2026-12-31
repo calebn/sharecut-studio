@@ -31,6 +31,8 @@ from podcast_mcp.util.progress import (
     register_progress_sink,
 )
 
+pytestmark = pytest.mark.agent_review_required
+
 CLAUDE = Implementation(name="claude-code", version="1")
 SHOW = "the-long-river"
 

@@ -21,6 +21,8 @@ from podcast_mcp.services.document_sync import (
 from podcast_mcp.services.session_sync.hub import get_hub
 from sync_helpers import flush_hub_delivery
 
+pytestmark = pytest.mark.agent_review_required
+
 
 @pytest.fixture
 def hidden_ids(minimal_project: Path) -> set[str]:

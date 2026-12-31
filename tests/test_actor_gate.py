@@ -30,6 +30,8 @@ from podcast_mcp.services.document_sync.policy import (
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from test_guest_document_gate import journal_types
 
+pytestmark = pytest.mark.agent_review_required
+
 SYNC_DIR = (
     Path(__file__).resolve().parents[1] / "src" / "podcast_mcp" / "services" / "document_sync"
 )

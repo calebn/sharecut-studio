@@ -49,6 +49,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_or_render_lock_held
 from podcast_mcp.util.tracks import dialogue_track_ids
 
+pytestmark = pytest.mark.agent_review_required
+
 __all__ = ["engine"]
 
 TRACK = "b-roll_sound_"

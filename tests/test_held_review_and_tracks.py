@@ -37,6 +37,8 @@ from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedValueError
 from test_record_returning_people import INSERT, _room, _seed, _tracks
 
+pytestmark = pytest.mark.agent_review_required
+
 CLAUDE = Implementation(name="claude-code", version="1")
 
 

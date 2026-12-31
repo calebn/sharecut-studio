@@ -34,6 +34,8 @@ from podcast_mcp.services.media._video_export_paths import resolve_frame_box
 from podcast_mcp.services.media.video_export import _program_fps
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
+pytestmark = pytest.mark.agent_review_required
+
 BOX = {"aspect": "9:16", "cx": 0.4, "zoom": 1.5}
 RATES = [{"aspect": "9:16", "fps_num": 30000, "fps_den": 1001}, {"aspect": "16:9", "fps_num": 25}]
 EDITS: list[tuple[str, dict[str, Any], str]] = [

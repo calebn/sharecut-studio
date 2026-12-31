@@ -33,6 +33,8 @@ from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.held import HeldForHost
 from podcast_mcp.services.document_sync.service import DocumentSyncService
 
+pytestmark = pytest.mark.agent_review_required
+
 CUT = {"mode": "ripple", "use_inaudible_opt": False, "override_audio_checks": True}
 
 

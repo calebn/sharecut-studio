@@ -32,6 +32,8 @@ from podcast_mcp.services.media import speaker_plans
 from podcast_mcp.util.coded_error import CodedError
 from test_combined_commit_contract import _host_friend_is_bleed, _speaker_seams
 
+pytestmark = pytest.mark.agent_review_required
+
 CLAUDE = Implementation(name="claude-code", version="1")
 PLAN_TOOLS = [
     ("gate", "speaker_gate_track_tool", {"track_id": "host"}),

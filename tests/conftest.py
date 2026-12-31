@@ -209,6 +209,27 @@ def _ambient_host_person() -> Iterator[None]:
         yield
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _agent_review_required(request: pytest.FixtureRequest) -> Iterator[None]:
+    """In a module marked ``agent_review_required``, a new episode holds an assistant's edits.
+
+    Module scope, so that a module's cached episode template gets the setting too.
+    """
+    if request.node.get_closest_marker("agent_review_required") is None:
+        yield
+        return
+    create = EpisodeProject.create
+
+    def create_required(name: str, workspace_dir: str) -> EpisodeProject:
+        project = create(name, workspace_dir)
+        project.meta.agent_review = "required"
+        return project
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(EpisodeProject, "create", create_required)
+        yield
+
+
 @pytest.fixture
 def mcp_acts_as_host(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     from actors import HOST_AGENT

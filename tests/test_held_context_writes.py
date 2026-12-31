@@ -28,6 +28,8 @@ from podcast_mcp.services.media import (
 )
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
+pytestmark = pytest.mark.agent_review_required
+
 CLAUDE = Implementation(name="claude-code", version="1")
 WRITERS = [
     ("SetTranscriptVocabulary", "set_transcript_vocabulary_tool"),

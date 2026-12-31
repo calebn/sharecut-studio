@@ -12,6 +12,8 @@ from tests.test_times_read_at import BOTH, _no_transcript_gate, _propose, _send,
 from podcast_mcp.models import load_project
 from podcast_mcp.models.video import Program
 
+pytestmark = pytest.mark.agent_review_required
+
 __all__ = ["_no_transcript_gate"]
 
 Command = tuple[str, dict[str, Any]]

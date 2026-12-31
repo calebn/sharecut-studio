@@ -48,7 +48,7 @@ from test_held_pipeline_run import (
     steps,
 )
 
-pytestmark = pytest.mark.refine_gate
+pytestmark = [pytest.mark.refine_gate, pytest.mark.agent_review_required]
 
 __all__ = ["jobs", "project", "steps"]
 
