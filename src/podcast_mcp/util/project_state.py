@@ -55,10 +55,9 @@ RENDER_LOCK_POLL_SEC = 0.5
 PROJECT_BUSY_CODE = "project_busy"
 #: Fixed text for ``ProjectBusyError`` (never names the lock path).
 PROJECT_BUSY_MESSAGE = "Project is busy in another process; try again"
-#: Fallback for a raw ``filelock.Timeout`` that is not one of ours (e.g. the transcript-context
-#: lock, #396/#401): its default ``str()`` includes the lock path, which adapters must not leak.
+#: Fallback for a raw ``filelock.Timeout`` that is not one of ours: its default ``str()``
+#: includes the lock path, which adapters must not leak.
 LOCK_BUSY_MESSAGE = "This project is busy; try again"
-#: Fixed text for a busy transcript-context lock (#396/#401), shared by the CLI and GUI.
 
 log = logging.getLogger(__name__)
 _P = ParamSpec("_P")
@@ -123,8 +122,8 @@ def busy_message(exc: Timeout) -> str:
     """Fixed, path-free text for a busy lock timeout.
 
     ``ProjectBusyError`` (and ``RenderBusyError``) already format their own message without
-    the lock path; a raw ``filelock.Timeout`` — e.g. the transcript-context lock (#396/#401)
-    — gets a generic fallback instead of leaking its path (``str(Timeout)`` includes it).
+    the lock path; a raw ``filelock.Timeout`` gets a generic fallback instead of leaking its
+    path (``str(Timeout)`` includes it).
     """
     if isinstance(exc, ProjectBusyError):
         return str(exc)
@@ -313,9 +312,8 @@ def project_commit_lock(project: EpisodeProject, *, timeout: float | None = None
 
     Raises ``ProjectBusyError`` (a ``filelock.Timeout`` subclass) after
     ``timeout`` (default ``PROJECT_COMMIT_LOCK_TIMEOUT_SEC``) if *acquiring* the file lock
-    times out. A ``filelock.Timeout`` raised by the body once the lock is held (a nested lock, e.g.
-    the transcript-context lock, #396/#401) propagates unchanged — only the acquire is
-    rewrapped (#488).
+    times out. A ``filelock.Timeout`` raised by the body once the lock is held (a nested lock)
+    propagates unchanged — only the acquire is rewrapped (#488).
     """
     admitted_timeout = PROJECT_COMMIT_LOCK_TIMEOUT_SEC if timeout is None else timeout
     with (

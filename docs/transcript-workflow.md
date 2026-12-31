@@ -169,7 +169,8 @@ in a session keeps them too, and readers get only the ones that play (`engines/o
 
 Vocabulary status avoids another full project load on an unchanged saved-file
 revision after its first validated read. It caches only immutable transcript revision
-and hand-edit metadata, up to 16 file revisions per process. It always reloads the
+and hand-edit metadata and the settings the app set (`setup.context`), up to 16 file revisions
+per process. It always reloads the
 layered glossary/context YAML, so titles, prompt budgets and vocabulary edits appear
 immediately. Cold reads and changed files still validate the full project.
 

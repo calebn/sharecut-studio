@@ -80,7 +80,7 @@ A word's `audibility_locked: true` (#768) records that a person or agent set `su
 
 **Clearing the lock (#824).** `set_word_automatic_tool`, the `SetTranscriptWordAutomatic` document command, `podcast transcript suppress-word --automatic`, and Studio's word inspector "Return to automatic" button clear `audibility_locked` back to `false` without touching `suppressed`. The word is not reclassified by the unlock itself; it stays exactly as it was until the next reconcile pass computes and writes its target, the same as any word that was never locked. See [transcript-reconcile.md](transcript-reconcile.md).
 
-`transcripts.per_track[].vocabulary_revision` records the `transcript_context.yaml` vocabulary revision whose Whisper prompt produced that transcript. Studio asks for re-transcription when any stored transcript has a different revision than the context; a project with no transcripts never asks. Single-track runs stamp only that track, and a failed or empty transcription leaves existing stamps unchanged.
+`transcripts.per_track[].vocabulary_revision` records the transcript context's vocabulary revision (`setup.context.vocabulary_revision`, or `transcript_context.yaml`'s until the first change) whose Whisper prompt produced that transcript. Studio asks for re-transcription when any stored transcript has a different revision than the context; a project with no transcripts never asks. Single-track runs stamp only that track, and a failed or empty transcription leaves existing stamps unchanged.
 
 ## Timebase invariant
 

@@ -1487,7 +1487,7 @@
         },
         "vocabulary_revision": {
           "type": ["string", "null"],
-          "description": "transcript_context.yaml vocabulary revision whose Whisper prompt produced this transcript."
+          "description": "The transcript context's vocabulary revision whose Whisper prompt produced this transcript."
         },
         "audio_sha256": {
           "type": ["string", "null"],

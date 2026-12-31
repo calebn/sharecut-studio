@@ -39,9 +39,10 @@ The app reads these files and never writes them. A setting changed in Studio, by
 MCP tool is kept in the project (`setup.context` in `episode.sharecut`) as one History step, and
 only the settings that changed are kept. It applies over `transcript_context.yaml` while that
 file still says what it said at the time; a later hand edit of that setting wins (the word list
-and `vocabulary_revision` belong to the app and stay). Editing `show_glossary.yaml` by hand
-(adding or removing a rule, changing the show title) stays live. `replacements` merge by union
-across layers, keyed by `match` (case-insensitive), the upper layer winning.
+and `vocabulary_revision` belong to the app and stay). A hand edit of `show_glossary.yaml`,
+such as a new show title, stays live until the app sets that setting; rules added or removed
+there stay live either way. `replacements` merge by union across layers, keyed by `match`
+(case-insensitive), the upper layer winning.
 
 ```bash
 podcast transcript context show --project episode.sharecut
@@ -164,7 +165,7 @@ again when you fix it again.
   counts the hits still left in the episode, for the offer only.
 - **Results.** `already` and `removed: false` are normal answers (exit 0, HTTP
   200). `add` raises `glossary_not_learnable` (422, HTTP `detail` is `{ detail, reason }`), `glossary_conflict` (409)
-  or `glossary_full` (409, 200 rows); a held context lock is 503 `project_busy`.
+  or `glossary_full` (409, 200 rows); a busy project is 503 `project_busy`.
   `remove` takes the `id` from `add` or `list`, and an id hashes the match and
   replacement, so it can never delete a row someone changed.
 
