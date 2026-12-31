@@ -223,10 +223,7 @@ def transcript_word_runs(project: EpisodeProject) -> list[TranscriptWordRun]:
 
 @dataclass(slots=True)
 class _FrozenPlacementCache:
-    known_tracks: frozenset[str]
-    clipped_tracks: set[str] = field(default_factory=set)
-    checked_extra: set[str] = field(default_factory=set)
-    clipped_ready: bool = False
+    clipped: dict[str, bool] = field(default_factory=dict)
     placements: dict[tuple[str, str | None], frozenset[str | None] | None] = field(
         default_factory=dict
     )
@@ -243,32 +240,13 @@ def _frozen_placement_cache(timeline: SessionTimeline) -> _FrozenPlacementCache:
     with _PLACEMENT_CACHE_LOCK:
         entry = _PLACEMENT_CACHE.get(timeline)
         if entry is None:
-            entry = _FrozenPlacementCache(
-                known_tracks=frozenset(track.id for track in timeline.project.tracks),
-            )
-            _PLACEMENT_CACHE[timeline] = entry
+            entry = _PLACEMENT_CACHE[timeline] = _FrozenPlacementCache()
         return entry
 
 
-def _clipped_tracks(timeline: SessionTimeline) -> set[str]:
-    remaining = {track.id for track in timeline.project.tracks}
-    clipped: set[str] = set()
-    if not remaining:
-        return clipped
+def _is_clipped(timeline: SessionTimeline, track_id: str) -> bool:
     plays = timeline.lane_player()
-    candidates = tuple(remaining)
-    for clip in timeline.project.clips:
-        changed = False
-        for tid in candidates:
-            if plays(clip, tid):
-                clipped.add(tid)
-                remaining.discard(tid)
-                changed = True
-        if changed:
-            if not remaining:
-                break
-            candidates = tuple(remaining)
-    return clipped
+    return any(plays(clip, track_id) for clip in timeline.project.clips)
 
 
 def placement_ids(
@@ -277,25 +255,18 @@ def placement_ids(
     """The source ids a recording is placed under, or ``None`` when its whole lane is unclipped."""
     if not getattr(timeline, "_frozen", False):
         selected = timeline.equivalent_source_ids(track_id, source_id)
-        plays = timeline.lane_player()
-        clipped = any(plays(clip, track_id) for clip in timeline.project.clips)
+        clipped = _is_clipped(timeline, track_id)
         return None if not clipped and None in selected else selected
     entry = _frozen_placement_cache(timeline)
     key = (track_id, source_id)
     with entry.lock:
         if key in entry.placements:
             return entry.placements[key]
-        if not entry.clipped_ready:
-            entry.clipped_tracks.update(_clipped_tracks(timeline))
-            entry.clipped_ready = True
-        if track_id not in entry.known_tracks and track_id not in entry.checked_extra:
-            plays = timeline.lane_player()
-            if any(plays(clip, track_id) for clip in timeline.project.clips):
-                entry.clipped_tracks.add(track_id)
-            entry.checked_extra.add(track_id)
         selected = timeline.equivalent_source_ids(track_id, source_id)
-        clipped = track_id in entry.clipped_tracks
-        result = None if not clipped and None in selected else selected
+        # Only this track is looked at: another's clip may play a file that can't be read here.
+        if track_id not in entry.clipped:
+            entry.clipped[track_id] = _is_clipped(timeline, track_id)
+        result = None if not entry.clipped[track_id] and None in selected else selected
         entry.placements[key] = result
         return result
 
