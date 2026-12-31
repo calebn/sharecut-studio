@@ -39,6 +39,7 @@ from podcast_mcp.edits.project_copy import cut_copy
 from podcast_mcp.edits.range_edits import RangeAction, RangeEditResult
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.suggested_actions import reject_and_remember
+from podcast_mcp.edits.tighten.propose import audio_check_of as audio_check_of
 from podcast_mcp.edits.tighten.propose import with_audio_check as with_audio_check
 from podcast_mcp.edits.timeline_moves import note_moves, take_moves, watching_moves
 from podcast_mcp.edits.timeline_ops import plan_ripple_delete, plan_ripple_delete_text
@@ -229,8 +230,8 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
         """Which pending proposals the audio checks would hold, found on a private copy.
 
         Nothing is saved: this is Approve all run on a scratch copy, so each held edit comes
-        with the reason the real approval would give. A held agent command the checks do not
-        cover is added to ``unchecked_out``.
+        with the reason the real approval would give. With held agent commands selected,
+        ``unchecked_out`` gets what approval would drop or what could not be checked.
         """
         wanted = (
             ids
@@ -578,8 +579,10 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
 
         return self.ws.mutate("before propose edits", "after propose edits", self._binding(mutate))
 
-    def check_proposed(self, ids: list[str]) -> tuple[dict[str, str], bool]:
+    def check_proposed(self, ids: list[str]) -> tuple[dict[str, str | None], bool]:
         """Which of ``ids`` Approve all would hold, found on a scratch copy; ``({}, False)`` if unread.
+
+        A reason of ``None`` marks an item that is neither held nor known to be clean.
 
         One pass lists them all (#2360); verify mode approves the rest too and fails on more holds.
         """
@@ -587,8 +590,9 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
             return {}, False
         try:
             reasons = dict(self._held_reasons(ids))
-            rest = [i for i in ids if i not in reasons]
+            rest = [i for i in ids if reasons.get(i) is None]
             more = self._held_reasons(rest) if rest and verdict_cache.verifying() else {}
+            more = {i: reason for i, reason in more.items() if reason is not None}
         except Exception:  # advisory: the proposals are saved, the check must not fail the call
             log.warning("propose_edits: could not run the approval check", exc_info=True)
             return {}, False
@@ -596,10 +600,20 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
             raise AssertionError(f"approving the rest would also hold {sorted(more)} (#2360)")
         return reasons, True
 
-    def _held_reasons(self, ids: list[str]) -> Mapping[str, str]:
-        held, asked = self.held_by_checks(ids)
-        reasons = {i: g.confirmation.message for g in asked for i in g.edit_ids}
+    def _held_reasons(self, ids: list[str]) -> Mapping[str, str | None]:
+        unchecked: list[HeldEdit] = []
+        held, asked = self.held_by_checks(ids, unchecked_out=unchecked)
+        reasons: dict[str, str | None] = dict.fromkeys(self._unchecked_commands(ids))
+        reasons |= {h.edit_id: None for h in unchecked}
+        reasons |= {i: g.confirmation.message for g in asked for i in g.edit_ids}
         return reasons | {h.edit_id: h.reason for h in held}
+
+    def _unchecked_commands(self, ids: list[str]) -> list[str]:
+        from podcast_mcp.services.document_sync import is_unchecked_command
+
+        return [
+            e.id for e in self.ws.project.edit_decisions if e.id in ids and is_unchecked_command(e)
+        ]
 
     def _with_audio_check(self, proposal: TightenProposal) -> TightenProposal:
         reasons, checked = self.check_proposed([d.id for d in proposal.decisions])

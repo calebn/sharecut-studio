@@ -110,6 +110,52 @@ class _PreMutateState:
         apply_snapshot_to_project(project, self.editable)
 
 
+@dataclass(frozen=True)
+class AudioBefore:
+    track_hashes: dict[str, str]
+    fingerprint: str
+    log_len: int
+
+    @classmethod
+    def capture(cls, project: EpisodeProject, *, defaults: EffectiveConfig) -> AudioBefore:
+        hashes = dialogue_render_hashes(project, defaults=defaults)
+        return cls(
+            hashes,
+            audio_state_fingerprint(project, hashes, defaults=defaults),
+            len(project.editorial.edit_log),
+        )
+
+
+def apply_step(
+    project: EpisodeProject,
+    mutate: Callable[[EpisodeProject], T],
+    before: AudioBefore,
+    *,
+    operation: str | None,
+    defaults: EffectiveConfig,
+) -> T:
+    """Run ``mutate`` and everything that follows it in memory, before the step is recorded."""
+    inputs_before = combined_inputs_key(project)
+    ranges_before = waiting_range_media(project)
+    sounds_before = OverlaySounds.of(project)
+    with watching_moves(project):
+        result = mutate(project)
+        moves = take_moves(project)
+    if operation != RESTORE_OPERATION:  # that put back what followed then
+        follow_overlay_sounds(project, sounds_before)
+    redirect_after_moves(project, moves)
+    run_pending_epilogue(project)
+    override = active_override()
+    if override is not None:
+        for record in project.editorial.edit_log[before.log_len :]:
+            record.params[OVERRIDE_PARAM] = override.record()
+    if operation != RESTORE_OPERATION:
+        seal_waiting_ranges(project, ranges_before)
+        _record_audio_changes(project, before, operation=operation, defaults=defaults)
+    rebuild_combined_if_inputs_moved(project, inputs_before, defaults=defaults)
+    return result
+
+
 def run_mutation(
     store: ProjectStore,
     project: EpisodeProject,
@@ -158,9 +204,7 @@ def _run_mutation_locked(
     on_failure: Callable[[RollbackOutcome], None] | None,
 ) -> T:
     mgr = HistoryManager(store)
-    track_hashes_before = dialogue_render_hashes(project, defaults=defaults)
-    fingerprint_before = audio_state_fingerprint(project, track_hashes_before, defaults=defaults)
-    log_len_before = len(project.editorial.edit_log)
+    audio_before = AudioBefore.capture(project, defaults=defaults)
     pre_mutate = _PreMutateState.capture(project)
     take_for_history(project)  # what an edit that failed left
     with project_commit_lock(project):
@@ -188,31 +232,7 @@ def _run_mutation_locked(
         on_not_landed=lambda: pre_mutate.restore(project),
         on_failure=on_failure,
     ):
-        inputs_before = combined_inputs_key(project)
-        ranges_before = waiting_range_media(project)
-        sounds_before = OverlaySounds.of(project)
-        with watching_moves(project):
-            result = mutate(project)
-            moves = take_moves(project)
-        if operation != RESTORE_OPERATION:  # that put back what followed then
-            follow_overlay_sounds(project, sounds_before)
-        redirect_after_moves(project, moves)
-        run_pending_epilogue(project)
-        override = active_override()
-        if override is not None:
-            for record in project.editorial.edit_log[log_len_before:]:
-                record.params[OVERRIDE_PARAM] = override.record()
-        if operation != RESTORE_OPERATION:
-            seal_waiting_ranges(project, ranges_before)
-            _record_audio_changes(
-                project,
-                fingerprint_before=fingerprint_before,
-                track_hashes_before=track_hashes_before,
-                log_len_before=log_len_before,
-                operation=operation,
-                defaults=defaults,
-            )
-        rebuild_combined_if_inputs_moved(project, inputs_before, defaults=defaults)
+        result = apply_step(project, mutate, audio_before, operation=operation, defaults=defaults)
         # record() and commit() each take the re-entrant lock; this outer hold makes
         # record(after) + commit one cross-process step so no other commit lands between them.
         with project_commit_lock(project):
@@ -229,24 +249,22 @@ def _run_mutation_locked(
 
 def _record_audio_changes(
     project: EpisodeProject,
+    before: AudioBefore,
     *,
-    fingerprint_before: str,
-    track_hashes_before: dict[str, str],
-    log_len_before: int,
     operation: str | None,
     defaults: EffectiveConfig,
 ) -> None:
     hashes_after = dialogue_render_hashes(project, defaults=defaults)
-    if audio_state_fingerprint(project, hashes_after, defaults=defaults) == fingerprint_before:
+    if audio_state_fingerprint(project, hashes_after, defaults=defaults) == before.fingerprint:
         return
     retire_unplayed_pending(project)
     mark_reconciliation_stale(project)
-    changed_tracks = changed_render_hashes(track_hashes_before, hashes_after)
+    changed_tracks = changed_render_hashes(before.track_hashes, hashes_after)
     record_after_audio_mutation(
         project,
         changed_track_ids=changed_tracks,
         operation=operation,
-        new_edit_log=project.editorial.edit_log[log_len_before:],
+        new_edit_log=project.editorial.edit_log[before.log_len :],
     )
     fresh_changed = [
         tid for tid in changed_tracks if stem_is_fresh(project, tid, defaults=defaults)

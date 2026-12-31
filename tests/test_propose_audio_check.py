@@ -43,7 +43,7 @@ def test_the_mcp_tool_returns_the_same_check(tmp_path, monkeypatch):
 
 def test_a_proposal_the_approval_accepts_says_clean(tmp_path, monkeypatch):
     ws, _decision = _proposal(tmp_path, monkeypatch)
-    monkeypatch.setattr(EditService, "held_by_checks", lambda self, ids=None: ([], []))
+    monkeypatch.setattr(EditService, "held_by_checks", lambda self, ids=None, **_: ([], []))
 
     payload = EditService(ws).propose_tighten().to_payload()
 
@@ -54,7 +54,7 @@ def test_a_proposal_the_approval_accepts_says_clean(tmp_path, monkeypatch):
 def test_an_unreadable_check_never_claims_clean(tmp_path, monkeypatch):
     ws, _decision = _proposal(tmp_path, monkeypatch)
 
-    def unreadable(self, ids=None):
+    def unreadable(self, ids=None, **_):
         raise OSError("decode failed")
 
     monkeypatch.setattr(EditService, "held_by_checks", unreadable)
@@ -68,7 +68,7 @@ def test_an_unreadable_check_never_claims_clean(tmp_path, monkeypatch):
 def test_any_failure_of_the_check_leaves_the_saved_proposal_unchecked(tmp_path, monkeypatch):
     ws, _decision = _proposal(tmp_path, monkeypatch)
 
-    def broken(self, ids=None):
+    def broken(self, ids=None, **_):
         raise RuntimeError("unexpected")
 
     monkeypatch.setattr(EditService, "held_by_checks", broken)
@@ -85,7 +85,7 @@ def test_one_pass_of_the_check_lists_the_holds(tmp_path, monkeypatch):
     ws, decision = _proposal(tmp_path, monkeypatch)
     calls: list[list[str]] = []
 
-    def listing(self, ids=None):
+    def listing(self, ids=None, **_):
         calls.append(list(ids))
         return (
             ([HeldEdit(decision.id, "um", "held for the test")], [])

@@ -130,7 +130,7 @@ def restore_edit_cmd(
         raise typer.Exit(2)
 
 
-def _audit_proposed(project: Path, ids: list[str]) -> tuple[dict[str, str], bool]:
+def _audit_proposed(project: Path, ids: list[str]) -> tuple[dict[str, str | None], bool]:
     try:
         return EditService(ProjectWorkspace.open(project)).check_proposed(ids)
     except (OSError, ValueError):
@@ -403,7 +403,7 @@ def edit_held_cmd(
 ) -> None:
     """List the pending proposals approval would hold, and why. Changes nothing.
 
-    A held agent command the audio checks do not cover is listed as not checked.
+    With held agent commands, also lists what approving would drop, and what was not checked.
     """
     ws = ProjectWorkspace.open(project)
     id_list = [x.strip() for x in ids.split(",") if x.strip()] if ids else None
@@ -421,8 +421,7 @@ def edit_held_cmd(
         for i in group.edit_ids
     ]
     skipped = [
-        {"id": h.edit_id, "label": h.label, "reason": h.reason, "status": "not_checked"}
-        for h in unchecked
+        {"id": h.edit_id, "label": h.label, "reason": h.reason, "status": h.code} for h in unchecked
     ]
     if as_json:
         typer.echo(json.dumps(rows + skipped, indent=2))
@@ -435,13 +434,13 @@ def edit_held_cmd(
             "edit approve --ids <id,...> --override-audio-checks"
         )
     for row in skipped:
-        typer.echo(f"Not checked {row['id']}: {row['label']}")
-    if skipped:
+        verb = "Dropped" if row["status"] == document_sync.DROPPED else "Not checked"
+        typer.echo(f"{verb} {row['id']}: {row['label']} ({row['reason']})")
+    if any(row["status"] != document_sync.DROPPED for row in skipped):
         typer.echo(
-            f"This preview did not check {len(skipped)} agent command(s). "
-            "Approving runs them, and one that cannot run stays pending."
+            "Approving still runs what was not checked, and one that cannot apply stays pending."
         )
-    elif not rows:
+    elif not rows and not skipped:
         typer.echo("Nothing is held: approve --all would apply every pending proposal.")
 
 

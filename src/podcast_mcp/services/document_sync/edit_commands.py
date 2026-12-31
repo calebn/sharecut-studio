@@ -232,7 +232,9 @@ def submit_update_pending_edit(
     }
 
 
-def _audit_proposed_edits(project_path: str | Path, ids: list[str]) -> tuple[dict[str, str], bool]:
+def _audit_proposed_edits(
+    project_path: str | Path, ids: list[str]
+) -> tuple[dict[str, str | None], bool]:
     try:
         return EditService(ProjectWorkspace.open(project_path)).check_proposed(ids)
     except Exception:  # advisory: the proposal is committed, the check must not fail the call

@@ -277,7 +277,7 @@ def test_the_audit_check_is_not_run_when_there_is_nothing_proposed(tmp_path, mon
     path = _path(tmp_path, monkeypatch, filler=False)
     calls: list = []
     monkeypatch.setattr(
-        EditService, "held_by_checks", lambda self, ids=None: calls.append(ids) or ([], [])
+        EditService, "held_by_checks", lambda self, ids=None, **_: calls.append(ids) or ([], [])
     )
     ws = ProjectWorkspace.open(path)
     proposal = EditService(ws).propose_tighten()
@@ -365,7 +365,7 @@ def test_the_check_runs_after_the_proposal_is_saved_and_saves_nothing_itself(tmp
     path = _path(tmp_path, monkeypatch)
     seen: list[tuple] = []
 
-    def spy(self, ids=None):
+    def spy(self, ids=None, **_):
         seen.append(
             (
                 list(ids),
@@ -387,7 +387,7 @@ def test_a_held_edit_is_rechecked_without_the_hold_until_a_pass_finds_none(tmp_p
     calls: list[list[str]] = []
     edit_id = "cut_filler_1000_1500_4740ae6347"
 
-    def listing(self, ids=None):
+    def listing(self, ids=None, **_):
         calls.append(list(ids))
         return ([HeldEdit(edit_id, "um", "stub hold")], []) if len(calls) == 1 else ([], [])
 
@@ -403,7 +403,7 @@ def test_an_asked_group_is_recorded_as_held_with_the_confirmation_message(tmp_pa
     edit_id = "cut_filler_1000_1500_4740ae6347"
     calls: list[list[str]] = []
 
-    def listing(self, ids=None):
+    def listing(self, ids=None, **_):
         calls.append(list(ids))
         ask = AskedEdits((edit_id,), SimpleNamespace(message="stub confirmation"))
         return [], ([ask] if len(calls) == 1 else [])
@@ -419,7 +419,7 @@ def test_a_held_reason_beats_an_asked_group_message_for_the_same_id(tmp_path, mo
     edit_id = "cut_filler_1000_1500_4740ae6347"
     calls: list[list[str]] = []
 
-    def listing(self, ids=None):
+    def listing(self, ids=None, **_):
         calls.append(list(ids))
         if len(calls) > 1:
             return [], []
@@ -437,7 +437,7 @@ def test_a_failing_check_is_swallowed_and_the_proposal_is_returned_unchecked(
 ):
     path = _path(tmp_path, monkeypatch)
 
-    def broken(self, ids=None):
+    def broken(self, ids=None, **_):
         raise failure
 
     monkeypatch.setattr(EditService, "held_by_checks", broken)
@@ -454,7 +454,9 @@ def test_a_failing_check_is_swallowed_and_the_proposal_is_returned_unchecked(
 def test_a_failing_check_leaves_held_and_checked_at_their_defaults(tmp_path, monkeypatch):
     path = _path(tmp_path, monkeypatch)
     monkeypatch.setattr(
-        EditService, "held_by_checks", lambda self, ids=None: (_ for _ in ()).throw(OSError("x"))
+        EditService,
+        "held_by_checks",
+        lambda self, ids=None, **_: (_ for _ in ()).throw(OSError("x")),
     )
     proposal = EditService(ProjectWorkspace.open(path)).propose_tighten()
     assert (proposal.held, proposal.checked) == ({}, False)

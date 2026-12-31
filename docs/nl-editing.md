@@ -78,7 +78,13 @@ Stored transcript and edit times are **source-media seconds**; rendered audio (s
 
 ## Audio checks and the owner override
 
-The automatic audio-quality and cut-position checks hold cuts from the CLI, host MCP and share MCP whose edge lands mid-word, whose join would be audible, or that cut another speaker. In Studio, the host's and an Editor's own cuts, and their approvals of pending cuts, count as chosen boundaries, so these holds do not apply to them. Approving a held command (an agent's ripple delete, say) still runs the checks. The checks are not a permission: the owner can apply any edit they hold without Studio, with `--override-audio-checks` on the CLI, or `override_audio_checks` on an MCP tool or document command that offers it (by default an agent's call still waits for the host, or is refused). `podcast edit held` lists which pending cuts the checks would hold and why, changing nothing. It also covers held agent commands: it replays the cut commands on an in-memory copy in approval order, lists those that approval would hold or refuse, and names the rest as not checked (each `--json` row has a `status` of `held` or `not_checked`).
+The automatic audio-quality and cut-position checks hold cuts from the CLI, host MCP and share MCP whose edge lands mid-word, whose join would be audible, or that cut another speaker. In Studio, the host's and an Editor's own cuts, and their approvals of pending cuts, count as chosen boundaries, so these holds do not apply to them. Approving a held command (an agent's ripple delete, say) still runs the checks. The checks are not a permission: the owner can apply any edit they hold without Studio, with `--override-audio-checks` on the CLI, or `override_audio_checks` on an MCP tool or document command that offers it (by default an agent's call still waits for the host, or is refused). `podcast edit held` lists which pending cuts the checks would hold and why, changing nothing. It also covers held agent commands. It approves everything on an in-memory copy, in approval order, with the same follow-up steps a real approval runs, and writes nothing. Each `--json` row has a `status`:
+
+- `held`: approval would hold or refuse it.
+- `dropped`: an earlier suggestion cuts its audio, so approving removes it without applying it.
+- `not_checked`: the preview cannot run this agent command (an effect change, say), or it comes after one that it cannot run, so nothing is claimed about it.
+
+Play context gives `dropped` and `not_checked` rows no `audio_check`. A held agent command that the audio checks do not cover never reads `clean`.
 
 The ripple-delete and pending-edit tools keep the bounds exactly as given under the override (no snapping). The override does not skip project-integrity holds (source geometry, recording identity, pad placement), and each use is recorded in History and the edit log with who overrode and through which surface.
 

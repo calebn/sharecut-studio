@@ -216,6 +216,11 @@ class HistoryManager:
         index_path = history_index_path(project)
         write_history_index(index_path, history_json_dict(history), history)
 
+    def _write_snapshot(
+        self, project: EpisodeProject, snapshot: ProjectStateSnapshot, entry_id: str
+    ) -> str:
+        return write_snapshot(project, snapshot, entry_id)
+
     def _read_snapshot(
         self,
         project: EpisodeProject,
@@ -422,7 +427,7 @@ class HistoryManager:
         entry_id = uuid.uuid4().hex[:12]
         if (writer := link_writer()) is not None:
             params = {**(params or {}), LINK_WRITER_PARAM: writer}
-        rel = write_snapshot(project, snap, entry_id)
+        rel = self._write_snapshot(project, snap, entry_id)
         remember_history_snapshot(project, rel, snap)
         entry = HistoryEntry(
             id=entry_id,

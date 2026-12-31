@@ -71,6 +71,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.document_sync.held import HeldForHost, held_cause
     from podcast_mcp.services.document_sync.held_preview import (
+        DROPPED,
         is_unchecked_command,
         preview_held_approval,
     )
@@ -236,6 +237,7 @@ __all__ = [
     "DEFAULT_SHORTEN_GAP_SEC",
     "DEFAULT_STRIP_MIN_DURATION_SEC",
     "DEFAULT_STRIP_OVER_VOICE_FLOOR_DB",
+    "DROPPED",
     "INTERACTIVE_COMMAND",
     "PROGRAMMATIC_COMMAND",
     "SYSTEM_MUTATION",
@@ -414,6 +416,7 @@ __all__ = [
 ]
 
 _MODULE_BY_NAME = {
+    "DROPPED": "held_preview",
     "held_as_shown": "held_shown",
     "with_held_shown": "held_shown",
     "is_unchecked_command": "held_preview",

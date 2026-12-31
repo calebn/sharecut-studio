@@ -195,7 +195,9 @@ def test_check_proposed_saves_nothing_and_reports_no_ids_and_failures_as_uncheck
         True,
     )
     monkeypatch.setattr(
-        EditService, "held_by_checks", lambda self, ids=None: (_ for _ in ()).throw(OSError("x"))
+        EditService,
+        "held_by_checks",
+        lambda self, ids=None, **_: (_ for _ in ()).throw(OSError("x")),
     )
     assert service.check_proposed(ids) == ({}, False)
     assert Path(path).read_bytes() == before
@@ -320,7 +322,7 @@ def test_the_audio_check_runs_outside_the_locks(tmp_path, monkeypatch):
     path = _path(tmp_path, monkeypatch)
     finished: list[bool] = []
 
-    def spy(self, ids=None):
+    def spy(self, ids=None, **_):
         def meta() -> None:
             DocumentSyncService.open(path).submit(_meta_command(), actor=HOST_PERSON)
 

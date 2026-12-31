@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -10,7 +11,7 @@ from pydantic import ValidationError
 from podcast_mcp.edits.command_proposals import settle_command
 from podcast_mcp.edits.cut_labels import cut_label
 from podcast_mcp.edits.decisions import PendingEditChangedError
-from podcast_mcp.models import EditDecision, EpisodeProject
+from podcast_mcp.models import CommandProposal, EditDecision, EpisodeProject
 from podcast_mcp.models.actor import (
     DEFAULT_AGENT_SLUG,
     AgentSlug,
@@ -150,7 +151,7 @@ def applies_cuts(command: DocumentCommand, project: EpisodeProject) -> bool:
     return not background.issuperset(map(str, ids))
 
 
-def _runs(items: list[EditDecision]) -> list[list[EditDecision]]:
+def approval_runs(items: list[EditDecision]) -> list[list[EditDecision]]:
     runs: list[list[EditDecision]] = []
     for item in items:
         if item.command_proposal is None and runs and runs[-1][0].command_proposal is None:
@@ -299,7 +300,7 @@ def _approve_each(
         )
 
     gone: set[str] = set()
-    for requested_run in _runs(todo):
+    for requested_run in approval_runs(todo):
         # An item before these can apply them (Auto edits), or take them along (Remove track).
         now = svc.ws.project
         there = {e.id for e in now.edit_decisions}
@@ -382,6 +383,28 @@ def _approval_result(command: DocumentCommand, report: _Report) -> Mapping[str, 
     return decided
 
 
+def read_at_proposal(proposal: CommandProposal, payload: dict[str, Any]) -> None:
+    if payload.get("times_head_id", "") is None:
+        # An overlay or a pin goes to the words that it was proposed for.
+        payload["times_head_id"] = proposal.base_head_id
+
+
+@contextmanager
+def replaying(
+    item: EditDecision, command_id: str, client_id: str, settled: list[bool]
+) -> Iterator[None]:
+    """Run a held command as its proposer, and take it off the list in the step it records."""
+    from podcast_mcp.services.collaboration import host_approved_replay
+
+    proposer = HostAgent(AgentSlug(agent_slug_of(item.author) or DEFAULT_AGENT_SLUG), client_id)
+    with (
+        acting_as(proposer),
+        host_approved_replay(command_id),
+        mutation_epilogue(lambda p: settled.append(settle_command(p, item))),
+    ):
+        yield
+
+
 def _replay_held(
     ws: ProjectWorkspace,
     item: EditDecision,
@@ -408,9 +431,7 @@ def _replay_held(
         stays(str(exc), getattr(exc, "code", "invalid_payload"))
         return
     stamp_agent_credit(proposal.command_type, payload, item.author)
-    if payload.get("times_head_id", "") is None:
-        # An overlay or a pin goes to the words that it was proposed for.
-        payload["times_head_id"] = proposal.base_head_id
+    read_at_proposal(proposal, payload)
     inner = DocumentCommand(
         type=cast(DocumentCommandType, proposal.command_type),
         payload=payload,
@@ -420,19 +441,10 @@ def _replay_held(
         command_id=f"{command.command_id}:{item.id}",
         causation_id=command.causation_id or command.command_id,
     )
-    proposer = HostAgent(
-        AgentSlug(agent_slug_of(item.author) or DEFAULT_AGENT_SLUG), command.client_id
-    )
     settled: list[bool] = []
     try:
-        from podcast_mcp.services.collaboration import host_approved_replay
-
         inner.payload = with_times_now(Past(ws.history(), ws.project), proposal, payload)
-        with (
-            acting_as(proposer),
-            host_approved_replay(command.command_id),
-            mutation_epilogue(lambda p: settled.append(settle_command(p, item))),
-        ):
+        with replaying(item, command.command_id, command.client_id, settled):
             result = submit(inner, PROGRAMMATIC_COMMAND, item.author)
     except Exception as exc:
         log.warning("held command %s could not be replayed", item.id, exc_info=True)
