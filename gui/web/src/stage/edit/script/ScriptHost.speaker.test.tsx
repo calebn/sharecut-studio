@@ -64,9 +64,12 @@ describe("ScriptHost speaker popover", () => {
     await userEvent.clear(field);
     await userEvent.type(field, "Maia{Enter}");
     await waitFor(() =>
-      expect(setTrackMeta).toHaveBeenCalledWith("/tmp/ep", "host", {
-        speaker: "Maia",
-      }),
+      expect(setTrackMeta).toHaveBeenCalledWith(
+        "/tmp/ep",
+        "host",
+        { speaker: "Maia" },
+        { speaker: "Maya" },
+      ),
     );
     expect(setTrackMeta).toHaveBeenCalledTimes(1);
     expect(

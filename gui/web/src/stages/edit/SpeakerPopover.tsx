@@ -16,8 +16,8 @@ type Common = {
    * host takes it. A message, or a rejection, keeps it open with the reason.
    */
   onPick: (id: string) => FixTextAnswer;
-  /** The person is renamed everywhere. Enter applies; an answer that is a message keeps the field open. */
-  onRename: (id: string, name: string) => FixTextAnswer;
+  /** The person is renamed everywhere. Enter applies; an answer that is a message keeps the field open. `seen` is the name shown when the rename began. */
+  onRename: (id: string, name: string, seen: string) => FixTextAnswer;
   /**
    * The turn moves to a speaker who is not in the episode yet. Left out, the
    * popover offers no "Add speaker" row.
@@ -74,7 +74,12 @@ export function SpeakerPopover({
   open = true,
   initialRenamingId,
 }: SpeakerPopoverProps) {
-  const [renamingId, setRenamingId] = useState(initialRenamingId);
+  const renameOf = (id?: string): { id: string; seen?: string } | undefined =>
+    id === undefined
+      ? undefined
+      : { id, seen: people.find((person) => person.id === id)?.name };
+  // `seen` is the name shown when the rename began. After a refusal the one shown now counts.
+  const [renaming, setRenaming] = useState(() => renameOf(initialRenamingId));
   const [error, setError] = useState<string | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const initialFocus = useRef<HTMLElement | null>(null);
@@ -143,8 +148,8 @@ export function SpeakerPopover({
         people={people}
         currentId={currentId}
         onPick={(id) => void pick(id)}
-        onRename={setRenamingId}
-        renamingId={renamingId}
+        onRename={(id) => setRenaming(renameOf(id))}
+        renamingId={renaming?.id}
         renderRename={(person) => (
           <FixTextField
             value={person.name}
@@ -153,10 +158,14 @@ export function SpeakerPopover({
             validate={(text) => nameError(text, person.id)}
             onDone={async (name) => {
               if (name !== null) {
-                const reason = await settle(onRename(person.id, name));
-                if (reason) return reason;
+                const seen = renaming?.seen ?? person.name;
+                const reason = await settle(onRename(person.id, name, seen));
+                if (reason) {
+                  setRenaming({ id: person.id });
+                  return reason;
+                }
               }
-              setRenamingId(undefined);
+              setRenaming(undefined);
             }}
           />
         )}

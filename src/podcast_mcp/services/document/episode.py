@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE
@@ -60,7 +60,7 @@ from podcast_mcp.services.media import (
     reserved_raw_paths,
     schedule_track_waveforms,
 )
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.plain_text import is_hidden_char, trim_name
 from podcast_mcp.util.project_state import project_file_revision
 from podcast_mcp.util.text import is_utf8
@@ -99,6 +99,25 @@ def _clean_session_name(name: str) -> str | None:
             code="invalid_session_name",
         )
     return cleaned or None
+
+
+class TrackNamesChangedError(CodedError, ValueError):
+    """The track got another name after the one an edit was based on."""
+
+    code = "track_names_changed"
+
+
+def _require_names_seen(
+    track: Track, names: Mapping[str, str | None], seen: Mapping[str, str | None]
+) -> None:
+    for field, name in names.items():
+        now, was = _one_line(getattr(track, field)) or "", seen.get(field)
+        if name is None or was is None or now in (_one_line(was), name):
+            continue
+        raise TrackNamesChangedError(
+            "This track was renamed after you started editing, so your name wasn't saved. "
+            "Look at the newer name, then rename it again if you still want to."
+        )
 
 
 def _refuse_taken_id(project: EpisodeProject, track_id: str) -> None:
@@ -369,6 +388,7 @@ class EpisodeService:
         label: str | None = None,
         role: str | None = None,
         speaker: str | None = None,
+        expected: Mapping[str, str | None] | None = None,
     ) -> TrackMetaResult:
         if self.ws.project.track_by_id(track_id) is None:
             raise unknown_track(track_id)
@@ -381,10 +401,11 @@ class EpisodeService:
         label, speaker = _one_line(label), _one_line(speaker)
 
         def mutate(p: EpisodeProject) -> None:
-            ALIGN_GATE.restamp(p)
             track = p.track_by_id(track_id)
             if track is None:
                 raise unknown_track(track_id)
+            _require_names_seen(track, {"label": label, "speaker": speaker}, expected or {})
+            ALIGN_GATE.restamp(p)
             with ingest_pins_kept(p):
                 if label is not None:
                     track.label = label

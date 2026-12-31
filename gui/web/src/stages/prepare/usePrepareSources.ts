@@ -5,12 +5,14 @@ import {
   JobCancelledError,
   setTrackMetaCommand,
   startSplitSpeakersJob,
+  type TrackNamesSeen,
 } from "../../api";
 import {
   executePointerCommand,
   runPointerCommand,
 } from "../../commands/pointer";
 import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
+import { namesShown } from "../../hooks/trackMeta";
 import { mediaFilesFromDrop } from "../../ingest/dropLabels";
 import { ingestFiles } from "../../ingest/ingestFiles";
 import { useModelResume } from "../../models";
@@ -110,6 +112,8 @@ export function usePrepareSources(input: {
   latestNames.current = names;
   const landed = useRef(new Set<string>());
   const savingNames = useRef(new Map<string, number>());
+  /** What each name being typed replaces: the one shown at the first key, then our own last save. */
+  const seenNames = useRef(new Map<string, TrackNamesSeen>());
   const [splitting, setSplitting] = useState<Keyed<ActiveSplitProgress>>({});
   const [splitFailed, setSplitFailed] = useState<Keyed<string>>({});
   const [previews, setPreviews] = useState<Keyed<StoredSplitPreview>>({});
@@ -207,11 +211,13 @@ export function usePrepareSources(input: {
     if (toast?.undo) useDawStore.getState().dropFeedbackUndo(toast.id);
     const saving = savingNames.current;
     saving.set(trackId, (saving.get(trackId) ?? 0) + 1);
-    void setTrackMetaCommand(path, trackId, {
-      label: trimmed,
-      speaker: trimmed,
-    })
+    const seen = seenNames.current.get(trackId);
+    const named = { label: trimmed, speaker: trimmed };
+    seenNames.current.set(trackId, named);
+    void setTrackMetaCommand(path, trackId, named, seen)
       .catch((error: unknown) => {
+        // The next key starts from the name shown by then, so typing on is a choice to replace it.
+        seenNames.current.delete(trackId);
         useDawStore
           .getState()
           .announceStatus(
@@ -246,7 +252,10 @@ export function usePrepareSources(input: {
       return false;
     });
     if (settled.length === 0) return;
-    for (const id of settled) landed.current.delete(id);
+    for (const id of settled) {
+      landed.current.delete(id);
+      seenNames.current.delete(id);
+    }
     setNames((current) =>
       Object.fromEntries(
         Object.entries(current).filter(
@@ -639,6 +648,11 @@ export function usePrepareSources(input: {
         useDawStore.getState().dropFeedbackUndo(toast.id);
       }
       landed.current.delete(id);
+      if (!seenNames.current.has(id)) {
+        const track = latest.current.tracks.find((t) => t.id === id);
+        const seen = namesShown(track, { label: name, speaker: name });
+        if (seen) seenNames.current.set(id, seen);
+      }
       setNames((current) => ({ ...current, [id]: name }));
       window.clearTimeout(timers.current.get(id)?.timer);
       timers.current.set(id, {

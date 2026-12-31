@@ -23,7 +23,11 @@ export type ScriptSpeaker = {
   onSpeaker: ((turnId: string, anchor: HTMLElement) => void) | undefined;
   open: ScriptSpeakerOpen | null;
   onPick: (id: string) => Promise<string | undefined>;
-  onRename: (id: string, name: string) => Promise<string | undefined>;
+  onRename: (
+    id: string,
+    name: string,
+    seen: string,
+  ) => Promise<string | undefined>;
   onClose: () => void;
 };
 
@@ -86,18 +90,26 @@ export function useScriptSpeaker(
       if (el?.isConnected) el.focus();
     });
   });
-  const onRename = useStableCallback(async (id: string, name: string) => {
-    try {
-      await sendTrackMeta(id, { speaker: name });
-    } catch (error) {
-      const s = useDawStore.getState();
-      return errorMessage(error, undefined, {
-        guest: isGuestSession(s.projectPath, s.guestMode),
-      });
-    }
-    say(`Speaker renamed to ${name}`);
-    return undefined;
-  });
+  const onRename = useStableCallback(
+    async (id: string, name: string, seen: string) => {
+      // A track without a speaker is listed by its id.
+      const unnamed = seen === id && !tracks?.find((t) => t.id === id)?.speaker;
+      try {
+        await sendTrackMeta(
+          id,
+          { speaker: name },
+          { speaker: unnamed ? "" : seen },
+        );
+      } catch (error) {
+        const s = useDawStore.getState();
+        return errorMessage(error, undefined, {
+          guest: isGuestSession(s.projectPath, s.guestMode),
+        });
+      }
+      say(`Speaker renamed to ${name}`);
+      return undefined;
+    },
+  );
   const onPick = useStableCallback(async (id: string) => {
     const found = model.turns.find((t) => t.id === turn);
     // Words an applied cut took out, and words with no project index, are not moved.

@@ -92,7 +92,7 @@ def test_guest_refusal_contract(guest_client, monkeypatch, caplog, wrapped, kind
             DocumentConflictError("changed /private/host/project.json", code="history_stale"),
             409,
             "history_stale",
-            {"detail": GENERIC_GUEST_MESSAGE, "conflict": True},
+            {"detail": guest_message_for_code("history_stale"), "conflict": True},
         ),
         "busy": (
             Timeout("/private/host/project.json.lock"),

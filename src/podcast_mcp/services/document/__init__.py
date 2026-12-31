@@ -134,7 +134,7 @@ if TYPE_CHECKING:
         TranscriptSearchResult,
     )
     from podcast_mcp.services.document.effects import EffectTrackListResult
-    from podcast_mcp.services.document.episode import EpisodeService
+    from podcast_mcp.services.document.episode import EpisodeService, TrackNamesChangedError
     from podcast_mcp.services.document.export_files import (
         CLIPS_DIRNAME,
         ArchivePlan,
@@ -155,6 +155,7 @@ if TYPE_CHECKING:
         SHOW_KEY,
         ClipCopyProposal,
         FeedEdit,
+        FeedFieldChangedError,
         FeedService,
         FeedView,
         FeedViewKind,
@@ -164,6 +165,7 @@ if TYPE_CHECKING:
         SetEdit,
         ShowNoteBulletProposal,
         describe_fields,
+        digest_feed_baseline,
         feed_path,
         grounded_copy_path,
         guest_pinnable,
@@ -546,6 +548,7 @@ __all__ = [
     "FeedEdit",
     "FeedEditWire",
     "FeedFactEditWire",
+    "FeedFieldChangedError",
     "FeedFieldPinResult",
     "FeedService",
     "FeedShowEditWire",
@@ -659,6 +662,7 @@ __all__ = [
     "SuppressBleedPreview",
     "SuppressLowAudibilityResult",
     "TimelineService",
+    "TrackNamesChangedError",
     "TrackTopologyReport",
     "TrackTopologyService",
     "TranscriptEmptyError",
@@ -710,6 +714,7 @@ __all__ = [
     "deliver_outputs_empty",
     "describe_fields",
     "diagnose_bleed_for_project",
+    "digest_feed_baseline",
     "drain_approval_warm",
     "encode_bounded_audio_clip",
     "entry_from_mapping",

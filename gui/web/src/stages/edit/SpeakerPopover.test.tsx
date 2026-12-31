@@ -215,7 +215,7 @@ describe("SpeakerPopover rename", () => {
     expect(nameField("Joss")).toHaveAttribute("readonly");
     expect(nameField("Joss")).toHaveFocus();
     await user.keyboard("{Enter}{Escape}");
-    expect(onRename.mock.calls).toEqual([["joss", "Joss Hart"]]);
+    expect(onRename.mock.calls).toEqual([["joss", "Joss Hart", "Joss"]]);
     await act(async () => accept());
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(fixButton("Joss")).toHaveFocus();
@@ -261,7 +261,7 @@ describe("SpeakerPopover rename", () => {
     await user.keyboard(
       "{Backspace}{Backspace}{Backspace}{Backspace}Josie{Enter}",
     );
-    expect(onRename.mock.calls).toEqual([["maya", "Josie"]]);
+    expect(onRename.mock.calls).toEqual([["maya", "Josie", "Maya Okafor"]]);
   });
 
   it("keeps the field open with the reason when the host refuses the rename", async () => {

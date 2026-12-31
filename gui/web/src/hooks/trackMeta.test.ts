@@ -50,9 +50,12 @@ describe("sendTrackMeta", () => {
     );
     const sending = sendTrackMeta("host", { label: "Guest" });
     expect(labelOf()).toBe("Guest");
-    expect(setTrackMetaCommand).toHaveBeenCalledWith(PATH, "host", {
-      label: "Guest",
-    });
+    expect(setTrackMetaCommand).toHaveBeenCalledWith(
+      PATH,
+      "host",
+      { label: "Guest" },
+      { label: "Host" },
+    );
     answer({});
     await sending;
     expect(labelOf()).toBe("Guest");
@@ -67,6 +70,21 @@ describe("sendTrackMeta", () => {
       "nope",
     );
     expect(labelOf()).toBe("Host");
+  });
+
+  it("bases a second rename on the first, and one that sat open on what it showed", async () => {
+    vi.mocked(setTrackMetaCommand).mockImplementation(async (_p, _id, f) => {
+      showLabel(f.label ?? "");
+      return {};
+    });
+    const seen = () => vi.mocked(setTrackMetaCommand).mock.lastCall?.[3];
+    await sendTrackMeta("host", { label: "Ann" });
+    await sendTrackMeta("host", { label: "Anna" });
+    expect(seen()).toEqual({ label: "Ann" });
+    await sendTrackMeta("host", { label: "Bo" }, { label: "Host" });
+    expect(seen()).toEqual({ label: "Host" });
+    await sendTrackMeta("host", { role: "music" });
+    expect(seen()).toBeUndefined();
   });
 
   it("announces a queued send", async () => {

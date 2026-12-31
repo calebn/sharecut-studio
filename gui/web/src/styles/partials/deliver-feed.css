@@ -667,6 +667,18 @@
   flex-direction: column;
 }
 
+.fd-kept-text {
+  max-block-size: 12em;
+  margin: 0;
+  overflow: auto;
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .fd-checks > summary svg {
     transition: rotate var(--motion-state);

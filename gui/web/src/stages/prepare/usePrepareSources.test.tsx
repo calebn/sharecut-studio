@@ -215,10 +215,12 @@ describe("names", () => {
         await vi.advanceTimersByTimeAsync(700);
       });
       expect(setTrackMetaCommand).toHaveBeenCalledOnce();
-      expect(setTrackMetaCommand).toHaveBeenCalledWith(PATH, "maya", {
-        label: "Maya",
-        speaker: "Maya",
-      });
+      expect(setTrackMetaCommand).toHaveBeenCalledWith(
+        PATH,
+        "maya",
+        { label: "Maya", speaker: "Maya" },
+        expect.objectContaining({ label: expect.any(String) }),
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -232,10 +234,12 @@ describe("names", () => {
       expect(setTrackMetaCommand).not.toHaveBeenCalled();
       unmount();
       expect(setTrackMetaCommand).toHaveBeenCalledOnce();
-      expect(setTrackMetaCommand).toHaveBeenCalledWith(PATH, "maya", {
-        label: "Maya",
-        speaker: "Maya",
-      });
+      expect(setTrackMetaCommand).toHaveBeenCalledWith(
+        PATH,
+        "maya",
+        { label: "Maya", speaker: "Maya" },
+        expect.objectContaining({ label: expect.any(String) }),
+      );
       await vi.advanceTimersByTimeAsync(700);
       expect(setTrackMetaCommand).toHaveBeenCalledOnce();
     } finally {

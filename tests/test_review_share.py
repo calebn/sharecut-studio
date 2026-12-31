@@ -35,7 +35,7 @@ from podcast_mcp.services.collaboration.share_views import (
 from podcast_mcp.services.collaboration.transcript_words import facts_rev
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.session_sync.access import GuestSeat
-from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE
+from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, guest_message_for_code
 from share_patches import patch_share
 from transcript_word_helpers import seated, wired
 
@@ -3122,7 +3122,8 @@ def test_guest_document_key_error_is_fixed_conflict_without_laundering_secret(
         },
     )
     assert response.status_code == 409
-    assert response.json() == {"detail": {"detail": GENERIC_GUEST_MESSAGE, "conflict": True}}
+    text = guest_message_for_code("document_conflict")
+    assert response.json() == {"detail": {"detail": text, "conflict": True}}
     assert response.headers["x-sharecut-error-code"] == "document_conflict"
 
 
@@ -3253,7 +3254,7 @@ def test_a_link_whose_version_is_missing_is_refused_and_not_revoked(
 ):
     from podcast_mcp.services.collaboration.share_access import open_share_workspace
     from podcast_mcp.services.collaboration.share_registry import get_share_registry
-    from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError, guest_message_for_code
+    from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 
     ws = _seed_premix(minimal_project, sample_wav)
     version = ReviewService(ws).publish(label="Missing")

@@ -7,7 +7,7 @@ store under its lock. ``write`` publishes ``<stem>.feed.xml`` beside the exporte
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -41,6 +41,7 @@ from podcast_mcp.feed.resolve import (
     checked_value,
     cleared_pins,
     clears,
+    digest,
     edited_pins,
     pin_row,
     refuse_lone_surrogate,
@@ -61,7 +62,7 @@ from podcast_mcp.models.history import LISTING_OPERATION
 from podcast_mcp.models.timeline import ChapterMarker
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.feed_results import FeedFieldPinResult, FeedShowLinkResult
-from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedPermissionError, CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
 from podcast_mcp.util.project_state import render_lock
 
@@ -69,6 +70,7 @@ __all__ = [
     "FEED_NOT_WRITTEN",
     "ClipCopyProposal",
     "FeedEdit",
+    "FeedFieldChangedError",
     "FeedService",
     "FeedView",
     "FeedViewKind",
@@ -78,6 +80,7 @@ __all__ = [
     "SetEdit",
     "ShowNoteBulletProposal",
     "describe_fields",
+    "digest_feed_baseline",
     "export_files",
     "feed_path",
     "grounded_copy_path",
@@ -141,6 +144,30 @@ def describe_fields() -> list[dict[str, Any]]:
                 for spec in FIELDS
             ),
         ]
+
+
+class FeedFieldChangedError(CodedError, ValueError):
+    """A listing value was set or cleared after the one an edit was based on."""
+
+    code = "feed_field_changed"
+
+
+def _baseline_digest(key: str, value: FieldValue | None) -> str:
+    """*value* as the listing stores it, so text sent with stray spaces around it still matches."""
+    if value is not None:
+        with suppress(CodedValueError):
+            value = checked_value(SetEdit(key=key, value=value))[1]
+    return digest(value)
+
+
+def digest_feed_baseline(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    """*payload* with a digest for the value it expects, so the journal and the project file
+    don't keep a second copy of long notes."""
+    expected = payload.get("expected")
+    if expected is None or expected.get("digest") is not None:
+        return payload
+    seen = _baseline_digest(str(payload.get("key")), expected.get("value"))
+    return {**payload, "expected": {"digest": seen}}
 
 
 def default_show_source() -> ShowSource:
@@ -207,8 +234,12 @@ class FeedService:
     def unset(self, key: str, by: PinAuthor) -> FeedView:
         return self.apply(UnsetEdit(key=key), by)
 
-    def apply(self, edit: FeedEdit, by: PinAuthor) -> FeedView:
+    def apply(
+        self, edit: FeedEdit, by: PinAuthor, expected: Mapping[str, Any] | None = None
+    ) -> FeedView:
         """Edit one value. Setting the empty string unsets; unsetting what holds no pin changes nothing.
+
+        *expected* is the ``SetFeedField`` baseline of an episode value; show values take none.
 
         An episode value is a document command, so it undoes and syncs like any episode edit.
         A show value is saved in the show store under its lock. ``show`` links or creates the show;
@@ -221,18 +252,24 @@ class FeedService:
             spec = lookup(edit.key)
             if spec is not None and spec.scope == "show":
                 return self._apply_show(edit, by)
-            return self._apply_episode(edit, by)
+            return self._apply_episode(edit, by, expected)
 
-    def _apply_episode(self, edit: FeedEdit, by: PinAuthor) -> FeedView:
+    def _apply_episode(
+        self, edit: FeedEdit, by: PinAuthor, expected: Mapping[str, Any] | None
+    ) -> FeedView:
         from podcast_mcp.services.document_sync import submit_host_document_command
 
+        baseline = {} if expected is None else {"expected": expected}
         if clears(edit):
             self.ws.reload()
             if edit.key not in self.ws.project.feed.pins:
                 self._pins_after(self.ws.project, edit, by)
                 return self._read()
             submit_host_document_command(
-                self.ws.path, "ClearFeedField", {"key": edit.key}, client_id=f"feed:{by}"
+                self.ws.path,
+                "ClearFeedField",
+                {"key": edit.key, **baseline},
+                client_id=f"feed:{by}",
             )
         else:
             assert isinstance(edit, SetEdit)
@@ -240,7 +277,7 @@ class FeedService:
             submit_host_document_command(
                 self.ws.path,
                 "SetFeedField",
-                {"key": edit.key, "value": edit.value, "by": by},
+                {"key": edit.key, "value": edit.value, "by": by, **baseline},
                 client_id=f"feed:{by}",
             )
         self.ws.reload()
@@ -356,11 +393,34 @@ class FeedService:
 
         self.ws.mutate("before minting the episode id", "after minting the episode id", stamp)
 
-    def set_field(self, key: str, value: FieldValue, by: PinAuthor) -> FeedFieldPinResult:
+    def _require_seen(
+        self, project: EpisodeProject, key: str, seen: str | None, after: Mapping[str, Pin]
+    ) -> None:
+        """Refuse an edit whose sender saw another value than the one it would replace."""
+        now = project.feed.pins.get(key)
+        wanted = after.get(key)
+        if seen is None or (now and now.value) == (wanted and wanted.value):
+            return
+        if seen == digest(now and now.value):
+            return
+        # The listing can show a value otherwise than its pin holds it, or not show the pin.
+        fact = resolve(self._inputs(project), project.feed.pins).wire()["item"].get(key)
+        shown = fact["value"] if fact and fact["source"]["kind"] == "pinned" else None
+        if seen != _baseline_digest(key, shown):
+            raise FeedFieldChangedError(
+                "This changed after you started editing, so your change wasn't saved. Read the "
+                "newer version, then save yours again if you still want it."
+            )
+
+    def set_field(
+        self, key: str, value: FieldValue, by: PinAuthor, *, seen: str | None = None
+    ) -> FeedFieldPinResult:
         refuse_lone_surrogate(key, value)
 
         def pin(project: EpisodeProject) -> FeedFieldPinResult:
-            project.feed.pins = dict(self._pins_after(project, SetEdit(key=key, value=value), by))
+            pins = self._pins_after(project, SetEdit(key=key, value=value), by)
+            self._require_seen(project, key, seen, pins)
+            project.feed.pins = dict(pins)
             return FeedFieldPinResult(key=key, pinned=key in project.feed.pins)
 
         return self.ws.mutate(
@@ -370,11 +430,13 @@ class FeedService:
             operation=_listing_operation(key),
         )
 
-    def clear_field(self, key: str) -> FeedFieldPinResult:
+    def clear_field(self, key: str, *, seen: str | None = None) -> FeedFieldPinResult:
         refuse_lone_surrogate(key)
 
         def clear(project: EpisodeProject) -> FeedFieldPinResult:
-            project.feed.pins = cleared_pins(self._inputs(project), project.feed.pins, key)
+            pins = cleared_pins(self._inputs(project), project.feed.pins, key)
+            self._require_seen(project, key, seen, pins)
+            project.feed.pins = pins
             return FeedFieldPinResult(key=key, pinned=False)
 
         return self.ws.mutate(

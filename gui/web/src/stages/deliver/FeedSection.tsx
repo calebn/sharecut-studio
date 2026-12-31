@@ -22,6 +22,7 @@ import { ExportedFiles } from "./ExportedFiles";
 import { FeedAsk } from "./FeedAsk";
 import { FeedBlockers, WRITE_FOCUS_KEY } from "./FeedBlockers";
 import { FeedChecks } from "./FeedChecks";
+import { FeedKeptText } from "./FeedKeptText";
 import { FeedListing } from "./FeedListing";
 import type { EditControls, OnEdit } from "./FeedValue";
 import {
@@ -50,6 +51,7 @@ import {
 } from "./feedLogic";
 import { GroundedCopyTray } from "./GroundedCopyTray";
 import { ShowHostNote, ShowSetup } from "./ShowSetup";
+import type { KeptText } from "./useFeed";
 import type { GroundedCopyData } from "./useGroundedCopy";
 import { useNeedsFocus } from "./useNeedsFocus";
 
@@ -64,6 +66,8 @@ type Props = {
   problem?: string | null;
   onRetry?: () => void;
   onDismissProblem?: () => void;
+  kept?: readonly KeptText[];
+  onDropKept?: (key: FieldKey) => void;
   /** A write this surface has sent and not heard back from, or one that failed. The service's own file state is none, current or stale. */
   request?: WriteRequest;
   /** Every edit and command the section can start, in the vocabulary the CLI and MCP share. */
@@ -97,6 +101,8 @@ export function FeedSection({
   problem,
   onRetry,
   onDismissProblem,
+  kept = [],
+  onDropKept,
   request,
   onAction,
   exportBlockedReason,
@@ -402,6 +408,16 @@ export function FeedSection({
             />
           </div>
         ) : null}
+        {onDropKept
+          ? kept.map((one) => (
+              <FeedKeptText
+                key={one.key}
+                kept={one}
+                onAction={onAction}
+                onDrop={onDropKept}
+              />
+            ))
+          : null}
         {view.show.kind === "ready" ? null : isHostFeed(access) ? (
           <ShowSetup show={view.show} onAction={onAction} />
         ) : (

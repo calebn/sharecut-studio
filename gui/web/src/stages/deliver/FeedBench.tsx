@@ -60,6 +60,8 @@ export function FeedBench({
       exportBlockedReason={exportBlockedReason}
       onRetry={data.refresh}
       onDismissProblem={data.dismissProblem}
+      kept={data.kept}
+      onDropKept={data.dropKept}
       onOpenSource={onOpenSource}
       files={files && filesOfKinds(files, ["feed"], filesRunning)}
       focusField={focusField}

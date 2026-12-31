@@ -106,6 +106,7 @@ if TYPE_CHECKING:
         validate_payload,
     )
     from podcast_mcp.services.document_sync.payloads_comments import COMMENT_BODY_MAX
+    from podcast_mcp.services.document_sync.payloads_deliver import FeedFieldBaseline
     from podcast_mcp.services.document_sync.payloads_timeline import (
         DEFAULT_SHORTEN_GAP_SEC,
         DEFAULT_STRIP_MIN_DURATION_SEC,
@@ -275,6 +276,7 @@ __all__ = [
     "DocumentSubmitResult",
     "DocumentSyncService",
     "DuckingTimingOverrides",
+    "FeedFieldBaseline",
     "FileStampBody",
     "GuestDocumentCommandWire",
     "GuestDocumentState",
@@ -428,6 +430,7 @@ _MODULE_BY_NAME = {
     "DocumentAppliedEvent": "service_results",
     "DocumentCommand": "commands",
     "DocumentCommandBody": "payloads",
+    "FeedFieldBaseline": "payloads_deliver",
     "DocumentCommandRow": "results",
     "DocumentCommandSnapshot": "service_results",
     "DocumentCommandType": "results",

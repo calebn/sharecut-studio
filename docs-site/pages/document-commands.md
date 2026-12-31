@@ -56,7 +56,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `AutoFrameShots` | `aspect` (16:9 \| 9:16 \| 1:1) | `cameras` (array[object]), `shots` (array[object]) |
 | `ChangeEffect` | `effect` (string), `effect_index` (integer), `effect_params` (object), `track_id` (string) | `params` (object \| null), `to_index` (integer \| null) |
 | `ClearExtractedRoomToneBed` | `track_id` (string) | — |
-| `ClearFeedField` | `key` (string) | — |
+| `ClearFeedField` | `key` (string) | `expected` (object \| null) |
 | `ClearReviewApproval` | `approvals` (array[object]) | — |
 | `CorrectTranscriptPhrase` | `end_word_index` (integer), `start_word_index` (integer), `text` (string), `track_id` (string) | `expected_text` (string \| null), `source_id` (string \| null) |
 | `CorrectTranscriptWord` | `text` (string), `track_id` (string), `word_index` (integer) | `expected_text` (string \| null), `source_id` (string \| null) |
@@ -141,7 +141,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetEffectBypass` | `bypass` (boolean), `effect_index` (integer), `track_id` (string) | `effect` (string \| null), `effect_params` (object \| null) |
 | `SetEnvelope` | `expected_points` (array[object]), `track_id` (string) | `points` (array[object]), `times_head_id` (string \| null) |
 | `SetExpectedSpeakerCount` | `count` (integer) | — |
-| `SetFeedField` | `key` (string), `value` (string \| integer \| number \| boolean \| array) | `by` (person \| agent \| guest) |
+| `SetFeedField` | `key` (string), `value` (string \| integer \| number \| boolean \| array) | `by` (person \| agent \| guest), `expected` (object \| null) |
 | `SetFeedShow` | `show_id` (string \| null) | — |
 | `SetJoinFadeLimit` | `ms` (integer \| null) | — |
 | `SetJoinMode` | `clip_id` (string), `join_in_mode` (fade \| crossfade \| cut) | — |
@@ -154,7 +154,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetTrackDebleed` | `enabled` (boolean), `track_id` (string) | — |
 | `SetTrackFader` | `fader_db` (number), `track_id` (string) | — |
 | `SetTrackMedia` | `rel_path` (string), `track_id` (string) | — |
-| `SetTrackMeta` | `track_id` (string) | `label` (string \| null), `role` (string \| null), `speaker` (string \| null) |
+| `SetTrackMeta` | `track_id` (string) | `expected` (object \| null), `label` (string \| null), `role` (string \| null), `speaker` (string \| null) |
 | `SetTrackMute` | `muted` (boolean), `track_id` (string) | `track_ids` (array \| null) |
 | `SetTranscriptVocabulary` | `base_revision` (string \| null), `guest_names` (array[string]), `terms` (array[string]) | `base_guest_names` (array \| null), `base_terms` (array \| null) |
 | `SetTranscriptWordAutomatic` | `track_id` (string), `word_index` (integer) | `expected_text` (string \| null), `source_id` (string \| null) |

@@ -21,6 +21,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.tracks import recording_audio_path
 
+BOUNDARY_CHANGED_CODE = "boundary_changed"
+
 
 class TrimBoundaryTarget(BaseModel):
     """A clip edge to trim. ``mode`` decides its limits: a gap trim also stops at the
@@ -126,7 +128,9 @@ def boundary_context(
         except ValueError as exc:
             if expected_geometry is None:
                 raise
-            raise DocumentConflictError("boundary changed; reload its current position") from exc
+            raise DocumentConflictError(
+                "boundary changed; reload its current position", code=BOUNDARY_CHANGED_CODE
+            ) from exc
         clips = [left, right]
         lo, hi = roll_join_limits(project, left.id, right.id)
         position = BoundaryPosition(source_sec=left.source_end, timeline_sec=left.timeline_end)
@@ -134,7 +138,9 @@ def boundary_context(
         clip = next((c for c in project.clips if c.id == target.clip_id), None)
         if clip is None:
             if expected_geometry is not None:
-                raise DocumentConflictError("boundary changed; reload its current position")
+                raise DocumentConflictError(
+                    "boundary changed; reload its current position", code=BOUNDARY_CHANGED_CODE
+                )
             raise CodedValueError(f"unknown clip_id: {target.clip_id!r}", code="clip_not_found")
         lo, hi = trim_edge_limits(project, clip, target.edge, target.mode)
         clips = [clip]
@@ -150,7 +156,9 @@ def boundary_context(
         raise CodedValueError(no_legal_range_message(clips[0]), code="boundary_no_legal_range")
     geometry = [ClipGeometry.from_clip(c) for c in clips]
     if expected_geometry is not None and geometry != expected_geometry:
-        raise DocumentConflictError("boundary changed; reload its current position")
+        raise DocumentConflictError(
+            "boundary changed; reload its current position", code=BOUNDARY_CHANGED_CODE
+        )
     track = project.track_by_id(clips[0].track_id)
     if track is None:
         raise CodedValueError("boundary track is missing", code="track_not_found")
@@ -205,5 +213,7 @@ def assert_boundary_token(
 
     context = boundary_context(project, target, defaults=defaults)
     if context.token != expected_token:
-        raise DocumentConflictError("boundary preview is stale; reload and listen again")
+        raise DocumentConflictError(
+            "boundary preview is stale; reload and listen again", code=BOUNDARY_CHANGED_CODE
+        )
     return context

@@ -3990,6 +3990,17 @@
       "ClearFeedFieldPayload": {
         "description": "Drop an episode's pin so the listing value goes back to automatic.",
         "properties": {
+          "expected": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedFieldBaseline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the listing showed before this edit. If someone set or cleared the value since, the edit is refused with feed_field_changed and nothing changes."
+          },
           "key": {
             "maxLength": 200,
             "minLength": 1,
@@ -8479,6 +8490,53 @@
           "title"
         ],
         "title": "FeedChapter",
+        "type": "object"
+      },
+      "FeedFieldBaseline": {
+        "additionalProperties": false,
+        "description": "What the listing showed when the edit began.",
+        "properties": {
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stands for value once the server has read it; leave it out.",
+            "title": "Digest"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value set by hand, or null while it was automatic.",
+            "title": "Value"
+          }
+        },
+        "title": "FeedFieldBaseline",
         "type": "object"
       },
       "FeedGuestEditRequest": {
@@ -24085,6 +24143,17 @@
             "title": "By",
             "type": "string"
           },
+          "expected": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedFieldBaseline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the listing showed before this edit. If someone set or cleared the value since, the edit is refused with feed_field_changed and nothing changes."
+          },
           "key": {
             "maxLength": 200,
             "minLength": 1,
@@ -25740,6 +25809,17 @@
       },
       "SetTrackMetaPayload": {
         "properties": {
+          "expected": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackNamesBaseline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The names read before this edit ('' for no speaker). If a name being set is another one by now, the edit is refused with track_names_changed and nothing changes."
+          },
           "label": {
             "anyOf": [
               {
@@ -29462,6 +29542,36 @@
           "words"
         ],
         "title": "TrackCount",
+        "type": "object"
+      },
+      "TrackNamesBaseline": {
+        "additionalProperties": false,
+        "description": "The names shown when the edit began. One that is left out isn't compared.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker"
+          }
+        },
+        "title": "TrackNamesBaseline",
         "type": "object"
       },
       "TrackRole": {

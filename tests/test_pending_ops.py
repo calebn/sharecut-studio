@@ -480,7 +480,7 @@ def test_validation_refuses_invalid_inputs_without_mutating_project(tmp_path: Pa
             points=[{"id": "p1", "time": 1.0, "value": 0.5}],
             expected_points=[{"id": "stale", "time": 0.0, "value": 1.0}],
         )
-    assert conflict.value.code == "document_conflict"
+    assert conflict.value.code == "envelope_changed"
 
     assert project.edit_decisions == []
     assert project.chapters == []
@@ -618,9 +618,9 @@ def test_held_by_checks_and_partial_approve_hold_stale_or_missing_track_pending_
         stale_duck_points.id,
         missing_track_env.id,
     }
-    assert held_by_id[stale_env.id].code == "document_conflict"
+    assert held_by_id[stale_env.id].code == "envelope_changed"
     assert held_by_id[stale_duck_token.id].code == "document_conflict"
-    assert held_by_id[stale_duck_points.id].code == "document_conflict"
+    assert held_by_id[stale_duck_points.id].code == "envelope_changed"
     assert held_by_id[missing_track_env.id].code == "envelope_track_missing"
     # held_by_checks must not mutate the saved project
     assert ws.project.chapters == []
@@ -854,7 +854,7 @@ def test_ducking_expected_points_baseline_check_on_propose_and_apply(tmp_path: P
             expected_points=[{"id": "stale", "time": 0.0, "value": 1.0}],
             defaults=defaults,
         )
-    assert propose_err.value.code == "document_conflict"
+    assert propose_err.value.code == "envelope_changed"
     assert project.edit_decisions == []
 
     # Matching empty baseline succeeds at propose_ducking
@@ -877,7 +877,7 @@ def test_ducking_expected_points_baseline_check_on_propose_and_apply(tmp_path: P
     ]
     with pytest.raises(CodedValueError) as apply_err:
         apply_pending_op(project, duck_dec, defaults=defaults)
-    assert apply_err.value.code == "document_conflict"
+    assert apply_err.value.code == "envelope_changed"
     assert duck_dec.applied is False
     assert project.editorial.edit_log == []
 

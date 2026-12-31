@@ -26,7 +26,12 @@ from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.document import HISTORY_RERENDER_ERRORS
+from podcast_mcp.services.document import (
+    HISTORY_RERENDER_ERRORS,
+    FeedFieldChangedError,
+    TrackNamesChangedError,
+    digest_feed_baseline,
+)
 from podcast_mcp.services.document_sync import gate_recheck, proposals
 from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.actor import audit_kind
@@ -87,6 +92,8 @@ STALE_TARGET_ERRORS: tuple[type[CodedError], ...] = (
     ClipAutoReductionChangedError,
     TranscriptTextChangedError,
     TranscriptTimingChangedError,
+    FeedFieldChangedError,
+    TrackNamesChangedError,
 )
 
 _VALIDATED_SUBMIT_COMMANDS = frozenset(
@@ -158,6 +165,8 @@ def await_room_tone_pool_if_needed(
 
 def validate_submit_payload(command: DocumentCommand) -> None:
     """Normalize and validate schema payloads for typed structural submit commands."""
+    if command.type in {"SetFeedField", "ClearFeedField"}:
+        command.payload = dict(digest_feed_baseline(command.payload))
     if command.type not in _VALIDATED_SUBMIT_COMMANDS:
         return
     from podcast_mcp.services.document_sync.payloads import validate_payload

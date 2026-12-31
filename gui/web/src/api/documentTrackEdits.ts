@@ -96,14 +96,19 @@ export async function selectSessionTakeCommand(
   });
 }
 
+/** The names shown when a rename began; the host refuses the rename once they are others. */
+export type TrackNamesSeen = { label?: string; speaker?: string };
+
 export async function setTrackMetaCommand(
   projectPath: string,
   trackId: string,
   opts: { label?: string; role?: string; speaker?: string },
+  seen?: TrackNamesSeen,
 ): Promise<Record<string, unknown>> {
   return submitDocumentCommand(projectPath, DocumentCommand.SetTrackMeta, {
     track_id: trackId,
     ...opts,
+    ...(seen && { expected: seen }),
   });
 }
 

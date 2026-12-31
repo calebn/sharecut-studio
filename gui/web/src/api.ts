@@ -132,6 +132,7 @@ export {
   setTrackMetaCommand,
   setTrackMuteCommand,
   skipSessionSuggestionCommand,
+  type TrackNamesSeen,
 } from "./api/documentTrackEdits";
 export {
   correctTranscriptPhrase,

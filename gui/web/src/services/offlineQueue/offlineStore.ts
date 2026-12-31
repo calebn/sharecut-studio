@@ -25,6 +25,7 @@ import {
   type RecordParticipantLease,
 } from "./offlineStoreTypes";
 import { chainQueuedEnvelopeBaseline } from "./queuedEnvelopeBaseline";
+import { chainQueuedTextBaseline } from "./queuedTextBaseline";
 
 export {
   clearOfflineSnapshot,
@@ -315,7 +316,7 @@ export async function enqueueCommand(
   return updateStoredList<QueuedCommand, QueueAdmission>(
     queueKey(token),
     parseCommandList,
-    (queue) => admitCommand(queue, cmd, (_queue, row) => row),
+    (queue) => admitCommand(queue, cmd, chainQueuedTextBaseline),
   ).then(
     (admission) => {
       reportStorageOk("queue");
@@ -353,10 +354,11 @@ export async function enqueueHostCommand(
     return updateHostQueue(
       projectPath,
       (existing) => {
-        const { items, result } = admitCommand(
-          existing,
-          cmd,
-          chainQueuedEnvelopeBaseline,
+        const { items, result } = admitCommand(existing, cmd, (queue, row) =>
+          chainQueuedTextBaseline(
+            queue,
+            chainQueuedEnvelopeBaseline(queue, row),
+          ),
         );
         return { queue: items, result };
       },

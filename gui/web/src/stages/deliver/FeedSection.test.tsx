@@ -969,6 +969,36 @@ describe("FeedSection", () => {
       );
     });
 
+    it("shows typed text that a newer value kept out, to save after all or dismiss", async () => {
+      const onAction = vi.fn();
+      const onDropKept = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <FeedSection
+          view={READY}
+          itemXml=""
+          kept={[{ key: "item.notes", text: "My notes", reason: "Changed." }]}
+          onDropKept={onDropKept}
+          onAction={onAction}
+          onOpenSource={vi.fn()}
+        />,
+      );
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("Not saved: your notes");
+      expect(alert).toHaveTextContent("My notes");
+      await user.click(
+        screen.getByRole("button", { name: "Save mine as the notes" }),
+      );
+      expect(onAction).toHaveBeenCalledWith({
+        kind: "edit",
+        edit: { op: "set", key: "item.notes", value: "My notes" },
+      });
+      await user.click(
+        screen.getByRole("button", { name: "Dismiss your notes" }),
+      );
+      expect(onDropKept).toHaveBeenCalledWith("item.notes");
+    });
+
     it("shows a refused action in plain words and lets it be dismissed", async () => {
       const onDismiss = vi.fn();
       const user = userEvent.setup();

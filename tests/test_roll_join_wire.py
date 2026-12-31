@@ -263,7 +263,7 @@ def test_service_stale_token(built):
     before, entries = _geometry(built), _history_len(built)
     raised = _raised(lambda: _roll(built, "c1", "c2", 2.0, token="bad"))
     assert type(raised.value).__name__ == "DocumentConflictError"
-    assert raised.value.code == "document_conflict"
+    assert raised.value.code == "boundary_changed"
     assert str(raised.value) == STALE
     assert _geometry(built) == before
     assert _history_len(built) == entries
@@ -274,7 +274,7 @@ def test_service_token_goes_stale_after_the_edit(built):
     _roll(built, "c1", "c2", 2.0, token=token)
     before = _geometry(built)
     raised = _raised(lambda: _roll(built, "c1", "c2", 1.0, token=token))
-    assert raised.value.code == "document_conflict"
+    assert raised.value.code == "boundary_changed"
     assert str(raised.value) == STALE
     assert _geometry(built) == before
 
@@ -373,7 +373,7 @@ def test_handler_unchanged(built, left, right, delta):
 def test_handler_stale_token(built):
     params = _payload(built, "c1", "c2", 2.0) | {"expected_token": "bad"}
     raised = _raised(lambda: handlers.roll_clip_join(ProjectWorkspace.open(built), params))
-    assert raised.value.code == "document_conflict"
+    assert raised.value.code == "boundary_changed"
     assert str(raised.value) == STALE
 
 
@@ -397,7 +397,7 @@ def test_document_command_unchanged_result_text(built):
 def test_document_command_stale_token(built):
     payload = _payload(built, "c1", "c2", 2.0) | {"expected_token": "bad"}
     raised = _raised(lambda: _submit(built, "RollClipJoin", payload))
-    assert raised.value.code == "document_conflict"
+    assert raised.value.code == "boundary_changed"
     assert str(raised.value) == STALE
 
 

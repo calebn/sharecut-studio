@@ -128,6 +128,7 @@ describe("useFeed as the host", () => {
         path: HOST,
         edit: { op: "set", key: "item.title", value: "New name" },
         by: "person",
+        expected: { value: null },
       },
     });
   });
@@ -183,6 +184,67 @@ describe("useFeed as the host", () => {
     await waitFor(() =>
       expect(result.current.served?.view.item["item.title"]?.value).toBe("Two"),
     );
+  });
+
+  const setTitle = (value: string) =>
+    ({
+      kind: "edit",
+      edit: { op: "set", key: "item.title", value },
+    }) as const;
+
+  it("bases each edit on what the listing showed, its own waiting edits included", async () => {
+    fetchMock.mockResolvedValueOnce(reply(served(titled(READY, "Zero"))));
+    const { result } = renderHook(() => useFeed(HOST, { access: "host" }));
+    await waitFor(() => expect(result.current.load).toBe("ready"));
+    fetchMock.mockImplementation(async () =>
+      reply(served(titled(READY, "Three"))),
+    );
+    act(() => {
+      result.current.act(setTitle("One"));
+      result.current.act({
+        kind: "edit",
+        edit: { op: "unset", key: "item.title" },
+      });
+      result.current.act(setTitle("Three"));
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(
+      calls()
+        .slice(1)
+        .map((call) => call.body.expected),
+    ).toEqual([{ value: "Zero" }, { value: "One" }, { value: null }]);
+  });
+
+  it("keeps the typed text when a newer value wins, and can save it over that one", async () => {
+    const path = "/projects/kept.sharecut";
+    fetchMock.mockResolvedValueOnce(reply(served(titled(READY, "Old"))));
+    const view = renderHook(() => useFeed(path, { access: "host" }));
+    await waitFor(() => expect(view.result.current.load).toBe("ready"));
+    fetchMock.mockResolvedValueOnce(
+      refusal(409, "feed_field_changed", "This changed."),
+    );
+    fetchMock.mockImplementation(async () =>
+      reply(served(titled(READY, "Newer"))),
+    );
+    act(() => view.result.current.act(setTitle("Mine")));
+    const kept = [{ key: "item.title", text: "Mine", reason: "This changed." }];
+    await waitFor(() => expect(view.result.current.kept).toEqual(kept));
+    await waitFor(() =>
+      expect(view.result.current.served?.view.item["item.title"]?.value).toBe(
+        "Newer",
+      ),
+    );
+    view.unmount();
+
+    const { result } = renderHook(() => useFeed(path, { access: "host" }));
+    expect(result.current.kept).toEqual(kept);
+    await waitFor(() => expect(result.current.load).toBe("ready"));
+    act(() => result.current.act(setTitle("Mine")));
+    await waitFor(() => expect(result.current.kept).toEqual([]));
+    expect(calls().at(-1)?.body).toMatchObject({
+      edit: { value: "Mine" },
+      expected: { value: "Newer" },
+    });
   });
 
   it("writes the feed file and clears the request", async () => {
@@ -430,6 +492,7 @@ describe("useFeed as a guest", () => {
     expect(submit).toHaveBeenCalledWith(TOKEN, "SetFeedField", {
       key: "item.title",
       value: "Ana's",
+      expected: { value: null },
     });
     expect(at(calls(), 1).url).toBe("/api/review/abc/feed");
   });
@@ -488,6 +551,7 @@ describe("useFeed as a guest", () => {
     await waitFor(() => expect(submit).toHaveBeenCalled());
     expect(submit).toHaveBeenCalledWith(TOKEN, "ClearFeedField", {
       key: "item.intro",
+      expected: { value: READY.item["item.intro"]?.value },
     });
   });
 

@@ -281,11 +281,11 @@ describe("rollSeam", () => {
     ["context", () => vi.mocked(api.loadBoundaryContext)],
     ["roll", () => vi.mocked(api.rollClipJoin)],
   ])(
-    "maps a %s 409 document_conflict to the conflict message",
+    "maps a %s 409 boundary_changed to the conflict message",
     async (_n, mock) => {
       const seam = load();
       mock().mockRejectedValueOnce(
-        new ApiError("boundary preview is stale", "document_conflict", 409),
+        new ApiError("boundary preview is stale", "boundary_changed", 409),
       );
       expect(await rollSeam(seam, 5)).toEqual({
         status: "failed",

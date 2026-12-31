@@ -297,9 +297,19 @@ export function AttentionGroup({
                       label: "Inspect History",
                       onAction: attention.onInspectHistory,
                     }
-                  : undefined
+                  : row.typed !== undefined && attention.onCopyTyped
+                    ? {
+                        label: "Copy",
+                        name: "Copy your text",
+                        onAction: () =>
+                          attention.onCopyTyped?.(row.typed ?? ""),
+                      }
+                    : undefined
               }
             />
+          )}
+          {row.typed === undefined ? null : (
+            <p className="rv-returned-text">{row.typed}</p>
           )}
           {row.refineReason !== undefined &&
           refineWaiverProject !== undefined ? (

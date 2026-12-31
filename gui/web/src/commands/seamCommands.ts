@@ -63,14 +63,14 @@ export const ROLL_CONFLICT_MESSAGE =
   "The seam moved before the roll saved. Nothing changed.";
 const MIN_ROLL_MS = 0.05;
 
-export function isDocumentConflict(error: unknown): boolean {
-  return error instanceof ApiError && error.code === "document_conflict";
+const BOUNDARY_CHANGED_CODE = "boundary_changed";
+
+export function isSeamConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.code === BOUNDARY_CHANGED_CODE;
 }
 
 export function rollFailure(error: unknown): string {
-  return isDocumentConflict(error)
-    ? ROLL_CONFLICT_MESSAGE
-    : errorMessage(error);
+  return isSeamConflict(error) ? ROLL_CONFLICT_MESSAGE : errorMessage(error);
 }
 
 export function hearAcross(
@@ -216,7 +216,7 @@ export async function rollSeam(
           JSON.stringify(seamGeometry(present)) !==
             JSON.stringify(seamGeometry(seam))
         )
-          throw new ApiError(ROLL_CONFLICT_MESSAGE, "document_conflict");
+          throw new ApiError(ROLL_CONFLICT_MESSAGE, BOUNDARY_CHANGED_CODE);
         return rollClipJoin(
           projectPath,
           left.id,

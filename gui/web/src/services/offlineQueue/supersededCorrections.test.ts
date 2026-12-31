@@ -117,6 +117,20 @@ describe("clearSupersededCorrectionConflicts (#746)", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("drops a listing value's refused texts once the value is saved", async () => {
+    await clearSupersededCorrectionConflicts("/tmp/ep", "SetFeedField", {
+      key: "item.intro",
+      value: "Mine",
+    });
+    const superseded = vi.mocked(removeHostConflictsWhere).mock.calls[0]![1];
+    const refused = (type: string, key: string) =>
+      superseded(conflict(type, { key }));
+    expect(refused("SetFeedField", "item.intro")).toBe(true);
+    expect(refused("ClearFeedField", "item.intro")).toBe(true);
+    expect(refused("SetFeedField", "item.title")).toBe(false);
+    expect(refused("RenameProject", "item.intro")).toBe(false);
+  });
+
   it("is a no-op for a non-correction command", async () => {
     await clearSupersededCorrectionConflicts(
       "/tmp/ep",

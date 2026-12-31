@@ -5,7 +5,7 @@ import {
   loadBoundaryContext,
 } from "../../api";
 import {
-  isDocumentConflict,
+  isSeamConflict,
   rollFailure,
   seamGeometry,
 } from "../../commands/seamCommands";
@@ -124,7 +124,7 @@ export function useSeamAudition(seam: Seam | null, originEnd: number | null) {
           };
           const audition = await auditionFromFreshContext().catch(
             (thrown: unknown) => {
-              if (!isDocumentConflict(thrown)) throw thrown;
+              if (!isSeamConflict(thrown)) throw thrown;
               return auditionFromFreshContext();
             },
           );

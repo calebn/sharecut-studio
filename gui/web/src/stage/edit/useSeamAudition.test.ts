@@ -361,7 +361,7 @@ describe("useSeamAudition", () => {
   });
 
   const stale = () =>
-    new ApiError("boundary preview is stale", "document_conflict", 409);
+    new ApiError("boundary preview is stale", "boundary_changed", 409);
   const context = (token: string) =>
     ({ token }) as Awaited<ReturnType<typeof api.loadBoundaryContext>>;
 
