@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -14,8 +15,15 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools.video_camera import video_cameras_tool
+from podcast_mcp.models import load_project
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import _video_import_plan, _video_ingest_folder, camera_batch_import
+from podcast_mcp.services.media import (
+    _video_file_check,
+    _video_import_plan,
+    _video_ingest_folder,
+    camera_batch_import,
+)
+from podcast_mcp.services.media._video_export_paths import camera_source_path
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
 
@@ -64,6 +72,36 @@ def test_a_camera_comes_in_lined_up_and_goes_again(ws: ProjectWorkspace, tmp_pat
     assert _cli(ws, "remove", "--camera", camera) == "Removed 1 file(s) of Ann\n"
     assert _tool(ws) == {"cameras": []}
     assert ann.exists()
+
+
+@pytest.mark.parametrize("storage", ["reference", "copy"])
+def test_another_file_of_the_same_size_shows_as_changed_and_does_not_export(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, storage: str
+) -> None:
+    ann = _camera(tmp_path / "ann.mov", heard(lead_part(10.0, 60.0)))
+    _cli(ws, "import", ann, "--track", "host", "--storage", storage)
+    source = next(s for s in load_project(ws.path).sources if s.video is not None)
+    kept = ws.path.parent / source.path
+    _video_file_check._QUICK_FP.clear()
+
+    def downloads_it(_path: Path) -> None:
+        raise AssertionError("a cloud drive would download the file now")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_video_file_check, "compute_quick_fp", downloads_it)
+        assert _tool(ws)["cameras"][0]["files"][0]["state"] == "present"
+    assert camera_source_path(ws.path.parent, source, "cam1") == kept.resolve()
+
+    swapped = bytearray(kept.read_bytes())
+    swapped[-1] ^= 1
+    other = tmp_path / "other.mov"
+    other.write_bytes(swapped)
+    os.replace(other, kept)
+
+    with pytest.raises(CodedValueError, match="changed since it was imported"):
+        camera_source_path(ws.path.parent, source, "cam1")
+    _video_file_check._QUICK_FP.clear()
+    assert _tool(ws)["cameras"][0]["files"][0]["state"] == "changed"
 
 
 def test_one_offset_needs_one_file(ws: ProjectWorkspace, tmp_path: Path) -> None:
