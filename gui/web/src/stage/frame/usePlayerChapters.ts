@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { episodeEndSec } from "../../audio/proxyMath";
 import { seekTransport } from "../../commands/seek";
 import { useDawStore } from "../../state/dawStore";
@@ -21,13 +21,17 @@ export function usePlayerChapters() {
     () => playerChapters(sorted, duration),
     [sorted, duration],
   );
+  const seekTo = useCallback(
+    (index: number) => {
+      const target = sorted[index];
+      if (target) void seekTransport(target.time, null);
+    },
+    [sorted],
+  );
   return {
     duration,
     chapters,
     current,
-    seekTo: (index: number) => {
-      const target = sorted[index];
-      if (target) void seekTransport(target.time, null);
-    },
+    seekTo,
   };
 }

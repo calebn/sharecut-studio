@@ -1,8 +1,8 @@
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useCallback, useState } from "react";
 import { reviewHear } from "../../review/reviewHear";
 import { stageActionFor } from "../../review/reviewKeys";
 import type { HistoryButtonsProps } from "../../system/HistoryButtons";
-import { Player } from "../../system/Player";
+import { Player, type PlayerProps } from "../../system/Player";
 import { usePlayerProps } from "./usePlayerProps";
 
 function hearFromPlayer(event: KeyboardEvent<HTMLElement>) {
@@ -29,10 +29,10 @@ export function PlayerBar({
 }) {
   const [expanded, setExpanded] = useState(false);
   const form = placement === "dock" ? "dock" : expanded ? "expanded" : "bar";
-  const props = usePlayerProps(
-    form,
-    (next) => setExpanded(next === "expanded"),
-    { frameReconnect: true },
+  const onFormChange = useCallback(
+    (next: PlayerProps["form"]) => setExpanded(next === "expanded"),
+    [],
   );
+  const props = usePlayerProps(form, onFormChange, { frameReconnect: true });
   return <Player {...props} history={history} onKeyDown={hearFromPlayer} />;
 }

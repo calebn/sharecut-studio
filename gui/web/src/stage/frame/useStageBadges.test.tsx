@@ -21,6 +21,7 @@ import {
   minimalProject,
   pendingEditView,
   recordSnapshot,
+  sampleComment,
   sessionSuggestionView,
 } from "../../test/fixtures";
 import { SRC_ROOT, srcRelative, walkTsFiles } from "../../test/sourceFiles";
@@ -837,5 +838,75 @@ describe("useStageBadges transcript check and unsure words", () => {
 
     await act(async () => {});
     expect(result.current.review).toBeUndefined();
+  });
+});
+
+describe("useStageBadges 60Hz playhead isolation", () => {
+  it("does not re-scan comments or pending_edits on 60Hz playheadSec ticks", () => {
+    let commentResolvedReads = 0;
+    let pendingAppliedReads = 0;
+    const baseComment = sampleComment({
+      id: "c1",
+      timeline_start: 10,
+      timeline_end: 10,
+      resolved: false,
+    });
+    const comments = [
+      {
+        ...baseComment,
+        get resolved() {
+          commentResolvedReads += 1;
+          return false;
+        },
+      },
+    ];
+    const baseEdit = pendingEditView({ id: "p1", review_required: true });
+    const pendingEdits = [
+      {
+        ...baseEdit,
+        get applied() {
+          pendingAppliedReads += 1;
+          return false;
+        },
+      },
+    ];
+
+    useDawStore.getState().hydrate(
+      "share:tok-perf",
+      minimalProject({
+        comments,
+        pending_edits: pendingEdits,
+      }),
+      "edit",
+      ["view", "comment", "edit"],
+    );
+    useDawStore.setState({ stage: "edit", playheadSec: 0 });
+
+    let renders = 0;
+    const { result } = renderHook(
+      () => {
+        renders += 1;
+        return useStageBadges();
+      },
+      { wrapper: wrap(room(false)) },
+    );
+
+    expect(result.current.review).toEqual({ kind: "needs-you", count: 2 });
+    const initialCommentReads = commentResolvedReads;
+    const initialPendingReads = pendingAppliedReads;
+    const initialRenders = renders;
+    expect(initialCommentReads).toBeGreaterThan(0);
+    expect(initialPendingReads).toBeGreaterThan(0);
+
+    for (let i = 1; i <= 60; i += 1) {
+      act(() => {
+        useDawStore.getState().setPlayheadSec(i / 60, "playback");
+      });
+    }
+
+    expect(commentResolvedReads).toBe(initialCommentReads);
+    expect(pendingAppliedReads).toBe(initialPendingReads);
+    expect(renders).toBe(initialRenders);
+    expect(result.current.review).toEqual({ kind: "needs-you", count: 2 });
   });
 });

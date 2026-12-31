@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { at, first } from "../test/at";
-import { type LaneMarker, layoutMarkers } from "./markerLayout";
+import { clamp } from "../utils/math";
+import {
+  isRange,
+  type LaneMarker,
+  layoutMarkers,
+  markerEnd,
+  type PlacedMarker,
+  type PlacedStack,
+  type StackButtonMetrics,
+} from "./markerLayout";
+import { xAtTime } from "./rulerMath";
 
 const ALL: readonly LaneMarker[] = [
   { kind: "chapter", id: "a", start: 1, title: "Cold open" },
@@ -438,6 +448,431 @@ describe("layoutMarkers target reach", () => {
           (pin.left - clip.right) / 2 + 1e-9,
         );
       }
+    }
+  });
+});
+
+function referenceLayoutMarkers(
+  markers: readonly LaneMarker[],
+  start: number,
+  pxPerSecond: number,
+  width: number,
+  pinnedId?: string,
+  stackButtons?: ReadonlyMap<string, StackButtonMetrics>,
+  rootFontPx = 16,
+): (PlacedMarker | PlacedStack)[] {
+  const unit = rootFontPx / 16;
+  const glyph = 16 * unit;
+  const bracketPx = 6 * unit;
+  const clipMin = 20 * unit;
+  const chipGap = 2 * unit;
+  const chipWidth = 40 * unit;
+  const reachMax = 14 * unit;
+  const held = (x: number) => clamp(x, -512, width + 512);
+  type Foot = {
+    marker: LaneMarker;
+    l: number;
+    r: number;
+    x0: number;
+    x1: number;
+  };
+  const all: Foot[] = markers.map((marker) => {
+    const x0 = xAtTime(marker.start, start, pxPerSecond);
+    const x1 = xAtTime(markerEnd(marker), start, pxPerSecond);
+    if (marker.kind === "chapter")
+      return { marker, l: x0, r: x0 + glyph, x0, x1 };
+    if (marker.kind === "comment") {
+      return isRange(marker)
+        ? { marker, l: x0, r: Math.max(x1, x0 + glyph), x0, x1 }
+        : { marker, l: x0 - glyph / 2, r: x0 + glyph / 2, x0, x1: x0 };
+    }
+    return { marker, l: x0, r: Math.max(x1, x0 + clipMin), x0, x1 };
+  });
+  const pinned = all.find((foot) => foot.marker.id === pinnedId);
+  const feet = all
+    .filter((foot) => foot !== pinned)
+    .sort((a, b) => a.l - b.l || a.marker.id.localeCompare(b.marker.id));
+  const chipFitsInside = (head: Foot) =>
+    head.marker.kind === "clip" &&
+    head.l + glyph + chipGap + chipWidth + chipGap <= head.r - bracketPx;
+  const chipLeftOf = (head: Foot) =>
+    head.marker.kind === "clip" && !chipFitsInside(head)
+      ? head.r + chipGap
+      : head.l + glyph + chipGap;
+  type Group = { head: Foot; rest: Foot[] };
+  const groups: Group[] = [];
+  const groupCovers = (group: Group, foot: Foot) => {
+    const chipLeft = chipLeftOf(group.head);
+    const chipRight = chipLeft + chipWidth;
+    if (group.head.marker.kind === "clip") {
+      const hasChip = group.rest.length > 0;
+      const inside = chipFitsInside(group.head);
+      const startReach =
+        hasChip && inside
+          ? chipRight
+          : group.head.r <= group.head.l + clipMin
+            ? group.head.r
+            : group.head.l + glyph;
+      if (foot.l < startReach) return true;
+      if (foot.l < group.head.r && foot.l + glyph > group.head.r - bracketPx)
+        return true;
+      return hasChip && !inside && foot.l < chipRight && foot.r > chipLeft;
+    }
+    const reach = group.rest.length > 0 ? chipRight : group.head.l + glyph;
+    return foot.l < reach;
+  };
+  for (const foot of feet) {
+    const owner = groups.find((group) => groupCovers(group, foot));
+    if (owner) owner.rest.push(foot);
+    else groups.push({ head: foot, rest: [] });
+  }
+  type Open =
+    | {
+        type: "marker";
+        marker: LaneMarker;
+        l: number;
+        r: number;
+        titleEnd: number;
+        x0: number;
+        x1: number;
+        stacked: boolean;
+      }
+    | {
+        type: "stack";
+        hidden: readonly LaneMarker[];
+        l: number;
+        r: number;
+        glyphEnd: number;
+      };
+  const place = (head: Foot, titleEnd: number, stacked: boolean): Open => ({
+    type: "marker",
+    marker: head.marker,
+    l: head.l,
+    r: head.marker.kind === "chapter" ? titleEnd : head.r,
+    titleEnd,
+    x0: head.x0,
+    x1: head.x1,
+    stacked,
+  });
+  const items: Open[] = [];
+  const chapterLimit = (head: Foot, next: Foot | undefined, end: number) =>
+    Math.max(
+      head.l + glyph,
+      end -
+        (head.marker.kind === "chapter" &&
+        next?.marker.kind === "comment" &&
+        !isRange(next.marker)
+          ? 2 * reachMax
+          : 0),
+    );
+  groups.forEach(({ head, rest }, index) => {
+    const next =
+      pinned &&
+      pinned.l > head.l &&
+      pinned.l < (groups[index + 1]?.head.l ?? width)
+        ? pinned
+        : groups[index + 1]?.head;
+    const nextLeft = Math.min(
+      groups[index + 1]?.head.l ?? width,
+      pinned && pinned.l > head.l ? pinned.l : width,
+    );
+    const chipInside =
+      rest.length > 0 && (head.marker.kind !== "clip" || chipFitsInside(head));
+    const chipLeft = chipLeftOf(head);
+    const titleEnd =
+      rest.length > 0
+        ? Math.max(head.l + glyph, chipLeft)
+        : chapterLimit(head, next, nextLeft);
+    items.push(place(head, titleEnd, chipInside));
+    if (rest.length > 0) {
+      items.push({
+        type: "stack",
+        hidden: rest
+          .sort((a, b) => a.l - b.l || a.marker.id.localeCompare(b.marker.id))
+          .map((foot) => foot.marker),
+        l: chipLeft,
+        r: chipLeft + chipWidth,
+        glyphEnd:
+          head.marker.kind === "clip" && !chipInside ? head.r : head.l + glyph,
+      });
+    }
+  });
+  if (pinned) {
+    const nextHead = groups.find((group) => group.head.l > pinned.l)?.head;
+    const at = items.findIndex((item) => item.l > pinned.l);
+    items.splice(
+      at < 0 ? items.length : at,
+      0,
+      place(
+        pinned,
+        chapterLimit(pinned, nextHead, nextHead?.l ?? width),
+        false,
+      ),
+    );
+  }
+  const near = items.filter(
+    (item) =>
+      (item.type === "marker" && item.marker.id === pinnedId) ||
+      (item.r >= -64 && item.l <= width + 64),
+  );
+  const placed = near.map((item, index): PlacedMarker | PlacedStack => {
+    let gapBefore = item.type === "stack" ? item.l - item.glyphEnd : item.l;
+    let gapAfter = width - item.r;
+    near.forEach((other, atIdx) => {
+      if (atIdx === index) return;
+      if (other.r <= item.l) gapBefore = Math.min(gapBefore, item.l - other.r);
+      else if (other.l >= item.r)
+        gapAfter = Math.min(gapAfter, other.l - item.r);
+    });
+    const reachStart = clamp(gapBefore / 2, 0, reachMax);
+    const reachEnd = clamp(gapAfter / 2, 0, reachMax);
+    if (item.type === "stack") {
+      return {
+        type: "stack",
+        hidden: item.hidden,
+        left: held(item.l),
+        right: held(item.r),
+        reachStart,
+        reachEnd,
+      };
+    }
+    return {
+      type: "marker",
+      marker: item.marker,
+      left: held(item.l),
+      right: held(item.r),
+      titleEnd: held(item.titleEnd),
+      startVisible: item.x0 >= -1 && item.x0 <= width + 1,
+      endVisible: item.x1 >= -1 && item.x1 <= width + 1,
+      stacked: item.stacked,
+      reachStart,
+      reachEnd,
+    };
+  });
+  const sizeOf = (item: PlacedStack) => {
+    const size = stackButtons?.get(item.hidden[0]?.id ?? "");
+    return size?.count === item.hidden.length ? size : undefined;
+  };
+  const stacks = placed.map((item) => {
+    if (item.type !== "stack") return item;
+    const size = sizeOf(item);
+    if (!size) return item;
+    let { reachStart, reachEnd } = item;
+    for (const point of placed) {
+      if (
+        point.type !== "marker" ||
+        point.marker.kind !== "comment" ||
+        isRange(point.marker)
+      )
+        continue;
+      if (point.right <= item.left) {
+        reachStart = Math.min(
+          reachStart,
+          clamp(
+            item.left - point.right - reachMax + size.borderStart,
+            0,
+            reachMax,
+          ),
+        );
+      } else if (point.left >= item.right) {
+        reachEnd = Math.min(
+          reachEnd,
+          clamp(
+            point.left - reachMax - item.left - size.width + size.borderEnd,
+            0,
+            reachMax,
+          ),
+        );
+      }
+    }
+    return { ...item, reachStart, reachEnd };
+  });
+  return stacks.map((item) => {
+    if (
+      item.type !== "marker" ||
+      item.marker.kind !== "comment" ||
+      isRange(item.marker)
+    )
+      return item;
+    let reachStart = clamp(item.left / 2, 0, reachMax);
+    let reachEnd = clamp((width - item.right) / 2, 0, reachMax);
+    for (const other of stacks) {
+      if (other === item) continue;
+      const size = other.type === "stack" ? sizeOf(other) : undefined;
+      if (other.right <= item.left) {
+        const available = size
+          ? item.left -
+            other.left -
+            size.width -
+            Math.max(0, other.reachEnd - size.borderEnd)
+          : (item.left - other.right) / 2;
+        reachStart = Math.min(reachStart, clamp(available, 0, reachMax));
+      } else if (other.left >= item.right) {
+        const available = size
+          ? other.left -
+            Math.max(0, other.reachStart - size.borderStart) -
+            item.right
+          : (other.left - item.right) / 2;
+        reachEnd = Math.min(reachEnd, clamp(available, 0, reachMax));
+      }
+    }
+    return { ...item, reachStart, reachEnd };
+  });
+}
+
+function mulberry32(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe("layoutMarkers parity & scale", () => {
+  it("matches reference output on edge cases (empty, single, identical timestamps, zoom extremes)", () => {
+    const empty: LaneMarker[] = [];
+    expect(layoutMarkers(empty, 0, 6, 360)).toEqual([]);
+
+    const single: LaneMarker[] = [
+      { kind: "comment", id: "solo", start: 12, author: "A" },
+    ];
+    expect(layoutMarkers(single, 0, 6, 360)).toEqual(
+      referenceLayoutMarkers(single, 0, 6, 360),
+    );
+
+    const identical: LaneMarker[] = [
+      { kind: "comment", id: "c3", start: 10, author: "C" },
+      { kind: "chapter", id: "c1", start: 10, title: "A" },
+      { kind: "clip", id: "c2", start: 10, end: 10.2, title: "B" },
+      { kind: "comment", id: "c4", start: 10, end: 12, author: "D" },
+    ];
+    for (const zoom of [0.05, 0.5, 6, 60, 400]) {
+      for (const pinnedId of [undefined, "c2", "c3"]) {
+        expect(layoutMarkers(identical, 0, zoom, 800, pinnedId)).toEqual(
+          referenceLayoutMarkers(identical, 0, zoom, 800, pinnedId),
+        );
+      }
+    }
+  });
+
+  it("matches reference output bit-for-bit across 120 randomized mixed marker scenes", () => {
+    const rng = mulberry32(4461_008);
+    const zooms = [0.2, 1, 6, 25, 120];
+    const fonts = [12, 16, 24, 32];
+
+    for (let trial = 0; trial < 120; trial += 1) {
+      const count = trial % 15 === 0 ? 0 : 1 + Math.floor(rng() * 45);
+      const markers: LaneMarker[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const start =
+          trial % 5 === 0
+            ? Math.floor(rng() * 10) * 5
+            : Math.round(rng() * 2000) / 10;
+        const kindRoll = rng();
+        if (kindRoll < 0.35) {
+          markers.push({
+            kind: "chapter",
+            id: `m-${i}`,
+            start,
+            title: `Chapter ${i}`,
+          });
+        } else if (kindRoll < 0.7) {
+          const isSpan = rng() < 0.3;
+          markers.push({
+            kind: "comment",
+            id: `m-${i}`,
+            start,
+            ...(isSpan ? { end: start + 0.5 + rng() * 30 } : {}),
+            author: `Author ${i}`,
+          });
+        } else {
+          markers.push({
+            kind: "clip",
+            id: `m-${i}`,
+            start,
+            end: start + 0.1 + rng() * 40,
+            title: `Clip ${i}`,
+          });
+        }
+      }
+      const viewStart = rng() < 0.5 ? 0 : rng() * 80;
+      const zoom = zooms[trial % zooms.length]!;
+      const width = 320 + Math.floor(rng() * 1200);
+      const font = fonts[trial % fonts.length]!;
+      const pinnedId =
+        markers.length > 0 && rng() < 0.35
+          ? markers[Math.floor(rng() * markers.length)]!.id
+          : undefined;
+      const baseline = referenceLayoutMarkers(
+        markers,
+        viewStart,
+        zoom,
+        width,
+        pinnedId,
+        undefined,
+        font,
+      );
+      const stackButtons = new Map<string, StackButtonMetrics>();
+      for (const item of baseline) {
+        if (item.type === "stack" && item.hidden[0] && rng() < 0.75) {
+          stackButtons.set(item.hidden[0].id, {
+            count: item.hidden.length,
+            width: 28 + (item.hidden.length % 5) * 4.5,
+            borderStart: 1,
+            borderEnd: 1,
+          });
+        }
+      }
+      const expected = referenceLayoutMarkers(
+        markers,
+        viewStart,
+        zoom,
+        width,
+        pinnedId,
+        stackButtons,
+        font,
+      );
+      const actual = layoutMarkers(
+        markers,
+        viewStart,
+        zoom,
+        width,
+        pinnedId,
+        stackButtons,
+        font,
+      );
+      expect(actual).toEqual(expected);
+    }
+  });
+
+  it("matches reference output on a 360-marker (300 comments + 60 chapters) 3-hour episode", () => {
+    const rng = mulberry32(360_300_60);
+    const markers: LaneMarker[] = [];
+    for (let i = 0; i < 60; i += 1) {
+      markers.push({
+        kind: "chapter",
+        id: `ch-${i}`,
+        start: i * 180 + rng() * 30,
+        title: `Chapter ${i + 1}`,
+      });
+    }
+    for (let i = 0; i < 300; i += 1) {
+      const start = Math.floor(rng() * 10_800 * 10) / 10;
+      markers.push({
+        kind: "comment",
+        id: `c-${i}`,
+        start,
+        ...(i % 6 === 0 ? { end: start + 15 } : {}),
+        author: `Speaker ${i % 4}`,
+      });
+    }
+
+    for (const zoom of [0.12, 1.5, 12]) {
+      const expected = referenceLayoutMarkers(markers, 0, zoom, 1400);
+      const actual = layoutMarkers(markers, 0, zoom, 1400);
+      expect(actual).toEqual(expected);
     }
   });
 });

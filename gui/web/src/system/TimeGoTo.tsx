@@ -1,6 +1,8 @@
 import {
   type KeyboardEvent,
+  memo,
   type RefObject,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -13,6 +15,7 @@ import {
   formatTimeMs,
   parseGoToTime,
   parseTimecode,
+  transportTimecode,
 } from "../utils/time";
 
 const BAD_TIME = "Type a time like 12:04, 12m4s or 754.";
@@ -27,6 +30,57 @@ function seedOf(time: string): string {
   return formatTime(sec, { forceHours: time.split(":").length > 2 });
 }
 
+type TimeGoToButtonProps = {
+  time: string;
+  total?: string;
+  hasTotal: boolean;
+  inert?: boolean;
+  describedBy?: string;
+  buttonRef: RefObject<HTMLButtonElement | null>;
+  onOpen: (seedTime: string) => void;
+};
+
+function TimeGoToButton({
+  time,
+  total,
+  hasTotal,
+  inert,
+  describedBy,
+  buttonRef,
+  onOpen,
+}: TimeGoToButtonProps) {
+  const clock = hasTotal ? `${time} / ${total}` : time;
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className="sys-player-time"
+      aria-label={`${clock}. Go to time`}
+      aria-disabled={inert ? "true" : undefined}
+      aria-describedby={inert ? describedBy : undefined}
+      onClick={() => onOpen(time)}
+    >
+      <span className="sys-player-now">{time}</span>
+      {hasTotal ? (
+        <span className="sys-player-total">{` / ${total}`}</span>
+      ) : null}
+    </button>
+  );
+}
+
+const LiveTimeGoToButton = memo(function LiveTimeGoToButton({
+  useLivePlayhead,
+  duration,
+  ...rest
+}: Omit<TimeGoToButtonProps, "time"> & {
+  useLivePlayhead: () => number;
+  duration?: number;
+}) {
+  const playheadSec = useLivePlayhead();
+  const liveTime = transportTimecode(playheadSec, duration ?? 0).current;
+  return <TimeGoToButton {...rest} time={liveTime} />;
+});
+
 export function TimeGoTo({
   time,
   total,
@@ -36,6 +90,7 @@ export function TimeGoTo({
   describedBy,
   buttonRef,
   onOpenChange,
+  useLivePlayhead,
 }: {
   time: string;
   total?: string;
@@ -45,6 +100,7 @@ export function TimeGoTo({
   describedBy?: string;
   buttonRef?: RefObject<HTMLButtonElement | null>;
   onOpenChange?: (open: boolean) => void;
+  useLivePlayhead?: () => number;
 }) {
   const ownRef = useRef<HTMLButtonElement>(null);
   const toggleRef = buttonRef ?? ownRef;
@@ -57,10 +113,10 @@ export function TimeGoTo({
   const report = useRef(onOpenChange);
   report.current = onOpenChange;
   const reported = useRef(false);
-  const announce = (next: boolean) => {
+  const announce = useCallback((next: boolean) => {
     reported.current = next;
     report.current?.(next);
-  };
+  }, []);
 
   useEffect(
     () => () => {
@@ -73,8 +129,17 @@ export function TimeGoTo({
   const [announcement, setAnnouncement] = useState("");
   const [attempt, setAttempt] = useState(0);
   const hasTotal = total !== undefined && (duration ?? 0) > 0;
-  const clock = hasTotal ? `${time} / ${total}` : time;
   const inert = unavailable || (duration !== undefined && duration <= 0);
+  const openWithTime = useCallback(
+    (currentTime: string) => {
+      if (inert) return;
+      seed.current = seedOf(currentTime);
+      setText(seed.current);
+      setOpen(true);
+      announce(true);
+    },
+    [inert, announce],
+  );
 
   useLayoutEffect(() => {
     if (open) {
@@ -158,27 +223,27 @@ export function TimeGoTo({
             if (!restoreFocus.current) close(false);
           }}
         />
+      ) : useLivePlayhead ? (
+        <LiveTimeGoToButton
+          useLivePlayhead={useLivePlayhead}
+          duration={duration}
+          total={total}
+          hasTotal={hasTotal}
+          inert={inert}
+          describedBy={describedBy}
+          buttonRef={toggleRef}
+          onOpen={openWithTime}
+        />
       ) : (
-        <button
-          ref={toggleRef}
-          type="button"
-          className="sys-player-time"
-          aria-label={`${clock}. Go to time`}
-          aria-disabled={inert ? "true" : undefined}
-          aria-describedby={inert ? describedBy : undefined}
-          onClick={() => {
-            if (inert) return;
-            seed.current = seedOf(time);
-            setText(seed.current);
-            setOpen(true);
-            announce(true);
-          }}
-        >
-          <span className="sys-player-now">{time}</span>
-          {hasTotal ? (
-            <span className="sys-player-total">{` / ${total}`}</span>
-          ) : null}
-        </button>
+        <TimeGoToButton
+          time={time}
+          total={total}
+          hasTotal={hasTotal}
+          inert={inert}
+          describedBy={describedBy}
+          buttonRef={toggleRef}
+          onOpen={openWithTime}
+        />
       )}
       {open && !invalid ? (
         <span id={hintId} className="sr-only">
