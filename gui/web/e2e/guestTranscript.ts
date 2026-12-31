@@ -4,6 +4,7 @@ import {
   expect,
   type Locator,
   type Page,
+  type WebSocketRoute,
 } from "@playwright/test";
 import { postDocumentCommand, postHistoryMove } from "./documentCommand";
 import { seatedRows } from "./seatedRows";
@@ -17,6 +18,8 @@ export const SECTION = `${SCRIPT} .sys-script`;
 export const BODY = `${SCRIPT} .sys-script-body`;
 export const WORD = `${SCRIPT} .sys-script-word`;
 const DETAIL = /\/daw\/document\/state\?phase=detail/;
+const WORD_READ = /\/daw\/document\/state\?phase=(detail|full)/;
+const GUEST_SOCKET = /\/api\/review\/[^/]+\/daw\/ws/;
 export const REASON = "Refreshing the transcript. Try again in a moment.";
 export const WIDE = { width: 1280, height: 800, phone: false } as const;
 export const SIZES = [{ width: 390, height: 844, phone: true }, WIDE] as const;
@@ -118,6 +121,11 @@ export type Guest = {
   projectPath: string;
   detail: Detail;
   log: string[];
+  /** From here the page hears of host edits by polling, and reads them as a refresh. */
+  dropSocket: () => Promise<void>;
+  /** The page misses what the socket says; `frames` then drops it after its edits, so the poll reads at once. */
+  missEdits: () => void;
+  missing: () => boolean;
 };
 
 export async function withGuest(
@@ -144,18 +152,44 @@ export async function withGuest(
           await route.fulfill({ status: detail.status, body: "{}" });
         else await route.continue();
       });
+      let socketDown = false;
+      let missing = false;
+      const sockets: WebSocketRoute[] = [];
+      await page.routeWebSocket(GUEST_SOCKET, (socket) => {
+        if (socketDown) return socket.close();
+        const server = socket.connectToServer();
+        server.onMessage((message) => {
+          if (!missing) socket.send(message);
+        });
+        sockets.push(socket);
+      });
+      const dropSocket = async () => {
+        socketDown = true;
+        await Promise.all(sockets.splice(0).map((socket) => socket.close()));
+      };
+      const missEdits = () => {
+        missing = true;
+      };
       const log = logGuestRequests(page);
       await openGuestShare(page, token);
       await expect(page.locator(WORD).first()).toBeVisible({ timeout: 20_000 });
       await settled(page);
-      await run({ page, projectPath, detail, log });
+      await run({
+        page,
+        projectPath,
+        detail,
+        log,
+        dropSocket,
+        missEdits,
+        missing: () => missing,
+      });
     } finally {
       await context.close();
     }
   });
 }
 
-/** A live guest applies a "cut" in place; "undo" and "correct" make its page read again. */
+/** A live guest applies a "cut" in place; "undo" and "correct" make its page read the words again. */
 export type Edit = "cut" | "undo" | "correct" | "correct-last";
 
 export async function hostEdit(
@@ -286,7 +320,7 @@ export async function frames(
   const { from } = await startWatch(guest.page, anchorKey);
   let detailSeen = false;
   const detail = guest.page
-    .waitForResponse((r) => DETAIL.test(r.url()), { timeout: 15_000 })
+    .waitForResponse((r) => WORD_READ.test(r.url()), { timeout: 15_000 })
     .then(() => {
       detailSeen = true;
     })
@@ -294,6 +328,7 @@ export async function frames(
   for (let n = 0; n < edits; n += 1) {
     await hostEdit(host, guest.projectPath, edit, n, startSec);
   }
+  if (guest.missing()) await guest.dropSocket();
   await detail;
   await settled(guest.page);
   const seen = await stopWatch(guest.page);
@@ -313,11 +348,12 @@ export async function cutInPlace(
   guest: Guest,
   host: Page,
   startSec?: number,
-): Promise<void> {
+  anchorKey: string | null = null,
+) {
   const words = guest.page.locator(WORD);
   const before = await words.allTextContents();
   const asked = guest.log.length;
-  const { from } = await startWatch(guest.page);
+  const { from } = await startWatch(guest.page, anchorKey);
   await hostEdit(host, guest.projectPath, "cut", 0, startSec);
   await expect.poll(() => words.allTextContents()).not.toEqual(before);
   await settled(guest.page);
@@ -331,6 +367,7 @@ export async function cutInPlace(
     guest.log.slice(asked).filter((row) => row.includes("/document/state")),
     "the guest page read the document again",
   ).toEqual([]);
+  return { frames: seen, from };
 }
 
 /**
