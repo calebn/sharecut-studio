@@ -22,8 +22,8 @@ import math
 import threading
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterator, Mapping
-from functools import cached_property
-from itertools import accumulate, pairwise
+from functools import cached_property, partial
+from itertools import accumulate
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +43,7 @@ from podcast_mcp.edits.room_model import (
     read_unwatched_room,
     smoothed,
 )
+from podcast_mcp.edits.session_air_index import LaneGroups, SpanIndexes, placed_spans
 from podcast_mcp.edits.session_air_types import GeometricPause as GeometricPause
 from podcast_mcp.edits.session_air_types import MeasuredPause as MeasuredPause
 from podcast_mcp.edits.session_air_types import PauseActivity as PauseActivity
@@ -72,7 +73,7 @@ from podcast_mcp.engines.lane_window import (
 )
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, speech_level_db
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import EpisodeProject, Transcript
+from podcast_mcp.models import EpisodeProject, Track, Transcript
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
@@ -81,7 +82,6 @@ from podcast_mcp.util.dsp import (
     BandShape,
     frame_band_filtered_db,
 )
-from podcast_mcp.util.intervals import subtract_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.tracks import dialogue_track_ids
 
@@ -118,10 +118,6 @@ class _Recording:
         ] = {}
         self._corridors: dict[tuple[float, float], OriginalCorridor | None] = {}
         self._anchors: dict[tuple[float, float], VoiceEdges] = {}
-
-    def plays(self, placement: Placement) -> bool:
-        """Whether ``placement`` is a stretch of this recording on this lane."""
-        return placement.plays_with(self.placements[0]) or placement == self.placements[0]
 
     def words(self) -> CutWordIndex:
         return self._air.word_index(self.track_id, self.source_id, self.media)
@@ -418,39 +414,38 @@ class SessionAir:
         self._lanes: dict[str, list[tuple[Placement, _Recording]]] = {}
         self._lane_bounds: dict[str, tuple[list[float], list[float]]] = {}
         self._origin_by_media: dict[Path, str | None] = {}
+        self._primaries: dict[str, Path | None] = {}
+        self._transcripts: dict[tuple[str, str | None, Path | None], Transcript | None] = {}
+        self._live_indexes = SpanIndexes(sort=False)
         dialogue_ids = dialogue_track_ids(project)
         recordings: dict[tuple[str, int], _Recording] = {}
         for track in project.tracks:
             if track.id not in dialogue_ids:
                 continue
-            groups: list[_Recording] = []
-            by_key: dict[tuple[str | None, Path | None], _Recording] = {}
-            carried = carried_placements(project, track)
-            for placement in lane_placements(project, track):
-                key = (placement.source_id, placement.media)
-                group = by_key.get(key) if placement.media is not None else None
-                if group is None:
-                    group = next((held for held in groups if held.plays(placement)), None)
-                if group is None:
-                    group = _Recording(self, track.id, placement.source_id, placement.media, [])
-                    groups.append(group)
-                if placement.media is not None:
-                    by_key[key] = group
-                group.placements.append(placement)
-            lane: list[tuple[Placement, _Recording]] = []
+            groups, sorted_lane = self._group_lane(track)
             for index, recording in enumerate(groups):
                 recordings[(track.id, index)] = recording
-                sid, media = recording.source_id, recording.media
-                for p in carried:
-                    fast = p.source_id == sid and media is not None and p.media == media
-                    if fast or recording.plays(p):
-                        lane.append((p, recording))
-            sorted_lane = sorted(lane, key=lambda pair: pair[0].tl_start)
             self._lanes[track.id] = sorted_lane
             starts = [pair[0].tl_start for pair in sorted_lane]
             max_ends = list(accumulate((pair[0].tl_end for pair in sorted_lane), max))
             self._lane_bounds[track.id] = (starts, max_ends)
         self._recordings = recordings
+
+    def _group_lane(
+        self, track: Track
+    ) -> tuple[list[_Recording], list[tuple[Placement, _Recording]]]:
+        """A lane's recordings, and the placements it carries each on the session clock."""
+        lane = LaneGroups(lambda p: _Recording(self, track.id, p.source_id, p.media, []))
+        for placement in lane_placements(self._project, track):
+            lane.place(placement)
+        order = {id(group): index for index, group in enumerate(lane.groups)}
+        found = [
+            (p.tl_start, order[id(group)], pos, p, group)
+            for pos, p in enumerate(carried_placements(self._project, track))
+            if (group := lane.find(p)) is not None
+        ]
+        found.sort(key=lambda item: item[:3])
+        return lane.groups, [(p, group) for _, _, _, p, group in found]
 
     def word_index(self, track_id: str, source_id: str | None, media: Path | None) -> CutWordIndex:
         """The words of the recording ``track_id`` plays from ``media``.
@@ -477,15 +472,22 @@ class SessionAir:
         self, track_id: str, source_id: str | None, media: Path | None
     ) -> Transcript | None:
         """The recording's own transcript, else that of the track that recorded ``media``."""
+        key = (track_id, source_id, media)
+        with self._lock:
+            if key not in self._transcripts:
+                self._transcripts[key] = self._find_transcript(track_id, source_id, media)
+            return self._transcripts[key]
+
+    def _find_transcript(
+        self, track_id: str, source_id: str | None, media: Path | None
+    ) -> Transcript | None:
         transcript = self._project.transcript_for_source(track_id, source_id)
         if transcript is not None or source_id is None:
             return transcript
         origins = [
             track.id
             for track in self._project.tracks
-            if media is not None
-            and (primary := primary_media(self._project, track)) is not None
-            and same_recording(media, primary)
+            if media is not None and self._is_primary(track, media)
         ]
         if len(origins) > 1:
             raise CodedValueError(
@@ -494,6 +496,14 @@ class SessionAir:
             )
         return self._project.transcript_for_source(origins[0], None) if origins else None
 
+    def _is_primary(self, track: Track, media: Path) -> bool:
+        """Whether ``media`` is the recording ``track`` itself carries (resolved once per track)."""
+        with self._lock:
+            if track.id not in self._primaries:
+                self._primaries[track.id] = primary_media(self._project, track)
+            primary = self._primaries[track.id]
+        return primary is not None and same_recording(media, primary)
+
     def _origin_track(self, media: Path | None) -> str | None:
         if media is None:
             return None
@@ -501,12 +511,7 @@ class SessionAir:
             if media in self._origin_by_media:
                 return self._origin_by_media[media]
         found = next(
-            (
-                track.id
-                for track in self._project.tracks
-                if (primary := primary_media(self._project, track)) is not None
-                and same_recording(media, primary)
-            ),
+            (track.id for track in self._project.tracks if self._is_primary(track, media)),
             None,
         )
         with self._lock:
@@ -553,26 +558,26 @@ class SessionAir:
         return self._placed_word_spans(audible=True)
 
     def _placed_word_spans(self, *, audible: bool) -> Iterator[tuple[float, float, str]]:
+        # Recordings that resolve to one transcript share one index, built once per call.
+        indexes = SpanIndexes(sort=True)
         for recording in self._recordings.values():
-            spans = recording.live_word_spans(audible=True) if audible else recording.spoken_spans()
-            if not spans:
-                continue
-            if any(b[0] < a[0] for a, b in pairwise(spans)):
-                spans.sort(key=lambda span: span[0])
-            starts = [s for s, _ in spans]
-            max_ends = list(accumulate((e for _, e in spans), max))
-            for placement in recording.placements:
-                lo = bisect_right(max_ends, placement.src_start)
-                hi = bisect_left(starts, placement.src_end)
-                excl = placement.excluded_word_spans if audible else ()
-                to_session = placement.to_session
-                for start, end in spans[lo:hi]:
-                    if end <= placement.src_start:
-                        continue
-                    clamped = (max(start, placement.src_start), min(end, placement.src_end))
-                    out = subtract_intervals([clamped], excl) if excl else (clamped,)
-                    for sub_lo, sub_hi in out:
-                        yield to_session(sub_lo), to_session(sub_hi), placement.track_id
+            build: Callable[[], list[tuple[float, float]]]
+            if audible:
+                transcript = self.transcript_of(
+                    recording.track_id, recording.source_id, recording.media
+                )
+                anchor: tuple[object, ...] = (
+                    recording.words() if transcript is None else transcript,
+                )
+                build = partial(recording.live_word_spans, audible=True)
+            else:
+                transcript = self._project.transcript_for_source(
+                    recording.track_id, recording.source_id
+                )
+                anchor, build = (recording.words(), transcript), recording.spoken_spans
+            index = indexes.get(anchor, build)
+            for placement in recording.placements if index.spans else ():
+                yield from placed_spans(placement, index, audible=audible)
 
     def _build_speaking(self, pad: float) -> Speaking:
         return Speaking([(lo - pad, hi + pad) for lo, hi, _track in self.placed_word_spans()])
@@ -704,7 +709,8 @@ class SessionAir:
         for tid in self._lanes:
             for placement, recording in self._lane_overlapping(tid, lo - dt, hi + dt):
                 if not acoustic:
-                    for a, b in recording.live_word_spans():
+                    live = self._live_indexes.get((recording.words(),), recording.live_word_spans)
+                    for a, b in live.window(placement.src_start, placement.src_end):
                         if a >= placement.src_end or b <= placement.src_start:
                             continue
                         voice = recording.voice_anchors(a, b)
