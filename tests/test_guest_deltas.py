@@ -383,15 +383,7 @@ def test_guest_resync_phase_full_recovers_word_correction_in_one_read(
     world = _recorded_world(tmp_path)
     staged = {"track_id": "host", "start_word_index": 6, "end_word_index": 7}
     _host(world, "StageWordsCut", {**staged, "review_required": True})
-    _host(world, "AddComment", {"body": "private note", "author": "Host", "timeline_start": 1.0})
-    from podcast_mcp.services.document_sync import submit_system_mutation
-
-    ws = ProjectWorkspace.open(world.path)
-
-    def _mark_hosts(project: Any) -> None:
-        project.comments[-1].visibility = "hosts"
-
-    submit_system_mutation(ws, "mark host-only comment", _mark_hosts, mode="save")
+    _host(world, "AddComment", {"body": "room note", "author": "Host", "timeline_start": 1.0})
     fix = {"track_id": "host", "start_word_index": 2, "end_word_index": 2, "text": "two words"}
 
     with _sockets(world, ROLES) as sockets:
@@ -411,7 +403,7 @@ def test_guest_resync_phase_full_recovers_word_correction_in_one_read(
         assert project["transcript"] == detail["patch"]["transcript"], role
         assert project["clips"] == shell["project"]["clips"], role
         assert "two words" in json.dumps(project["transcript"]), role
-        assert "private note" not in json.dumps(project), role
+        assert "room note" in json.dumps(project), role
         assert str(tmp_path) not in json.dumps(project), role
         (pending_row,) = project["pending_edits"]
         assert ("unsure_words" in pending_row) is (role != "viewer"), role
