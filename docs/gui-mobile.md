@@ -67,7 +67,7 @@ See [Segments](segments.md) for the library, bundle and kit rules. Guests see no
 
 ## Software keyboard and bottom sheets (#1335)
 
-Mobile Safari shrinks only the visual viewport when the keyboard opens and scrolls it under fixed elements, so a sheet sized from the layout viewport loses its header, including **Close**. While any `BottomSheet` is open, [`useKeyboardInset`](../gui/web/src/hooks/useKeyboardInset.ts) fits the sheet to the visible area. On touch input, opening a sheet or dialog must not focus a text or numeric field, so it does not raise the keyboard. Known exceptions: Rename project, speaker rename and Save segment focus their name field, and so does the kit editor off the phone shell.
+Mobile Safari shrinks only the visual viewport when the keyboard opens and scrolls it under fixed elements, so a sheet sized from the layout viewport loses its header, including **Close**. While any `BottomSheet` is open, [`useKeyboardInset`](../gui/web/src/hooks/useKeyboardInset.ts) fits the sheet to the visible area. On touch input, opening a sheet or dialog must not focus a text or numeric field, so it does not raise the keyboard. Known exceptions: Rename project, speaker rename and Save segment focus their name field, and so do the kit editor off the phone shell and the tablet New comment panel (its text field).
 
 iOS Safari zooms the page on a focused field under 16px, and `useKeyboardInset` reads that zoom as a pinch and stands down (#1354), hence the [field size rule](../.agents/rules/gui-styling.md#form-fields-on-touch). `--font-size-review` and `--font-size-heading` also satisfy it, and `e2e-compat/touch-field-size.spec.ts` checks computed sizes in WebKit.
 
@@ -110,7 +110,7 @@ In a folded nonphone Edit Timeline, `useCompactTrackActions` measures the availa
 
 A share link never opens the Inspector by itself: a stored or remote selection whose target is gone clears silently, and no tab takes on another viewer's selection (see [session-sync.md](session-sync.md)). Commenting rules are in [timeline-comments.md](timeline-comments.md#daw-viewer); a guest's saved name is a guest-only `localStorage` key the host never reads.
 
-**The phone Inspector sheet** (design system 9a) has three detents: the **dock** (at least 4rem), **half** (50%, at least 18rem, capped at `92% - 4rem`) and **full** (92%). Where even the full sheet would be under 8.75rem, and at 200% text and above on screens shorter than 22rem (320x568), the Inspector takes the whole screen as a dialog. The dock's verbs are 48px and never fold the primary or an end control. Fields are Scrub fields, with no nudge buttons. The grip has a 44px hit area and works from keyboard and screen reader; grip paint keeps at least 3:1 contrast in every theme. Undo and Redo stay reachable: in the App header (a phone Editor's are in the Player), or in the full-screen Inspector's own header.
+**The phone Inspector sheet** (design system 9a) has three detents: the **dock** (at least 4rem), **half** (50%, at least 18rem, capped at `92% - 4rem`) and **full** (92%). Where even the full sheet would be under 8.75rem or would leave a field under 2.5rem, and at 200% text and above on screens shorter than 22rem (320x568), the Inspector takes the whole screen as a dialog. The dock's verbs are 48px and never fold the primary or an end control. Fields are Scrub fields, with no nudge buttons. The grip has a 44px hit area and works from keyboard and screen reader; grip paint keeps at least 3:1 contrast in every theme. Undo and Redo stay reachable: in the App header (a phone Editor's are in the Player), or in the full-screen Inspector's own header.
 
 **Auto precision** on a long-pressed fade or trim handle: [touch-editor-decisions.md § Auto precision jog pad](touch-editor-decisions.md#decision-auto-precision-jog-pad-on-touch).
 
@@ -124,7 +124,7 @@ A swipe overlay for **Mix** is deferred.
 
 ### Feedback toast
 
-The app toast has one message, an optional guarded Undo and Dismiss. It runs 6 s, or 10 s with Undo, pausing on hover, focus, disabled Undo and while it is clipped (the clipped pause lasts at most 6 s in all). The Undo toast after Stop sharing, End room or Update link does not pause: it closes at the server's restore deadline, less a 0.5 s margin. It keeps one instance as it moves between hosts, so the timer and Undo are not reset.
+The app toast has one message, an optional guarded Undo and Dismiss. It runs 6 s, or 10 s with Undo, pausing on hover, focus, disabled Undo, an Undo note ("Undo ready after save") and while it is clipped (the clipped pause lasts at most 6 s in all). The Undo toast after Stop sharing, End room or Update link does not pause: it closes at the server's restore deadline, less a 0.5 s margin. It keeps one instance as it moves between hosts, so the timer and Undo are not reset.
 
 Over a phone sheet the toast floats; detent heights do not change. Dismiss is at least 44px.
 
@@ -177,7 +177,7 @@ The timeline loads with time 0 right after the track headers and the playhead on
 
 ### Large text in the Edit stage
 
-From a 24px root (150% text) the tablet and desktop Edit stage marks itself large text (`useLargeTextLayout`; a rem container query cannot tell that from a narrow pane). In a pane under 30rem the track header is then capped at 200px and keeps at least 8 characters of name in a 72px lane. Nothing changes below 24px. (`e2e/timeline-large-text.spec.ts`.)
+From a 24px root (150% text) the tablet and desktop Edit stage marks itself large text (`useLargeTextLayout`; a rem container query cannot tell that from a narrow pane). In a pane under 30rem the track header is then capped at 200px and keeps at least 8 characters of name in a 72px lane; Mute and Solo are then in the Track inspector. Nothing changes below 24px. (`e2e/timeline-large-text.spec.ts`.)
 
 Timeline z-index roles keep mixer layer order across shells ([design tokens](design-tokens.md#elevation)).
 
@@ -189,10 +189,10 @@ A browser may keep Mod+1 to Mod+5 (the stage shortcuts) for its tabs; click the 
 
 1. One job per phone screen (no timeline + full transcript + inspector).
 2. ≥44×44pt targets; fade and envelope hit areas at least 2× visual width.
-3. Sheets have Close and dismiss, and never stack.
+3. Sheets have Close and dismiss, and never stack, except a confirm over the Inspector sheet.
 4. Dialogs have one scroller. Menus use the top layer (or a portal to `body`) and `ui/anchoredPlacement.ts`: below the trigger, flipped above where there is more room, clamped `--menu-edge-margin` inside the visual viewport, capped at `min(90dvh, available height)` with internal scroll.
 5. Snap only to on-screen anchors.
-6. Listen-first: edit surfaces keep the Player bar, except the full-screen takeovers.
+6. Listen-first: edit surfaces keep the Player bar, except the full-screen takeovers and when there is nothing to play.
 7. Progressive complexity via `shareMode` capabilities.
 8. Waveforms paint at DPR capped at 2. The phone shell uses smaller caches (48 MB bitmaps, 32 MB data tiles, against 128 MB and 64 MB on desktop; [waveform.md § Renderer](waveform.md#renderer)). Phone guests draw pyramid tiles only, never raw PCM.
 
@@ -259,7 +259,7 @@ A guest on a share link can lock the phone and keep listening. Host pages regist
 
 **One owner:** `useOsMediaSession` alone writes `navigator.mediaSession`.
 
-**The keep-alive** (`audio/playbackSession.ts`) is a silent looped `<audio>` element, never muted, created on the first Play so opening a link never takes the lock screen from the listener's own music. Engine rules: the page CSP allows `blob:` not `data:`, Chromium ignores elements of 5 s or less, and WebKit excludes muted ones.
+**The keep-alive** (`audio/playbackSession.ts`) is a silent looped `<audio>` element, never muted, created on the first Play so opening a link never takes the lock screen from the listener's own music. Only `ProxyEngine` playback enters it (host episodes, unpinned links and live Editor links). Pinned Viewer and Commenter links play the published review MP3 through one `<audio>` element, with no keep-alive and no Web Audio context. Engine rules: the page CSP allows `blob:` not `data:`, Chromium ignores elements of 5 s or less, and WebKit excludes muted ones.
 
 **Only a device proves the iOS and Android UI** (Playwright proves registration, real transport and the CSP blob load). Checklist (force-quit Safari first; note iOS and Chrome versions):
 

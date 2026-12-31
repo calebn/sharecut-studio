@@ -49,7 +49,7 @@ function apply(key: string | null): void {
  * After a rotation Safari leaves the visual viewport `offsetTop` below the layout
  * top for 3 to 20 s, with no page scroll to undo it, so the fixed shell's top rows
  * sit off screen (#1761). Publish a pan that no keyboard, pinch zoom or focused
- * field explains; `layout.css` moves the shell to the visible band. Safari starts
+ * field explains; `stage-frame.css` moves the shell to the visible band. Safari starts
  * and ends the pan without an event, so after any trigger a frame loop re-reads it
  * while a pan is engaged and for `SETTLE_MS` after, and writes only on a change.
  * A frame runs after the event, so `useKeyboardInset` has already run.
