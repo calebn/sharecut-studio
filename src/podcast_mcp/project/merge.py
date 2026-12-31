@@ -409,6 +409,12 @@ def _unique_snapshot_names(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 _T = TypeVar("_T")
+_IMMUTABLE_ATOMS = (str, int, float, bool, bytes, type(None))
+
+
+def _values_differ_or_share_mutable(cur: object, new: object) -> bool:
+    """True when ``cur != new``, or both reference the same mutable object."""
+    return bool(cur != new) or (cur is new and not isinstance(cur, _IMMUTABLE_ATOMS))
 
 
 def _adopt_element_list(
@@ -473,7 +479,7 @@ def _adopt_timeline_section(
         return copy.deepcopy(new_tl, memo)
     adopted_clips, clips_changed = _adopt_element_list(cur_tl.clips, new_tl.clips, memo)
     other_changed = any(
-        getattr(cur_tl, fname) != getattr(new_tl, fname)
+        _values_differ_or_share_mutable(getattr(cur_tl, fname), getattr(new_tl, fname))
         for fname in TimelineSection.model_fields
         if fname != "clips"
     )
@@ -490,7 +496,7 @@ def _adopt_single_transcript(
         return copy.deepcopy(new_tr, memo)
     adopted_words, words_changed = _adopt_element_list(cur_tr.words, new_tr.words, memo)
     meta_changed = any(
-        getattr(cur_tr, fname) != getattr(new_tr, fname)
+        _values_differ_or_share_mutable(getattr(cur_tr, fname), getattr(new_tr, fname))
         for fname in Transcript.model_fields
         if fname != "words"
     )
@@ -537,19 +543,23 @@ def _adopt_transcripts_section(
     cur_by_key: dict[tuple[str, str | None], Transcript] = {}
     for tr in cur_td.per_track:
         cur_by_key.setdefault(tr.key, tr)
-    unique_keys = len(cur_by_key) == len(cur_td.per_track)
+    new_keys = {tr.key for tr in new_td.per_track}
+    unique_keys = len(cur_by_key) == len(cur_td.per_track) and len(new_keys) == len(
+        new_td.per_track
+    )
     adopted_tracks: list[Transcript] = []
+    used_cur_ids: set[int] = set()
     for idx, new_tr in enumerate(new_td.per_track):
         cur_tr = (
-            cur_by_key.get(new_tr.key)
+            cur_by_key.pop(new_tr.key, None)
             if unique_keys
             else (cur_td.per_track[idx] if idx < len(cur_td.per_track) else None)
         )
-        adopted_tracks.append(
-            copy.deepcopy(new_tr, memo)
-            if cur_tr is None
-            else _adopt_single_transcript(cur_tr, new_tr, memo)
-        )
+        if cur_tr is None or id(cur_tr) in used_cur_ids:
+            adopted_tracks.append(copy.deepcopy(new_tr, memo))
+        else:
+            used_cur_ids.add(id(cur_tr))
+            adopted_tracks.append(_adopt_single_transcript(cur_tr, new_tr, memo))
     adopted_cb = _adopt_combined_transcript(cur_td.combined, new_td.combined, memo)
     same_tracks = len(adopted_tracks) == len(cur_td.per_track) and all(
         a is b for a, b in zip(adopted_tracks, cur_td.per_track, strict=True)
@@ -597,7 +607,7 @@ def adopt_project_state(
                 target.transcript_data = adopted_td
             continue
         current = getattr(target, name)
-        if current is value or current != value:
+        if _values_differ_or_share_mutable(current, value):
             setattr(target, name, copy.deepcopy(value, memo))
 
 
