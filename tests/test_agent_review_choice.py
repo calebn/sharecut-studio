@@ -29,8 +29,10 @@ from podcast_mcp.project.damaged_file import restore_damaged_file
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.upgrade import upgrade_workspace
+from podcast_mcp.services.document import golden_ear_workspace
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.services.document_sync.payloads import validate_payload
+from podcast_mcp.util.atomic_json import write_json_atomic
 
 CAPTURED_2_44 = Path(__file__).parent / "fixtures/project_compat/released/develop-2-44"
 
@@ -380,3 +382,18 @@ def test_an_assistant_that_restores_the_file_still_waits_for_the_host(edited: Pa
 
     assert "Held for host review" in muted.output
     assert len(held_items(DocumentSyncService.open(edited))) == 1
+
+
+def test_a_reused_golden_ear_workspace_keeps_the_choice_of_its_source(
+    episode: Callable[..., Path], tmp_path: Path
+) -> None:
+    source = episode("required")
+    earlier = tmp_path / "earlier"
+    shutil.copytree(source.parent, earlier, ignore=shutil.ignore_patterns("artifacts", "history"))
+    fingerprint = golden_ear_workspace.source_fingerprint(source)
+    write_json_atomic(earlier / golden_ear_workspace.SOURCE_FP_NAME, dict(fingerprint))
+
+    reused = golden_ear_workspace._reuse_workspace(source, earlier, tmp_path / "reused")
+
+    assert reused is not None
+    assert load_project(reused).meta.agent_review == "required"
