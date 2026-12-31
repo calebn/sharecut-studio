@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { noteGuestSignIn } from "../state/editHold";
 import type { OutboxRow } from "../state/outboxStore";
 import { sampleComment } from "../test/fixtures";
 import { parseHistoryEntryId } from "../types/project";
@@ -85,7 +86,10 @@ beforeEach(() => {
     }),
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  noteGuestSignIn("tok", false);
+});
 
 describe("sendGuestPost", () => {
   it("sends a comment with its key and everything it was anchored to", async () => {
@@ -167,6 +171,12 @@ describe("sendGuestPost", () => {
     ["a 503 from the relay", async () => json(503, {}), "retry", true],
     ["a busy host", async () => json(503, {}, "project_busy"), "retry", true],
     ["a rate limit", async () => json(429, {}), "retry", true],
+    [
+      "a sign-in that ran out",
+      async () => json(401, {}, "authentication_required"),
+      "retry",
+      true,
+    ],
     ["a request timeout", async () => json(408, {}), "retry", true],
     [
       "an answer that cannot be read",
@@ -271,6 +281,13 @@ describe("a guest's new comment", () => {
     reach.cause = "host";
     expect(await post()).toEqual({ kept: true, id: KEY });
     expect(seen).toEqual([]);
+  });
+
+  it("is kept with no more requests while the link asks for a sign-in", async () => {
+    answer = async () => json(401, {}, "authentication_required");
+    expect(await post()).toEqual({ kept: true, id: KEY });
+    expect(await post()).toEqual({ kept: true, id: KEY });
+    expect(seen).toHaveLength(1);
   });
 
   it("stays in the field with the host's words when it is refused", async () => {

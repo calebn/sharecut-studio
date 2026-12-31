@@ -13,6 +13,8 @@ export const SOURCE_RELEASED_CODE = "source_released";
 /** A guest's fetch of freed originals that a job of their own link cancelled. */
 export const SOURCE_CANCELLED_CODE = "source_cancelled";
 export const SOURCE_RESTORING_CODE = "source_restoring";
+export const SHARE_PAUSED_CODE = "share_paused";
+const AUTHENTICATION_REQUIRED_CODE = "authentication_required";
 export const FROZEN_REVIEW_VIEW_CODE = "frozen_review_view";
 export const PAUSED_VIEW_UNAVAILABLE_CODE = "paused_review_view_unavailable";
 export const PROXY_ARTIFACT_DAMAGED_CODE = "proxy_artifact_damaged";
@@ -247,6 +249,18 @@ export function isReviewVersionUnavailable(error: ApiError): boolean {
   return (
     isPublishedReviewUnavailable(error) ||
     (error.status === 404 && error.code === "review_version_not_found")
+  );
+}
+
+/**
+ * The host paused the link, or its sign-in ran out: nothing was written, and
+ * the same edit goes through once that ends.
+ */
+export function isEditHeld(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.code === SHARE_PAUSED_CODE ||
+      error.code === AUTHENTICATION_REQUIRED_CODE)
   );
 }
 

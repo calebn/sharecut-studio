@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, TypeVar, cast
 
@@ -19,7 +19,8 @@ from podcast_mcp.models import (
     SavedSnapshot,
     SourceRecording,
 )
-from podcast_mcp.models.actor import agent_slug_of, is_guest_author
+from podcast_mcp.models.actor import DEFAULT_AGENT_SLUG, agent_slug_of, is_guest_author
+from podcast_mcp.models.history import LINK_WRITER_PARAM
 from podcast_mcp.models.timeline import TimelineSection
 from podcast_mcp.pipeline.run_dependencies import changed_project_facets, run_input_facets
 from podcast_mcp.pipeline.runner import select_pipeline_steps
@@ -54,6 +55,7 @@ from podcast_mcp.services.document.history_results import (
     SnapshotHistoryGroup,
 )
 from podcast_mcp.services.pipeline import render_preview_result, rerender_preview
+from podcast_mcp.services.session_sync import GUEST_FALLBACK_NAME
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.export_marker import (
     ActiveRunScope,
@@ -130,7 +132,44 @@ def _snapshot_result(saved: SavedSnapshot) -> SavedSnapshotResult:
     )
 
 
+class _Writer(TypedDict):
+    agent: str | None
+    guest: str | None
+
+
+def _link_writer(entry: HistoryEntry) -> tuple[str | None, bool]:
+    """The name kept with a step made through a link, and whether an assistant made it."""
+    kept = (entry.params or {}).get(LINK_WRITER_PARAM)
+    if not isinstance(kept, dict):
+        return None, False
+    name = kept.get("name")
+    named = isinstance(name, str) and name not in ("", GUEST_FALLBACK_NAME)
+    return name if named else None, kept.get("assistant") is True
+
+
+def _names_on_links(entries: list[HistoryEntry]) -> Mapping[str, str]:
+    """The name of each link's writer, where every named step of the link has the same one."""
+    seen: dict[str, set[str]] = {}
+    for entry in entries:
+        if entry.author is not None and (name := _link_writer(entry)[0]):
+            seen.setdefault(entry.author, set()).add(name)
+    return {author: next(iter(names)) for author, names in seen.items() if len(names) == 1}
+
+
+def _writer_of(entry: HistoryEntry, names: Mapping[str, str]) -> _Writer:
+    if entry.author is None or not is_guest_author(entry.author):
+        return {"agent": agent_slug_of(entry.author), "guest": None}
+    name, assistant = _link_writer(entry)
+    # An assistant has no name of its own; a person without one may be anybody on the link.
+    borrowed = names.get(entry.author) if assistant else None
+    return {
+        "agent": DEFAULT_AGENT_SLUG if assistant else None,
+        "guest": name or borrowed or "a guest",
+    }
+
+
 def _group_history_entries(entries: list[HistoryEntry]) -> list[HistoryGroup]:
+    names = _names_on_links(entries)
     groups: list[HistoryGroup] = []
     i = 0
     while i < len(entries):
@@ -152,7 +191,7 @@ def _group_history_entries(entries: list[HistoryEntry]) -> list[HistoryGroup]:
                     operation=after.operation,
                     params=after.asked,
                     created_at=after.created_at,
-                    agent=agent_slug_of(after.author),
+                    **_writer_of(after, names),
                     title=format_history_group_title(
                         kind="mutation",
                         label=label,
@@ -171,7 +210,7 @@ def _group_history_entries(entries: list[HistoryEntry]) -> list[HistoryGroup]:
                     operation=entry.operation,
                     params=entry.asked,
                     created_at=entry.created_at,
-                    agent=agent_slug_of(entry.author),
+                    **_writer_of(entry, names),
                     title=format_history_group_title(
                         kind="snapshot",
                         label=entry.label,
@@ -625,6 +664,7 @@ class HistoryService:
     def list_entries(self) -> HistoryListResult:
         status = self._mgr.status(self.ws.project)
         entries = self._mgr.list_entries(self.ws.project)
+        names = _names_on_links(entries)
         flat = [
             HistoryEntryResult(
                 index=i,
@@ -633,7 +673,7 @@ class HistoryService:
                 created_at=e.created_at,
                 operation=e.operation,
                 params=e.asked,
-                agent=agent_slug_of(e.author),
+                **_writer_of(e, names),
                 current=i == status.cursor,
             )
             for i, e in enumerate(entries)

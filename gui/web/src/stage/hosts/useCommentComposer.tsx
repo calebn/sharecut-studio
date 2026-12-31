@@ -11,7 +11,7 @@ import {
 import { canComment, commentRole, shareTokenFromKey } from "../../shareMode";
 import { isComposerSurface } from "../../state/composerSession";
 import { useDawStore } from "../../state/dawStore";
-import { hostCauseNow } from "../../state/hostReach";
+import { postWaitsFor } from "../../state/editHold";
 import { useDaw } from "../../state/useDaw";
 import type { BodyEdit } from "../../system/Composer";
 import { Button, InlineError } from "../../ui";
@@ -235,7 +235,7 @@ export function useCommentComposer({
     setAttachedFrame(null);
     const say = useDawStore.getState().announceStatus;
     if (result.kept && token) {
-      say(keptLine("Comment", hostCauseNow(token)));
+      say(keptLine("Comment", postWaitsFor(token)));
       setPosted({ text: "Comment kept for sending" });
     } else {
       say(commentPostedStatus(result.comment));

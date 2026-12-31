@@ -224,6 +224,7 @@ export function AttentionGroup({
           <StatusRow
             state="needs-you"
             title={pendingLabelOf(pending)}
+            detail={attention.pendingNote}
             action={
               attention.onSendNow
                 ? { label: "Send now", onAction: attention.onSendNow }

@@ -6,8 +6,14 @@ import {
   documentSendsFinished,
   trackDocumentDrain,
 } from "../../state/documentSendOrder";
+import { editHoldOf, guestSignInNeeded } from "../../state/editHold";
+import { loadOutbox } from "../../state/outboxStore";
 import type { DocumentCommandType } from "../../types/documentCommands.generated";
-import { isClientOutdated, isPermanentRejection } from "../../utils/apiError";
+import {
+  isClientOutdated,
+  isEditHeld,
+  isPermanentRejection,
+} from "../../utils/apiError";
 import { reconcileCommandBeforeReplay } from "../commandQueue";
 import { drainOutbox } from "./drainOutbox";
 import type { QueuedCommand } from "./offlineStore";
@@ -81,6 +87,7 @@ export async function replayQueuedCommands(
         await recoverDocument(0).catch(() => undefined);
         break;
       }
+      if (isEditHeld(error)) break;
       if (isPermanentRejection(error)) continue;
       break;
     }
@@ -104,12 +111,15 @@ function liveSendKey(projectPath: string, commandId: string): string {
  */
 type QueueNamespace = StoreQueueNamespace & {
   requestDrain: () => Promise<void>;
+  /** The host is known to refuse every edit for now, so none is sent. */
+  held: () => boolean;
 };
 
 function hostNamespace(projectPath: string): QueueNamespace {
   return {
     ...hostQueueNamespace(projectPath),
     requestDrain: () => requestHostDrain(projectPath),
+    held: () => false,
   };
 }
 
@@ -117,6 +127,7 @@ function guestNamespace(token: string): QueueNamespace {
   return {
     ...guestQueueNamespace(token),
     requestDrain: () => requestGuestDrain(token),
+    held: () => editHoldOf(token) !== null,
   };
 }
 
@@ -150,6 +161,7 @@ function queueReplaySource(ns: QueueNamespace): ReplaySource {
       return queue;
     },
     gate: async (cmd) => {
+      if (ns.held()) return "stop";
       // This tab is still POSTing it live: replaying now would send it twice.
       // Stop to keep order, and drain again once that send settles.
       const live = documentSendDone(projectPath, cmd.command_id);
@@ -270,9 +282,22 @@ export function requestHostDrain(projectPath: string): Promise<void> {
  * Replay this share guest's queue now, or once more after the replay in
  * progress: WebSocket reconnect, `online` and the sanity timer can fire
  * together, and two overlapping passes would POST every record twice. Never
- * rejects.
+ * rejects. While edits are held and no comment waits there is nothing to send,
+ * and a run would only blink the save light.
  */
 export function requestGuestDrain(token: string): Promise<void> {
+  if (guestSignInNeeded(token)) return Promise.resolve();
+  if (editHoldOf(token) === null) return runGuestDrain(token);
+  return loadOutbox(token).then(
+    (posts) =>
+      posts.length > 0 || editHoldOf(token) === null
+        ? runGuestDrain(token)
+        : undefined,
+    () => undefined,
+  );
+}
+
+function runGuestDrain(token: string): Promise<void> {
   return requestQueueDrain(shareProjectKey(token), () =>
     drainOfflineQueue(token),
   );

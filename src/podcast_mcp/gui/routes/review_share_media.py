@@ -19,6 +19,7 @@ from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
 from podcast_mcp.gui.routes.deps import NO_STORE, AskedToPlay, PlayPress, coded_http_error
 from podcast_mcp.gui.routes.feed_routes import served as served_feed
 from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_http_error
+from podcast_mcp.gui.routes.review_share_ws import _guest_client_id
 from podcast_mcp.gui.routes.share_common import is_direct_loopback
 from podcast_mcp.gui.routes.waveform import binary_response, no_store_error
 from podcast_mcp.gui.schemas import DocumentCommandRequest
@@ -30,6 +31,7 @@ from podcast_mcp.services.collaboration import (
     refuse_frozen_command,
     sanitize_guest_document_event,
     share_author,
+    share_id_of,
     share_pending_preview_span,
     snapshot_for_share,
 )
@@ -42,6 +44,7 @@ from podcast_mcp.services.document_sync import (
     intent_from_wire,
 )
 from podcast_mcp.services.media import gui_media_chunk_max_bytes, media_type_for_path
+from podcast_mcp.services.session_sync import presence_name
 from podcast_mcp.util.body_limits import BodyTooLarge, payload_too_large_response, read_body_capped
 from podcast_mcp.util.coded_error import (
     CodedFileNotFoundError,
@@ -405,7 +408,11 @@ def submit_guest_document_command(
     refuse_frozen_command(row, ws, cmd.type, caps)
     event = deps.document_sync_cls(ws).submit(
         cmd,
-        actor=guest_actor(row, cmd.client_id),
+        actor=guest_actor(
+            row,
+            cmd.client_id,
+            seen_as=presence_name(ws.project, _guest_client_id(share_id_of(row), cmd.client_id)),
+        ),
         intent=intent_from_wire(body.structural_mode, "apply"),
         audience="guest",
         trusted_context=command_context_for_share(caps),

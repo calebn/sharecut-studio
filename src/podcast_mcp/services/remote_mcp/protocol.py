@@ -22,6 +22,7 @@ from typing import Any
 from mcp.types import CallToolResult
 
 from podcast_mcp import __version__
+from podcast_mcp.models.actor import through_link_assistant
 from podcast_mcp.services.remote_mcp.context import (
     RemoteMcpContext,
     clear_remote_mcp_context,
@@ -158,7 +159,8 @@ def handle_mcp_jsonrpc(
 
     set_remote_mcp_context(ctx)
     try:
-        return _dispatch(ctx, method, req_id, params, progress_sink=progress_sink)
+        with through_link_assistant():
+            return _dispatch(ctx, method, req_id, params, progress_sink=progress_sink)
     finally:
         clear_remote_mcp_context()
         clear_guest_progress_context()

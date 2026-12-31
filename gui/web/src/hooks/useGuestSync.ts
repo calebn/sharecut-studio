@@ -32,6 +32,7 @@ import { createRosterRequester } from "../session/rosterRequest";
 import type { WsSender } from "../session/wsSend";
 import { shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { editHoldOf, onEditHoldChange } from "../state/editHold";
 import {
   noteReviewAnswer,
   subscribeHostBack,
@@ -332,14 +333,21 @@ export function useGuestSync(
     const drain = () => requestGuestDrainLazy(token);
     window.addEventListener("online", drain);
     // An empty queue has nothing to send, and a drain would show Saving for it.
-    const offBack = subscribeHostBack((back) => {
-      if (back !== token) return;
+    const drainIfWaiting = () =>
       void Promise.all([loadCommandQueue(token), loadOutbox(token)]).then(
         ([queue, kept]) => {
           if (queue.length + kept.length > 0) drain();
         },
         () => drain(),
       );
+    const offBack = subscribeHostBack((back) => {
+      if (back === token) drainIfWaiting();
+    });
+    let hold = editHoldOf(token);
+    const offHold = onEditHoldChange(() => {
+      const was = hold;
+      hold = editHoldOf(token);
+      if (hold === null ? was !== null : was === "sign-in") drainIfWaiting();
     });
     const unwatch = watchHostReach();
     const drainTimer = window.setInterval(drain, SANITY_POLL_MS);
@@ -347,6 +355,7 @@ export function useGuestSync(
       closed = true;
       window.removeEventListener("online", drain);
       offBack();
+      offHold();
       unwatch();
       window.clearInterval(drainTimer);
       stopPoll();

@@ -24,6 +24,7 @@ from podcast_mcp.models.history import (
     EXPORTED_PARAM,
     HISTORY_ROOT_ID,
     LEFT_OUT_PARAM,
+    LINK_WRITER_PARAM,
     MOVES_PARAM,
     UNDONE_PARAM,
     HistoryEntry,
@@ -214,7 +215,7 @@ def joined_moves(
                 since_base(side_of[before.id], before.id), since_base(side_of[entry.id], entry.id)
             )
             # The step of the other side took the place of the same undone ones, and keeps them.
-            files = (LEFT_OUT_PARAM, EXPORTED_PARAM, CARRIED_CLIPS_PARAM)
+            files = (LEFT_OUT_PARAM, EXPORTED_PARAM, CARRIED_CLIPS_PARAM, LINK_WRITER_PARAM)
             kept = {k: v for k, v in (entry.params or {}).items() if k in files}
             entry.params = {**(entry.asked or {}), **kept, MOVES_PARAM: _stored(moved)}
     last = joined.head_id()

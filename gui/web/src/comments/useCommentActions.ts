@@ -9,7 +9,7 @@ import { execute } from "../commands/execute";
 import { timesHead } from "../document/timesHead";
 import { type CommentRole, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { hostCauseNow } from "../state/hostReach";
+import { postWaitsFor } from "../state/editHold";
 import { useDaw } from "../state/useDaw";
 import type { HistoryEntryId, TimelineComment } from "../types/project";
 import { commitCommentActor } from "../utils/commentAuthor";
@@ -131,7 +131,7 @@ export function useCommentActions(opts: {
         const token = shareTokenFromKey(projectPath);
         const { announceStatus } = useDawStore.getState();
         if (token && isKept(sent)) {
-          announceStatus(keptLine("Reply", hostCauseNow(token)));
+          announceStatus(keptLine("Reply", postWaitsFor(token)));
         } else {
           announceStatus("Reply posted", { toast: false });
         }

@@ -117,6 +117,33 @@ describe("HistoryPanel authors", () => {
     useDawStore.getState().hydrate("/tmp/p.json", null);
   });
 
+  it("names the guest, and the assistant on a guest's link, that made a step", () => {
+    const project = historyProject(4);
+    const writers = [
+      { agent: null, guest: "Maya" },
+      { agent: null, guest: "a guest" },
+      { agent: "agent", guest: "Maya" },
+      { agent: null, guest: null },
+    ];
+    const groups = project.history.groups.map((g, i) => ({
+      ...g,
+      ...writers[i],
+    }));
+    render(
+      <DawProvider
+        projectPath="/tmp/p.json"
+        initialProject={{ ...project, history: { ...project.history, groups } }}
+      >
+        <HistoryPanel />
+      </DawProvider>,
+    );
+    expect(screen.getAllByText(/^by /).map((tag) => tag.textContent)).toEqual([
+      "by Maya",
+      "by a guest",
+      "by AI assistant for Maya",
+    ]);
+  });
+
   it("names the agent that wrote a step and leaves a person's step unlabelled", () => {
     const project = historyProject(4);
     const groups = project.history.groups.map((g, i) => ({

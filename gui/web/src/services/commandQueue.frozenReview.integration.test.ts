@@ -99,6 +99,41 @@ describe("a command refused because the link plays a published copy", () => {
     });
   });
 
+  it("never says that an Undo refused by a pause may have been applied", async () => {
+    const { settleHistoryFailure } = await import("./commandQueuePolicy");
+    const { guestQueueNamespace } = await import(
+      "./offlineQueue/queueNamespace"
+    );
+    const { editHoldOf } = await import("../state/editHold");
+    // The modules are reset for each test, so their error class is a fresh one.
+    const { ApiError } = await import("../utils/apiError");
+    const paused = new ApiError(
+      "Live updates are paused.",
+      "share_paused",
+      409,
+    );
+    const command = {
+      ...identity,
+      type: "UndoHistory",
+      payload: {},
+      created_at: 1,
+    };
+    expect(
+      await settleHistoryFailure(guestQueueNamespace("tok"), command, {
+        ok: false,
+        status: 409,
+        failure: paused,
+      }),
+    ).toBe(paused);
+    expect(settleGuestCommandOutcome).toHaveBeenCalledExactlyOnceWith(
+      "tok",
+      "cmd-1",
+      null,
+      true,
+    );
+    expect(editHoldOf("tok")).toBe("paused");
+  });
+
   it("still files a row for the same code on the host", async () => {
     await send("/tmp/ep.project.json");
     expect(settleGuestCommandOutcome).not.toHaveBeenCalled();

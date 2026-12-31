@@ -51,18 +51,24 @@ class HistoryMoveRerenderedResult(_GuestStepMarked):
     preview: dict[str, Any]
 
 
-class HistoryEntryResult(_HistoryResult):
+class _HistoryStepWriter(_HistoryResult):
+    #: The assistant that made the step, on the host's computer or through a link.
+    agent: str | None
+    #: Who made it through a share link: the name they gave, or "a guest".
+    guest: str | None
+
+
+class HistoryEntryResult(_HistoryStepWriter):
     index: int
     id: str
     label: str
     created_at: str
     operation: str | None
     params: dict[str, Any] | None
-    agent: str | None
     current: bool
 
 
-class SnapshotHistoryGroup(_HistoryResult):
+class SnapshotHistoryGroup(_HistoryStepWriter):
     kind: Literal["snapshot"] = "snapshot"
     index: int
     id: str
@@ -71,10 +77,9 @@ class SnapshotHistoryGroup(_HistoryResult):
     params: dict[str, Any] | None
     created_at: str
     title: str
-    agent: str | None
 
 
-class MutationHistoryGroup(_HistoryResult):
+class MutationHistoryGroup(_HistoryStepWriter):
     kind: Literal["mutation"] = "mutation"
     before_index: int
     after_index: int
@@ -85,7 +90,6 @@ class MutationHistoryGroup(_HistoryResult):
     params: dict[str, Any] | None
     created_at: str
     title: str
-    agent: str | None
 
 
 HistoryGroup = Annotated[

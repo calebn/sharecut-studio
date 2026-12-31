@@ -433,7 +433,7 @@ def test_each_submit_entry_point_stamps_its_actor(
         (HostAgent(HTTP_AGENT_SLUG, "http-agent"), "apply"),
         (HostPerson("cli", "cli-tab"), "apply"),
         (Guest(share_id, "guest-browser", caps), "apply"),
-        (Guest(share_id, "guest-mcp", caps), None),
+        (Guest(share_id, "guest-mcp", caps, through_assistant=True), None),
     ]
 
 

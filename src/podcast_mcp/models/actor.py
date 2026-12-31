@@ -49,6 +49,10 @@ class Guest:
     display_name: str | None = None
     #: An assistant made the link, so the assistant's limits hold for whoever uses it.
     assistant_made: bool = False
+    #: The name presence shows for them now, for a command that carries none.
+    seen_as: str | None = None
+    #: Their AI assistant is writing, over the link's MCP address.
+    through_assistant: bool = False
 
     def __post_init__(self) -> None:
         if not self.capabilities:
@@ -68,6 +72,34 @@ SubmitActor = HostPerson | HostAgent | Guest
 Actor = SubmitActor | System
 
 _actor: ContextVar[Actor | None] = ContextVar("actor", default=None)
+
+
+_through_assistant: ContextVar[bool] = ContextVar("through_assistant", default=False)
+
+
+@contextmanager
+def through_link_assistant() -> Iterator[None]:
+    """What a share link writes meanwhile, its AI assistant writes."""
+    token = _through_assistant.set(True)
+    try:
+        yield
+    finally:
+        _through_assistant.reset(token)
+
+
+def is_through_link_assistant() -> bool:
+    return _through_assistant.get()
+
+
+def link_writer() -> dict[str, str | bool] | None:
+    """What History keeps of the guest who is writing, beside their link."""
+    actor = peek_actor()
+    if not isinstance(actor, Guest):
+        return None
+    if actor.through_assistant:
+        return {"assistant": True}
+    name = actor.display_name or actor.seen_as
+    return {"name": name} if name else None
 
 
 def is_guest_author(author: str | None) -> bool:

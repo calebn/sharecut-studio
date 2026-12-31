@@ -51,7 +51,7 @@ preview/save regression.
 ## Undo / history
 
 - Interactive edits: two snapshots per action (`before …` / `after …`).
-- `history_list` returns flat `entries` plus grouped `groups` for mutation pairs.
+- `history_list` returns flat `entries` plus grouped `groups` for mutation pairs. Each says which `agent` made it, and for a step made through a share link which `guest`.
 - `history_diff_tool` / `podcast history diff` — structured clip/decision/mix delta between indices.
 - `history_restore_tool` / `podcast history restore` — go back to a step or a saved snapshot as one new undoable step (Studio: press a History row, then **Go back to this**). Render the preview afterwards; there is no `rerender` option.
 - `history_snapshot_save_tool` / `podcast history snapshot save` — name the current state; snapshots add no step and survive tail cuts.

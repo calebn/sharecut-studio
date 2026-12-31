@@ -9,9 +9,11 @@ from typing import Any, Literal
 
 from podcast_mcp.edits.camera_drop import leave_out_gone_video
 from podcast_mcp.edits.timeline_moves import take_for_history
+from podcast_mcp.models.actor import link_writer
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.history import (
     LEFT_OUT_PARAM,
+    LINK_WRITER_PARAM,
     MERGED_HISTORY_LABEL,
     OWN_STEPS,
     RUN_REVIEW_OPERATION,
@@ -418,6 +420,8 @@ class HistoryManager:
                 return head  # so what was undone can still be redone
 
         entry_id = uuid.uuid4().hex[:12]
+        if (writer := link_writer()) is not None:
+            params = {**(params or {}), LINK_WRITER_PARAM: writer}
         rel = write_snapshot(project, snap, entry_id)
         remember_history_snapshot(project, rel, snap)
         entry = HistoryEntry(

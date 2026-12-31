@@ -6,7 +6,7 @@ import {
 import { commentFromCommandResult } from "../document/projectPatch";
 import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { hostCauseNow } from "../state/hostReach";
+import { postWaitsFor } from "../state/editHold";
 import {
   appendOutbox,
   loadOutbox,
@@ -23,7 +23,11 @@ import type {
   TimelineComment,
 } from "../types/project";
 import { withAbortTimeout } from "../utils/abortTimeout";
-import { ApiError, isReviewVersionUnavailable } from "../utils/apiError";
+import {
+  ApiError,
+  isEditHeld,
+  isReviewVersionUnavailable,
+} from "../utils/apiError";
 import { isKept, type KeptPost, newPostKey } from "../utils/keptPost";
 import { replyHistoryHead, submitDocumentCommand } from "./documentEdits";
 import { apiFetch, NETWORK_ERROR_CODE } from "./http";
@@ -46,7 +50,8 @@ function classifyFailure(error: unknown): GuestSendOutcome {
     if (
       (status === null && error.code === NETWORK_ERROR_CODE) ||
       (status !== null && KEEP_STATUSES.has(status)) ||
-      isReviewVersionUnavailable(error)
+      isReviewVersionUnavailable(error) ||
+      isEditHeld(error)
     ) {
       return { status: "retry", error, keep: true };
     }
@@ -195,7 +200,7 @@ async function sendOrKeep(
   row: OutboxRow,
   replyTo?: string,
 ): Promise<TimelineComment | KeptPost | null> {
-  const away = hostCauseNow(token) !== null;
+  const away = postWaitsFor(token) !== null;
   // A post sent now would land ahead of the ones still waiting, so it waits its turn.
   const behind = away ? false : await hasKeptPosts(token);
   if ((away || behind) && (await appendOutbox(token, row))) {

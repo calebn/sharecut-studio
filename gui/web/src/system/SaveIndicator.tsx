@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type EditHold, HOLD_TEXT } from "../state/editHold";
 import type { HostCause } from "../state/hostReach";
 import { STORAGE_LIGHT, type StorageCause } from "../state/storageHealth";
 import { tipUnless } from "../ui/tip";
@@ -12,6 +13,8 @@ type SaveIndicatorBase = {
   reason?: string;
   justSaved?: boolean;
   waiting?: number;
+  /** Why the host takes nothing that waits, though it answers. */
+  hold?: EditHold;
   kept?: boolean;
   savedAt?: number;
   savedAtMs?: number;
@@ -85,6 +88,8 @@ function spokenOf(props: SaveIndicatorProps, name: string): string | null {
       return `${name}. This page keeps trying.`;
     case "unreachable":
       return `${name}. ${SAVED_COPY_TEXT}`;
+    case "waiting":
+      return props.hold ? `${name}. ${HOLD_TEXT[props.hold]}` : name;
     case "failed":
       return props.kept ? `${name}. ${KEPT_SENTENCE}` : name;
     default:

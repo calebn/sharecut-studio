@@ -1,6 +1,6 @@
 import { sendGuestPost } from "../../api";
 import { useDawStore } from "../../state/dawStore";
-import { hostCauseNow } from "../../state/hostReach";
+import { postWaitsFor } from "../../state/editHold";
 import {
   loadOutbox,
   loadReturnedPosts,
@@ -96,8 +96,8 @@ export function drainOutbox(token: string): Promise<void> {
       )
         continue;
       // The host can resolve a waiting id even if this tab has not received the post yet.
-      // The host is known to be away: a real send would only hold "Sending…" up until it timed out.
-      if (hostCauseNow(token) !== null) return;
+      // The host is known to be away, or to ask for a sign-in: a real send would only hold "Sending…" up.
+      if (postWaitsFor(token) !== null) return;
       if (!(await markOutboxAttempt(token, row.id)) || isLinkEnded(token))
         continue;
       setOutboxSending(token, row.id, true);
