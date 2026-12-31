@@ -351,7 +351,6 @@ def test_shutdown_cancels_handed_off_commands_before_uvicorn_drains() -> None:
     assert cancelled_at_drain == [True]
 
 
-#: A Studio whose main thread is signalled while it holds the quiescence lock (#7488).
 _SIGNALLED_HOLDING_LOCK = """
 import signal, sys
 from pathlib import Path
