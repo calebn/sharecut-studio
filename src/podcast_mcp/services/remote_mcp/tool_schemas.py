@@ -7,6 +7,10 @@ from typing import Any
 
 from podcast_mcp.services.document_sync import COMMENT_BODY_MAX
 
+_TIMES_HEAD_ID = (
+    "history.head_id from guest_get_project when you read the times, so later edits move them."
+)
+
 STATIC_TOOL_SCHEMAS: Mapping[str, Mapping[str, Any]] = {
     "guest_approve_review": {
         "type": "object",
@@ -72,6 +76,10 @@ STATIC_TOOL_SCHEMAS: Mapping[str, Mapping[str, Any]] = {
                 "pattern": "^[0-9a-f]{32}$",
                 "description": "Pass the same id to retry safely.",
             },
+            "times_head_id": {
+                "type": ["string", "null"],
+                "description": _TIMES_HEAD_ID,
+            },
         },
         "required": ["body", "author", "timeline_start"],
     },
@@ -85,6 +93,10 @@ STATIC_TOOL_SCHEMAS: Mapping[str, Mapping[str, Any]] = {
                 "type": ["string", "null"],
                 "pattern": "^[0-9a-f]{32}$",
                 "description": "Pass the same id to retry safely.",
+            },
+            "times_head_id": {
+                "type": ["string", "null"],
+                "description": _TIMES_HEAD_ID,
             },
         },
         "required": ["comment_id", "body", "author"],
