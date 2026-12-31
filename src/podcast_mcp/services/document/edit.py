@@ -224,23 +224,51 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
         return build_range_target(self.ws.project, [RangeInterval(start=start, end=end)], track_ids)
 
     def held_by_checks(
-        self, ids: list[str] | None = None
+        self, ids: list[str] | None = None, *, unchecked_out: list[HeldEdit] | None = None
     ) -> tuple[list[HeldEdit], list[AskedEdits]]:
         """Which pending proposals the audio checks would hold, found on a private copy.
 
         Nothing is saved: this is Approve all run on a scratch copy, so each held edit comes
-        with the reason the real approval would give.
+        with the reason the real approval would give. A held agent command the checks do not
+        cover is added to ``unchecked_out``.
         """
-        from podcast_mcp.edits.cut_application import approve_edits as apply_on_copy
-
-        scratch = cut_copy(self.ws.project)
         wanted = (
             ids
             if ids is not None
-            else [e.id for e in list_edit_decisions(scratch, applied=False, review_required=True)]
+            else [
+                e.id
+                for e in list_edit_decisions(self.ws.project, applied=False, review_required=True)
+            ]
         )
+        selected = set(wanted)
+        if any(
+            e.command_proposal is not None and e.id in selected
+            for e in self.ws.project.edit_decisions
+        ):
+            from podcast_mcp.services.document_sync import preview_held_approval
+
+            return preview_held_approval(
+                self.ws,
+                wanted,
+                lambda ws, project, run, held, asked: EditService(ws)._check_edits(
+                    project, run, held, asked
+                ),
+                unchecked_out,
+            )
         held: list[HeldEdit] = []
         asked: list[AskedEdits] = []
+        self._check_edits(cut_copy(self.ws.project), wanted, held, asked)
+        return held, asked
+
+    def _check_edits(
+        self,
+        scratch: EpisodeProject,
+        wanted: list[str],
+        held: list[HeldEdit],
+        asked: list[AskedEdits],
+    ) -> None:
+        from podcast_mcp.edits.cut_application import approve_edits as apply_on_copy
+
         try:
             apply_on_copy(
                 scratch, wanted, held_out=held, asked_out=asked, defaults=self.ws.effective_config()
@@ -259,7 +287,6 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
                 for hold in refused.held
                 if hold.edit_id not in listed
             )
-        return held, asked
 
     def warm_approval_checks(self) -> int:
         """Check the pending cuts now so the host's Approve all reuses them; saves nothing (#1958)."""

@@ -401,28 +401,44 @@ def edit_held_cmd(
     ids: str | None = typer.Option(None, "--ids", help="Comma-separated edit ids (default: all)"),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
-    """List the pending proposals the audio checks would hold, and why. Changes nothing."""
+    """List the pending proposals approval would hold, and why. Changes nothing.
+
+    A held agent command the audio checks do not cover is listed as not checked.
+    """
     ws = ProjectWorkspace.open(project)
     id_list = [x.strip() for x in ids.split(",") if x.strip()] if ids else None
-    held, asked = EditService(ws).held_by_checks(id_list)
+    unchecked: list[HeldEdit] = []
+    held, asked = EditService(ws).held_by_checks(id_list, unchecked_out=unchecked)
     rows = [{"id": h.edit_id, "label": h.label, "reason": h.reason} for h in held]
     rows += [
         {"id": i, "label": "cuts other speech", "reason": group.confirmation.message}
         for group in asked
         for i in group.edit_ids
     ]
+    rows = [{**row, "status": "held"} for row in rows]
+    skipped = [
+        {"id": h.edit_id, "label": h.label, "reason": h.reason, "status": "not_checked"}
+        for h in unchecked
+    ]
     if as_json:
-        typer.echo(json.dumps(rows, indent=2))
-        return
-    if not rows:
-        typer.echo("Nothing is held: approve --all would apply every pending proposal.")
+        typer.echo(json.dumps(rows + skipped, indent=2))
         return
     for row in rows:
         typer.echo(f"{row['id']}: {row['label']} ({row['reason']})")
-    typer.echo(
-        f"{len(rows)} held. Apply them as they are with: "
-        "edit approve --ids <id,...> --override-audio-checks"
-    )
+    if rows:
+        typer.echo(
+            f"{len(rows)} held. Apply them as they are with: "
+            "edit approve --ids <id,...> --override-audio-checks"
+        )
+    for row in skipped:
+        typer.echo(f"Not checked {row['id']}: {row['label']}")
+    if skipped:
+        typer.echo(
+            f"{len(skipped)} agent command(s) are not covered by this preview. "
+            "Approving runs them, and one that cannot run stays pending."
+        )
+    elif not rows:
+        typer.echo("Nothing is held: approve --all would apply every pending proposal.")
 
 
 @edit_app.command("apply-suggested")

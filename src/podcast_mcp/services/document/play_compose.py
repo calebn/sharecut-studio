@@ -149,7 +149,8 @@ class _PlayCompose(_PlayStems):
         The check runs on a scratch copy, so nothing is saved, and only when the window has a
         pending edit. It covers what Approve all would run on (every pending edit that needs
         review) plus the window's own, since a cut beside a held one outside the window waits
-        with it. Each window row gets ``audio_check`` as a proposal row does:
+        with it. A held agent command the checks do not cover gets none. Each other row gets
+        ``audio_check`` as a proposal row does:
         ``{"status": "held", "reason"}`` or ``{"status": "clean"}``. When the check cannot
         read the audio, no row claims either.
         """
@@ -168,7 +169,12 @@ class _PlayCompose(_PlayStems):
         reasons, checked = service.check_proposed(ids)
         if not checked:
             return
+        from podcast_mcp.services.document_sync import is_unchecked_command
+
+        unchecked = {e.id for e in self.ws.project.edit_decisions if is_unchecked_command(e)}
         for row in pending:
+            if row["id"] in unchecked and row["id"] not in reasons:
+                continue
             row["audio_check"] = (
                 {"status": "held", "reason": reasons[row["id"]]}
                 if row["id"] in reasons
