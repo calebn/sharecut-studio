@@ -170,6 +170,67 @@ describe("written in a take", () => {
   });
 });
 
+describe("written again after audio took it, in a take", () => {
+  async function taken() {
+    const { fs } = device();
+    let clock = 0;
+    stubSyncWorkers(fs, { engine: { now: () => (clock += 50) } });
+    const page = await openPage();
+    page.setAudioReserveTake(0);
+    page.wantAudioReserve(2 * STEP + 1);
+    await page.audioReserveReady();
+    const path = page.audioReservePath() ?? "";
+    await fs.engine().removeEntry(path);
+    await expect(page.audioReserveHeld()).resolves.toBe(false);
+    return { fs, page, path };
+  }
+
+  it("is whole again, and video may be written", async () => {
+    const { fs, page, path } = await taken();
+    await expect(page.rebuildAudioReserve()).resolves.toBe(true);
+    expect(fs.bytes(path)).toHaveLength(2 * STEP + 1);
+    await expect(page.audioReserveHeld()).resolves.toBe(true);
+    expect(page.videoNeedsPath()).toBe(path);
+  });
+
+  it("lets no video be written while only part of it is there", async () => {
+    const { fs, page, path } = await taken();
+    const during: unknown[] = [];
+    const run = () => {
+      during.push(page.videoNeedsPath());
+      void page.audioReserveHeld().then((held) => during.push(held));
+    };
+    fs.inject({ path, op: "flush", nth: 2, run });
+    await expect(page.rebuildAudioReserve()).resolves.toBe(true);
+    expect(during).toEqual([`${path}-rebuilding`, false]);
+  });
+
+  it("is left to audio that takes it half written", async () => {
+    const { fs, page, path } = await taken();
+    const run = () => void fs.engine().removeEntry(path);
+    fs.inject({ path, op: "open", nth: 2, run });
+    await expect(page.rebuildAudioReserve()).resolves.toBe(false);
+    expect(reserves(fs)).toEqual([]);
+    await expect(page.audioReserveHeld()).resolves.toBe(false);
+  });
+
+  it("leaves nothing where there isn't room for all of it", async () => {
+    const { fs, page } = await taken();
+    fs.setCapacity(fs.usedBytes() + STEP + 1);
+    await expect(page.rebuildAudioReserve()).resolves.toBe(false);
+    expect(reserves(fs)).toEqual([]);
+    await expect(page.audioReserveHeld()).resolves.toBe(false);
+  });
+
+  it("isn't written once the camera is off", async () => {
+    const { fs, page } = await taken();
+    const end = page.wantAudioReserve(2 * STEP + 1);
+    await end();
+    await expect(page.rebuildAudioReserve()).resolves.toBe(false);
+    expect(reserves(fs)).toEqual([]);
+  });
+});
+
 it("removes what a worker that broke down has written, once it lets go", async () => {
   const { fs, workers } = device();
   const page = await openPage();
