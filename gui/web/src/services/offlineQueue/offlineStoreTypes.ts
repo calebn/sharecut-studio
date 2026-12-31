@@ -1,3 +1,4 @@
+import { DocumentCommand } from "../../types/documentCommands.generated";
 export interface QueuedCommand {
   client_id: string;
   command_id: string;
@@ -7,7 +8,28 @@ export interface QueuedCommand {
   source_anchor?: { clip_id?: string; source_sec: number; track_id?: string };
   structural_mode?: "propose" | "apply";
   created_at: number;
+  /** The server refused it while measuring room tone: it waits, with every approval behind it. */
+  waiting_room_tone?: true;
 }
+
+/** The edit ids of the queue's approvals that wait for room tone. */
+export function roomToneWaitingIds(queue: readonly QueuedCommand[]): string[] {
+  const from = queue.findIndex((row) => row.waiting_room_tone);
+  if (from < 0) return [];
+  return queue
+    .slice(from)
+    .filter((row) => appliesCuts(row.type))
+    .flatMap((row) =>
+      Array.isArray(row.payload.ids)
+        ? row.payload.ids.filter((id): id is string => typeof id === "string")
+        : [],
+    );
+}
+
+/** The commands the server makes wait for room tone. */
+export const appliesCuts = (type: string): boolean =>
+  type === DocumentCommand.ApproveEdits ||
+  type === DocumentCommand.ApplySuggestedActions;
 
 /** What admitting a command to a persisted queue found: stored, and whether older rows precede it. */
 export interface QueueAdmission {
