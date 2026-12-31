@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.models.agent_policy import AgentReview
+from podcast_mcp.util.file_locks import STANDS_IN_FOR_A_LINK
 from podcast_mcp.util.sqlite_open import open_untouched_sqlite
 
 _REQUIRED_TEXT = re.compile(rb'"agent_review"\s*:\s*"required"')
@@ -59,7 +60,7 @@ def review_to_restore(damaged: bytes, workspace: Path) -> AgentReview:
             if row is not None:
                 chosen = json.loads(row[0])["result"]["agent_review"]
                 return "off" if chosen == "off" else "required"
-        return "required" if _set_aside(journal) else "off"
+        return "required" if _journal_unplugged(workspace) or _set_aside(journal) else "off"
     except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
         return "required"
 
@@ -70,10 +71,13 @@ def _journal(workspace: Path) -> Path:
     return workspace_artifacts_dir(workspace) / "session" / "document.db"
 
 
-def journal_unplugged(workspace: Path) -> bool:
-    """Whether ``artifacts`` is a link to a folder that is not there, the journal with it."""
+def _journal_unplugged(workspace: Path) -> bool:
+    """Whether the journal is somewhere else: ``artifacts`` links to a folder that is not there,
+    or to one that a lock made in its place."""
     artifacts = _journal(workspace).parent.parent
-    return artifacts.is_symlink() and not artifacts.exists()
+    if not artifacts.is_symlink():
+        return False
+    return not artifacts.exists() or (artifacts / STANDS_IN_FOR_A_LINK).exists()
 
 
 def _set_aside(journal: Path) -> bool:
@@ -95,7 +99,7 @@ def _chose(data: dict[str, Any], workspace: Path) -> bool:
         return True
     journal = _journal(workspace)
     try:
-        if journal_unplugged(workspace) or _set_aside(journal):
+        if _journal_unplugged(workspace) or _set_aside(journal):
             return True
         return journal.exists() and _has_a_review_row(journal)
     except (OSError, sqlite3.Error):

@@ -23,6 +23,9 @@ _LOCKS: dict[Path, FileLock] = {}
 _GUARD = threading.Lock()
 _LOCK_RETRY_STEP_SEC = 0.02
 
+STANDS_IN_FOR_A_LINK = ".made-for-a-missing-link"
+"""Marks a folder that was made because a lock needed it, where a link led to nothing."""
+
 
 def acquire_file_lock(lock: FileLock, *, timeout: float) -> None:
     """Acquire *lock* within *timeout*, retrying transient Windows delete-pending lock errors."""
@@ -67,7 +70,7 @@ def shared_file_lock(lock_path: Path) -> FileLock:
     the registry guard.
     """
     path = lock_path.resolve()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _make_lock_folder(lock_path)
     with _GUARD:
         lock = _LOCKS.get(path)
     if lock is not None:
@@ -75,6 +78,17 @@ def shared_file_lock(lock_path: Path) -> FileLock:
     candidate = FileLock(str(path), timeout=0, thread_local=True)
     with _GUARD:
         return _LOCKS.setdefault(path, candidate)
+
+
+def _make_lock_folder(lock_path: Path) -> None:
+    """Make the folder of *lock_path*, and mark one that stands in for a link's missing target.
+
+    An unplugged drive leaves such a link. What was on it is not known to be gone.
+    """
+    dangling = [link for link in lock_path.parents if link.is_symlink() and not link.exists()]
+    lock_path.resolve().parent.mkdir(parents=True, exist_ok=True)
+    for link in dangling:
+        (link / STANDS_IN_FOR_A_LINK).touch()
 
 
 def exclusive_file_lock(lock_path: Path) -> FileLock:
