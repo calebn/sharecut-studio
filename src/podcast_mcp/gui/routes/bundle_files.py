@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import errno
+import functools
 import re
 import shutil
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import IO, TypeVar
+from typing import IO, Any, TypeVar
 
 import anyio
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from starlette.background import BackgroundTask
 
 from podcast_mcp.gui.routes.deps import NO_STORE
 from podcast_mcp.services.document import (
@@ -115,6 +115,29 @@ def export_stem(item_id: str, fallback: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("-.") or fallback
 
 
+class _TempDirFileResponse(FileResponse):
+    """Stream a file from a private temp folder and remove the folder however the response ends.
+
+    Starlette skips ``background`` when the client disconnects, and ASGI ``pathsend``
+    would hand the path off before the folder can be deleted.
+    """
+
+    def __init__(self, path: Path, *, folder: Path, **kwargs: Any) -> None:
+        self._folder = folder
+        super().__init__(path, **kwargs)
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        extensions = dict(scope.get("extensions") or {})
+        extensions.pop("http.response.pathsend", None)
+        try:
+            await super().__call__({**scope, "extensions": extensions}, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(
+                    functools.partial(shutil.rmtree, self._folder, ignore_errors=True)
+                )
+
+
 def export_response(
     filename: str, build: Callable[[Path], Path], *, media_type: str
 ) -> FileResponse:
@@ -122,16 +145,16 @@ def export_response(
     folder = Path(tempfile.mkdtemp(prefix="sharecut-export-"))
     try:
         path = build(folder / filename)
+        return _TempDirFileResponse(
+            path,
+            folder=folder,
+            media_type=media_type,
+            filename=path.name,
+            headers=NO_STORE,
+        )
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
-    return FileResponse(
-        path,
-        media_type=media_type,
-        filename=path.name,
-        headers=NO_STORE,
-        background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
-    )
 
 
 def clip_audio_response(source: IO[bytes], *, clip: int) -> FileResponse:
@@ -144,6 +167,12 @@ def clip_audio_response(source: IO[bytes], *, clip: int) -> FileResponse:
             served = folder / f"clip-{clip}.flac"
             with served.open("wb") as target:
                 shutil.copyfileobj(source, target)
+        return _TempDirFileResponse(
+            served,
+            folder=folder,
+            media_type="audio/flac",
+            headers=NO_STORE,
+        )
     except OSError as exc:
         if folder is not None:
             shutil.rmtree(folder, ignore_errors=True)
@@ -155,9 +184,3 @@ def clip_audio_response(source: IO[bytes], *, clip: int) -> FileResponse:
         if folder is not None:
             shutil.rmtree(folder, ignore_errors=True)
         raise
-    return FileResponse(
-        served,
-        media_type="audio/flac",
-        headers=NO_STORE,
-        background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
-    )
