@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import socket
 import threading
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -83,21 +82,27 @@ def world(minimal_project, sample_wav, tmp_workspace, monkeypatch):
     app = create_app()
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
-    server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+    startup_complete = threading.Event()
+
+    class _ReadyServer(uvicorn.Server):
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            await super().startup(sockets=sockets)
+            startup_complete.set()
+
+    server = _ReadyServer(uvicorn.Config(app, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    deadline = time.monotonic() + 30
-    while not server.started:
-        assert thread.is_alive() and time.monotonic() < deadline
-        time.sleep(0.02)
-    base = f"http://127.0.0.1:{sock.getsockname()[1]}"
-    yield SimpleNamespace(
-        urls={role: f"{base}/mcp/{tokens[role]}/mcp" for role in ROLES},
-        audio=base64.b64encode(sample_wav.read_bytes()).decode(),
-    )
-    server.should_exit = True
-    thread.join(10)
-    sock.close()
+    try:
+        assert startup_complete.wait(timeout=30) and server.started
+        base = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        yield SimpleNamespace(
+            urls={role: f"{base}/mcp/{tokens[role]}/mcp" for role in ROLES},
+            audio=base64.b64encode(sample_wav.read_bytes()).decode(),
+        )
+    finally:
+        server.should_exit = True
+        thread.join(10)
+        sock.close()
 
 
 async def _ignore(*_progress: object) -> None:
