@@ -16,7 +16,9 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
 from podcast_mcp.project.transcript_context import load_transcript_context
 from podcast_mcp.services.app.recent_projects import duplicate_project
+from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.media.transcript_precorrect import TranscriptPrecorrectService
 
 OLDER = Path(__file__).parent / "fixtures" / "context_2_41"
 
@@ -125,6 +127,37 @@ def test_a_duplicate_keeps_the_settings_the_app_set(older: DocumentSyncService) 
     copy_file, _name = duplicate_project(older.ws.path)
 
     assert _read(DocumentSyncService.open(copy_file)) == _read(older)
+
+
+@pytest.mark.parametrize("supplied", ["replacements", "transcribe"])
+def test_removing_what_the_show_file_supplies_records_no_step_and_keeps_redo(
+    older: DocumentSyncService, supplied: str
+) -> None:
+    show = Path(older.ws.path).parent / "show_glossary.yaml"
+    show.write_text(
+        yaml.safe_dump(
+            {
+                "replacements": [{"match": "foo bar", "replace": "foobar"}],
+                "transcribe": {"model": "small"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    _vocabulary(older, ["Alpha", "Beta"], ["Nadia"])
+    _undo(older)
+    steps, setup = _steps(older), older.ws.project.setup
+    service = TranscriptPrecorrectService(ProjectWorkspace.open(older.ws.path))
+    ctx = service.load_context()
+    if supplied == "replacements":
+        ctx.replacements = [r for r in ctx.replacements if r.match != "foo bar"]
+    else:
+        del ctx.transcribe["model"]
+
+    service.set_context(ctx)
+
+    assert (_steps(older), older.ws.project.setup) == (steps, setup)
+    _redo(older)
+    assert _read(older)[0] == ("Alpha", "Beta")
 
 
 def test_a_hand_edit_between_writes_survives_undo_and_redo(older: DocumentSyncService) -> None:
