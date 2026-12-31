@@ -24,6 +24,7 @@ export function presenceAnchor(
 
 type Fnv = { hi: number; lo: number };
 const FNV_START: Fnv = { hi: 0xcbf29ce4, lo: 0x84222325 };
+const DIGIT_BUF = new Uint8Array(24);
 
 /** FNV-1a 64 in two 32-bit halves (BigInt costs far more per word), mutating `acc` from its current state. */
 function fnv1a64Into(text: string, acc: Fnv): void {
@@ -58,6 +59,31 @@ export function transcriptWordAnchorsOf(
   fnv1a64Into(`${JSON.stringify([trackId, sourceId]).slice(0, -1)},`, shared);
   const acc: Fnv = { hi: 0, lo: 0 };
   return (wordIndex) => {
+    if (
+      Number.isInteger(wordIndex) &&
+      wordIndex >= 0 &&
+      wordIndex <= Number.MAX_SAFE_INTEGER
+    ) {
+      let pos = DIGIT_BUF.length - 1;
+      DIGIT_BUF[pos] = 93; // ']'
+      let n = wordIndex;
+      do {
+        const q = Math.floor(n / 10);
+        pos -= 1;
+        DIGIT_BUF[pos] = 48 + (n - q * 10);
+        n = q;
+      } while (n > 0);
+      let { hi, lo } = shared;
+      for (let i = pos; i < DIGIT_BUF.length; i += 1) {
+        lo = (lo ^ DIGIT_BUF[i]!) >>> 0;
+        const low = lo * 0x1b3;
+        hi =
+          (Math.imul(hi, 0x1b3) + Math.floor(low / 0x100000000) + (lo << 8)) >>>
+          0;
+        lo = low >>> 0;
+      }
+      return `transcript:word:${hex8(hi)}${hex8(lo)}`;
+    }
     acc.hi = shared.hi;
     acc.lo = shared.lo;
     fnv1a64Into(

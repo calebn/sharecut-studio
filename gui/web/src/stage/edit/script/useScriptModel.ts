@@ -4,7 +4,10 @@ import {
   type WaitingMark,
 } from "../../../commands/waitingRangeEdits";
 import { useDawStore } from "../../../state/dawStore";
-import type { ScriptTurn } from "../../../system/scriptPieces";
+import {
+  inheritScriptWordStructure,
+  type ScriptTurn,
+} from "../../../system/scriptPieces";
 import {
   NO_BOUNDARIES,
   NO_PENDING,
@@ -14,6 +17,8 @@ import {
   scriptModelForInputs,
 } from "./scriptHostModel";
 import {
+  firstWordIndicesOf,
+  getCachedTurnsWordIndex,
   getTurnsWordIndex,
   inheritTurnMarks,
   inheritTurnsWordIndex,
@@ -36,6 +41,51 @@ function addTouchedSlot(
   byWord.set(wordAt, mark);
 }
 
+const DIRECT_WAITING_KEY_LIMIT = 32;
+
+function resolveWaitingSlotDirect(
+  model: ScriptHostModel["model"],
+  turns: readonly ScriptTurn[],
+  firsts: readonly number[],
+  key: string,
+): number | null {
+  if (turns.length === 0 || key.length === 0) return null;
+  const lastColon = key.lastIndexOf(":");
+  if (lastColon < 0) return null;
+  const tail = key.slice(lastColon + 1);
+  if (tail === "" || tail.startsWith("@") || tail.includes("~")) return null;
+  const wordIndex = Number(tail);
+  if (!Number.isInteger(wordIndex) || String(wordIndex) !== tail) return null;
+  const head = key.slice(0, lastColon);
+  const firstColon = head.indexOf(":");
+  if (firstColon < 0) return null;
+  const ref = {
+    trackId: head.slice(0, firstColon),
+    sourceId: firstColon + 1 < head.length ? head.slice(firstColon + 1) : null,
+    wordIndex,
+  };
+  const first = model.indexOf(ref, "first");
+  if (first === undefined || first !== model.indexOf(ref, "last")) return null;
+
+  let lo = 0;
+  let hi = firsts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    const f = firsts[mid]!;
+    if (f < 0) return null;
+    if (f <= first) lo = mid;
+    else hi = mid - 1;
+  }
+  const baseFirst = firsts[lo]!;
+  if (baseFirst < 0) return null;
+  const words = turns[lo]!.words;
+  const exact = words[first - baseFirst];
+  if (exact && exact.index === first && exact.key === key) {
+    return lo * WORD_SLOT_STRIDE + (first - baseFirst);
+  }
+  return null;
+}
+
 /** Attach pending-send waiting marks to the matching words in `O(|waiting|)`. */
 export function applyWaitingMarks(
   host: ScriptHostModel,
@@ -43,36 +93,54 @@ export function applyWaitingMarks(
 ): ScriptHostModel {
   if (waiting.size === 0) return host;
   const baseTurns = host.model.turns;
-  const slotsByKey = getTurnsWordIndex(baseTurns);
-  if (!slotsByKey) {
-    const turns = baseTurns.map((turn) =>
-      turn.words.some((word) => word.key && waiting.has(word.key))
-        ? {
-            ...turn,
-            words: turn.words.map((word) => {
-              const mark = word.key ? waiting.get(word.key) : undefined;
-              return mark
-                ? {
-                    ...word,
-                    waiting: mark.verb,
-                    ...(mark.suggestion ? { waitingSuggestion: true } : {}),
-                  }
-                : word;
-            }),
-          }
-        : turn,
-    );
-    inheritTurnMarks(baseTurns, turns);
-    return { ...host, model: { ...host.model, turns } };
-  }
+  let slotsByKey = getCachedTurnsWordIndex(baseTurns);
   const touched = new Map<number, Map<number, WaitingMark>>();
-  for (const [key, mark] of waiting) {
-    const entry = slotsByKey.get(key);
-    if (entry === undefined) continue;
-    if (typeof entry === "number") {
-      addTouchedSlot(touched, entry, mark);
-    } else {
-      for (const slot of entry) addTouchedSlot(touched, slot, mark);
+  let resolvedDirect = false;
+  if (!slotsByKey && waiting.size <= DIRECT_WAITING_KEY_LIMIT) {
+    const firsts = firstWordIndicesOf(baseTurns);
+    resolvedDirect = true;
+    for (const [key, mark] of waiting) {
+      const slot = resolveWaitingSlotDirect(host.model, baseTurns, firsts, key);
+      if (slot === null) {
+        resolvedDirect = false;
+        touched.clear();
+        break;
+      }
+      addTouchedSlot(touched, slot, mark);
+    }
+  }
+  if (!resolvedDirect) {
+    if (!slotsByKey) slotsByKey = getTurnsWordIndex(baseTurns);
+    if (!slotsByKey) {
+      const turns = baseTurns.map((turn) =>
+        turn.words.some((word) => word.key && waiting.has(word.key))
+          ? {
+              ...turn,
+              words: turn.words.map((word) => {
+                const mark = word.key ? waiting.get(word.key) : undefined;
+                return mark
+                  ? {
+                      ...word,
+                      waiting: mark.verb,
+                      ...(mark.suggestion ? { waitingSuggestion: true } : {}),
+                    }
+                  : word;
+              }),
+            }
+          : turn,
+      );
+      inheritTurnMarks(baseTurns, turns);
+      inheritScriptWordStructure(baseTurns, turns);
+      return { ...host, model: { ...host.model, turns } };
+    }
+    for (const [key, mark] of waiting) {
+      const entry = slotsByKey.get(key);
+      if (entry === undefined) continue;
+      if (typeof entry === "number") {
+        addTouchedSlot(touched, entry, mark);
+      } else {
+        for (const slot of entry) addTouchedSlot(touched, slot, mark);
+      }
     }
   }
   if (touched.size === 0) return host;
@@ -90,6 +158,7 @@ export function applyWaitingMarks(
   }
   inheritTurnMarks(baseTurns, turns);
   inheritTurnsWordIndex(baseTurns, turns);
+  inheritScriptWordStructure(baseTurns, turns);
   return { ...host, model: { ...host.model, turns } };
 }
 

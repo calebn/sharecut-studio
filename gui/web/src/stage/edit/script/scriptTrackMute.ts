@@ -1,3 +1,4 @@
+import { inheritScriptWordStructure } from "../../../system/scriptPieces";
 import { trackMuteState } from "../../../utils/audio";
 import type { ScriptHostModel } from "./scriptHostModel";
 import { inheritTurnMarks, inheritTurnsWordIndex } from "./scriptModelIndex";
@@ -42,5 +43,6 @@ export function withTrackMute(
   );
   inheritTurnMarks(host.model.turns, turns);
   inheritTurnsWordIndex(host.model.turns, turns);
+  inheritScriptWordStructure(host.model.turns, turns);
   return { ...host, model: { ...host.model, turns } };
 }

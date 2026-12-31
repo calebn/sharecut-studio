@@ -102,9 +102,12 @@ export const ROOT_LABEL = "Started the episode";
 export function historyStepContext(
   project: Pick<ProjectView, "tracks"> | null | undefined,
 ): HistoryStepContext {
+  const byId = new Map<string, string>();
+  for (const track of project?.tracks ?? []) {
+    if (track.label && !byId.has(track.id)) byId.set(track.id, track.label);
+  }
   return {
-    trackName: (trackId) =>
-      project?.tracks.find((track) => track.id === trackId)?.label || undefined,
+    trackName: (trackId) => byId.get(trackId),
   };
 }
 

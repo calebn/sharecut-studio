@@ -121,17 +121,22 @@ export function useReviewComments(guest: boolean) {
     Readonly<Record<string, string | null>>
   >({});
   const [asked, setAsked] = useState<string | null>(null);
+  const commentsById = useMemo(() => {
+    const byId = new Map<string, NonNullable<typeof comments>[number]>();
+    for (const c of comments ?? []) byId.set(c.id, c);
+    return byId;
+  }, [comments]);
   useEffect(() => {
     const landed = new Set(sent.current);
     sent.current.clear();
     setFlipped((prev) => {
       const kept = [...prev].filter(([id, to]) => {
-        const now = comments?.find((c) => c.id === id)?.resolved;
+        const now = commentsById.get(id)?.resolved;
         return now !== undefined && now !== to && !landed.has(id);
       });
       return kept.length === prev.size ? prev : new Map(kept);
     });
-  }, [comments]);
+  }, [commentsById]);
 
   const entries = useMemo(
     () =>
@@ -164,7 +169,7 @@ export function useReviewComments(guest: boolean) {
     resolved: boolean,
     nav?: CommentNav,
   ) => {
-    const c = comments?.find((x) => x.id === commentId);
+    const c = commentsById.get(commentId);
     const { announceStatus: say } = useDawStore.getState();
     if (!c) return;
     // Same target in flight: a duplicate. The opposite target waits its turn.
@@ -291,7 +296,7 @@ export function useReviewComments(guest: boolean) {
 
   const thread = (item: ReviewItem) => {
     const id = commentIdOf(item.id);
-    const c = comments?.find((x) => x.id === id);
+    const c = id !== null ? commentsById.get(id) : undefined;
     if (!c) return undefined;
     const resolved = item.result !== undefined;
     const draft = drafts.textOf(c.id);
