@@ -647,11 +647,29 @@ TOOL_HANDLERS: dict[str, Any] = {
 def tool_input_schema(name: str) -> Mapping[str, Any]:
     """Return the JSON Schema for guest MCP tool *name*."""
     if name == "guest_submit_document_command":
-        return document_command_json_schema()
+        return _document_command_tool_schema()
     model = _request_model(name)
     if model is not None:
         return model.model_json_schema()
     return STATIC_TOOL_SCHEMAS.get(name, {"type": "object", "properties": {}})
+
+
+@functools.cache
+def _document_command_tool_schema() -> Mapping[str, Any]:
+    """The command union as one object: the Claude API refuses a root ``oneOf`` in a tool schema."""
+    union = document_command_json_schema()
+    defs = dict(union["$defs"])
+    branches = {
+        command: defs.pop(ref.rsplit("/", 1)[-1])["properties"]
+        for command, ref in union["discriminator"]["mapping"].items()
+    }
+    properties = {key: value for branch in branches.values() for key, value in branch.items()}
+    properties["type"] = {"type": "string", "enum": list(branches)}
+    properties["payload"] = {
+        "description": "The fields of the one anyOf entry whose title is `type`.",
+        "anyOf": [{**branch["payload"], "title": command} for command, branch in branches.items()],
+    }
+    return {"type": "object", "properties": properties, "required": ["type"], "$defs": defs}
 
 
 def list_tool_defs(

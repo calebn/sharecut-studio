@@ -77,7 +77,8 @@ def test_docs_site_maturity_pack_files_exist():
 
 def test_mcp_guest_submit_schema_matches_export():
     mcp_schema = tool_input_schema("guest_submit_document_command")
-    assert mcp_schema == document_command_json_schema()
+    published = document_command_json_schema()
+    assert mcp_schema["properties"]["type"]["enum"] == list(published["discriminator"]["mapping"])
 
 
 def test_parse_rejects_unknown_payload_field():
