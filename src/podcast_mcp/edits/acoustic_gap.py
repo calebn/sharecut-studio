@@ -17,7 +17,7 @@ from podcast_mcp.edits.acoustic_laugh import has_laugh_bursts
 from podcast_mcp.edits.audio_cache import TrackAudioCache
 from podcast_mcp.edits.breath_detect import classify_breath_samples
 from podcast_mcp.edits.room_model import BREATH_BELOW_SPEECH_DB
-from podcast_mcp.util.dsp import bool_runs, bridge_short_dips, frame_rms_db
+from podcast_mcp.util.dsp import bool_runs, bridge_short_dips, frame_rms_db, percentile_linear
 from podcast_mcp.util.voicing import (
     DEFAULT_PROBE_SEC,
     F0_MAX_HZ,
@@ -274,7 +274,7 @@ def _scan_window(
         return []
     if np.all(np.isneginf(levels)):
         return []
-    noise = float(np.percentile(levels, _NOISE_PERCENTILE))
+    noise = float(percentile_linear(levels, _NOISE_PERCENTILE))
     if float(np.max(levels)) - noise < _MIN_CONTRAST_DB:
         return []
     floor = max(cache.profile.speech_db - BREATH_BELOW_SPEECH_DB[1], noise + _ACTIVE_MARGIN_DB)

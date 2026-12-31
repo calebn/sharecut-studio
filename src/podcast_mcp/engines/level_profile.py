@@ -52,6 +52,7 @@ from podcast_mcp.util.dsp import (
     frame_band_filtered_db,
     frame_rms_db,
     frame_rms_db_stream,
+    percentile_linear,
 )
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hashing import short_digest
@@ -98,7 +99,7 @@ def room_floor_db(
     track has its room tone. ``among`` lets a caller read the room where the track is
     not sounding (between its own words) instead of over everything it did.
     """
-    return float(np.percentile(levels if among is None else levels[among], percentile))
+    return float(percentile_linear(levels if among is None else levels[among], percentile))
 
 
 def speech_level_db(levels: np.ndarray, *, min_live_sec: float = _MIN_LIVE_SEC) -> float | None:
@@ -110,7 +111,7 @@ def speech_level_db(levels: np.ndarray, *, min_live_sec: float = _MIN_LIVE_SEC) 
     live = levels[levels > DIGITAL_SILENCE_DB]
     if live.size == 0 or live.size < min_live_sec / LEVEL_FRAME_SEC:
         return None
-    return float(np.percentile(live, _SPEECH_PERCENTILE))
+    return float(percentile_linear(live, _SPEECH_PERCENTILE))
 
 
 def frame_levels_db(samples: Samples, sample_rate: int) -> np.ndarray:
@@ -285,8 +286,8 @@ def profile_from_levels(levels: np.ndarray, *, whole_track: bool = False) -> Lev
     if live.size == 0 or live.size < min_live_sec / LEVEL_FRAME_SEC:
         return None
     # Boolean selection owns its storage. Partition that copy, never the caller's levels.
-    speech_db = float(np.percentile(live, _SPEECH_PERCENTILE, overwrite_input=True))
-    loud_db = float(np.percentile(live, _LOUD_PERCENTILE, overwrite_input=True))
+    speech_db = float(percentile_linear(live, _SPEECH_PERCENTILE, overwrite_input=True))
+    loud_db = float(percentile_linear(live, _LOUD_PERCENTILE, overwrite_input=True))
     room_db, dynamic_range_db = estimate_room_and_dynamic_range(
         levels, whole_track=whole_track, frame_sec=LEVEL_FRAME_SEC
     )
