@@ -1277,9 +1277,7 @@ test.describe("record lobby", () => {
           await expect(hostNote("Great answer")).toBeVisible();
           await expect(hostNote("Producer note")).toBeVisible();
           await expect(noteWith(producer, "Marker")).toBeVisible();
-          await expect(notesOf(guest).getByText(/Producer note/)).toHaveCount(
-            0,
-          );
+          await expect(noteWith(guest, "Producer note")).toBeVisible();
 
           await expect
             .poll(() => keeperWavBytes(guest), { timeout: 30_000 })
