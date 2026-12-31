@@ -32,6 +32,7 @@ import {
   trackEditSave,
 } from "../state/documentSendOrder";
 import {
+  cancelRoomToneRetry,
   retryRoomToneWait,
   roomToneLanding,
   settleRoomToneLanding,
@@ -447,6 +448,20 @@ async function submitThroughQueue(
         : side.post(wire),
     onDispatched: opts.onDispatched,
   });
+  const failure =
+    posted.kind === "reply" && !posted.reply.ok ? posted.reply.failure : null;
+  const stillWaiting =
+    failure?.code === ROOM_TONE_MEASURING_CODE ||
+    (ns.isShare && isEditHeld(failure));
+  if (
+    !stillWaiting &&
+    (posted.kind !== "reply" || failure) &&
+    (await isWaiting())
+  ) {
+    // Any other answer, or none: the row is an ordinary queued command again.
+    cancelRoomToneRetry(projectPath);
+    await ns.markWaiting(command_id, false).catch(() => undefined);
+  }
   if (posted.kind === "outdated-queued") {
     if (!opts.replaying) side.requestDrain();
     if (admitted.persisted) return queuedResult(command_id, client_seq);
@@ -459,14 +474,12 @@ async function submitThroughQueue(
     await settleCommandOutcome(
       ns,
       cmd,
-      (await isWaiting())
-        ? null
-        : commandOutcome(
-            cmd,
-            "unknown",
-            admitted.persisted ? RETRY_REASON : side.unpersistedTransportReason,
-            admitted.persisted,
-          ),
+      commandOutcome(
+        cmd,
+        "unknown",
+        admitted.persisted ? RETRY_REASON : side.unpersistedTransportReason,
+        admitted.persisted,
+      ),
       false,
     );
     if (staysQueued) return queuedResult(command_id, client_seq);
@@ -476,7 +489,7 @@ async function submitThroughQueue(
   if (!reply.ok && reply.failure.code === ROOM_TONE_MEASURING_CODE) {
     await settleCommandOutcome(ns, queued(), null, false);
     if (!admitted.persisted) throw reply.failure;
-    await ns.markWaiting(command_id);
+    await ns.markWaiting(command_id, true);
     const waiting = waitForRoomTone(reply.failure.retryAfterSec);
     if (staysQueued) return waiting;
     throw reply.failure;
@@ -507,14 +520,12 @@ async function submitThroughQueue(
       await settleCommandOutcome(
         ns,
         cmd,
-        (await isWaiting())
-          ? null
-          : commandOutcome(
-              cmd,
-              "unknown",
-              writeFailureReason(failure) ?? RETRY_REASON,
-              admitted.persisted,
-            ),
+        commandOutcome(
+          cmd,
+          "unknown",
+          writeFailureReason(failure) ?? RETRY_REASON,
+          admitted.persisted,
+        ),
         false,
       );
       if (staysQueued) return queuedResult(command_id, client_seq);

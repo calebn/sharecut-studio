@@ -33,6 +33,12 @@ export function retryRoomToneWait(
   );
 }
 
+/** Drop the pending retry: what is queued goes out on the ordinary drains again. */
+export function cancelRoomToneRetry(path: string): void {
+  window.clearTimeout(timers.get(path));
+  timers.delete(path);
+}
+
 /** Resolves when the command applies (its reply), or with null when it left the queue otherwise. */
 export function roomToneLanding(
   path: string,
