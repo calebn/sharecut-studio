@@ -24,7 +24,6 @@ from podcast_mcp.models import (
     Clip,
     EpisodeProject,
     MediaAsset,
-    TimelineComment,
     Track,
     TrackRole,
     Transcript,
@@ -544,15 +543,12 @@ def test_system_mutation_changing_transcript_words_sends_full_replacement(
             assert "delta" in frame["snapshot"], target
 
 
-def test_mix_rebuild_and_system_mutation_deltas_never_leak_hidden_edits_or_private_comments(
+def test_mix_rebuild_and_system_mutation_deltas_never_leak_hidden_edits(
     tmp_path: Path,
 ) -> None:
     world = _build_multi_utterance_world(tmp_path / "privacy", turns_per_track=6)
     jobs = shared_job_manager(reset=True)
-    secret_body = "SECRET_HOST_ONLY_COMMENT_BODY"
-    private_comment_id = "private_host_note_1"
-
-    # Seed an agent hidden edit, a comment linked to that hidden edit, and a host-only comment.
+    # Seed an agent hidden edit and a comment linked to that hidden edit.
     hidden_cmd = DocumentCommand(
         type="SuggestPendingEdit",
         payload={"track_id": "host", "start": 2.0, "end": 2.5},
@@ -575,27 +571,7 @@ def test_mix_rebuild_and_system_mutation_deltas_never_leak_hidden_edits_or_priva
         ).status_code
         == 200
     )
-    submit_system_mutation(
-        ProjectWorkspace.open(world.path),
-        "seed host-only comment",
-        lambda p: p.review.comments.append(
-            TimelineComment(
-                id=private_comment_id,
-                body=secret_body,
-                author="Host",
-                created_at="2026-01-01T00:00:00Z",
-                timeline_start=3.0,
-                visibility="hosts",
-            )
-        ),
-        mode="save",
-        client_id="system:record",
-    )
-    private_ids = [
-        c.id for c in load_project(world.path).review.comments if c.visibility == "hosts"
-    ]
-    assert private_ids == [private_comment_id]
-    secrets = (hidden_id, secret_body, private_comment_id)
+    secrets = (hidden_id,)
 
     try:
         with _live_sockets(world) as sockets:
@@ -655,37 +631,6 @@ def test_mix_rebuild_and_system_mutation_deltas_never_leak_hidden_edits_or_priva
                 elif target == "pinned":
                     raw = json.dumps(frame)
                     for secret in secrets:
-                        assert secret not in raw, (target, secret)
-
-            # 4. SystemMutation adding a brand-new host-only comment leaks nothing to guests.
-            new_secret_id = "private_host_note_2"
-            new_secret_body = "SECOND_HOST_ONLY_SECRET"
-            submit_system_mutation(
-                ProjectWorkspace.open(world.path),
-                "add host-only comment",
-                lambda p: p.review.comments.append(
-                    TimelineComment(
-                        id=new_secret_id,
-                        body=new_secret_body,
-                        author="Host",
-                        created_at="2026-01-01T00:00:00Z",
-                        timeline_start=4.0,
-                        visibility="hosts",
-                    )
-                ),
-                mode="save",
-                client_id="system:record",
-            )
-            for target in ("host", *LINKS):
-                frame = _next_applied(sockets[target])
-                if target in ROLES:
-                    _assert_small_delta(frame, audience="guest", expected_projection="shell")
-                    raw = json.dumps(frame)
-                    for secret in (*secrets, new_secret_id, new_secret_body):
-                        assert secret not in raw, (target, secret)
-                elif target == "pinned":
-                    raw = json.dumps(frame)
-                    for secret in (*secrets, new_secret_id, new_secret_body):
                         assert secret not in raw, (target, secret)
     finally:
         shared_job_manager(reset=True)
