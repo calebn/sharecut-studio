@@ -411,7 +411,11 @@ def _text_options(text: bool | None) -> dict[str, Any]:
     return {"encoding": TEXT_ENCODING, "errors": TEXT_ERRORS} if text else {}
 
 
-def _spawn(
+def _fd_flags(pass_fds: Sequence[int]) -> dict[str, Any]:
+    return {"pass_fds": tuple(pass_fds)} if pass_fds else {}
+
+
+def _desktop_spawn_impl(
     cmd: list[str],
     *,
     stdin: Any = None,
@@ -421,7 +425,8 @@ def _spawn(
     cwd: str | Path | None = None,
     env: Mapping[str, str] | None = None,
     start_new_session: bool = False,
-) -> Child | subprocess.Popen[Any]:
+    pass_fds: Sequence[int] = (),
+) -> Child:
     if cmd[0] in _IN_PROCESS_TOOLS:
         backend = (
             _in_process_whisper_backend if cmd[0] == IN_PROCESS_WHISPER else _in_process_backend
@@ -446,20 +451,54 @@ def _spawn(
             shell=False,
             **_group_flags(start_new_session or detach),
             **_text_options(text),
+            **_fd_flags(pass_fds),
         )
 
     if not _detach_depth:
-        return popen_(detach=False)
+        return cast(Child, popen_(detach=False))
     # Spawn and register under the lock so a concurrent kill never misses this child.
     with _detach_lock:
         detach = _detach_depth > 0
         proc = popen_(detach=detach)
         if detach:
             _detached.add(proc)
-    return proc
+    return cast(Child, proc)
 
 
-_DESKTOP_SPAWN = _spawn
+def _spawn(
+    cmd: list[str],
+    *,
+    stdin: Any = None,
+    stdout: Any = None,
+    stderr: Any = None,
+    text: bool | None = None,
+    cwd: str | Path | None = None,
+    env: Mapping[str, str] | None = None,
+    start_new_session: bool = False,
+) -> Child:
+    return _desktop_spawn_impl(
+        cmd,
+        stdin=stdin,
+        stdout=stdout,
+        stderr=stderr,
+        text=text,
+        cwd=cwd,
+        env=env,
+        start_new_session=start_new_session,
+    )
+
+
+_DESKTOP_SPAWN: Runner = _spawn
+
+
+def supports_pass_fds() -> bool:
+    """Return True when desktop child spawn supports passing extra POSIX file descriptors."""
+    return (
+        host_platform.current().is_posix
+        and host_platform.current().can_spawn_processes
+        and host_platform.current().media_tools != "in_process"
+        and _spawn is _DESKTOP_SPAWN
+    )
 
 
 @contextmanager
@@ -555,4 +594,30 @@ def popen(
         cwd=cwd,
         env=env,
         start_new_session=start_new_session,
+    )
+
+
+def popen_with_pass_fds(
+    argv: Sequence[str | bytes | Path],
+    *,
+    pass_fds: Sequence[int],
+    stdin: Any = None,
+    stdout: Any = None,
+    stderr: Any = None,
+    cwd: str | Path | None = None,
+    env: Mapping[str, str] | None = None,
+    start_new_session: bool = False,
+) -> Child:
+    """Spawn desktop child forwarding extra POSIX file descriptors."""
+    if not supports_pass_fds():
+        raise SpawnUnavailableError(errno.ENOSYS, "Cannot pass file descriptors to child process.")
+    return _desktop_spawn_impl(
+        _check_argv(argv),
+        stdin=stdin,
+        stdout=stdout,
+        stderr=stderr,
+        cwd=cwd,
+        env=env,
+        start_new_session=start_new_session,
+        pass_fds=pass_fds,
     )
