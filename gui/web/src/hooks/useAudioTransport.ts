@@ -94,15 +94,16 @@ export function useAudioTransport(enabled = true): void {
     preview,
     previewUrl,
     playheadSec,
-    project,
     playUntilSec,
   }));
 
-  const modeKey = previewUrl
-    ? `source-preview:${previewUrl}`
-    : frozenReview
-      ? `frozen:${frozenVersionId}`
-      : "";
+  const modeKey = !project
+    ? ""
+    : previewUrl
+      ? `source-preview:${previewUrl}`
+      : frozenReview
+        ? `frozen:${frozenVersionId}`
+        : "";
 
   useEffect(() => {
     if (!enabled || !modeKey) {
@@ -115,14 +116,10 @@ export function useAudioTransport(enabled = true): void {
       return;
     }
     const {
-      project: currentProject,
       preview: startingPreview,
       previewUrl: startingPreviewUrl,
       playheadSec: startingPlayhead,
     } = playbackInputs();
-    if (!currentProject) {
-      return;
-    }
     if (playerRef.current) {
       disposePlayer(playerRef.current.el);
       playerRef.current = null;
