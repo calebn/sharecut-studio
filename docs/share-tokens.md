@@ -1,8 +1,9 @@
 # Share tokens
 
 Public review URLs are `{base}/r/{token}` and record URLs `{base}/rec/{token}`. New tokens are
-coolname word slugs. Tokens are live credentials: only the host sqlite registry stores them,
-outside every project workspace. Episode-bound metadata (share `id`, capabilities, review version,
+coolname word slugs. Tokens are live credentials. They belong in the host's private SQLite registry,
+outside every project workspace. Test-only accounts also use the private identity store.
+Episode-bound metadata (share `id`, capabilities, review version,
 access policy, revoked state) stays in the project sidecar `artifacts/review/shares.json`, keyed by
 the share `id`. See also [persistence.md](persistence.md).
 
@@ -95,6 +96,7 @@ it; the CLI, MCP and internal revokes are final.
   and host start sweep too.
 - A final revoke has no Undo. When a room End offers Undo, Studio shows a count
   (`not_restorable`) for links Undo cannot bring back. The host API returns revoked tokens.
+  A repeated End may lose that count if saving it in the sidecar failed.
 
 ### REST surface
 
@@ -174,7 +176,10 @@ prefix must match the kind. Room behavior is in [recording-session.md](recording
 - `video` is granted only to `guest` and `producer` invites, only when `PODCAST_VIDEO` is on
   (`video_disabled` otherwise).
 - A new room is refused while the active room is `recording` or `paused`. A successful mint ends every
-  guest and producer token of earlier rooms, with no Undo.
+  guest and producer token of earlier rooms, with no Undo. A stopped take can be left behind.
+  Use `--land-first` to save finished recordings before creating a room. An incomplete upload
+  cannot be landed. If the host reports `record_stale_links`, the new room is live but earlier
+  links may still work.
 
 ## Multi-host future (relay)
 
@@ -294,7 +299,8 @@ timeline. See
 ### Guest transcript words
 
 A Viewer or Commenter link reads only the words the shared timeline plays: a word is played when more
-than half of its source span is in a span a clip plays, by the guest proxy audio rule. Every other
+than half of its source span is in a span a clip plays, by the guest proxy audio rule. A row
+without timed words requires its whole span to play. Every other
 word is left out of utterance text, `words[]`, cutaway word references, unsure-word detail, transcript
 search and audition context, on HTTP, WebSocket and guest MCP alike. A published version and a paused
 link hold the filtered words of their timeline. An Editor link is served live even when pinned, and its
@@ -555,6 +561,9 @@ and file downloads are HTTP only.
   view. An unpaused Editor link sees jobs it started and jobs the host started. It cannot see
   another link's jobs. It can cancel visible pipeline, export and speaker jobs unless the link
   carries the assistant mark. Render preview has no guest cancel route.
+- Cancelling a speaker split while it commits can leave the new lanes in place even when the job
+  says `cancelled`. A move between speaker lanes uses the timeline at commit, so a concurrent edit
+  can shift the range.
 - A refusal carries the host route's code with fixed guest copy, never the host's message or a path.
 - A guest pipeline run never runs `export_deliverables`, never replaces a hand-edited transcript and
   does not change the staged working set.
@@ -905,7 +914,9 @@ waits whole and writes nothing (`export_transcript`, `export_social_clips_tool`,
 `render_final`, `export_video_tool`). Approval replaces only the files named in the request, except
 that an episode export also refreshes the feed file and the show's artwork copy when the listing
 is ready. Approval checks names, so it can overwrite changes saved under the same name after the
-host read the card. Overwriting a Part also removes its earlier formats that the new export omits.
+host read the card. Even a name that was free can be taken during encoding. An episode audio
+export can replace that file. A video render leaves it alone.
+Overwriting a Part also removes its earlier formats that the new export omits.
 Undo cannot recover these files. A Part name already in use requires an explicit overwrite request.
 A `target` loudness copy never replaces a file. `bounce_audio_tool` names files to the second.
 
