@@ -14,6 +14,7 @@ from pathlib import Path
 import httpx
 import pytest
 import uvicorn
+from fastapi import FastAPI
 from tests.polling import wait_for
 from tests.relay_enroll import enable_enrollment, enroll_body
 from tests.relay_live import live_relay
@@ -42,6 +43,7 @@ from podcast_mcp.util.wav import pcm_wav_header
 from podcast_relay.app import create_relay_app
 from podcast_relay.limits import reset_relay_limiters_for_tests
 from podcast_relay.recording import can_record
+from podcast_relay.state import TunnelSession
 
 CAP = 1000
 
@@ -466,3 +468,102 @@ def test_the_relay_names_the_capabilities_and_routes_the_host_has() -> None:
     for method, path in SEND_ROUTES:
         if path.startswith("/api/rec/"):
             assert (method, path.removeprefix("/api/rec/{t}/")) in hosted, (method, path)
+
+
+async def _advertise(
+    app: FastAPI, session: TunnelSession, *rows: tuple[str, str], install_id: str = "i1"
+) -> None:
+    state = app.state.relay
+    signed = attach_share_claims(
+        [{"token": token, "capabilities": [cap]} for token, cap in rows],
+        host_id="h1",
+        secret=state.policy.claim_key(install_id),
+    )
+    await state.update_shares("h1", signed, expected_session=session)
+
+
+@pytest.mark.asyncio
+async def test_a_thousand_recording_links_route_and_the_next_one_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = signing_relay(monkeypatch, tmp_path)
+    session = await host_session(app, install_id="i1", tokens=())
+    links = tuple((f"rec{n}", CAP_RECOVER) for n in range(1000))
+
+    await _advertise(app, session, *links)
+    assert len(session.share_tokens) == 1000
+    assert app.state.relay.limit_kind(session) == ""
+
+    await _advertise(app, session, *links, ("rec1000", CAP_RECOVER))
+    assert len(session.share_tokens) == 1000
+    assert app.state.relay.limit_kind(session) == "shares"
+    assert app.state.relay.tunnel_for_token("rec1000") is not None
+    assert app.state.relay.tunnel_for_token("rec0") is None
+
+
+@pytest.mark.asyncio
+async def test_over_the_recording_limit_the_room_and_the_newest_links_are_kept(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = signing_relay(monkeypatch, tmp_path, PODCAST_RELAY_INSTALL_MAX_RECORDING_LINKS="3")
+    session = await host_session(app, install_id="i1", tokens=())
+    first = (("old", CAP_RECOVER), ("room", CAP_JOIN), ("mid", CAP_RECOVER))
+    await _advertise(app, session, *first)
+
+    await _advertise(app, session, *first, ("new", CAP_RECOVER), ("review", "view"))
+
+    assert session.share_tokens == {"room", "mid", "new", "review"}
+    assert session.refused_shares == 1
+
+
+@pytest.mark.asyncio
+async def test_a_link_a_guest_is_connected_on_is_kept_over_newer_ones(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = signing_relay(monkeypatch, tmp_path, PODCAST_RELAY_INSTALL_MAX_RECORDING_LINKS="1")
+    session = await host_session(app, install_id="i1", tokens=())
+    await _advertise(app, session, ("busy", CAP_RECOVER))
+    session.ws_stream_tokens["stream"] = "busy"
+
+    await _advertise(app, session, ("busy", CAP_RECOVER), ("room", CAP_JOIN))
+
+    assert session.share_tokens == {"busy"}
+
+
+@pytest.mark.asyncio
+async def test_a_link_dropped_while_the_host_was_away_is_no_longer_held_for_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = signing_relay(monkeypatch, tmp_path)
+    state = app.state.relay
+    session = await host_session(app, install_id="i1", tokens=())
+    await _advertise(app, session, ("gone", CAP_RECOVER), ("stays", CAP_RECOVER))
+    await state.unregister_tunnel("h1", expected_session=session)
+
+    again = await host_session(app, install_id="i1", tokens=())
+    await _advertise(app, again, ("stays", CAP_RECOVER))
+
+    assert set(state.token_bindings) == {"stays"}
+
+
+def test_the_host_advertises_its_links_oldest_first(minimal_project: Path) -> None:
+    workspace = ProjectWorkspace.open(minimal_project)
+    shares = ShareService(workspace)
+    session_id = shares.create_record_room()["session_id"]
+    minted = [
+        shares.create_record_token(role="guest", session_id=session_id)["token"] for _ in range(3)
+    ]
+    client = TunnelClient(
+        RelayConfig(
+            relay_url="ws://relay.test/tunnel",
+            host_token="secret",
+            public_base_url="http://relay.test",
+            host_id="h1",
+            local_gui_url="http://127.0.0.1:1",
+        ),
+        minimal_project,
+    )
+
+    advertised = [row["token"] for row in client._load_shares()]
+
+    assert [token for token in advertised if token in minted] == minted

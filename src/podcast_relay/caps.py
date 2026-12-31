@@ -43,6 +43,7 @@ class Tier(StrEnum):
 @dataclass(frozen=True)
 class Allowance:
     max_shares: int
+    max_recording_links: int
     monthly_bytes: int
 
 
@@ -68,10 +69,12 @@ def load_caps_config() -> CapsConfig:
     return CapsConfig(
         lease=Allowance(
             _count("PODCAST_RELAY_INSTALL_MAX_SHARES", 5),
+            _count("PODCAST_RELAY_INSTALL_MAX_RECORDING_LINKS", 1000),
             _count("PODCAST_RELAY_INSTALL_MONTHLY_BYTES", 20_000_000_000),
         ),
         legacy=Allowance(
             _count("PODCAST_RELAY_LEGACY_MAX_SHARES", 1),
+            _count("PODCAST_RELAY_LEGACY_MAX_RECORDING_LINKS", 1000),
             _count("PODCAST_RELAY_LEGACY_MONTHLY_BYTES", 2_000_000_000),
         ),
         legacy_ip_monthly_bytes=_count("PODCAST_RELAY_LEGACY_IP_MONTHLY_BYTES", 4_000_000_000),
@@ -104,12 +107,13 @@ class ByteBucket:
 
 @dataclass
 class SessionMeter:
-    """What one host connection may use: its monthly counters, its shares and its byte rate."""
+    """What one host connection may use: its monthly counters, its links and its byte rate."""
 
     tier: Tier
     # Legacy tunnels that present the same host token share one group; empty for a lease.
     group: str
     max_shares: int
+    max_recording_links: int
     max_tunnels: int
     budgets: tuple[tuple[str, int], ...]
     ledger: UsageLedger
@@ -188,6 +192,7 @@ class RelayMeter:
             tier=tier,
             group=group,
             max_shares=allowance.max_shares,
+            max_recording_links=allowance.max_recording_links,
             max_tunnels=0 if install_id else cfg.legacy_max_tunnels,
             budgets=budgets,
             ledger=self.ledger,

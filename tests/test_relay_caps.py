@@ -235,7 +235,9 @@ def test_the_defaults_are_five_shares_twenty_gigabytes_and_two_minutes(
 ) -> None:
     for name in (
         "PODCAST_RELAY_INSTALL_MAX_SHARES",
+        "PODCAST_RELAY_INSTALL_MAX_RECORDING_LINKS",
         "PODCAST_RELAY_INSTALL_MONTHLY_BYTES",
+        "PODCAST_RELAY_LEGACY_MAX_RECORDING_LINKS",
         "PODCAST_RELAY_IDLE_SEC",
         "PODCAST_RELAY_LEGACY_MAX_SHARES",
         "PODCAST_RELAY_LEGACY_MONTHLY_BYTES",
@@ -248,6 +250,7 @@ def test_the_defaults_are_five_shares_twenty_gigabytes_and_two_minutes(
     assert (cfg.lease.max_shares, cfg.lease.monthly_bytes, cfg.idle_sec) == (5, 20_000_000_000, 120)
     assert (cfg.legacy.max_shares, cfg.legacy.monthly_bytes) == (1, 2_000_000_000)
     assert cfg.legacy_enabled
+    assert (cfg.lease.max_recording_links, cfg.legacy.max_recording_links) == (1000, 1000)
 
 
 @pytest.mark.asyncio

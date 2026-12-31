@@ -20,7 +20,7 @@ from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
 from podcast_relay.backlog import HostBacklog
 from podcast_relay.caps import RelayMeter, SessionMeter, Tier
 from podcast_relay.policy import RelayPolicy
-from podcast_relay.recording import can_record
+from podcast_relay.recording import can_record, in_keeping_order
 from podcast_relay.ws_protocol import TRANSPORT_EXTENSION
 
 
@@ -177,6 +177,7 @@ class RelayState:
         self.token_to_host: dict[str, str] = {}
         # Durable ownership across disconnect (cleared when owner omits token).
         self.token_bindings: dict[str, str] = {}
+        self.bound_tokens: dict[str, set[str]] = {}
 
     def route_key(self, session: TunnelSession) -> str:
         """Where *session* is routed: its host id, kept apart by how the host authenticated.
@@ -369,12 +370,14 @@ class RelayState:
             session.capabilities.clear()
             accepted: set[str] = set()
             cap = session.meter.max_shares if session.meter is not None else 0
+            link_cap = session.meter.max_recording_links if session.meter is not None else 0
             session.refused_shares = 0
             counted = 0
-            # Shares already live keep their place, so a new one is what the cap turns away.
-            ordered = sorted(
-                (row for row in shares if isinstance(row, dict)),
-                key=lambda row: str(row.get("token") or "") not in previous,
+            links = 0
+            ordered = in_keeping_order(
+                [row for row in shares if isinstance(row, dict)],
+                live=previous,
+                connected=set(session.ws_stream_tokens.values()),
             )
             for row in ordered:
                 token = str(row.get("token") or "")
@@ -402,7 +405,12 @@ class RelayState:
                 live = self.token_to_host.get(token)
                 if live is not None and live != key:
                     continue
-                if not can_record(caps):
+                if can_record(caps):
+                    if link_cap and links >= link_cap:
+                        session.refused_shares += 1
+                        continue
+                    links += 1
+                else:
                     if cap and counted >= cap:
                         session.refused_shares += 1
                         continue
@@ -413,9 +421,10 @@ class RelayState:
                 self.token_bindings[token] = key
                 accepted.add(token)
             # Owner omitted a previously advertised token → release binding.
-            for t in previous - accepted:
+            for t in self.bound_tokens.get(key, set()) - accepted:
                 if self.token_bindings.get(t) == key:
                     self.token_bindings.pop(t, None)
+            self.bound_tokens[key] = accepted
 
     def tunnel_for_token(self, token: str) -> TunnelSession | None:
         key = self.token_to_host.get(token)
