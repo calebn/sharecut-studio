@@ -150,7 +150,6 @@ function beginRequest(
       }
       if (
         currentDocumentSeq() !== key.seq ||
-        detail.server_seq !== key.seq ||
         documentAuthority.token !== key.token
       ) {
         replaceDriftedRequest(request);

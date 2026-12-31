@@ -295,13 +295,13 @@ export function applyDocumentSnapshot(
   if (seq < currentDocumentSeq()) return useDawStore.getState().project;
   if (
     opts?.hydrationSeq !== undefined &&
-    (opts.hydrationSeq !== currentDocumentSeq() || seq !== opts.hydrationSeq)
+    opts.hydrationSeq !== currentDocumentSeq()
   )
     return useDawStore.getState().project;
   if (snap.resync) return invalidate(seq, scope);
   if (
     opts?.hydrationSeq !== undefined &&
-    snap.state_token !== documentAuthority.token
+    (seq !== opts.hydrationSeq || snap.state_token !== documentAuthority.token)
   )
     return invalidate(seq, scope);
   const previous = documentAuthority.project;
