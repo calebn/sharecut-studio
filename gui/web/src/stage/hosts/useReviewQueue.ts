@@ -31,6 +31,7 @@ import {
   isShareProjectKey,
 } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
+import { roomToneWaitIds } from "../../state/roomToneWait";
 import { useDaw } from "../../state/useDaw";
 import type { AuditionSide } from "../../system/auditionWindow";
 import {
@@ -44,7 +45,10 @@ import {
   errorMessage,
   TRANSCRIPT_REFINE_REQUIRED_CODE,
 } from "../../utils/apiError";
-import { PENDING_REVIEW_QUEUED_MESSAGE } from "../../utils/pendingEditLabels";
+import {
+  PENDING_REVIEW_QUEUED_MESSAGE,
+  ROOM_TONE_WAIT_MESSAGE,
+} from "../../utils/pendingEditLabels";
 import { bulkReviewHeldMessage } from "../../utils/pendingReviewPass";
 import { useStableCallback } from "../../utils/useStableCallback";
 import { chooseAuditionSide } from "../frame/auditionSide";
@@ -365,7 +369,13 @@ export function useReviewQueue(guestShare = false) {
               }
             : undefined,
         );
-      if (reply.queued) return say(PENDING_REVIEW_QUEUED_MESSAGE);
+      if (reply.queued) {
+        const waiting = roomToneWaitIds(path);
+        if (!ids.some((id) => waiting.has(id)))
+          return say(PENDING_REVIEW_QUEUED_MESSAGE);
+        back(plan.decidedIds);
+        return say(ROOM_TONE_WAIT_MESSAGE);
+      }
       const heldCuts = [...(reply.held ?? [])];
       const left = ids.length - heldCuts.length;
       if (

@@ -5,6 +5,7 @@ import { EPISODE_PROJECT_FILENAME } from "./projectFile";
 
 export const PROJECT_WRITE_FAILED_CODE = "project_write_failed";
 export const PROJECT_SAVED_WRITE_FAILED_CODE = "project_saved_write_failed";
+export const ROOM_TONE_MEASURING_CODE = "room_tone_measuring";
 export const TRANSCRIPT_REFINE_REQUIRED_CODE = "transcript_refine_required";
 
 export const REFINE_GATE_GUI_MESSAGE =

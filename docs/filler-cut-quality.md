@@ -817,9 +817,10 @@ on a long tape, so ingest records a pool of passing samples per dialogue track
 (`engines/room_tone_pool.py`), renewed when the recording, a peer or the alignment
 changes. A preview and an approval must use the same sample, so while a pool is
 missing they wait for it: the host's preview up to 8 s and a guest's not at all
-before answering "Measuring room tone…", Approve up to 60 s before asking to approve
-again. Both refusals are `room_tone_measuring` (HTTP 503, `Retry-After: 2`). The
-player asks again for up to 3 minutes; the CLI waits as long as ingest does. A
+before answering "Measuring room tone…", Approve up to 60 s before refusing. Both
+refusals are `room_tone_measuring` (HTTP 503, `Retry-After: 2`). The player asks
+again for up to 3 minutes; Studio keeps the approval queued, shows it as waiting and
+resends it after `Retry-After`; the CLI waits as long as ingest does. A
 pool that cannot be queued or recorded leaves the pick live.
 
 ### Decision: Room tone is the default fill
