@@ -39,7 +39,14 @@ export type HeldCut = Readonly<{
 }>;
 
 export type ReviewOutcome = Readonly<
-  | { queued: true; count: null; historyHead: null; held?: readonly HeldCut[] }
+  | {
+      queued: true;
+      count: null;
+      historyHead: null;
+      held?: readonly HeldCut[];
+      /** Set while it waits for room tone: the outcome once it lands, null if refused. */
+      landing?: Promise<ReviewOutcome | null>;
+    }
   | {
       queued: false;
       count: number;

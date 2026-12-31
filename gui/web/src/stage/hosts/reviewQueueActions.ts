@@ -100,6 +100,7 @@ export type Reply = {
   held?: readonly HeldCut[];
   loweredToLeave?: number;
   droppedChapterTitles?: readonly string[];
+  landing?: Promise<Reply | null>;
 };
 
 export async function sendReviewDecision({
@@ -158,21 +159,24 @@ export async function sendReviewDecision({
   if (intent.result === "kept") return rejectEdits(path, ids);
   const item = items.find((i) => i.id === intent.ids[0]);
   if (ids.length === 1 && item && itemVerb(item) === "lower") {
-    const { held, loweredToLeave, ...rest } = await applySuggestedActions(
-      path,
-      ids,
-    );
-    const pending = useDawStore.getState().project?.pending_edits;
-    return {
-      ...rest,
-      loweredToLeave,
-      held: (held ?? []).map((id) => ({
-        id,
-        label: pending?.find((e) => e.id === id)?.label ?? "A suggestion",
-        reason: CLOSER_LOOK,
-      })),
-      count: null,
+    const lowered = ({
+      held,
+      landing,
+      ...rest
+    }: Awaited<ReturnType<typeof applySuggestedActions>>): Reply => {
+      const pending = useDawStore.getState().project?.pending_edits;
+      return {
+        ...rest,
+        held: (held ?? []).map((id) => ({
+          id,
+          label: pending?.find((e) => e.id === id)?.label ?? "A suggestion",
+          reason: CLOSER_LOOK,
+        })),
+        count: null,
+        ...(landing ? { landing: landing.then((o) => o && lowered(o)) } : {}),
+      };
     };
+    return lowered(await applySuggestedActions(path, ids));
   }
   return approveEdits(
     path,

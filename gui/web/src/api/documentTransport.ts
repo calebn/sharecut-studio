@@ -45,6 +45,10 @@ function commandTimeoutMs(body: Record<string, unknown>): number {
     : DOCUMENT_COMMAND_TIMEOUT_MS;
 }
 
+/** Tells the server this send is queued and retried, so it need not wait for room tone. */
+const retriesQuery = (clientRetries: boolean) =>
+  clientRetries ? "client_retries=true" : "";
+
 /** A document-command response, read in full within the timeout. */
 export type DocumentCommandReply =
   | { ok: true; data: Record<string, unknown> }
@@ -77,12 +81,14 @@ async function postDocumentCommand(
 export function postGuestDocumentCommand(
   token: string,
   body: Record<string, unknown>,
+  clientRetries = false,
 ): Promise<DocumentCommandReply> {
+  const query = retriesQuery(clientRetries);
   return postDocumentCommand(
     (signal) =>
       apiSend(
         shareProjectKey(token),
-        { guest: "/daw/document/command" },
+        { guest: `/daw/document/command${query && `?${query}`}` },
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -98,11 +104,13 @@ export function postHostDocumentCommand(
   projectPath: string,
   body: Record<string, unknown>,
   cancel?: AbortSignal,
+  clientRetries = false,
 ): Promise<DocumentCommandReply> {
+  const query = retriesQuery(clientRetries);
   return postDocumentCommand(
     (signal) =>
       hostFetch(
-        `/api/document/command?path=${encodeURIComponent(projectPath)}`,
+        `/api/document/command?path=${encodeURIComponent(projectPath)}${query && `&${query}`}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

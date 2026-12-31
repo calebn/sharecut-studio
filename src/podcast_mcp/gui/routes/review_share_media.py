@@ -399,6 +399,7 @@ def submit_guest_document_command(
     body: DocumentCommandRequest,
     *,
     deps: ReviewMediaDeps,
+    client_retries: bool,
 ) -> Mapping[str, Any]:
     """Apply a guest document command and sanitize the resulting Applied event."""
     cmd = document_command_from_body(body)
@@ -416,6 +417,7 @@ def submit_guest_document_command(
         intent=intent_from_wire(body.structural_mode, "apply"),
         audience="guest",
         trusted_context=command_context_for_share(caps),
+        client_retries=client_retries,
     )
     return sanitize_guest_document_event(event, capabilities=caps, viewer=viewer)
 

@@ -43,7 +43,12 @@ export type SessionAction =
   | { type: "sort"; sort: ReviewSort }
   | { type: "looksRight"; id: string }
   | { type: "engage" }
-  | { type: "decided"; plan: DecisionPlan; snapshot: readonly ReviewEntry[] }
+  | {
+      type: "decided";
+      plan: DecisionPlan;
+      snapshot: readonly ReviewEntry[];
+      keepSelection?: boolean;
+    }
   | {
       type: "revert";
       ids: readonly string[];
@@ -205,7 +210,11 @@ export function reviewSession(
       }
       return decided.size === s.decided.size
         ? s
-        : { ...s, decided, selectedId: a.plan.selectedId };
+        : {
+            ...s,
+            decided,
+            selectedId: a.keepSelection ? s.selectedId : a.plan.selectedId,
+          };
     }
     case "revert": {
       const hit = a.ids.filter((id) => s.decided.get(id)?.left === false);
@@ -292,7 +301,12 @@ export function useReviewSession(
       onLooksRight: (id: string) => dispatch({ type: "looksRight", id }),
       onEngage: s.chosen ? undefined : () => dispatch({ type: "engage" }),
     },
-    decide: ({ ids, result, waive }: ReviewIntent): DecisionPlan | null => {
+    /** `redo` decides the same rows again, for an approval that lands after a wait. */
+    decide: ({
+      ids,
+      result,
+      waive,
+    }: ReviewIntent): (DecisionPlan & { redo: () => void }) | null => {
       const view = items.map((i) =>
         claimed.current.has(i.id) && !i.result ? { ...i, result } : i,
       );
@@ -306,9 +320,12 @@ export function useReviewSession(
         sort: s.sort,
         waive: !!waive,
       });
-      for (const id of plan.decidedIds) claimed.current.add(id);
-      dispatch({ type: "decided", plan, snapshot: merged });
-      return plan;
+      const apply = (keepSelection: boolean) => {
+        for (const id of plan.decidedIds) claimed.current.add(id);
+        dispatch({ type: "decided", plan, snapshot: merged, keepSelection });
+      };
+      apply(false);
+      return { ...plan, redo: () => apply(true) };
     },
     revert,
   };

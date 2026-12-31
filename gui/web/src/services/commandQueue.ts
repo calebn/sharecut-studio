@@ -31,7 +31,13 @@ import {
   noteSaveLanded,
   trackEditSave,
 } from "../state/documentSendOrder";
-import { endRoomToneWait, noteRoomToneWait } from "../state/roomToneWait";
+import {
+  endRoomToneWait,
+  noteRoomToneWait,
+  roomToneWaitIds,
+  settleRoomToneLanding,
+} from "../state/roomToneWait";
+import { DocumentCommand } from "../types/documentCommands.generated";
 import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
 import {
   ApiError,
@@ -79,8 +85,14 @@ export type { DocumentCommandOptions };
 export { reconcileCommandBeforeReplay };
 
 const DOCUMENT_TRANSPORT: CommandTransport = {
-  postGuest: (token, body) => postGuestDocumentCommand(token, body),
-  postHost: (projectPath, body) => postHostDocumentCommand(projectPath, body),
+  postGuest: (token, body, clientRetries) =>
+    clientRetries
+      ? postGuestDocumentCommand(token, body, true)
+      : postGuestDocumentCommand(token, body),
+  postHost: (projectPath, body, clientRetries) =>
+    clientRetries
+      ? postHostDocumentCommand(projectPath, body, undefined, true)
+      : postHostDocumentCommand(projectPath, body),
 };
 
 interface DocumentCommandBody {
@@ -379,6 +391,21 @@ async function submitThroughQueue(
     created_at: Date.now(),
   });
 
+  const appliesCuts =
+    type === DocumentCommand.ApproveEdits ||
+    type === DocumentCommand.ApplySuggestedActions;
+  /** Mark the edits as waiting; `landing` settles when the server answers for good. */
+  const waitForRoomTone = (retryAfterSec: number | null) => ({
+    ...queuedResult(command_id, client_seq),
+    landing: noteRoomToneWait(
+      projectPath,
+      command_id,
+      bodyBase.payload.ids,
+      retryAfterSec,
+      side.requestDrain,
+    ),
+  });
+
   const admitted = await side.admit(queued());
   if (admitted.hadPredecessor && !opts.replaying) {
     // A predecessor that is this tab's own live send is not an offline edit:
@@ -390,7 +417,10 @@ async function submitThroughQueue(
       // Nothing in this call will send it, so make sure a drain does.
       side.requestDrain();
       opts.onDispatched?.();
-      return queuedResult(command_id, client_seq);
+      // Queued behind a waiting approval: this one waits for room tone too.
+      return appliesCuts && roomToneWaitIds(projectPath).size > 0
+        ? waitForRoomTone(null)
+        : queuedResult(command_id, client_seq);
     }
     if (side.adoptQueuedPayload) {
       bodyBase = { ...bodyBase, payload: head.payload };
@@ -407,7 +437,10 @@ async function submitThroughQueue(
     bodyBase,
     structuralMode: structural_mode,
     role: side.role,
-    post: (wire) => side.post(wire),
+    post: (wire) =>
+      appliesCuts && admitted.persisted
+        ? side.post(wire, true)
+        : side.post(wire),
     onDispatched: opts.onDispatched,
   });
   if (posted.kind === "outdated-queued") {
@@ -438,20 +471,16 @@ async function submitThroughQueue(
   if (!reply.ok && reply.failure.code === ROOM_TONE_MEASURING_CODE) {
     // Nothing was written and nothing failed: the command waits in the queue.
     await settleCommandOutcome(ns, queued(), null, false);
-    if (admitted.persisted) {
-      noteRoomToneWait(
-        projectPath,
-        command_id,
-        bodyBase.payload.ids,
-        reply.failure.retryAfterSec,
-        side.requestDrain,
-      );
-    }
-    if (staysQueued) return queuedResult(command_id, client_seq);
+    const waiting = admitted.persisted
+      ? waitForRoomTone(reply.failure.retryAfterSec)
+      : null;
+    if (waiting && staysQueued) return waiting;
     throw reply.failure;
   }
   endRoomToneWait(projectPath, command_id);
   if (!reply.ok) {
+    if (!isRetryLater(reply.failure) && reply.status < 500)
+      settleRoomToneLanding(projectPath, command_id, null);
     const { failure, status } = reply;
     const cmd = queued();
     const unavailable = projectUnavailableReason(failure, ns.isShare);
@@ -524,5 +553,6 @@ async function submitThroughQueue(
   if (useDawStore.getState().projectPath === projectPath) {
     applyDocumentResult(data, body.scope);
   }
+  settleRoomToneLanding(projectPath, command_id, data);
   return data;
 }

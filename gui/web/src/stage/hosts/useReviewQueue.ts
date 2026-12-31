@@ -31,7 +31,6 @@ import {
   isShareProjectKey,
 } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
-import { roomToneWaitIds } from "../../state/roomToneWait";
 import { useDaw } from "../../state/useDaw";
 import type { AuditionSide } from "../../system/auditionWindow";
 import {
@@ -325,7 +324,7 @@ export function useReviewQueue(guestShare = false) {
     const fix = target && changed && wordFix(path, epoch, target.text, text);
     const offer = askWordListOffer(guest || !fix ? null : fix);
     try {
-      const reply: Reply | void | null = await sendReviewDecision({
+      let reply: Reply | void | null = await sendReviewDecision({
         path,
         epoch,
         intent,
@@ -337,6 +336,15 @@ export function useReviewQueue(guestShare = false) {
         wrote,
       });
       if (!current()) return;
+      if (reply?.queued && reply.landing) {
+        // Still open until it lands, then settled like any other reply.
+        back(plan.decidedIds);
+        if (group) setBulkRunning(null);
+        say(ROOM_TONE_WAIT_MESSAGE);
+        reply = await reply.landing;
+        if (!reply || !current()) return;
+        plan.redo();
+      }
       const freed = target ? releaseCuts(primaryId, text) : [];
       const marked = word
         ? await settleTranscriptCheck({
@@ -369,13 +377,7 @@ export function useReviewQueue(guestShare = false) {
               }
             : undefined,
         );
-      if (reply.queued) {
-        const waiting = roomToneWaitIds(path);
-        if (!ids.some((id) => waiting.has(id)))
-          return say(PENDING_REVIEW_QUEUED_MESSAGE);
-        back(plan.decidedIds);
-        return say(ROOM_TONE_WAIT_MESSAGE);
-      }
+      if (reply.queued) return say(PENDING_REVIEW_QUEUED_MESSAGE);
       const heldCuts = [...(reply.held ?? [])];
       const left = ids.length - heldCuts.length;
       if (
