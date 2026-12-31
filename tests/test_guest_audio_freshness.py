@@ -986,6 +986,15 @@ CASES: dict[str, Case] = {
     "UndeleteSnapshot": _once(lambda r, t: {"snapshot_id": _snapshot_id(r)}, _deleted_snapshot),
     "RejectEdits": Case(lambda r, t: {"ids": _pending(r)}, _stage_cut, roles=STAGED_CUT_ROLES),
     "RejectSocialClips": _once(lambda r, t: {"ids": [_first_social_clip(r)]}, _add_social_clip),
+    "ChangeEffect": Case(
+        lambda r, t: {
+            **_effect(t),
+            "effect_index": 0,
+            "effect_params": {},
+            "params": {"frequency": 120},
+        },
+        _add_effect,
+    ),
     "RemoveEffect": Case(lambda r, t: _effect(t), _add_effect),
     "RemoveTrack": Case(lambda r, t: {"track_id": t.track}),
     "RenameProject": _once(lambda r, t: {"name": "renamed"}),

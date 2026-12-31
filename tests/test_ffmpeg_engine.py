@@ -907,7 +907,7 @@ ARNNDN_TAIL = ",atrim=start=0.01,asetpts=PTS-0.01/TB"
 
 def test_build_track_filter_arnndn_uses_bootstrapped_model(tmp_path: Path):
     model = tmp_path / "model.rnnn"
-    model.write_bytes(b"fake")
+    model.write_bytes(b"rnnoise-nu model file version 1\n")
     eng = FFmpegEngine()
     chain = ProcessingChain(
         track_id="host",

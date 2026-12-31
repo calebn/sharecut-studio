@@ -13,11 +13,12 @@ test.
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.effects.results import EffectBypassResult
+from podcast_mcp.effects.results import EffectBypassResult, RemovedEffect
 from podcast_mcp.engines.dynamics_calibration import (
     calibrated_compressor_params,
     calibrated_denoise_params,
@@ -25,16 +26,21 @@ from podcast_mcp.engines.dynamics_calibration import (
     calibrated_highpass_hz,
 )
 from podcast_mcp.engines.effect_filters import (
+    check_cutoff,
     check_noise_model,
     effect_param_bounds,
+    effects_rate,
     is_supported_effect,
+    needs_rate_check,
     supported_effect_names,
     validate_effect_params,
 )
 from podcast_mcp.engines.level_profile import LevelProfile
+from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.models import EpisodeProject, ProcessingChain, ProcessingEffect
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
+from podcast_mcp.util.tracks import recording_audio_path
 
 PresetSpec = list[dict[str, Any]]
 
@@ -233,20 +239,184 @@ def add_effect(
     return chain
 
 
+def _settings(params: Mapping[str, Any]) -> str:
+    """The settings that are numbers: a noise model's is a place on the host's disk."""
+    return ", ".join(f"{k} {v}" for k, v in params.items() if isinstance(v, int | float))
+
+
+def picked_effect_index(
+    project: EpisodeProject,
+    track_id: str,
+    effect_index: int,
+    effect: str | None = None,
+    effect_params: Mapping[str, Any] | None = None,
+) -> int:
+    """Where the effect that was at ``effect_index`` is now.
+
+    ``effect`` and ``effect_params`` are the name and settings it had when it was picked:
+    the chain may have changed since, and may hold a second effect of the same name.
+    Settings alone don't say which effect it was, so then it must still be in its place.
+    """
+    effects = track_effects(project, track_id)
+    if effect is None and effect_params is None:
+        if not 0 <= effect_index < len(effects):
+            raise CodedValueError(
+                f"effect_index {effect_index} out of range for track {track_id!r} "
+                f"(len={len(effects)})",
+                code="effect_index_out_of_range",
+            )
+        return effect_index
+    picked = [
+        index
+        for index, row in enumerate(effects)
+        if effect in (None, row.effect) and effect_params in (None, row.params)
+    ]
+    if effect_index in picked:
+        return effect_index
+    if effect is None or len(picked) != 1:
+        raise CodedValueError(
+            "That effect was moved or changed on this track since. Pick it again.",
+            code="effect_changed",
+        )
+    return picked[0]
+
+
+def only_effect_index(project: EpisodeProject, track_id: str, effect: str) -> int | None:
+    """Where the track's one ``effect`` is, or None without one; several are refused."""
+    found = [
+        (index, row)
+        for index, row in enumerate(track_effects(project, track_id))
+        if row.effect == effect
+    ]
+    if len(found) > 1:
+        rows = "; ".join(
+            f"effect_index {index} ({_settings(row.params) or 'default settings'})"
+            for index, row in found
+        )
+        raise CodedValueError(
+            f"This track has {len(found)} {effect} effects: {rows}. Name one by its effect_index.",
+            code="effect_ambiguous",
+        )
+    return found[0][0] if found else None
+
+
+def track_effects(project: EpisodeProject, track_id: str) -> list[ProcessingEffect]:
+    chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
+    return chain.effects if chain else []
+
+
 def remove_effect(
     project: EpisodeProject,
     track_id: str,
     effect: str | None = None,
-) -> int:
-    chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
-    if chain is None:
-        return 0
-    before = len(chain.effects)
-    if effect is None:
-        chain.effects.clear()
+    effect_index: int | None = None,
+    effect_params: Mapping[str, Any] | None = None,
+) -> list[RemovedEffect]:
+    """Remove one effect, or every effect when none is named. Returns those that went."""
+    effects = track_effects(project, track_id)
+    if effect_index is not None:
+        at = picked_effect_index(project, track_id, effect_index, effect, effect_params)
+    elif effect is not None:
+        only = only_effect_index(project, track_id, effect)
+        if only is None:
+            return []
+        at = only
+    elif effect_params is not None:
+        raise CodedValueError(
+            "effect_params needs the effect's name or index", code="missing_argument"
+        )
     else:
-        chain.effects = [e for e in chain.effects if e.effect != effect]
-    return before - len(chain.effects)
+        removed = [
+            RemovedEffect(effect_index=index, effect=row.effect)
+            for index, row in enumerate(effects)
+        ]
+        effects.clear()
+        return removed
+    return [RemovedEffect(effect_index=at, effect=effects.pop(at).effect)]
+
+
+@dataclass(frozen=True)
+class EffectChange:
+    """One effect as it will be, and its places in the chain before and after."""
+
+    row: ProcessingEffect
+    at: int
+    to: int
+
+
+def plan_effect_change(
+    project: EpisodeProject,
+    track_id: str,
+    effect_index: int,
+    effect: str,
+    effect_params: Mapping[str, Any],
+    *,
+    params: Mapping[str, Any] | None = None,
+    to_index: int | None = None,
+) -> EffectChange | None:
+    """The effect with ``params`` changed (None puts one back to its default) and moved.
+
+    None when it is so already. The settings and frequency are only checked when they
+    change, so that an effect with a bad one can still be moved.
+    """
+    at = picked_effect_index(project, track_id, effect_index, effect, effect_params)
+    effects = track_effects(project, track_id)
+    to = at if to_index is None else to_index
+    if not 0 <= to < len(effects):
+        raise CodedValueError(
+            f"to_index {to} out of range for track {track_id!r} (len={len(effects)})",
+            code="effect_index_out_of_range",
+        )
+    row = effects[at]
+    if params:
+        _require_supported_effect(effect)
+        merged = {**row.params, **params}
+        kept = {
+            key: value for key, value in merged.items() if value is not None or key not in params
+        }
+        changed = _checked_effect(effect, kept)
+        if changed.params != row.params:
+            require_heard(project, track_id, [changed])
+            row = row.model_copy(update={"params": changed.params})
+    return None if row == effects[at] and to == at else EffectChange(row, at, to)
+
+
+def change_effect(project: EpisodeProject, track_id: str, change: EffectChange) -> None:
+    effects = track_effects(project, track_id)
+    del effects[change.at]
+    effects.insert(change.to, change.row)
+
+
+def _heard_rate(project: EpisodeProject, track_id: str) -> int | None:
+    """The rate that bounds an effect's frequency: of the track's best recording, or of an
+    effect that runs lower. None when no recording can be read."""
+    track = project.track_by_id(track_id)
+    sources = {clip.source_id for clip in project.clips if clip.track_id == track_id}
+    if track is not None and track.media is not None:
+        sources.add(None)
+    rates = []
+    for source_id in sources:
+        try:
+            path = recording_audio_path(project, track_id, source_id, from_project=True)
+        except (CodedError, OSError):  # the render names a recording that is gone
+            continue
+        if (probe := probe_media(path)) is not None:
+            rates.append(probe.sample_rate)
+    if not rates:
+        return None
+    live = [row.effect for row in track_effects(project, track_id) if not row.bypass]
+    return effects_rate(live, max(rates))
+
+
+def require_heard(
+    project: EpisodeProject, track_id: str, effects: Sequence[ProcessingEffect]
+) -> None:
+    """Refuse an effect whose frequency is above what the track's recordings hold."""
+    if not any(needs_rate_check(row.effect, row.params) for row in effects):
+        return
+    if rate := _heard_rate(project, track_id):
+        for row in effects:
+            check_cutoff(row.effect, row.params, rate)
 
 
 def set_effect_bypass(
@@ -257,56 +427,29 @@ def set_effect_bypass(
     effect: str | None = None,
     effect_params: Mapping[str, Any] | None = None,
 ) -> EffectBypassResult:
-    """Toggle bypass on one effect by index without removing it from the chain.
-
-    ``effect`` and ``effect_params`` are the name and settings it had when it was picked:
-    the chain may have changed since, and may hold a second effect of the same name.
-    """
-    chain = next(
-        (c for c in project.processing_chains if c.track_id == track_id),
-        None,
-    )
-    if chain is None:
-        raise ValueError(f"no processing chain for track_id={track_id!r}")
-    picked = [
-        index
-        for index, row in enumerate(chain.effects)
-        if row.effect == effect and effect_params in (None, row.params)
-    ]
-    if effect is not None and effect_index not in picked:
-        if len(picked) != 1:
-            raise CodedValueError(
-                "That effect was moved or changed on this track since. Pick it again.",
-                code="effect_changed",
-            )
-        effect_index = picked[0]
-    if effect_index < 0 or effect_index >= len(chain.effects):
-        raise ValueError(
-            f"effect_index {effect_index} out of range for track {track_id!r} "
-            f"(len={len(chain.effects)})"
-        )
-    chain.effects[effect_index].bypass = bool(bypass)
+    """Toggle bypass on one effect without removing it, picked as ``picked_effect_index`` does."""
+    effect_index = picked_effect_index(project, track_id, effect_index, effect, effect_params)
+    row = track_effects(project, track_id)[effect_index]
+    row.bypass = bool(bypass)
     return EffectBypassResult(
         track_id=track_id,
         effect_index=effect_index,
-        bypass=chain.effects[effect_index].bypass,
-        effect=chain.effects[effect_index].effect,
+        bypass=row.bypass,
+        effect=row.effect,
         effects=list_track_effects(project, track_id),
     )
 
 
 def list_track_effects(project: EpisodeProject, track_id: str) -> list[dict[str, Any]]:
-    chain = next(
-        (c for c in project.processing_chains if c.track_id == track_id),
-        None,
-    )
-    if not chain:
-        return []
     supported = set(supported_effect_names())
     rows = []
-    for e in chain.effects:
+    for e in track_effects(project, track_id):
         known = e.effect in supported
-        warning = _unusable_effect_warning(e) if known else unsupported_effect_warning(e.effect)
+        warning = (
+            _unusable_effect_warning(e) or _unheard_effect_warning(project, track_id, e)
+            if known
+            else unsupported_effect_warning(e.effect)
+        )
         rows.append(
             {
                 "effect": e.effect,
@@ -325,6 +468,16 @@ def _unusable_effect_warning(effect: ProcessingEffect) -> str | None:
         check_noise_model(effect.effect, validate_effect_params(effect.effect, effect.params))
     except CodedValueError as exc:
         return f"The mix can't be made with this effect: {exc}. Turn it off or remove it."
+    return None
+
+
+def _unheard_effect_warning(
+    project: EpisodeProject, track_id: str, effect: ProcessingEffect
+) -> str | None:
+    try:
+        require_heard(project, track_id, [effect])
+    except CodedValueError as exc:
+        return f"This effect does nothing: {exc}. Change it or remove it."
     return None
 
 

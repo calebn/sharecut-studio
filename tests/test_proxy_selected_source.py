@@ -75,6 +75,8 @@ def test_default_and_explicit_primary_keep_legacy_command(
         *filters,
         "-acodec",
         "pcm_s16le",
+        "-rf64",  # a recording of over 4 GB (three hours of 96 kHz stereo) needs it
+        "auto",
         str(target),
     ]
     np.testing.assert_array_equal(_read(target), np.full(16000, 1300 if filled else 1000))

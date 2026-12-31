@@ -3603,6 +3603,170 @@
       "title": "BleedRestoreTarget",
       "type": "object"
     },
+    "ChangeEffectCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/ChangeEffectPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "ChangeEffect",
+          "default": "ChangeEffect",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "ChangeEffectCommand",
+      "type": "object"
+    },
+    "ChangeEffectPayload": {
+      "properties": {
+        "effect": {
+          "description": "Name of the effect at effect_index when it was picked. If another one is there now, the only one with this name and effect_params is changed, else effect_changed.",
+          "title": "Effect",
+          "type": "string"
+        },
+        "effect_index": {
+          "title": "Effect Index",
+          "type": "integer"
+        },
+        "effect_params": {
+          "additionalProperties": true,
+          "description": "All its settings when it was picked, as listed for the track.",
+          "title": "Effect Params",
+          "type": "object"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The settings to change. Others stay; null puts one back to its default.",
+          "title": "Params"
+        },
+        "to_index": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its new place in the chain, counted from 0. Left out, it stays.",
+          "title": "To Index"
+        },
+        "track_id": {
+          "title": "Track Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "track_id",
+        "effect_index",
+        "effect",
+        "effect_params"
+      ],
+      "title": "ChangeEffectPayload",
+      "type": "object"
+    },
     "ClearExtractedRoomToneBedCommand": {
       "properties": {
         "causation_id": {
@@ -11939,7 +12103,34 @@
             }
           ],
           "default": null,
+          "description": "Name of the effect to remove. With effect_index: its name when it was picked, checked as SetEffectBypass does. Without: the track's only one with this name (effect_ambiguous when there are several). Leave out both to remove every effect.",
           "title": "Effect"
+        },
+        "effect_index": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Effect Index"
+        },
+        "effect_params": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its settings when it was picked, which tell two effects of one name apart. Without effect, the one at effect_index must have them, else effect_changed.",
+          "title": "Effect Params"
         },
         "track_id": {
           "title": "Track Id",
@@ -16748,7 +16939,7 @@
             }
           ],
           "default": null,
-          "description": "Its settings when it was picked, which tell two effects of one name apart.",
+          "description": "Its settings when it was picked, which tell two effects of one name apart. Without effect, the one at effect_index must have them, else effect_changed.",
           "title": "Effect Params"
         },
         "track_id": {
@@ -24804,6 +24995,7 @@
       "ApproveSocialClips": "#/$defs/ApproveSocialClipsCommand",
       "AssignRecordTrack": "#/$defs/AssignRecordTrackCommand",
       "AutoFrameShots": "#/$defs/AutoFrameShotsCommand",
+      "ChangeEffect": "#/$defs/ChangeEffectCommand",
       "ClearExtractedRoomToneBed": "#/$defs/ClearExtractedRoomToneBedCommand",
       "ClearFeedField": "#/$defs/ClearFeedFieldCommand",
       "ClearReviewApproval": "#/$defs/ClearReviewApprovalCommand",
@@ -25045,6 +25237,9 @@
     },
     {
       "$ref": "#/$defs/AddEffectCommand"
+    },
+    {
+      "$ref": "#/$defs/ChangeEffectCommand"
     },
     {
       "$ref": "#/$defs/ReconcileTranscriptCommand"

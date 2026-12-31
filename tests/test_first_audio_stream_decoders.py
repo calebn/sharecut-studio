@@ -22,6 +22,7 @@ from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
 from podcast_mcp.ingest.consolidate import consolidate_speakers
 from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
+from podcast_mcp.util.wav import open_wav
 
 RATE = 8000
 EBUR128 = ("-vn", "-af", "ebur128=framelog=info", "-f", "null", "-")
@@ -34,6 +35,11 @@ def _ffmpeg_bytes(path: Path, *args: str) -> bytes:
         check=True,
         capture_output=True,
     ).stdout
+
+
+def _sound(path: Path) -> tuple[Any, bytes]:
+    with open_wav(path) as wav:
+        return wav.getparams(), wav.readframes(wav.getnframes())
 
 
 def _default_pick(path: Path, channels: int | None = None) -> np.ndarray:
@@ -140,7 +146,8 @@ def test_extract_segment_reads_first_stream(pair: tuple[Path, Path], tmp_path: P
     muted = engine.extract_segment(
         source, tmp_path / "muted.wav", 0.2, 1.2, mute_spans=(MuteEnvelope(50.0, 51.0, 0.0, 0.0),)
     )
-    assert muted.read_bytes() == got
+    # A render's header keeps room for the sizes of a file over 4 GB, so only the sound is compared.
+    assert _sound(muted) == _sound(tmp_path / "got.wav")
 
 
 def test_consolidate_writes_the_first_stream(tmp_path: Path, sample_wav: Path) -> None:

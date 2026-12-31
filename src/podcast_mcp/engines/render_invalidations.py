@@ -28,6 +28,7 @@ _CUT_OPS = frozenset(
 _FX_OPS = frozenset(
     {
         "set_effect_bypass",
+        "change_effect",
         "set_processing_chain",
         "apply_cleanup",
         "apply_preset",

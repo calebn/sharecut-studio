@@ -16,7 +16,7 @@ from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
-from podcast_mcp.util.wav import open_wav
+from podcast_mcp.util.wav import long_wav_args, open_wav
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.ffmpeg.host import FFmpegSelf
@@ -25,7 +25,7 @@ log = logging.getLogger("podcast_mcp.engines.ffmpeg")
 
 # Inputs of different rates never play together above this one.
 MAX_SHARED_RATE = 48_000
-# Above it, a rate is that of ``loudnorm`` (192 kHz), not one that somebody recorded at.
+# Above it, a track's rate adds nothing that anyone hears, only a bigger file.
 MAX_RECORDED_RATE = 96_000
 
 
@@ -229,8 +229,7 @@ class MixMixin:
         """Per input, the filters that bring it to the format all of ``paths`` share.
 
         That is the highest sample rate, up to 48 kHz, and the most channels, mono or stereo,
-        among them. A track with ``loudnorm`` comes at 192 kHz, which would only make the
-        episode's file four times as big.
+        among them. A recording at 192 kHz would only make the episode's file four times as big.
         ``amix`` and ``concat`` would take the first input's instead, so one mono or 16 kHz
         voice first in the list would make a stereo 48 kHz episode the same. A mono input
         plays at its own level on both sides, as the preview plays it.
@@ -308,7 +307,8 @@ class MixMixin:
             tail_parts.append(safety_limiter_af(float(safety_ceiling_db), rate))
         tail = ",".join(tail_parts) if tail_parts else None
         with ExitStack() as stack:
-            cmd = [self.ffmpeg, "-y", *self._sum_graph(track_wavs, tail, stack), str(output_path)]
+            graph = self._sum_graph(track_wavs, tail, stack)
+            cmd = [self.ffmpeg, "-y", *graph, *long_wav_args(output_path), str(output_path)]
             render_clock.spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True)
 
     def _sum_true_peak_db(

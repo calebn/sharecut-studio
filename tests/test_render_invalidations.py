@@ -62,6 +62,7 @@ def _with_dialogue_track(proj_path, sample_wav):
 def test_reason_for_operation_mapping() -> None:
     assert reason_for_operation("approve_edits") == "cut"
     assert reason_for_operation("set_effect_bypass") == "fx"
+    assert reason_for_operation("change_effect") == "fx"
     assert reason_for_operation("set_envelope") == "envelope"
     assert reason_for_operation("set_gain") == "gain"
     assert reason_for_operation("set_mute") == "mute"

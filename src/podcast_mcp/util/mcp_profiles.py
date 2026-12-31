@@ -204,6 +204,7 @@ _HOST_PIPELINE_TOOLS: frozenset[str] = frozenset(
         "play_compare_tool",
         # Cleanup, FX, bleed, room tone, diagnostics, loudness, and model assets
         "add_effect_tool",
+        "change_effect_tool",
         "analyze_cleanup_tool",
         "audio_diagnostics_tool",
         "audition_context_tool",

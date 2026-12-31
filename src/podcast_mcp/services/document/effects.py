@@ -15,8 +15,12 @@ from podcast_mcp.effects.presets import (
     get_preset,
     list_presets,
     list_track_effects,
+    only_effect_index,
+    picked_effect_index,
     remove_effect,
+    require_heard,
     set_effect_bypass,
+    track_effects,
 )
 from podcast_mcp.effects.results import (
     AddEffectResult,
@@ -78,6 +82,7 @@ class EffectsService(WorkspaceService):
                 chain = add_effect(p, tid, effect, params)
             else:
                 raise CodedValueError("preset or effect is required", code="effect_required")
+            require_heard(p, tid, chain.effects[-len(requested) :])
             return AddEffectResult(track_id=tid, effects=[e.model_dump() for e in chain.effects])
 
         return self.ws.mutate("before add effect", "after add effect", mutate)
@@ -118,14 +123,21 @@ class EffectsService(WorkspaceService):
         track_id: str | None = None,
         speaker: str | None = None,
         effect: str | None = None,
+        effect_index: int | None = None,
+        effect_params: Mapping[str, Any] | None = None,
     ) -> RemoveEffectResult:
+        """Remove one effect, or all of them when neither ``effect`` nor its index is given."""
         tid = self._resolve(track_id, speaker)
 
         def mutate(p: EpisodeProject) -> RemoveEffectResult:
-            removed = remove_effect(p, tid, effect)
-            return RemoveEffectResult(track_id=tid, removed=removed)
+            removed = remove_effect(p, tid, effect, effect_index, effect_params)
+            return RemoveEffectResult(track_id=tid, removed=len(removed), removed_effects=removed)
 
-        return self.ws.mutate("before remove effect", "after remove effect", mutate)
+        with self.ws.transaction() as project:
+            names = {row.effect for row in track_effects(project, tid)}
+            if effect_index is None and (effect not in names if effect is not None else not names):
+                return RemoveEffectResult(track_id=tid, removed=0, removed_effects=[])
+            return self.ws.mutate("before remove effect", "after remove effect", mutate)
 
     def set_effect_bypass(
         self,
@@ -150,13 +162,25 @@ class EffectsService(WorkspaceService):
             },
         )
 
-    def picked_effect(self, track_id: str, effect_index: int) -> PickedEffect:
-        """The effect at ``effect_index``, as ``SetEffectBypass`` names it."""
-        rows = list_track_effects(self.ws.project, track_id)
-        if not 0 <= effect_index < len(rows):
-            return PickedEffect()
-        row = rows[effect_index]
-        return PickedEffect(effect=row["effect"], effect_params=row["params"])
+    def picked_effect(
+        self, track_id: str, effect_index: int, effect: str | None = None
+    ) -> PickedEffect:
+        """The effect at ``effect_index``, as the commands name it; it must be ``effect`` if given."""
+        project = self.ws.project
+        at = picked_effect_index(project, track_id, effect_index)
+        row = track_effects(project, track_id)[at]
+        if effect not in (None, row.effect):
+            raise CodedValueError(
+                f"The effect at effect_index {at} is {row.effect}, not {effect}. Nothing was "
+                "changed. List the track's effects and pick one again.",
+                code="effect_changed",
+            )
+        return PickedEffect(effect_index=at, effect=row.effect, effect_params=row.params)
+
+    def only_effect(self, track_id: str, effect: str) -> PickedEffect | None:
+        """The track's one ``effect``, or None without one; several are refused."""
+        at = only_effect_index(self.ws.project, track_id, effect)
+        return None if at is None else self.picked_effect(track_id, at)
 
     def list_effects(
         self,

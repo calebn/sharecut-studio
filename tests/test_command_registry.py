@@ -129,6 +129,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     ),
     "SetEffectBypass": ("SetEffectBypassPayload", "edits.set_effect_bypass", "editor", "hold"),
     "AddEffect": ("AddEffectPayload", "edits.add_effect", "editor", "hold"),
+    "ChangeEffect": ("ChangeEffectPayload", "effects.change_effect", "editor", "hold"),
     "ReconcileTranscript": (
         "ReconcileTranscriptPayload",
         "edits.reconcile_transcript",
@@ -607,7 +608,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 159
+    assert len(SNAPSHOT) == 160
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -773,6 +774,7 @@ AUDITED_TWINS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "AddEffect": (("add_effect_tool",), ("podcast doc submit",)),
     "RemoveEffect": (("remove_effect_tool",), ("podcast doc submit",)),
+    "ChangeEffect": (("change_effect_tool",), ("podcast doc submit",)),
     "ApplyAutoEdits": (("apply_edits",), ("podcast apply-edits",)),
     "ProposeTighten": (("propose_edits",), ("podcast propose-edits",)),
     "ApplyEditPlan": (("apply_edit_plan_tool",), ("podcast doc submit",)),

@@ -29,6 +29,7 @@ const PLAIN_OPERATIONS: Readonly<Record<string, string>> = {
   approve_edits: "Approved edits",
   approve_split: "Approved a split",
   balance_levels: "Balanced the levels",
+  change_effect: "Changed an effect",
   crossfade_joins: "Smoothed the joins",
   delete_clips: "Deleted clips",
   duplicate_segment: "Duplicated a section",

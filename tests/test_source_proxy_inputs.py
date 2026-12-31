@@ -248,7 +248,7 @@ def test_model_paths_normalize_escaped_operand_and_content(
 ):
     project, engine = capture_project
     first, second = tmp_path / "model:a'b.rnnn", tmp_path / "model\\alias.rnnn"
-    first.write_bytes(b"first model")
+    first.write_bytes(b"rnnoise-nu model file version 1\n" + b"first model")
     second.write_bytes(first.read_bytes())
     params = {} if default else {"model": str(first)}
     project.processing_chains = [
@@ -268,7 +268,7 @@ def test_model_paths_normalize_escaped_operand_and_content(
     assert str(first) not in captured.identity_json
     with pytest.raises(CodedValueError):
         captured.validate(project, engine, defaults=load_defaults())
-    second.write_bytes(b"second model")
+    second.write_bytes(b"rnnoise-nu model file version 1\n" + b"second model")
     assert _capture(project, engine).input_hash != relocated.input_hash
 
 
@@ -366,7 +366,7 @@ def test_model_equal_content_alias_preserves_key_and_seals_runtime_binding(
         tmp_path / "second.rnnn",
         tmp_path / "alias.rnnn",
     )
-    first.write_bytes(b"same model")
+    first.write_bytes(b"rnnoise-nu model file version 1\n" + b"same model")
     second.write_bytes(first.read_bytes())
     alias.symlink_to(first.name)
     project.processing_chains = [

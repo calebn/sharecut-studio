@@ -226,7 +226,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Episode / track CRUD | project | `episode_create`, `track_set_meta_tool` | `podcast episode` | `podcast-setup` | yes |
 | Transcript layers | project | `transcribe_track`, `get_transcript`, `get_transcript_vocabulary_tool`, `set_transcript_vocabulary_tool`, `precorrect_transcript_tool`, `precorrect_report_tool`, +4 | `podcast transcript` | `podcast-transcript-workflow` | yes |
 | Edit decisions / NL cuts | project | `build_edit_context`, `search_transcript_tool`, `cut_time_range_tool`, `cut_text_match_tool`, `cut_utterance_tool`, `cut_words_tool`, +15 | `podcast edit`, `podcast edit applied`, `podcast edit restore-edit` | `podcast-edit-natural-language` | yes |
-| Timeline / FX / reconcile | project | `strip_silence_tool`, `ripple_delete_text_tool`, `move_segment_tool`, `move_by_text_tool`, `insert_gap_tool`, `fade_joins_tool`, +50 | `podcast edit`, `podcast bleed diagnose`, `podcast bleed topology` | `podcast-audio-cleanup` | yes |
+| Timeline / FX / reconcile | project | `strip_silence_tool`, `ripple_delete_text_tool`, `move_segment_tool`, `move_by_text_tool`, `insert_gap_tool`, `fade_joins_tool`, +51 | `podcast edit`, `podcast bleed diagnose`, `podcast bleed topology` | `podcast-audio-cleanup` | yes |
 | Social clips | project | `propose_social_clips_tool`, `list_social_clips_tool`, `approve_social_clips_tool`, `reject_social_clips_tool`, `social_clip_report_tool`, `export_social_clips_tool` | `podcast clips` | `podcast-social-clips` | yes |
 | Timeline comments | project | `add_comment_tool`, `list_comments_tool`, `get_comment_tool`, `update_comment_tool`, `resolve_comment_tool`, `add_comment_action_tool`, +3 | `podcast comment` | `podcast-timeline-comments` | — |
 | Review versions / share | project | `publish_review_version_tool`, `list_review_versions_tool`, `set_active_review_version_tool`, `create_review_share_tool`, `deliver_record_invite_tool`, `deliver_review_share_tool`, +5 | `podcast review` | `podcast-timeline-comments` | yes |
@@ -309,7 +309,7 @@ Scoped MCP profiles keep both local (`podcast-mcp --profile <name>`, `/mcp?profi
 | `edit` | 37 | 24 | Dialogue and timeline editing: NL cuts, clip operations, pending edit reject (an agent's own only), audition preview, and undo/redo (host only by default). |
 | `transcript` | 40 | 19 | Transcript workflow: ASR transcription, reconcile, precorrect, refine, word fixes, speaker attribution, and transcript exports. |
 | `review` | 40 | 20 | Collaborative review: shares, review versions, timeline comments/actions, session suggestions, audition playback, and Studio session sync. |
-| `pipeline` | 39 | 21 | Audio pipeline: ingest/alignment, cleanup/FX, bleed reduction, room tone, diagnostics, loudness check, render, and audio export. |
+| `pipeline` | 40 | 21 | Audio pipeline: ingest/alignment, cleanup/FX, bleed reduction, room tone, diagnostics, loudness check, render, and audio export. |
 | `full` | all | all allowed | All registered MCP tools (default). |
 
 <!-- /capabilities:generated -->

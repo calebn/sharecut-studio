@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from podcast_mcp.engines.effect_filters import fit_to_rate
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.engines.ffmpeg.filter_log import decoded_no_frames, filter_log_text
 from podcast_mcp.engines.mastering import (
@@ -26,6 +27,7 @@ from podcast_mcp.engines.mastering import (
 )
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
+from podcast_mcp.util.wav import long_wav_args
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.ffmpeg.host import FFmpegSelf
@@ -384,7 +386,8 @@ class LoudnessMixin:
         on_progress: Callable[[float, float], None] | None,
     ) -> str:
         """Run ``ffmpeg -i input -af af *out_args output`` and return its stderr."""
-        cmd = [self.ffmpeg, "-y", "-i", str(input_path), "-af", af, *out_args, str(output_path)]
+        cmd = [self.ffmpeg, "-y", "-i", str(input_path), "-af", af, *out_args]
+        cmd += [*long_wav_args(output_path), str(output_path)]
         if on_progress is None:
             return runtime.run(cmd, check=True, capture_output=True, text=True).stderr or ""
         return self._run_with_progress(cmd, total_sec=total_sec, on_progress=on_progress)
@@ -404,9 +407,8 @@ class LoudnessMixin:
         self: FFmpegSelf, path: Path, af: str | None = None
     ) -> list[tuple[float, float]]:
         """(t, momentary LUFS) every 100 ms from ebur128, after the optional filter chain ``af``."""
-        chain = (
-            "ebur128=framelog=info" if not af or af == "anull" else f"{af},ebur128=framelog=info"
-        )
+        af = fit_to_rate(af or "anull", lambda: [self.probe(path).sample_rate])
+        chain = "ebur128=framelog=info" if af == "anull" else f"{af},ebur128=framelog=info"
         cmd = [
             self.ffmpeg,
             "-hide_banner",

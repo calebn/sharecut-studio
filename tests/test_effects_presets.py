@@ -75,7 +75,7 @@ def test_set_effect_bypass_and_list() -> None:
     try:
         set_effect_bypass(p, "missing", 0, True)
     except ValueError as exc:
-        assert "no processing chain" in str(exc)
+        assert "out of range" in str(exc)
     else:
         raise AssertionError("expected ValueError")
 
@@ -272,7 +272,7 @@ def test_gui_effect_params_fixture_matches_builtin_presets() -> None:
 def test_removing_an_effect_that_is_not_there_changes_nothing(tmp_path) -> None:
     project = EpisodeProject.create("t", str(tmp_path))
     before = project.model_dump(mode="json")
-    assert remove_effect(project, "host", "agate") == 0
+    assert remove_effect(project, "host", "agate") == []
     assert project.model_dump(mode="json") == before
 
 
@@ -298,16 +298,31 @@ def test_a_saved_value_that_stops_the_mix_names_its_track(tmp_path) -> None:
 def test_a_noise_model_that_is_not_there_is_refused(tmp_path) -> None:
     project = EpisodeProject.create("t", str(tmp_path))
     gone = tmp_path / "voice.rnnn"
-    with pytest.raises(CodedValueError, match=r"there is no file at .*voice\.rnnn"):
+    not_a_model = "must be the path of an RNNoise model"
+    with pytest.raises(CodedValueError, match=not_a_model) as missing:
         add_effect(project, "host", "arnndn", {"model": str(gone)})
     voice = {"effects": {"mine": [{"effect": "arnndn", "params": {"model": str(gone)}}]}}
-    with pytest.raises(CodedValueError, match=r"there is no file at .*voice\.rnnn"):
+    with pytest.raises(CodedValueError, match=not_a_model):
         apply_preset_to_chain(project, "host", "mine", defaults={**load_defaults(), **voice})
-    with pytest.raises(CodedValueError, match="there is no file at"):
+    with pytest.raises(CodedValueError, match=not_a_model):
         add_effect(project, "host", "arnndn", {"model": "m" * 5000})
     assert list_track_effects(project, "host") == []
-    gone.write_text("model")
+    # What a path outside the project holds, or whether it's there, is not for the asker to know.
+    for content in (b"root:x:0:0", b"", b"\xff\xfe", b"rnnoise-nu model file version 10\n"):
+        gone.write_bytes(content)
+        with pytest.raises(CodedValueError) as wrong:
+            add_effect(project, "host", "arnndn", {"model": str(gone)})
+        assert str(wrong.value) == str(missing.value)
+        assert "voice.rnnn" not in str(wrong.value)
+    with pytest.raises(CodedValueError, match=not_a_model):
+        add_effect(project, "host", "arnndn", {"model": str(tmp_path)})
+    with pytest.raises(CodedValueError, match=not_a_model):
+        add_effect(project, "host", "arnndn", {"model": "sha256_voice"})
+    gone.write_text("rnnoise-nu model file version 1\n42 24 0\n")
     chain = add_effect(project, "host", "arnndn", {"model": str(gone)})
+    gone.write_text("something else")
+    with pytest.raises(CodedValueError, match=not_a_model):
+        track_filter_af(chain)
     gone.unlink()
-    with pytest.raises(CodedValueError, match=r"there is no file at .*voice\.rnnn"):
+    with pytest.raises(CodedValueError, match=not_a_model):
         track_filter_af(chain)

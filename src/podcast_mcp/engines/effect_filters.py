@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -166,19 +166,33 @@ def _afftdn(params: Mapping[str, Any]) -> str:
 
 #: In place of a noise model's path, its content: what a recipe that is only compared names.
 MODEL_DIGEST = "sha256_"
+_MODEL_CONTENT = re.compile(rf"{MODEL_DIGEST}[0-9a-f]{{64}}")
+_NOISE_MODEL_HEADER = "rnnoise-nu model file version 1"
 
 
 def check_noise_model(effect: str, params: Mapping[str, Any]) -> None:
-    """Refuse a noise model file that isn't there, which FFmpeg only says by failing."""
+    """Refuse a file that is no noise model, which FFmpeg only says by failing.
+
+    One answer for a file that isn't there, can't be read or is something else: an assistant
+    names the path, and must not learn what is on the disk.
+    """
     model = params.get("model") if effect == "arnndn" else None
-    if not model or str(model).startswith(MODEL_DIGEST):
+    if not model or _MODEL_CONTENT.fullmatch(str(model)):
         return
+    header = b""
     try:
-        found = Path(model).is_file()
-    except OSError:  # a name that no file can have
-        found = False
-    if not found:
-        raise _invalid(effect, "model", f"there is no file at {model}")
+        if Path(model).is_file():
+            with Path(model).open("rb") as file:
+                header = file.read(len(_NOISE_MODEL_HEADER) + 1)
+    except (OSError, ValueError):  # also a name that no file can have
+        pass
+    if header.rstrip() != _NOISE_MODEL_HEADER.encode():
+        raise _invalid(
+            effect,
+            "model",
+            "it must be the path of an RNNoise model, a text file whose first line is "
+            f"'{_NOISE_MODEL_HEADER}'. Leave it out to use the one that comes with the app",
+        )
 
 
 # The input is converted to 48 kHz float, so filters before arnndn stay float and are not
@@ -250,8 +264,7 @@ def format_effect(effect: str, params: Mapping[str, Any]) -> str | None:
 # Filters that run at one sample rate only and change what a window and the stem share. FFmpeg
 # negotiates that rate back through the whole graph, so a render resamples each recording to it
 # before ``atrim`` and every piece, fade and join runs at it (#2456). ``loudnorm`` (192 kHz) is
-# left out: a sample there is 5 microseconds, and its restore paths place the mix before the
-# final resample on purpose.
+# left out: the pieces before it are placed as without it, and ``fit_to_rate`` ends it.
 _FORCED_RATE_FILTERS = {"arnndn": 48_000}
 _FORCED_RATE_FILTER = re.compile(rf"(?:^|,)({'|'.join(_FORCED_RATE_FILTERS)})(?:=|,|$)")
 
@@ -260,3 +273,68 @@ def graph_rate(af: str) -> int | None:
     """The rate a render's pieces run at when ``af`` holds a one-rate filter, else None."""
     found = _FORCED_RATE_FILTER.search(af)
     return _FORCED_RATE_FILTERS[found.group(1)] if found else None
+
+
+# These fail above half the rate they run at, and at half of it a highpass leaves only silence.
+_CUTOFF_KEYS = {"highpass": "frequency", "equalizer": "f", "bandreject": "f"}
+_CUTOFF_FILTER = re.compile(rf"(?<![^,])(?:{'|'.join(_CUTOFF_KEYS)})=f=([\d.e+]+)[^,]*")
+_LOUDNORM_FILTER = re.compile(r"(?<![^,])loudnorm=[^,]*")
+# Half of the lowest rate a source renders at: a lower cutoff fits every recording.
+_FITS_ANY_RATE_HZ = 4_000
+
+
+def cutoff_hz(effect: str, params: Mapping[str, Any]) -> float | None:
+    """The frequency an effect works around, its default when none is set; None without one."""
+    if effect not in _CUTOFF_KEYS:
+        return None
+    found = _CUTOFF_FILTER.match(format_effect(effect, params) or "")
+    return float(found.group(1)) if found else None
+
+
+def needs_rate_check(effect: str, params: Mapping[str, Any]) -> bool:
+    """Whether some recording is too low for the effect, so that reading its rate pays."""
+    hz = cutoff_hz(effect, params)
+    return hz is not None and hz >= _FITS_ANY_RATE_HZ
+
+
+def check_cutoff(effect: str, params: Mapping[str, Any], rate: int) -> None:
+    """Refuse a frequency that audio at ``rate`` can't hold."""
+    hz = cutoff_hz(effect, params)
+    if hz is not None and hz >= rate / 2:
+        raise _invalid(
+            effect,
+            _CUTOFF_KEYS[effect],
+            f"must be below {rate / 2:g} Hz, half of this track's sample rate",
+        )
+
+
+def effects_rate(effects: Iterable[str], recorded: int) -> int:
+    """The lowest rate the sound has on its way through ``effects``."""
+    return min([recorded, *(_FORCED_RATE_FILTERS.get(effect, recorded) for effect in effects)])
+
+
+def fit_to_rate(af: str, recorded_rates: Callable[[], Iterable[int]]) -> str:
+    """``af`` for recordings at these rates, which are read only when it depends on them.
+
+    ``loudnorm`` puts out 192 kHz, which would make the file four times as big, so its sound
+    comes back to the recording's rate at once. A filter whose frequency is half the rate
+    or more would stop or silence the render, and there is nothing up there to change, so it is
+    left out.
+    """
+    cutoffs = [float(hz) for hz in _CUTOFF_FILTER.findall(af)]
+    loudnorm = _LOUDNORM_FILTER.search(af)
+    if not loudnorm and max(cutoffs, default=0) < _FITS_ANY_RATE_HZ:
+        return af
+    rates = {rate for rate in recorded_rates() if rate}
+    if not rates:
+        return af
+    forced = graph_rate(af)
+    rate = forced or max(rates)
+    fitted = _LOUDNORM_FILTER.sub(rf"\g<0>,aresample={rate}", af)
+    fitted = _CUTOFF_FILTER.sub(
+        lambda found: "anull" if float(found.group(1)) >= rate / 2 else found.group(0), fitted
+    )
+    # Recordings of several rates play at the first one's, which may be too low for a filter.
+    if not forced and any(min(rates) / 2 <= hz < rate / 2 for hz in cutoffs):
+        return f"aresample={rate},{fitted}"
+    return fitted

@@ -15,9 +15,17 @@ class AddEffectResult(_EffectResult):
     effects: list[dict[str, Any]]
 
 
+class RemovedEffect(TypedDict):
+    """An effect that went, and the place it had in the chain."""
+
+    effect_index: int
+    effect: str
+
+
 class RemoveEffectResult(_EffectResult):
     track_id: str
     removed: int
+    removed_effects: list[RemovedEffect]
 
 
 class EffectBypassResult(_EffectResult):
@@ -28,9 +36,18 @@ class EffectBypassResult(_EffectResult):
     effects: list[dict[str, Any]]
 
 
-class PickedEffect(TypedDict, total=False):
-    """One effect as ``SetEffectBypass`` names it, so that a later approval finds it again."""
+class ChangeEffectResult(_EffectResult):
+    track_id: str
+    effect_index: int
+    effect: str
+    unchanged: bool
+    effects: list[dict[str, Any]]
 
+
+class PickedEffect(TypedDict):
+    """One effect as the commands name it, so that a later approval finds it again."""
+
+    effect_index: int
     effect: str
     effect_params: dict[str, Any]
 

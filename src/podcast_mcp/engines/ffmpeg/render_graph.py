@@ -22,7 +22,7 @@ from podcast_mcp.engines.audio import (
     postorder,
     sources,
 )
-from podcast_mcp.engines.effect_filters import graph_rate
+from podcast_mcp.engines.effect_filters import fit_to_rate, graph_rate
 from podcast_mcp.engines.ffmpeg.mix import _anullsrc
 from podcast_mcp.engines.ffmpeg.render_filters import (
     _mask_endpoint,
@@ -141,7 +141,9 @@ def build_graph(
         forced_rate=forced,
         channels=channels,
     )
-    final_chain = af_chain or "anull"
+    final_chain = fit_to_rate(
+        af_chain or "anull", lambda: [engine.probe(path).sample_rate for path in plan.source_ranges]
+    )
     if requested_extent is not None:
         seconds = requested_extent.seconds
         final_chain += f",apad=whole_dur={seconds},atrim=duration={seconds}"

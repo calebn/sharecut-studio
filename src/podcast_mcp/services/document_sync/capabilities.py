@@ -149,11 +149,12 @@ def authorize_document_payload(
             "a room tone fill without a range is host-only; guests fill a selected range",
             code="share_capability_required",
         )
-    if command_type == "AddEffect" and not isinstance(payload.get("params") or {}, Mapping):
+    names_settings = command_type in {"AddEffect", "ChangeEffect"}
+    if names_settings and not isinstance(payload.get("params") or {}, Mapping):
         raise CodedValueError("effect params must be an object", code="invalid_effect_params")
-    if command_type == "AddEffect" and "model" in (payload.get("params") or {}):
+    if names_settings and "model" in (payload.get("params") or {}):
         raise CodedPermissionError(
-            "an effect model file is host-only; guests add the effect with its defaults",
+            "an effect model file is host-only; guests leave out the model",
             code="share_capability_required",
         )
     if command_type == "AddEffect" and payload.get("effect"):

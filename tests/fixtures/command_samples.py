@@ -248,6 +248,9 @@ SAMPLES: dict[str, Sample] = {
     "ApplyFadeRecommendationList": _static(recommendations=[]),
     "SetEffectBypass": _static(track_id="a", effect_index=0, bypass=True),
     "AddEffect": _static(track_id="a", effect="highpass", params={"frequency": 80}),
+    "ChangeEffect": _static(
+        track_id="a", effect_index=0, effect="highpass", effect_params={}, params={"frequency": 90}
+    ),
     "RemoveEffect": _static(track_id="a"),
     "ApplyWordList": _static(dry_run=False),
     "ReconcileTranscript": _static(),

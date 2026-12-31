@@ -138,20 +138,38 @@ def describe_word_fixes(payload: Mapping[str, Any]) -> Summary:
     return Summary(_clip(text), None, _track_ids(payload))
 
 
-def describe_set_effect_bypass(payload: Mapping[str, Any]) -> Summary:
+def _picked_effect(payload: Mapping[str, Any]) -> str:
     params = payload.get("effect_params") if payload.get("effect") else None
     # Text settings are left out: a model's is a place on the host's disk.
     known = [f"{key} {value}" for key, value in (params or {}).items() if _is_number(value)]
     name = _name(payload.get("effect") or f"effect {payload.get('effect_index')}")
-    settings = f" ({', '.join(known)})" if known else ""
+    return f"{name} ({', '.join(known)})" if known else name
+
+
+def describe_set_effect_bypass(payload: Mapping[str, Any]) -> Summary:
     turn = "off" if payload.get("bypass") else "on"
-    line = f"Turn {turn} {name}{settings} on track {_name(payload.get('track_id'))}"
+    line = f"Turn {turn} {_picked_effect(payload)} on track {_name(payload.get('track_id'))}"
     return Summary(_clip(line), None, _track_ids(payload))
 
 
 def describe_remove_effect(payload: Mapping[str, Any]) -> Summary:
-    name = _name(payload.get("effect") or "every effect")
+    every = payload.get("effect") is None and payload.get("effect_index") is None
+    name = "every effect" if every else _picked_effect(payload)
     line = f"Remove {name} from track {_name(payload.get('track_id'))}"
+    return Summary(_clip(line), None, _track_ids(payload))
+
+
+def describe_change_effect(payload: Mapping[str, Any]) -> Summary:
+    was = payload.get("effect_params") or {}
+    changes = []
+    for key, value in (payload.get("params") or {}).items():
+        now = "its default" if value is None else str(value) if _is_number(value) else "another"
+        before = f"{was[key]} to " if _is_number(was.get(key)) else ""
+        changes.append(f"{_name(key)} {before}{now}")
+    if payload.get("to_index") is not None:
+        changes.append(f"place {payload['to_index'] + 1} in the chain")
+    name = _name(payload.get("effect"))
+    line = f"Change {name} on track {_name(payload.get('track_id'))}: {', '.join(changes)}"
     return Summary(_clip(line), None, _track_ids(payload))
 
 

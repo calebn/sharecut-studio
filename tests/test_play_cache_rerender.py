@@ -558,20 +558,19 @@ def test_rerender_of_a_window_of_an_unrelated_track_id_substring_keeps_it(
 # --- behavior: the frame bound is pinned at its edge --------------------------------------
 
 
-@pytest.mark.parametrize(("rate", "slack"), [(48000, 1), (44100, 1), (192000, 25)])
-def test_window_file_ok_bound_is_exact_at_the_slack_edge(rate, slack, tmp_path) -> None:
+@pytest.mark.parametrize("rate", [48000, 44100, 192000])
+def test_window_file_ok_allows_one_frame(rate, tmp_path) -> None:
     from podcast_mcp.engines.audio import delay_frames
-    from podcast_mcp.services.document.play_stems import _slack_frames, _window_file_ok
+    from podcast_mcp.services.document.play_stems import _window_file_ok
 
-    assert _slack_frames(rate) == slack
     expected = delay_frames(0.5, rate) - delay_frames(0.0, rate)
     path = tmp_path / "w.wav"
     for off, ok in (
         (0, True),
-        (slack, True),
-        (-slack, True),
-        (slack + 1, False),
-        (-slack - 1, False),
+        (1, True),
+        (-1, True),
+        (2, False),
+        (-2, False),
     ):
         path.write_bytes(_wav_bytes(expected + off, rate=rate))
         assert _window_file_ok(path, 0.0, 0.5) is ok, (rate, off)

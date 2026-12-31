@@ -167,7 +167,7 @@ def test_batch_preparation_and_returned_identity_do_not_mutate_siblings_or_proje
 ) -> None:
     ws = mixed_workspace
     model = tmp_path / "shared.rnnn"
-    model.write_bytes(b"capture identity model")
+    model.write_bytes(b"rnnoise-nu model file version 1\ncapture identity model")
     ws.project.processing_chains = [
         ProcessingChain(
             track_id=tid,

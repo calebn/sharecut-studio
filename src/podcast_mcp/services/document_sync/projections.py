@@ -50,7 +50,9 @@ CLIP_SLICE_COMMANDS: frozenset[str] = frozenset(
     }
 )
 
-FX_SLICE_COMMANDS: frozenset[str] = frozenset({"SetEffectBypass", "AddEffect", "RemoveEffect"})
+FX_SLICE_COMMANDS: frozenset[str] = frozenset(
+    {"SetEffectBypass", "AddEffect", "ChangeEffect", "RemoveEffect"}
+)
 
 ENVELOPE_SLICE_COMMANDS: frozenset[str] = frozenset({"SetEnvelope", "ApplyDucking"})
 

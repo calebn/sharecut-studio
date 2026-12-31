@@ -24,6 +24,7 @@ export type DocumentCommandType =
   | "ApproveSocialClips"
   | "AssignRecordTrack"
   | "AutoFrameShots"
+  | "ChangeEffect"
   | "ClearExtractedRoomToneBed"
   | "ClearFeedField"
   | "ClearReviewApproval"
@@ -186,6 +187,7 @@ export const DocumentCommand = {
   ApproveSocialClips: "ApproveSocialClips",
   AssignRecordTrack: "AssignRecordTrack",
   AutoFrameShots: "AutoFrameShots",
+  ChangeEffect: "ChangeEffect",
   ClearExtractedRoomToneBed: "ClearExtractedRoomToneBed",
   ClearFeedField: "ClearFeedField",
   ClearReviewApproval: "ClearReviewApproval",
@@ -547,6 +549,19 @@ export interface BleedRestoreTarget {
   dependencies_digest: string;
   plan_digest: string;
   expected_head_id: string;
+}
+
+export interface ChangeEffectPayload {
+  track_id: string;
+  effect_index: number;
+  /** Name of the effect at effect_index when it was picked. If another one is there now, the only one with this name and effect_params is changed, else effect_changed. */
+  effect: string;
+  /** All its settings when it was picked, as listed for the track. */
+  effect_params: Record<string, unknown>;
+  /** The settings to change. Others stay; null puts one back to its default. */
+  params?: Record<string, unknown> | null;
+  /** Its new place in the chain, counted from 0. Left out, it stays. */
+  to_index?: number | null;
 }
 
 export interface ClearExtractedRoomToneBedPayload {
@@ -1204,7 +1219,11 @@ export interface RejectSocialClipsPayload {
 
 export interface RemoveEffectPayload {
   track_id: string;
+  /** Name of the effect to remove. With effect_index: its name when it was picked, checked as SetEffectBypass does. Without: the track's only one with this name (effect_ambiguous when there are several). Leave out both to remove every effect. */
   effect?: string | null;
+  effect_index?: number | null;
+  /** Its settings when it was picked, which tell two effects of one name apart. Without effect, the one at effect_index must have them, else effect_changed. */
+  effect_params?: Record<string, unknown> | null;
 }
 
 export interface RemoveGlossaryEntryPayload {
@@ -1474,7 +1493,7 @@ export interface SetEffectBypassPayload {
   bypass: boolean;
   /** Name of the effect at effect_index when it was picked. If another one is there now, the only one with this name (and effect_params, if given) is switched, else effect_changed. */
   effect?: string | null;
-  /** Its settings when it was picked, which tell two effects of one name apart. */
+  /** Its settings when it was picked, which tell two effects of one name apart. Without effect, the one at effect_index must have them, else effect_changed. */
   effect_params?: Record<string, unknown> | null;
 }
 
@@ -1986,6 +2005,7 @@ export type DocumentCommandPayloads = {
   ApproveSocialClips: ApproveSocialClipsPayload;
   AssignRecordTrack: AssignRecordTrackPayload;
   AutoFrameShots: AutoFrameShotsPayload;
+  ChangeEffect: ChangeEffectPayload;
   ClearExtractedRoomToneBed: ClearExtractedRoomToneBedPayload;
   ClearFeedField: ClearFeedFieldPayload;
   ClearReviewApproval: ClearReviewApprovalPayload;

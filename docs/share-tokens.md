@@ -854,7 +854,7 @@ host's audio-check override; the override a guest turns on is attributed to
 
 Payload guards stay. A room tone fill needs a range, a guest `ApproveEdits` of
 several edits and every guest `ApplySuggestedActions` hold pending edits over
-unsure words, and a guest `AddEffect` cannot carry a `model` param, because that
+unsure words, and a guest `AddEffect` or `ChangeEffect` cannot carry a `model` param, because that
 names a file on the host. Every `AddEffect` caller, host or guest, has its params
 checked against the effect's schema in `engines/effect_filters.py`: numbers are
 bounded, `equalizer` `t` is one of `q`, `h`, `o`, `s`, `k`, unknown keys are
