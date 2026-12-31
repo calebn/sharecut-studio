@@ -1,0 +1,272 @@
+"""An episode saved before format 2.45 keeps the review choice its host made.
+
+Before 2.45 a chosen ``required`` was not written to the file, so it is read back from the
+edit journal. Every route that leaves the journal behind has to carry the choice along.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import sqlite3
+import zipfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from actors import HOST_PERSON
+from fixtures.command_samples import build_fixture_project
+from podcast_mcp.gui.assembler import build_project_view
+from podcast_mcp.models import load_project, save_project
+from podcast_mcp.project.archive import project_archive
+from podcast_mcp.project.io import copy_relocated_workspace
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.project.upgrade import upgrade_workspace
+from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
+from podcast_mcp.services.document_sync.payloads import validate_payload
+
+# What the host did with the switch before the update, and what the episode opens with.
+NEVER = (), "off"
+OFF_THEN_REQUIRED = ("off", "required"), "required"
+REQUIRED_AGAIN = ("required", "required"), "required"
+
+
+@pytest.fixture(scope="module")
+def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build_fixture_project(tmp_path_factory.mktemp("choice") / "template")
+
+
+def _switch(path: Path, mode: str) -> None:
+    command = DocumentCommand(
+        type="SetAgentReview",
+        payload=dict(validate_payload("SetAgentReview", {"mode": mode})),
+        client_id="test",
+        client_seq=None,
+        role="viewer",
+    )
+    DocumentSyncService.open(path).submit(command, actor=HOST_PERSON)
+
+
+def _raw(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _as_saved_by_2_44(path: Path, *, keep_last_command: bool = False) -> None:
+    """Rewrite *path* as a 2.44 build saved it, where ``required`` leaves no key."""
+    data = _raw(path)
+    data["version"] = "2.44"
+    if data["meta"].get("agent_review") != "off":
+        data["meta"].pop("agent_review", None)
+    if not keep_last_command:
+        (data.get("document_sync") or {}).pop("last_command", None)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+@pytest.fixture
+def episode(template: Path, tmp_path: Path) -> Callable[..., Path]:
+    def make(*modes: str, keep_last_command: bool = False) -> Path:
+        folder = tmp_path / "episode"
+        shutil.copytree(template.parent, folder)
+        path = folder / template.name
+        for mode in modes:
+            _switch(path, mode)
+        _as_saved_by_2_44(path, keep_last_command=keep_last_command)
+        return path
+
+    return make
+
+
+def _journal(path: Path) -> Path:
+    return path.parent / "artifacts" / "session" / "document.db"
+
+
+def _listing(path: Path) -> set[Path]:
+    return set(path.parent.rglob("*"))
+
+
+def _by_load(path: Path, tmp_path: Path) -> str:
+    return load_project(path).meta.agent_review
+
+
+def _by_duplicate(path: Path, tmp_path: Path) -> str:
+    copy = copy_relocated_workspace(path, tmp_path / "duplicate", name="Copy")
+    return load_project(copy).meta.agent_review
+
+
+def _by_download(path: Path, tmp_path: Path) -> str:
+    data, _ = project_archive(path)
+    folder = tmp_path / "download"
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        archive.extractall(folder)
+    return load_project(folder / path.name).meta.agent_review
+
+
+def _by_upgrade(path: Path, tmp_path: Path) -> str:
+    result = upgrade_workspace(path, tmp_path / "upgraded")
+    return load_project(result.project).meta.agent_review
+
+
+@pytest.mark.parametrize("route", [_by_load, _by_duplicate, _by_download, _by_upgrade])
+@pytest.mark.parametrize(("switches", "expected"), [NEVER, OFF_THEN_REQUIRED, REQUIRED_AGAIN])
+def test_every_route_keeps_what_the_host_chose(
+    episode: Callable[..., Path],
+    tmp_path: Path,
+    route: Callable[[Path, Path], str],
+    switches: tuple[str, ...],
+    expected: str,
+) -> None:
+    assert route(episode(*switches), tmp_path) == expected
+
+
+def test_the_last_saved_command_is_enough_without_the_journal(
+    episode: Callable[..., Path],
+) -> None:
+    path = episode("required", keep_last_command=True)
+    shutil.rmtree(path.parent / "artifacts" / "session")
+
+    assert load_project(path).meta.agent_review == "required"
+
+
+def _zeroed(db: Path) -> None:
+    db.write_bytes(bytes(db.stat().st_size))
+
+
+def _halved(db: Path) -> None:
+    db.write_bytes(db.read_bytes()[: db.stat().st_size // 2])
+
+
+def _emptied(db: Path) -> None:
+    db.write_bytes(b"")
+
+
+def _already_replaced(db: Path) -> None:
+    db.rename(db.with_name(db.name + ".damaged-20260101-000000"))
+
+
+@pytest.mark.parametrize("damage", [_zeroed, _halved, _emptied, _already_replaced])
+def test_a_journal_that_lost_its_rows_keeps_review_on(
+    episode: Callable[..., Path], damage: Callable[[Path], None]
+) -> None:
+    path = episode("required")
+    damage(_journal(path))
+    before = _listing(path)
+
+    assert load_project(path).meta.agent_review == "required"
+    assert _listing(path) == before
+
+
+def _copy_of_a_journal(db: Path) -> Path:
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("CREATE TABLE commands (type TEXT, outcome TEXT)")
+    conn.commit()
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    conn.close()
+    return db
+
+
+@pytest.mark.parametrize("outcome", ["unchanged", None])
+def test_a_row_of_any_outcome_that_is_still_in_the_wal_counts(
+    episode: Callable[..., Path], outcome: str | None
+) -> None:
+    path = episode()
+    db = _journal(path)
+    db.unlink(missing_ok=True)
+    _copy_of_a_journal(db)
+    writer = sqlite3.connect(db)
+    try:
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("INSERT INTO commands VALUES ('SetAgentReview', ?)", (outcome,))
+        writer.commit()
+        assert db.with_name(db.name + "-wal").stat().st_size > 0
+
+        assert load_project(path).meta.agent_review == "required"
+    finally:
+        writer.close()
+
+
+@pytest.mark.parametrize("switches", [(), ("required",)])
+def test_loading_adds_nothing_beside_a_closed_journal(
+    episode: Callable[..., Path], tmp_path: Path, switches: tuple[str, ...]
+) -> None:
+    path = episode(*switches)
+    closed = tmp_path / "closed"
+    shutil.copytree(path.parent, closed, ignore=shutil.ignore_patterns("*-wal", "*-shm"))
+    if switches:
+        conn = sqlite3.connect(_journal(closed / path.name))
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.close()
+    before = _listing(closed / path.name)
+
+    load_project(closed / path.name)
+
+    assert _listing(closed / path.name) == before
+
+
+def test_a_file_from_before_review_existed_ignores_a_damaged_journal(
+    episode: Callable[..., Path],
+) -> None:
+    path = episode("required")
+    _already_replaced(_journal(path))
+    data = _raw(path)
+    data["version"] = "2.23"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    assert load_project(path).meta.agent_review == "off"
+
+
+def test_a_file_saved_at_the_new_format_is_not_recovered(
+    episode: Callable[..., Path],
+) -> None:
+    path = episode("required")
+    data = _raw(path)
+    data["version"] = "2.45"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    assert load_project(path).meta.agent_review == "off"
+
+
+def test_the_first_save_writes_the_choice_so_the_journal_is_no_longer_needed(
+    episode: Callable[..., Path],
+) -> None:
+    path = episode("required")
+    project = load_project(path)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(project)
+    shutil.rmtree(path.parent / "artifacts" / "session")
+
+    assert _raw(path)["meta"]["agent_review"] == "required"
+    assert load_project(path).meta.agent_review == "required"
+
+
+def _notice(path: Path) -> object:
+    view = build_project_view(DocumentSyncService.open(path).ws, audience="host")
+    return view.model_dump(mode="json")["meta"].get("agent_review_changed")
+
+
+@pytest.mark.parametrize("duplicated", [False, True])
+def test_a_recovered_choice_is_not_reported_as_changed_outside(
+    episode: Callable[..., Path], tmp_path: Path, duplicated: bool
+) -> None:
+    # A repeat of the value journals only an ``unchanged`` row.
+    path = episode("required")
+    if duplicated:
+        path = copy_relocated_workspace(path, tmp_path / "duplicate", name="Copy")
+
+    assert load_project(path).meta.agent_review == "required"
+    assert _notice(path) is None
+
+
+def test_a_required_key_deleted_by_hand_is_reported_as_changed_in_the_file(
+    episode: Callable[..., Path],
+) -> None:
+    path = episode("off", "required")
+    data = _raw(path)
+    data["version"] = "2.45"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    assert _notice(path) == {"at": None, "actor_kind": "unknown", "surface": "file"}
