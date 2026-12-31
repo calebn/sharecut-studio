@@ -64,6 +64,20 @@ describe.each([
     expect(landed).toHaveBeenCalledWith(null);
   });
 
+  it("does not announce a duplicate retry after another tab won the approval", async () => {
+    const first = await approve("f1");
+    post.mockResolvedValue({
+      ok: true,
+      data: { idempotent: true, review_result: { count: 1 } },
+    });
+    const drain = await import("./offlineQueue/drainOfflineQueue");
+    await (side === "host"
+      ? drain.requestHostDrain(path)
+      : drain.requestGuestDrain(path.slice("share:".length)));
+    await expect(first.landing).resolves.toBeNull();
+    expect(rows).toHaveLength(0);
+  });
+
   it("waits with every approval queued behind the head", async () => {
     await approve("f1");
     const second = await approve("f2");
@@ -71,7 +85,10 @@ describe.each([
     const { roomToneWaitingIds } = await import(
       "./offlineQueue/offlineStoreTypes"
     );
-    expect(roomToneWaitingIds(rows)).toEqual(["f1", "f2"]);
+    expect(roomToneWaitingIds(rows)).toEqual({
+      waitingEditIds: ["f1", "f2"],
+      waitingCommandIds: rows.map((row) => row.command_id),
+    });
   });
 
   it.each([
@@ -103,7 +120,10 @@ describe.each([
     const { roomToneWaitingIds } = await import(
       "./offlineQueue/offlineStoreTypes"
     );
-    expect(roomToneWaitingIds(rows)).toEqual([]);
+    expect(roomToneWaitingIds(rows)).toEqual({
+      waitingEditIds: [],
+      waitingCommandIds: [],
+    });
     const sent = post.mock.calls.length;
     await vi.advanceTimersByTimeAsync(10_000);
     await vi.dynamicImportSettled();

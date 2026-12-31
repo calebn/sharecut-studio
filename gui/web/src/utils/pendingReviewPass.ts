@@ -47,7 +47,7 @@ export type ReviewOutcome = Readonly<
       count: null;
       historyHead: null;
       held?: readonly HeldCut[];
-      /** Set while it waits for room tone: the outcome once it lands, null if refused. */
+      whenMeasuring?: Promise<boolean>;
       landing?: Promise<ReviewOutcome | null>;
     }
   | {
@@ -198,17 +198,22 @@ export function finishWhenLanded<T>(
   projectPath: string,
   landing: Promise<T | null>,
   report: (landed: T) => void,
+  whenMeasuring?: Promise<boolean>,
 ): void {
   const { projectEpoch, announceStatus } = useDawStore.getState();
-  announceStatus(ROOM_TONE_WAIT_MESSAGE);
-  void landing.then((landed) => {
+  const current = () => {
     const live = useDawStore.getState();
-    if (
-      landed &&
-      live.projectPath === projectPath &&
-      live.projectEpoch === projectEpoch
-    )
-      report(landed);
+    return (
+      live.projectPath === projectPath && live.projectEpoch === projectEpoch
+    );
+  };
+  if (whenMeasuring) {
+    void whenMeasuring.then((waiting) => {
+      if (waiting && current()) announceStatus(ROOM_TONE_WAIT_MESSAGE);
+    });
+  } else announceStatus(ROOM_TONE_WAIT_MESSAGE);
+  void landing.then((landed) => {
+    if (landed && current()) report(landed);
   });
 }
 
@@ -217,15 +222,20 @@ export function finishPendingReview(
   outcome: ReviewOutcome,
 ): void {
   if (outcome.queued && outcome.landing) {
-    finishWhenLanded(capture.projectPath, outcome.landing, (landed) => {
-      const stayed =
-        useDawStore.getState().selection === capture.selected?.selection;
-      finishPendingReview(
-        stayed ? capture : { ...capture, selected: null },
-        landed,
-      );
-    });
-    return;
+    finishWhenLanded(
+      capture.projectPath,
+      outcome.landing,
+      (landed) => {
+        const stayed =
+          useDawStore.getState().selection === capture.selected?.selection;
+        finishPendingReview(
+          stayed ? capture : { ...capture, selected: null },
+          landed,
+        );
+      },
+      outcome.whenMeasuring,
+    );
+    if (!outcome.whenMeasuring) return;
   }
   if (!currentPendingReview(capture, false)) return;
   const feedback = pendingReviewFeedback(capture.action, outcome);

@@ -108,7 +108,7 @@ async function readOfflineAttention(
           pending: queue.length,
           conflicts,
           queuedCommandIds: queue.map((row) => row.command_id),
-          ...(waiting.length ? { waitingEditIds: waiting } : {}),
+          ...(waiting.waitingCommandIds.length ? waiting : {}),
         });
       };
       queueRequest.onsuccess = () => {

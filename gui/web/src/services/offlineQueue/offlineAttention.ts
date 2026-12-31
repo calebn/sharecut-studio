@@ -5,6 +5,7 @@ import {
   subscribeDocumentActivity,
 } from "../../state/documentSendOrder";
 import { loadOutbox } from "../../state/outboxStore";
+import { noteRoomToneWait } from "../../state/roomToneWait";
 import {
   classifyStorageError,
   reportStorageFailure,
@@ -92,6 +93,7 @@ async function read(projectPath: string) {
     conflicts,
     queuedCommandIds: token ? queuedCommandIds : undefined,
     queueIds: queuedCommandIds,
+    waitingCommandIds: queue.waitingCommandIds,
   };
 }
 
@@ -221,11 +223,14 @@ function refresh(projectPath: string, source: Source, manual = false): void {
         conflicts,
         queuedCommandIds,
         queueIds,
+        waitingCommandIds,
       }) => {
         if (reading !== source.generation) return;
         if (shareTokenFromKey(projectPath)) reportStorageOk("queue", "read");
         source.queuedCommandIds = queuedCommandIds;
         source.queueIds = queueIds;
+        for (const id of waitingCommandIds ?? [])
+          noteRoomToneWait(projectPath, id);
         set(source, {
           pending,
           waitingEditIds,

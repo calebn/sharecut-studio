@@ -13,11 +13,16 @@ export function isSuggestionRecord(
 export function landingOutcome<T>(
   result: Record<string, unknown>,
   read: (data: Record<string, unknown>) => T,
-): Promise<T | null> | undefined {
+) {
   const landing = result.landing as
     | Promise<Record<string, unknown> | null>
     | undefined;
-  return landing?.then((data) => (data ? read(data) : null));
+  if (!landing) return {};
+  const whenMeasuring = result.whenMeasuring as Promise<boolean> | undefined;
+  return {
+    ...(whenMeasuring ? { whenMeasuring } : {}),
+    landing: landing.then((data) => (data ? read(data) : null)),
+  };
 }
 
 /**
@@ -80,13 +85,12 @@ export function droppedChapterTitlesList(value: unknown): string[] {
 
 export function reviewOutcome(result: Record<string, unknown>): ReviewOutcome {
   if (result.queued === true) {
-    const landing = landingOutcome(result, reviewOutcome);
     return {
       queued: true,
       count: null,
       historyHead: null,
       held: [],
-      ...(landing ? { landing } : {}),
+      ...landingOutcome(result, reviewOutcome),
     };
   }
   const review = result.review_result;

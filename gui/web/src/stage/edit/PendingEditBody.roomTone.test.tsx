@@ -74,28 +74,45 @@ describe.each([
       );
   });
 
-  it("says so, holds the verbs, and lands with the Undo toast", async () => {
-    render(<PendingEditBody edit={edit} />);
-    await waitFor(() =>
-      expect(screen.queryByText("Checking queued timing…")).toBeNull(),
-    );
-    await decide(route.verb);
-    await waitFor(() =>
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "Measuring room tone",
-      ),
-    );
-    expect((await act(() => executePointerCommand("edit.keep"))).status).toBe(
-      "disabled",
-    );
-    post.mockResolvedValue(landed(route.data));
-    await waitFor(
-      () =>
-        expect(useDawStore.getState().feedbackToast?.message).toMatch(
-          route.done,
+  it.each(["online", "offline"])(
+    "holds the verbs and lands with Undo after an initially %s approval",
+    async (connection) => {
+      if (connection === "offline")
+        post.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      render(<PendingEditBody edit={edit} />);
+      await waitFor(() =>
+        expect(screen.queryByText("Checking queued timing…")).toBeNull(),
+      );
+      await decide(route.verb);
+      if (connection === "offline") {
+        const { requestHostDrain } = await import(
+          "../../services/offlineQueue/drainOfflineQueue"
+        );
+        await waitFor(() =>
+          expect(screen.getByRole("status")).toHaveTextContent("Still sending"),
+        );
+        await act(async () =>
+          requestHostDrain(useDawStore.getState().projectPath!),
+        );
+      }
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Measuring room tone",
         ),
-      { timeout: 6_000 },
-    );
-    expect(useDawStore.getState().feedbackToast?.undo).toBe("h1");
-  }, 10_000);
+      );
+      expect((await act(() => executePointerCommand("edit.keep"))).status).toBe(
+        "disabled",
+      );
+      post.mockResolvedValue(landed(route.data));
+      await waitFor(
+        () =>
+          expect(useDawStore.getState().feedbackToast?.message).toMatch(
+            route.done,
+          ),
+        { timeout: 6_000 },
+      );
+      expect(useDawStore.getState().feedbackToast?.undo).toBe("h1");
+    },
+    10_000,
+  );
 });

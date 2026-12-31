@@ -337,6 +337,11 @@ export function useReviewQueue(guestShare = false) {
       });
       if (!current()) return;
       if (reply?.queued && reply.landing) {
+        if (reply.whenMeasuring) {
+          if (group) setBulkRunning(null);
+          say(PENDING_REVIEW_QUEUED_MESSAGE);
+          if (!(await reply.whenMeasuring) || !current()) return;
+        }
         back(plan.decidedIds);
         if (group) setBulkRunning(null);
         say(ROOM_TONE_WAIT_MESSAGE);
