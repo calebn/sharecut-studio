@@ -70,6 +70,12 @@ def _journal(workspace: Path) -> Path:
     return workspace_artifacts_dir(workspace) / "session" / "document.db"
 
 
+def journal_unplugged(workspace: Path) -> bool:
+    """Whether ``artifacts`` is a link to a folder that is not there, the journal with it."""
+    artifacts = _journal(workspace).parent.parent
+    return artifacts.is_symlink() and not artifacts.exists()
+
+
 def _set_aside(journal: Path) -> bool:
     """Whether the store moved a damaged journal away, with the rows it had."""
     return any(journal.parent.glob(f"{journal.name}.damaged-*"))
@@ -89,7 +95,7 @@ def _chose(data: dict[str, Any], workspace: Path) -> bool:
         return True
     journal = _journal(workspace)
     try:
-        if _set_aside(journal):
+        if journal_unplugged(workspace) or _set_aside(journal):
             return True
         return journal.exists() and _has_a_review_row(journal)
     except (OSError, sqlite3.Error):

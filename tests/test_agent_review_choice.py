@@ -397,3 +397,25 @@ def test_a_reused_golden_ear_workspace_keeps_the_choice_of_its_source(
 
     assert reused is not None
     assert load_project(reused).meta.agent_review == "required"
+
+
+def _by_restore(path: Path, tmp_path: Path) -> str:
+    _cut_short(path)
+    return _restored(path)
+
+
+def _by_the_first_edit(path: Path, tmp_path: Path) -> str:
+    host_reply(DocumentSyncService.open(path), "SetTrackMute", track_id="b", muted=True)
+    return load_project(path).meta.agent_review
+
+
+@pytest.mark.parametrize("route", [_by_load, _by_restore, _by_the_first_edit])
+def test_a_journal_on_an_unplugged_drive_keeps_review_on(
+    edited: Path, tmp_path: Path, route: Callable[[Path, Path], str]
+) -> None:
+    _switch(edited, "required")
+    _as_saved_by_2_44(edited)
+    shutil.rmtree(edited.parent / "artifacts")
+    (edited.parent / "artifacts").symlink_to(tmp_path / "unplugged")
+
+    assert route(edited, tmp_path) == "required"
