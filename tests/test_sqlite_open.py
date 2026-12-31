@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from podcast_mcp.config.defaults import repo_root
 from podcast_mcp.services.collaboration.share_registry import SqliteShareRegistry
 from podcast_mcp.services.session_sync.sqlite import connect_session_db
 from podcast_mcp.services.share_auth.store import ShareIdentityStore
+from podcast_mcp.util import sqlite_open
 from podcast_mcp.util.sqlite_open import open_lock_sqlite, open_sqlite
 from podcast_relay import reports
 from sqlite_helpers import sqlite_connect_target
@@ -282,3 +284,50 @@ def test_open_sqlite_does_not_read_monotonic_before_first_failure(
         pass
     # Only retry_transient's initial started = monotonic() read is consumed on a clean open.
     assert list(ticks) == [11.0]
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected"),
+    [
+        (
+            "file://server/share/ep/artifacts/session/document.db",
+            "file:////server/share/ep/artifacts/session/document.db",
+        ),
+        ("file:///C:/ep/artifacts/session/sync.db", "file:///C:/ep/artifacts/session/sync.db"),
+        ("file:///tmp/a%20b/sync.db", "file:///tmp/a%20b/sync.db"),
+    ],
+)
+def test_with_empty_uri_authority(uri: str, expected: str) -> None:
+    assert sqlite_open.with_empty_uri_authority(uri) == expected
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX path form")
+def test_sqlite_accepts_the_empty_authority_uri_form(tmp_path) -> None:
+    path = tmp_path / "sync.db"
+    sqlite3.connect(path).close()
+    uri = sqlite_open.with_empty_uri_authority("file://" + str(path).lstrip("/"))
+    sqlite3.connect(f"{uri}?mode=rw", uri=True).close()
+
+
+class _ShareDatabase:
+    """A database on a Windows network share, as ``open_untouched_sqlite`` reads its path."""
+
+    name = "document.db"
+
+    def with_name(self, name: str) -> Path:
+        return Path("/no-such-folder") / name
+
+    def resolve(self) -> _ShareDatabase:
+        return self
+
+    def as_uri(self) -> str:
+        return "file://server/share/document.db"
+
+
+def test_untouched_open_gives_sqlite_an_empty_authority(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[str] = []
+    monkeypatch.setattr(sqlite3, "connect", lambda target, **_kwargs: opened.append(target))
+
+    sqlite_open.open_untouched_sqlite(_ShareDatabase())  # type: ignore[arg-type]
+
+    assert opened == ["file:////server/share/document.db?immutable=1"]

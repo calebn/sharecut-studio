@@ -83,6 +83,21 @@ def open_lock_sqlite(target: Path, *, timeout: float) -> sqlite3.Connection:
     return connection
 
 
+def with_empty_uri_authority(uri: str) -> str:
+    """Move a UNC server out of a ``file:`` URI's authority and into its path.
+
+    ``Path.as_uri()`` on a Windows UNC path gives ``file://server/share/...``. SQLite
+    rejects any authority other than empty or ``localhost`` ("invalid uri authority")
+    unless built with ``SQLITE_ALLOW_URI_AUTHORITY``, and CPython's bundled SQLite is
+    not. ``file:////server/share/...`` has an empty authority, and SQLite on Windows
+    opens its path as ``\\\\server\\share\\...``. Local paths (``file:///...``) are unchanged.
+    """
+    prefix = "file://"
+    if uri.startswith(prefix) and not uri.startswith("file:///"):
+        return "file:////" + uri[len(prefix) :]
+    return uri
+
+
 def open_untouched_sqlite(path: Path, *, timeout: float = 5) -> sqlite3.Connection:
     """Read the database at *path* without changing it or switching its journal mode.
 
@@ -90,7 +105,8 @@ def open_untouched_sqlite(path: Path, *, timeout: float = 5) -> sqlite3.Connecti
     with a ``-wal`` is open or unclean, so its rows are read through it.
     """
     in_use = path.with_name(f"{path.name}-wal").exists()
-    uri = f"{path.resolve().as_uri()}?{'mode=ro' if in_use else 'immutable=1'}"
+    address = with_empty_uri_authority(path.resolve().as_uri())
+    uri = f"{address}?{'mode=ro' if in_use else 'immutable=1'}"
     return sqlite3.connect(uri, uri=True, timeout=timeout)
 
 
