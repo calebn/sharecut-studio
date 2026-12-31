@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Sequence
+from dataclasses import dataclass
 from itertools import accumulate, pairwise
 
+from podcast_mcp.util.sentences import CLAUSE_MARKS, CLOSERS, SENTENCE_MARKS
 from podcast_mcp.util.word_spacing import HAN_AND_KANA, spaced, spaces_before
 
 # No line starts with closing punctuation, a small kana or a mark that belongs to the letter before.
@@ -84,11 +86,136 @@ def wrapped(texts: Sequence[str], room: int, max_lines: int) -> list[tuple[int, 
 
 def columns(text: str) -> int:
     """How many Latin letters take about the room of *text*."""
+    if text.isascii():
+        return len(text)
     return sum(
         2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1
         for char in text
         if unicodedata.category(char) not in {"Mn", "Me"}
     )
+
+
+@dataclass(slots=True)
+class CueWrapState:
+    """Incremental greedy line-wrap state matching :func:`wrap_cue_lines` in O(1) per word."""
+
+    max_chars: int
+    max_lines: int
+    lines_count: int = 0
+    cur_cols: int = 0
+    cur_nonempty: bool = False
+    any_overlong: bool = False
+
+    def advance(self, space_cols: int, word_cols: int, nonempty: bool) -> bool:
+        """Append one word and return whether the lines so far fit *max_chars* and *max_lines*."""
+        if self.cur_nonempty:
+            cand_cols = self.cur_cols + space_cols + word_cols
+            if cand_cols > self.max_chars:
+                if self.cur_cols > self.max_chars:
+                    self.any_overlong = True
+                self.lines_count += 1
+                self.cur_cols = word_cols
+                self.cur_nonempty = nonempty
+            else:
+                self.cur_cols = cand_cols
+        else:
+            self.cur_cols = word_cols
+            self.cur_nonempty = nonempty
+        return not (
+            self.any_overlong
+            or self.lines_count + int(self.cur_nonempty) > self.max_lines
+            or (self.cur_nonempty and self.cur_cols > self.max_chars)
+        )
+
+
+def wrap_cue_lines(
+    texts: Sequence[str], max_chars_per_line: int, max_lines: int
+) -> list[str] | None:
+    """Greedy word-wrap; ``None`` if it needs more than *max_lines* or overflows a line.
+
+    Never splits inside a word: a single word longer than *max_chars_per_line*
+    still gets its own (overlong) line, which is what makes the result invalid here.
+    A Chinese, Japanese or Korean letter counts as two, since it is as wide.
+    """
+    lines: list[str] = []
+    line_cols: list[int] = []
+    parts: list[str] = []
+    cur_cols = 0
+    for space, text in zip(spaces_before(texts), texts, strict=True):
+        w_cols = columns(text)
+        if parts and cur_cols + len(space) + w_cols > max_chars_per_line:
+            lines.append("".join(parts))
+            line_cols.append(cur_cols)
+            parts = [text] if text else []
+            cur_cols = w_cols
+        elif parts:
+            if space:
+                parts.append(space)
+                cur_cols += len(space)
+            if text:
+                parts.append(text)
+                cur_cols += w_cols
+        elif text:
+            parts.append(text)
+            cur_cols = w_cols
+    if parts:
+        lines.append("".join(parts))
+        line_cols.append(cur_cols)
+    if len(lines) > max_lines or any(col > max_chars_per_line for col in line_cols):
+        return None
+    return lines
+
+
+def split_cue_ranges(
+    texts: Sequence[str],
+    starts: Sequence[float],
+    ends: Sequence[float],
+    max_chars_per_line: int,
+    max_lines: int,
+    max_duration_sec: float,
+) -> list[tuple[int, int]]:
+    """Return ``[(start, end), ...]`` word-slice ranges splitting *texts* into caption cues."""
+    total = len(texts)
+    if total == 0:
+        return []
+    word_cols = [columns(t) for t in texts]
+    nonempty = [bool(t) for t in texts]
+    spaces = [len(s) for s in spaces_before(texts)]
+    break_kind = [
+        2
+        if (s := t.rstrip(CLOSERS)).endswith(SENTENCE_MARKS)
+        else 1
+        if s.endswith(CLAUSE_MARKS)
+        else 0
+        for t in texts
+    ]
+    ranges: list[tuple[int, int]] = []
+    i = 0
+    while i < total:
+        last_good = i + 1
+        sentence_break: int | None = None
+        phrase_break: int | None = None
+        wrap = CueWrapState(max_chars_per_line, max_lines)
+        wrap.advance(0, word_cols[i], nonempty[i])
+        start_time = starts[i]
+        truncated = False
+        for j in range(i + 2, total + 1):
+            idx = j - 1
+            fits_wrap = wrap.advance(spaces[idx], word_cols[idx], nonempty[idx])
+            if ends[idx] - start_time > max_duration_sec or not fits_wrap:
+                truncated = True
+                break
+            last_good = j
+            if j < total:
+                kind = break_kind[idx]
+                if kind == 2:
+                    sentence_break = j
+                elif kind == 1:
+                    phrase_break = j
+        end = (sentence_break or phrase_break or last_good) if truncated else last_good
+        ranges.append((i, end))
+        i = end
+    return ranges
 
 
 def _char_width(char: str) -> float:
@@ -180,6 +307,7 @@ def from_vtt_cues(text: str) -> str:
 
 __all__ = [
     "CONTROL_CHARS_RE",
+    "CueWrapState",
     "can_break",
     "clean_text",
     "columns",
@@ -188,8 +316,10 @@ __all__ = [
     "escape_vtt_text",
     "from_vtt_cues",
     "marked_line",
+    "split_cue_ranges",
     "text_width",
     "unbreakable_parts",
     "vtt_cue_text",
+    "wrap_cue_lines",
     "wrapped",
 ]

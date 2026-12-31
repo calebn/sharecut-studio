@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import accumulate, pairwise
 
@@ -120,9 +120,16 @@ class _Silence:
     def __init__(self, timeline: SessionTimeline, track_id: str) -> None:
         project = timeline.project
         muted_tracks = {track.id for track in project.tracks if track.muted}
-        self._always = not timeline.lane_clips(track_id) and track_id in muted_tracks
-        muted, audible = _muted_and_audible(timeline, track_id, muted_tracks)
+        clips = timeline.lane_clips(track_id)
+        self._always = not clips and track_id in muted_tracks
         split = split_for_track(project, track_id)
+        if split is None and not any(
+            clip.track_id in muted_tracks or clip.mute_regions for clip in clips
+        ):
+            self._silent = _EMPTY_SPANS
+            self._played = _EMPTY_SPANS
+            return
+        muted, audible = _muted_and_audible(timeline, track_id, muted_tracks, clips)
         if split is not None and split.crosstalk_lane not in (None, track_id):
             audible += _muted_and_audible(timeline, split.crosstalk_lane, muted_tracks)[1]
         self._silent = _Spans(subtract_intervals(merge_intervals(muted), audible))
@@ -130,15 +137,23 @@ class _Silence:
 
     def covers(self, word: HeardWord) -> bool:
         """Whether most of *word* is silent. A gap put in its middle is no part of it."""
-        return self._always or self._silent.within(word) * 2 > self._played.within(word)
+        if self._always or not self._silent._starts:
+            return self._always
+        silent = self._silent.within(word)
+        if silent == 0:
+            return False
+        return silent * 2 > self._played.within(word)
 
 
 def _muted_and_audible(
-    timeline: SessionTimeline, track_id: str, muted_tracks: set[str]
+    timeline: SessionTimeline,
+    track_id: str,
+    muted_tracks: set[str],
+    clips: Sequence[Clip] | None = None,
 ) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
     muted: list[tuple[float, float]] = []
     audible: list[tuple[float, float]] = []
-    for clip in timeline.lane_clips(track_id):
+    for clip in timeline.lane_clips(track_id) if clips is None else clips:
         played = source_span_on_timeline(clip, clip.source_start, clip.source_end)
         mutes = (
             played
@@ -173,6 +188,9 @@ class _Spans:
             total += min(word.end, ends[i]) - max(word.start, starts[i])
             i += 1
         return total
+
+
+_EMPTY_SPANS = _Spans([])
 
 
 def placed_word_runs(timeline: SessionTimeline) -> list[HeardRun]:
