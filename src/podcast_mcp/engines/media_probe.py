@@ -125,10 +125,18 @@ def _is_riff_wave(path: Path) -> bool:
     return head[:4] in (b"RIFF", b"RF64") and head[8:12] == b"WAVE"
 
 
+def _is_wave_in_batch(path: Path) -> bool:
+    """:func:`_is_riff_wave`, read once per file revision in a batch scope."""
+    try:
+        return scoped_by_file("is_riff_wave", path, None, lambda: _is_riff_wave(path))
+    except OSError:
+        return _is_riff_wave(path)
+
+
 def audio_start_sec(path: Path) -> float:
     """How far ``path``'s first audio sample sits past its container start, from the probe cache."""
     # A WAV has no container start to lag behind, and its render path must not spawn a probe.
-    if _is_riff_wave(path):
+    if _is_wave_in_batch(path):
         return 0.0
     info = probe_media(path)
     if info is None:
@@ -152,11 +160,7 @@ def several_audio_streams(info: AudioProbe | None) -> bool:
 def has_several_audio_streams(path: Path) -> bool:
     """True when ``path`` holds more than one audio stream; RIFF/RF64 WAVE and unprobeable media hold none."""
     # RIFF/RF64 WAVE only ever holds one PCM audio stream; skip spawning ffprobe.
-    try:
-        is_wave = scoped_by_file("is_riff_wave", path, None, lambda: _is_riff_wave(path))
-    except OSError:
-        is_wave = _is_riff_wave(path)
-    if is_wave:
+    if _is_wave_in_batch(path):
         return False
     return several_audio_streams(probe_media(path))
 

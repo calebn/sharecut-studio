@@ -803,7 +803,8 @@ def test_gate_row_gain_does_not_move_the_occurrence_proxy_identity(
 
 
 def test_verdict_cache_key_sees_a_gain_only_edit_and_stays_put_without_one() -> None:
-    from podcast_mcp.edits.verdict_cache import _heard, _outside_ramps
+    from podcast_mcp.edits.verdict_cache import _heard
+    from podcast_mcp.edits.verdict_cache_inputs import _outside_ramps
 
     plain = _clip("a", 0.0, 4.0, 1.0, fade_in_ms=20, fade_out_ms=20)
     gained = plain.model_copy(update={"gain_db": -6.0})
