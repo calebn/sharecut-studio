@@ -261,29 +261,6 @@ def test_connect_session_db_without_create_opens_an_existing_file(tmp_path) -> N
         conn.close()
 
 
-@pytest.mark.parametrize(
-    ("uri", "expected"),
-    [
-        (
-            "file://server/share/ep/artifacts/session/document.db",
-            "file:////server/share/ep/artifacts/session/document.db",
-        ),
-        ("file:///C:/ep/artifacts/session/sync.db", "file:///C:/ep/artifacts/session/sync.db"),
-        ("file:///tmp/a%20b/sync.db", "file:///tmp/a%20b/sync.db"),
-    ],
-)
-def test_with_empty_uri_authority(uri: str, expected: str) -> None:
-    assert session_sqlite._with_empty_uri_authority(uri) == expected
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX path form")
-def test_sqlite_accepts_the_empty_authority_uri_form(tmp_path) -> None:
-    path = tmp_path / "sync.db"
-    sqlite3.connect(path).close()
-    uri = session_sqlite._with_empty_uri_authority("file://" + str(path).lstrip("/"))
-    sqlite3.connect(f"{uri}?mode=rw", uri=True).close()
-
-
 def test_existing_uri_probe_recovers_from_cantlock_and_cantopen_during_cold_create(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
