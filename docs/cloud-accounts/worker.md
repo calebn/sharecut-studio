@@ -56,4 +56,6 @@ Workers Paid plan is not needed for development. Free limits still cap
 production: 10,000 queue operations a day is about 3,300 parts, or 200 GiB a day
 at 64 MiB parts, and messages are kept 24 h.
 
-Not verified: a killed invocation retried by the queue (`max_retries` was 0).
+A killed invocation is retried (2026-12-31, `live_download_check.py`,
+`max_retries` 2): the first attempt ended `exceededCpu` and the message was
+delivered again as attempt 2.

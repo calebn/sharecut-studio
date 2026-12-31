@@ -48,15 +48,16 @@ R2 and B2 use `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
 `B2_KEY_ID` and `B2_APP_KEY`. Use single-bucket development keys. Never print or
 commit them.
 
-The environment also has AWS-type Network secrets for the R2 and B2 hosts. They
-cannot sign those hosts, so every path-style request there, presigned or not,
+On 2026-12-31 the environment still had AWS-type Network secrets for the R2 and
+B2 hosts. They cannot sign those hosts, so every path-style request there, presigned or not,
 fails with 502 `injection failed`. Use virtual-hosted addressing
 (`<bucket>.<endpoint>`), or remove those two secrets. ListBuckets stays blocked
 on R2 while the secret exists.
 
 ## Live storage checks
 
-Run on 2026-12-29. Results are in [r2.md](r2.md), [b2.md](b2.md) and
+Run on 2026-12-29, and the storage checks again on 2026-12-31 with replaced keys.
+Results are in [r2.md](r2.md), [b2.md](b2.md) and
 [worker.md](worker.md). To repeat them:
 
 ```bash
@@ -65,11 +66,12 @@ python3 docs/cloud-accounts/live_storage_check.py r2
 python3 docs/cloud-accounts/live_storage_check.py b2
 python3 docs/cloud-accounts/live_temp_credentials_check.py
 CLOUDFLARE_API_TOKEN=dummy python3 docs/cloud-accounts/live_mover_check.py
+CLOUDFLARE_API_TOKEN=dummy python3 docs/cloud-accounts/live_download_check.py
 ```
 
-The last one deploys to the dev account and needs the Cloudflare API token; the
-placeholder works only in a Claude cloud session. Still open: B2 lifecycle
-result, R2 bucket CORS, and B2 egress billing through a Worker.
+The last two deploy to the dev account and need the Cloudflare API token; the
+placeholder works only in a Claude cloud session. Still not observed: what
+Backblaze actually bills for egress through a Worker ([b2.md](b2.md)).
 
 ## Build order
 
