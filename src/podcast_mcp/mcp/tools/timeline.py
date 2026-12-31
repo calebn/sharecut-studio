@@ -414,7 +414,9 @@ def analyze_cleanup_tool(
     track_id: str | None = None,
     speaker: str | None = None,
 ) -> str:
-    """Analyze a track for cleanup opportunities (silence, clicks, hum)."""
+    """Report cleanup findings per dialogue track: health, gate, low-audibility and bleed words,
+    fades, and whether reconciliation is stale.
+    """
     ws = ProjectWorkspace.open(project_path)
     return to_json(AnalysisService(ws).analyze_cleanup(track_id=track_id, speaker=speaker))
 

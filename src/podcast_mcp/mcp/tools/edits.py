@@ -144,6 +144,7 @@ def cut_text_match_tool(
 ) -> str:
     """Stage a cut for the first text match, or every match with match_all=True.
 
+    Only the words of the phrase are cut, not the rest of the turn that they are said in.
     Replies ``{edits, status, edit_ids}``: ``edits`` are the cuts this call staged (every match
     with ``match_all``), each with ``applied``. ``status`` is ``pending_host_approval`` while any
     of them waits, and ``applied`` when the host lets assistants apply directly (agent review
@@ -436,7 +437,10 @@ def revert_applied_edit_tool(
 
 
 def edit_impact_report_tool(project_path: str, markdown: bool = False) -> str:
-    """Report pending-review and applied edits, with net seconds shortened in total and by track."""
+    """Report pending-review and applied edits, with net seconds shortened in total and by track.
+
+    Mutes and cuts that leave a gap remove no time.
+    """
     ws = ProjectWorkspace.open(project_path)
     report = EditService(ws).impact_report(markdown=markdown)
     return report if isinstance(report, str) else to_json(report)

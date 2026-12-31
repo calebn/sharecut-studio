@@ -55,7 +55,7 @@ splitter preview restores its prior explicit value or absence; resize and reset
 create no project History entry. Finite out-of-bounds saved heights are clamped
 and normalized when the editor initializes.
 
-CLI undo and redo use the shared command progress scope. Progress stays on stderr, and their results stay on stdout. With `rerender`, undo and redo first fetch back every original the sound needs that was freed to the bucket; camera video that nothing plays stays there ([storage tools](nl-editing.md)). If that fetch fails, history does not move. Without `rerender` nothing is downloaded.
+CLI undo and redo use the shared command progress scope. Progress stays on stderr, and their results stay on stdout. With `rerender`, undo and redo first fetch back every original the sound needs that was freed to the bucket; camera video that nothing plays stays there ([storage](gui-viewer.md#storage-sheet-originals-in-your-own-bucket)). If that fetch fails, history does not move. Without `rerender` nothing is downloaded.
 
 ## Code entry points
 
@@ -115,7 +115,7 @@ A published review version is made once, like the feed's guid, and is not undoab
 
 ## Undo, Redo and stale audio
 
-Undo, Redo and Go back mark stale only what the move changed. A stem stays fresh when the move left its track unchanged, and `play processed:*` renders a stale track on demand. On Undo and Redo, `rerender=true` (`--rerender`) rebuilds stems and premix after the move is saved; if that render fails, the move stays saved, so re-render the preview instead of repeating the move. With `rerender`, audio originals freed to the bucket are fetched back first ([storage tools](nl-editing.md)), and if that fails history does not move. Undo does not change exported files: re-run the pipeline from the step you need (for example `assemble_timeline`) to refresh `artifacts/` and `export/`. If a pipeline run, preview render, or export is running when Undo or Redo changes an input it depends on, an in-process run is stopped right away and the move reports `invalidated_run` (host-only) so the user can rerun cleanly.
+Undo, Redo and Go back mark stale only what the move changed. A stem stays fresh when the move left its track unchanged, and `play processed:*` renders a stale track on demand. On Undo and Redo, `rerender=true` (`--rerender`) rebuilds stems and premix after the move is saved; if that render fails, the move stays saved, so re-render the preview instead of repeating the move. With `rerender`, audio originals freed to the bucket are fetched back first ([storage](gui-viewer.md#storage-sheet-originals-in-your-own-bucket)), and if that fails history does not move. Undo does not change exported files: re-run the pipeline from the step you need (for example `assemble_timeline`) to refresh `artifacts/` and `export/`. If a pipeline run, preview render, or export is running when Undo or Redo changes an input it depends on, an in-process run is stopped right away and the move reports `invalidated_run` (host-only) so the user can rerun cleanly.
 
 Undoing a de-bleed step brings back its earlier settings and bypass flag, and a rerender rebuilds the audio from the untouched sources.
 

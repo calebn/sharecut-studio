@@ -1,4 +1,4 @@
-"""Prepare a de-bleed run's audio with no project lock held."""
+"""Prepare a de-bleed run's audio with no project lock held, so Studio keeps answering."""
 
 from __future__ import annotations
 

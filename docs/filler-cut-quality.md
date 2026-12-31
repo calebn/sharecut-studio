@@ -765,8 +765,7 @@ one that `extract_room_tone_beds` cut from the track's own audio, wins when it c
 read, is not digital silence and has a stretch that passes the bed checks, at
 least 3 s long or the whole live bed when that is shorter. Otherwise the sample comes from the track's own audio. Word times
 are not consulted, because a transcript gap can hold speech the transcript missed.
-`fill_with_room_tone_tool` fills gaps between clips
-([nl-editing.md](nl-editing.md), **Fill a range with room tone**). A range fill
+`fill_with_room_tone_tool` fills gaps between clips. A range fill
 that places nothing is refused: `no_source` when a gap found no room tone to
 sample (the message names the cause), `nothing_to_fill` when the range holds no
 gap between clips wider than the join tolerance. `range_incomplete` means the MCP
