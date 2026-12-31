@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import copy
 import threading
 from collections.abc import Callable, Sequence
 from typing import Any
 
 from podcast_mcp.edits.cut_placement import DuplicateSourceOccurrence
-from podcast_mcp.engines.audio import Audio, PlacedSource, placed_sources
+from podcast_mcp.engines.audio import Audio, GainRamp, PlacedSource, SourceAudio, placed_sources
 from podcast_mcp.engines.clips_ops import clips_for_track_readonly, shell_copy_clip
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
 from podcast_mcp.engines.track_grid import track_grid
@@ -16,6 +15,50 @@ from podcast_mcp.engines.track_placement import shell_micro_fade_ms
 from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.batch_scope import scoped
+
+
+def ramps_match_in_source(
+    leaf: PlacedSource,
+    before_leaf: PlacedSource,
+    *,
+    is_manual_long_fade: Callable[[GainRamp, SourceAudio], bool],
+    tolerance: float,
+) -> bool:
+    """Whether ``leaf`` and ``before_leaf`` (one source) carry the same ramps on the source clock.
+
+    A ripple moves a downstream leaf on the timeline and leaves its ramps unchanged in the
+    source, so each ramp pair agrees on manual-long-fade status, and a non-manual pair on
+    ``(rising, curve)`` and its source span, clamped to the leaf, within ``tolerance``. When this
+    holds, every effect envelope of ``leaf`` is already in ``before_leaf``'s; any difference,
+    in count or order, returns False and the caller builds both envelope lists.
+    """
+    ramps, before_ramps = leaf.ramps, before_leaf.ramps
+    if (
+        ramps == before_ramps
+        and leaf.timeline_start == before_leaf.timeline_start
+        and leaf.rate == before_leaf.rate
+    ):
+        return True
+    if len(ramps) != len(before_ramps):
+        return False
+    source = leaf.source
+    lo, hi = source.src_start, source.src_end
+    for new, old in zip(ramps, before_ramps, strict=True):
+        manual = is_manual_long_fade(new, source)
+        if manual != is_manual_long_fade(old, source):
+            return False
+        if manual:
+            continue
+        if (
+            new.rising != old.rising
+            or new.curve != old.curve
+            or abs(max(lo, leaf.source_at(new.start)) - max(lo, before_leaf.source_at(old.start)))
+            > tolerance
+            or abs(min(hi, leaf.source_at(new.end)) - min(hi, before_leaf.source_at(old.end)))
+            > tolerance
+        ):
+            return False
+    return True
 
 
 def build_by_origin(
@@ -180,8 +223,8 @@ def placed_before_and_after(
                 ignored_lookup=ignored,
             ).audio
             placed = placed_sources(tree, crossfade_curve=curve)
-            snap_track = copy.deepcopy(track)
-            snap_tracks = copy.deepcopy(tracks)
+            snap_track = track.model_copy(deep=True)
+            snap_tracks = [t.model_copy(deep=True) for t in tracks]
             snap_clips = [shell_copy_clip(clip) for clip in clips]
             snap_sources = [src.model_copy(deep=True) for src in sources]
             with lock:

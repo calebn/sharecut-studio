@@ -416,6 +416,12 @@ def test_cut_copy_visits_no_word_individually():
     small = _project_with_words(20)
     large = _project_with_words(4000)
 
+    assert _deepcopy_calls(lambda: _cut_copy(small)) == 0
+    assert _deepcopy_calls(lambda: _cut_copy(large)) == 0
+
+    for proj in (small, large):
+        proj.tracks = [Track(id="a", label="a")]
+
     few = _deepcopy_calls(lambda: _cut_copy(small))
 
     assert few > 0

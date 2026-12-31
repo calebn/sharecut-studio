@@ -41,6 +41,13 @@ class Encoded:
     def __init__(self, value: Any) -> None:
         self.raw = _dumps(value)
 
+    @classmethod
+    def from_raw(cls, raw: str) -> Encoded:
+        """An input whose canonical JSON text ``raw`` is already built."""
+        encoded = cls.__new__(cls)
+        encoded.raw = raw
+        return encoded
+
 
 def canonical_json(value: Any) -> str:
     """``json.dumps(value, sort_keys=True, separators=(",", ":"), default=repr)``, byte for byte.
@@ -319,6 +326,56 @@ def chosen_by_track_in_window(
         tid: chosen_fn(project, tid, exts, lo, hi, tl) if exts else []
         for tid, exts in by_track.items()
     }
+
+
+def _same_found(left: list[Any] | None, right: list[Any] | None) -> bool:
+    """Whether two word lookups hold the very same dumped words (a word is dumped once per index)."""
+    if left is None or right is None:
+        return left is right
+    return len(left) == len(right) and all(a is b for a, b in zip(left, right, strict=True))
+
+
+def outside_ramps_encoded(
+    clip: Clip, near: Callable[..., Any], opens: bool, closes: bool
+) -> tuple[str, str] | None:
+    """``_outside_ramps`` of ``clip`` as ``(repr, canonical JSON)``, reused inside a batch scope.
+
+    The ramps hold only the clip's source-clock fields and the words near each fade end, so a
+    ripple that moves a downstream clip on the timeline leaves them as they were. A reuse needs
+    the same clip fields and every word lookup to return the same dumped words as when it was
+    made: an index rebuilt after a word change dumps new objects and so misses. ``None`` when the
+    clip has no ramp outside the window.
+    """
+    ramp_in, ramp_out = _outside_ramp_edges(clip, opens, closes)
+    if not (ramp_in or ramp_out):
+        return None
+    # repr keeps 1, 1.0 and True apart, as the JSON does.
+    key = repr(
+        (
+            clip.track_id,
+            clip.source_id,
+            ramp_in and (clip.source_start, clip.fade_in_ms, clip.join_in_mode, clip.fade_in_curve),
+            ramp_out and (clip.source_end, clip.fade_out_ms, clip.fade_out_curve),
+            clip.gain_db,
+        )
+    )
+    memo: dict[str, tuple[list[tuple[tuple[Any, ...], Any]], str, str]] = scoped(
+        "vc_outside_ramps", dict
+    )
+    held = memo.get(key)
+    if held is not None and all(_same_found(near(*args), found) for args, found in held[0]):
+        return held[1], held[2]
+    lookups: list[tuple[tuple[Any, ...], Any]] = []
+
+    def recording(*args: Any) -> Any:
+        found = near(*args)
+        lookups.append((args, found))
+        return found
+
+    ramps = _outside_ramps(clip, recording, opens, closes)
+    made = (repr(ramps), _dumps(ramps))
+    memo[key] = (lookups, *made)
+    return made
 
 
 def _outside_ramps(

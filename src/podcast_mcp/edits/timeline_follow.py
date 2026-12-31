@@ -9,7 +9,7 @@ it is shown and approved (``project/history/held_times.py``).
 from __future__ import annotations
 
 import itertools
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 
 from podcast_mcp.edits import move_places
 from podcast_mcp.edits.move_places import Chain, Move, Place
@@ -40,12 +40,34 @@ def _interval(place: Place, span: RangeInterval) -> RangeInterval | None:
 
 
 def _on_moved_tracks(
-    project: EpisodeProject, edit: EditDecision, track_ids: Collection[str]
-) -> bool:
-    named = edit.track_ids or ([edit.track_id] if edit.track_id else [])
-    # A chapter names no track: it belongs to the episode, which moves with its speakers.
-    tracks = named or dialogue_track_ids(project) or [track.id for track in project.tracks]
-    return bool(tracks) and set(tracks) <= set(track_ids)
+    project: EpisodeProject, track_ids: Collection[str]
+) -> Callable[[EditDecision], bool]:
+    """Whether a decision's tracks all moved, with ``track_ids`` and the default tracks made once."""
+    moved = set(track_ids)
+    fallback: list[str] | None = None
+
+    def on_moved(edit: EditDecision) -> bool:
+        nonlocal fallback
+        named = edit.track_ids or ([edit.track_id] if edit.track_id else [])
+        if named:
+            return set(named) <= moved
+        if fallback is None:
+            # A chapter names no track: it belongs to the episode, which moves with its speakers.
+            fallback = dialogue_track_ids(project) or [track.id for track in project.tracks]
+        return bool(fallback) and set(fallback) <= moved
+
+    return on_moved
+
+
+def _has_clock_fields(edit: EditDecision) -> bool:
+    """Whether ``_moved_decision`` has a time of ``edit`` to move; any other edit comes back as is."""
+    return (
+        edit.timebase == "timeline"
+        or edit.exact_range is not None
+        or edit.chapter_proposal is not None
+        or edit.source_timeline_span is not None
+        or edit.cut_speech is not None
+    )
 
 
 def _waits_on_the_clock(edit: EditDecision) -> bool:
@@ -139,9 +161,9 @@ def _moved_pickup(row: SessionSuggestion, move: Place) -> SessionSuggestion:
     return placed_pickup(row, *moved)
 
 
-def _pickup_tracks(row: SessionSuggestion, speakers: Collection[str]) -> set[str]:
+def _pickup_tracks(row: SessionSuggestion, speakers: set[str]) -> set[str]:
     named = {a.track_id for a in (row.anchor, row.end_anchor) if a is not None and a.track_id}
-    return named or set(speakers)
+    return named or speakers
 
 
 def _follow(
@@ -153,7 +175,8 @@ def _follow(
     """``social`` says where social clips go, when that is not where everything else does."""
     speakers = dialogue_track_ids(project)
     tracks = speakers if track_ids is None else track_ids
-    if project.social.clip_candidates and set(speakers) <= set(tracks):
+    speakers_set, tracks_set = set(speakers), set(tracks)
+    if project.social.clip_candidates and speakers_set <= tracks_set:
         moved = (
             _moved_social_clip(clip, social or move) for clip in project.social.clip_candidates
         )
@@ -163,13 +186,14 @@ def _follow(
     if project.editorial.session_suggestions:
         project.editorial.session_suggestions = [
             _moved_pickup(row, move)
-            if row.status == "pending" and _pickup_tracks(row, speakers) <= set(tracks)
+            if row.status == "pending" and _pickup_tracks(row, speakers_set) <= tracks_set
             else row
             for row in project.editorial.session_suggestions
         ]
+    on_moved = _on_moved_tracks(project, tracks_set)
     project.editorial.edit_decisions = [
         _moved_decision(project, edit, move)
-        if _waits_on_the_clock(edit) and _on_moved_tracks(project, edit, tracks)
+        if _has_clock_fields(edit) and _waits_on_the_clock(edit) and on_moved(edit)
         else edit
         for edit in project.editorial.edit_decisions
     ]
@@ -216,9 +240,10 @@ def follow_moves(
     after = list(decisions)
     for tracks, group in itertools.groupby(moves, key=lambda move: move[0]):
         chain = Chain([move for _, move in group])
+        on_moved = _on_moved_tracks(project, tracks)
         after = [
             _moved_decision(project, edit, chain)
-            if _waits_on_the_clock(edit) and _on_moved_tracks(project, edit, tracks)
+            if _has_clock_fields(edit) and _waits_on_the_clock(edit) and on_moved(edit)
             else edit
             for edit in after
         ]
@@ -305,12 +330,12 @@ def seal_waiting_ranges(project: EpisodeProject, before: Mapping[str, LaneMedia]
     ]
 
 
-def _movable(project: EpisodeProject, edit: EditDecision, track_ids: Collection[str]) -> bool:
+def _movable(edit: EditDecision, on_moved: Callable[[EditDecision], bool]) -> bool:
     return (
         not edit.applied
         and edit.timebase == "timeline"
         and edit.exact_range is None
-        and _on_moved_tracks(project, edit, track_ids)
+        and on_moved(edit)
     )
 
 
@@ -319,8 +344,9 @@ def pending_decisions_in_range(
 ) -> list[str]:
     """Ids of pending timeline decisions on ``track_ids`` that overlap the inside of the range."""
     found: list[str] = []
+    on_moved = _on_moved_tracks(project, track_ids)
     for edit in project.editorial.edit_decisions:
-        if not _movable(project, edit, track_ids):
+        if not _movable(edit, on_moved):
             continue
         if edit.end > edit.start:
             overlaps = edit.start < to_sec - _EPS and edit.end > from_sec + _EPS
