@@ -3594,6 +3594,162 @@
         "title": "BoundaryPosition",
         "type": "object"
       },
+      "ChangeEffectCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ChangeEffectPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "ChangeEffect",
+            "default": "ChangeEffect",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "ChangeEffectCommand",
+        "type": "object"
+      },
+      "ChangeEffectPayload": {
+        "properties": {
+          "effect": {
+            "description": "Name of the effect at effect_index when it was picked. If another one is there now, the only one with this name and effect_params is changed, else effect_changed.",
+            "title": "Effect",
+            "type": "string"
+          },
+          "effect_index": {
+            "title": "Effect Index",
+            "type": "integer"
+          },
+          "effect_params": {
+            "additionalProperties": true,
+            "description": "All its settings when it was picked, as listed for the track.",
+            "title": "Effect Params",
+            "type": "object"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The settings to change. Others stay; null puts one back to its default.",
+            "title": "Params"
+          },
+          "to_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its new place in the chain, counted from 0. Left out, it stays.",
+            "title": "To Index"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "effect_index",
+          "effect",
+          "effect_params"
+        ],
+        "title": "ChangeEffectPayload",
+        "type": "object"
+      },
       "ChooseShow": {
         "additionalProperties": false,
         "properties": {
@@ -18688,7 +18844,32 @@
                 "type": "null"
               }
             ],
+            "description": "Name of the effect to remove. With effect_index: its name when it was picked, checked as SetEffectBypass does. Without: the track's only one with this name (effect_ambiguous when there are several). Leave out both to remove every effect.",
             "title": "Effect"
+          },
+          "effect_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect Index"
+          },
+          "effect_params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its settings when it was picked, which tell two effects of one name apart. Without effect, the one at effect_index must have them, else effect_changed.",
+            "title": "Effect Params"
           },
           "track_id": {
             "title": "Track Id",
@@ -23514,7 +23695,7 @@
                 "type": "null"
               }
             ],
-            "description": "Its settings when it was picked, which tell two effects of one name apart.",
+            "description": "Its settings when it was picked, which tell two effects of one name apart. Without effect, the one at effect_index must have them, else effect_changed.",
             "title": "Effect Params"
           },
           "track_id": {
@@ -34613,6 +34794,7 @@
                     "ApproveSocialClips": "#/components/schemas/ApproveSocialClipsCommand",
                     "AssignRecordTrack": "#/components/schemas/AssignRecordTrackCommand",
                     "AutoFrameShots": "#/components/schemas/AutoFrameShotsCommand",
+                    "ChangeEffect": "#/components/schemas/ChangeEffectCommand",
                     "ClearExtractedRoomToneBed": "#/components/schemas/ClearExtractedRoomToneBedCommand",
                     "ClearFeedField": "#/components/schemas/ClearFeedFieldCommand",
                     "ClearReviewApproval": "#/components/schemas/ClearReviewApprovalCommand",
@@ -34854,6 +35036,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/AddEffectCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChangeEffectCommand"
                   },
                   {
                     "$ref": "#/components/schemas/ReconcileTranscriptCommand"

@@ -406,11 +406,17 @@ def suppress_low_audibility(ws: ProjectWorkspace, p: dict[str, Any]) -> Suppress
 
 
 def remove_effect(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
-    return (
+    result = (
         AnalysisService(ws)
-        .remove_effect(track_id=str(p["track_id"]), effect=p.get("effect"))
+        .remove_effect(
+            track_id=str(p["track_id"]),
+            effect=p.get("effect"),
+            effect_index=p.get("effect_index"),
+            effect_params=p.get("effect_params"),
+        )
         .model_dump()
     )
+    return result if result["removed"] else {**result, "unchanged": True}
 
 
 def set_effect_bypass(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

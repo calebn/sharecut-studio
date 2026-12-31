@@ -6,17 +6,17 @@ recorders write for more than two channels or more than 16 bits. Python 3.12 acc
 only when the full 16-byte sub-format GUID is the PCM GUID. ``open_wav`` applies that same
 rule on every supported Python: an EXTENSIBLE header whose sub-format GUID is PCM is read,
 and any other EXTENSIBLE sub-format (float, Ambisonic, ...) raises ``wave.Error``, as 3.12
-does.
+does. ``open_wav`` also reads RF64, the form a WAV of more than 4 GB has.
 """
 
 from __future__ import annotations
 
 import struct
 import wave
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import BinaryIO, NamedTuple, cast
+from typing import Any, BinaryIO, NamedTuple, cast
 
 from typing_extensions import TypedDict
 
@@ -24,6 +24,14 @@ PCM_SAMPLE_WIDTH_BYTES = 2
 WAV_HEADER_BYTES = 44
 # RIFF sizes are unsigned 32-bit; the RIFF chunk size is ``36 + data_size``.
 MAX_PCM_WAV_DATA_BYTES = 0xFFFFFFFF - (WAV_HEADER_BYTES - 8)
+
+
+def long_wav_args(output: Path) -> tuple[str, ...]:
+    """What makes FFmpeg write a WAV of over 4 GB as RF64, not with a length that is wrong.
+
+    Three hours of 96 kHz stereo are that long. A shorter one stays an ordinary WAV.
+    """
+    return ("-rf64", "auto") if output.suffix.lower() == ".wav" else ()
 
 
 def pcm_wav_header(data_size: int, sample_rate: int = 48_000, channels: int = 1) -> bytes:
@@ -70,7 +78,7 @@ def _extensible_tag_offset(fh: BinaryIO) -> int | None:
         file_size = fh.seek(0, 2)
         fh.seek(0)
         head = fh.read(12)
-        if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+        if len(head) < 12 or head[:4] not in (b"RIFF", b"RF64") or head[8:12] != b"WAVE":
             return None
         offset = 12
         # Every chunk advances the offset by at least its 8-byte header, so the walk ends
@@ -96,21 +104,23 @@ def _extensible_tag_offset(fh: BinaryIO) -> int | None:
         fh.seek(start)
 
 
-class _PcmTagPatch:
-    """File proxy that reads an integer-PCM EXTENSIBLE format tag as plain PCM."""
+class _HeaderPatch:
+    """File proxy that reads other bytes at some offsets of the header."""
 
-    def __init__(self, fh: BinaryIO, tag_offset: int) -> None:
+    def __init__(self, fh: BinaryIO, patches: Mapping[int, bytes]) -> None:
         self._fh = fh
-        self._tag_offset = tag_offset
+        self._patches = {at + i: v for at, new in patches.items() for i, v in enumerate(new)}
 
     def read(self, size: int = -1) -> bytes:
         position = self._fh.tell()
-        data = bytearray(self._fh.read(size))
-        for index, value in enumerate(struct.pack("<H", _FORMAT_PCM)):
-            at = self._tag_offset + index - position
-            if 0 <= at < len(data):
-                data[at] = value
-        return bytes(data)
+        data = self._fh.read(size)
+        if position > max(self._patches):
+            return data
+        patched = bytearray(data)
+        for offset, value in self._patches.items():
+            if 0 <= offset - position < len(patched):
+                patched[offset - position] = value
+        return bytes(patched)
 
     def tell(self) -> int:
         return self._fh.tell()
@@ -122,9 +132,36 @@ class _PcmTagPatch:
         """The wrapped file belongs to the caller."""
 
 
+def _rf64_sizes(fh: BinaryIO) -> tuple[int, int] | None:
+    """The 64-bit sizes of the file and its audio, or None for a file that isn't RF64."""
+    start = fh.tell()
+    try:
+        fh.seek(0)
+        head = fh.read(36)
+        if head[:4] != b"RF64":
+            return None
+        if len(head) < 36 or head[8:16] != b"WAVEds64":
+            raise wave.Error("RF64 file without its sizes")
+        riff_size, data_size = struct.unpack_from("<QQ", head, 20)
+        return riff_size, data_size
+    finally:
+        fh.seek(start)
+
+
+def _read_rf64(
+    fh: BinaryIO, patches: Mapping[int, bytes], sizes: tuple[int, int]
+) -> wave.Wave_read:
+    """``wave`` knows only RIFF and its 32-bit sizes, so it gets the real ones afterwards."""
+    reader = wave.Wave_read(cast(BinaryIO, _HeaderPatch(fh, {**patches, 0: b"RIFF"})))
+    inner = cast(Any, reader)
+    inner._file.chunksize, inner._data_chunk.chunksize = sizes
+    inner._nframes = sizes[1] // inner._framesize
+    return reader
+
+
 @contextmanager
 def open_wav(source: str | Path | BinaryIO) -> Iterator[wave.Wave_read]:
-    """Open a WAV for reading, accepting an integer-PCM WAVE_FORMAT_EXTENSIBLE header.
+    """Open a WAV for reading, accepting an integer-PCM WAVE_FORMAT_EXTENSIBLE header and RF64.
 
     ``source`` is a path (opened and closed here) or an open binary file (left open for the
     caller). Raises ``wave.Error`` / ``EOFError`` / ``OSError`` like ``wave.open``.
@@ -134,8 +171,12 @@ def open_wav(source: str | Path | BinaryIO) -> Iterator[wave.Wave_read]:
             yield reader
         return
     tag_offset = _extensible_tag_offset(source)
-    stream = source if tag_offset is None else _PcmTagPatch(source, tag_offset)
-    reader = wave.Wave_read(cast(BinaryIO, stream))
+    patches = {} if tag_offset is None else {tag_offset: struct.pack("<H", _FORMAT_PCM)}
+    if (sizes := _rf64_sizes(source)) is not None:
+        reader = _read_rf64(source, patches, sizes)
+    else:
+        stream = _HeaderPatch(source, patches) if patches else source
+        reader = wave.Wave_read(cast(BinaryIO, stream))
     try:
         yield reader
     finally:

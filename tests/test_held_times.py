@@ -374,7 +374,9 @@ def test_the_right_one_of_two_equalizers_is_switched_after_the_chain_changed(sho
     [chain] = show.sync.ws.project.mix.processing_chains
     assert [(row.params["f"], row.bypass) for row in chain.effects] == [(250, True), (4000, False)]
 
-    _submit(show, "RemoveEffect", {"track_id": "host", "effect": "equalizer"}, HOST_PERSON)
+    for f, g in ((250, -3), (4000, 2)):
+        picked = {"effect": "equalizer", "effect_index": 0, "effect_params": {"f": f, "g": g}}
+        _submit(show, "RemoveEffect", {"track_id": "host", **picked}, HOST_PERSON)
     add("equalizer", f=4000, g=2)
     assert _approve(show, second.id) == {second.id: "effect_changed"}
 

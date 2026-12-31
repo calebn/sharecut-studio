@@ -98,6 +98,7 @@ from podcast_mcp.services.document_sync.command_spec import (
 from podcast_mcp.services.document_sync.commands import DocumentCommandType
 from podcast_mcp.services.document_sync.handlers import (
     edits,
+    effects,
     episode,
     markers,
     session_suggestion,
@@ -306,6 +307,16 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("add_effect_tool"),
             cli=named(GENERIC_CLI),
             agent=HOLD,
+        ),
+        "ChangeEffect": CommandSpec(
+            payload=payloads_tracks.ChangeEffectPayload,
+            handler=effects.change_effect,
+            guest=ReviewRole.EDITOR,
+            gui=NO_GUI_SENDER,
+            mcp=named("change_effect_tool"),
+            cli=named(GENERIC_CLI),
+            agent=HOLD,
+            describe=command_summary.describe_change_effect,
         ),
         "ReconcileTranscript": CommandSpec(
             payload=p.ReconcileTranscriptPayload,

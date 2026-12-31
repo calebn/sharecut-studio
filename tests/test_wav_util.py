@@ -382,3 +382,59 @@ def test_cut_off_audio_skips_multi_megabyte_zero_padding_fast(tmp_path: Path) ->
         fh.write(whole[12:])
 
     assert cut_off_audio(padded) is False
+
+
+@pytest.mark.parametrize("extensible", [False, True])
+def test_open_wav_reads_rf64(tmp_path: Path, extensible: bool) -> None:
+    tag = 0xFFFE if extensible else 1
+    fmt = struct.pack("<HHIIHH", tag, 2, 48_000, 48_000 * 4, 4, 16)
+    if extensible:
+        fmt += struct.pack("<HHI", 22, 16, 3) + PCM_SUBFORMAT_GUID
+    data = bytes(range(80))
+    path = tmp_path / "long.wav"
+    path.write_bytes(_rendered_container(fmt, data, rf64=True) + b"LIST\x04\0\0\0abcd")
+    with open_wav(path) as wav:
+        assert (wav.getnframes(), wav.getframerate(), wav.getnchannels()) == (20, 48_000, 2)
+        assert wav.readframes(100) == data
+        wav.setpos(5)
+        assert wav.readframes(2) == data[20:28]
+
+
+def test_open_wav_refuses_rf64_without_its_sizes(tmp_path: Path) -> None:
+    path = tmp_path / "long.wav"
+    path.write_bytes(b"RF64\xff\xff\xff\xffWAVEfmt " + bytes(40))
+    with pytest.raises(wave.Error), open_wav(path):
+        pass
+
+
+def test_a_long_wav_is_read_past_4_gb() -> None:
+    """The last frame of a file with 5 GB of silence before it, which exists only here."""
+    size = 5 * 1024**3
+    fmt = struct.pack("<HHIIHH", 1, 2, 96_000, 96_000 * 4, 4, 16)
+    ds64 = struct.pack("<QQQI", size + 72, size, 0, 0)
+    head = b"RF64\xff\xff\xff\xffWAVEds64" + struct.pack("<I", 28) + ds64
+    head += b"fmt " + struct.pack("<I", 16) + fmt + b"data\xff\xff\xff\xff"
+
+    class Long(io.RawIOBase):
+        at = 0
+
+        def tell(self) -> int:
+            return self.at
+
+        def seek(self, offset: int, whence: int = 0) -> int:
+            self.at = offset + (0, self.at, len(head) + size)[whence]
+            return self.at
+
+        def read(self, count: int = -1) -> bytes:
+            if self.at < len(head):
+                got = head[self.at : self.at + count]
+            else:
+                left = len(head) + size - self.at
+                got = b"\1\2\3\4"[-left:] if left <= 4 else bytes(min(count, left - 4))
+            self.at += len(got)
+            return got
+
+    with open_wav(Long()) as wav:  # type: ignore[arg-type]
+        assert wav.getnframes() == size // 4
+        wav.setpos(size // 4 - 1)
+        assert wav.readframes(1) == b"\1\2\3\4"

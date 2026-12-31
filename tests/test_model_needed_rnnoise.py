@@ -84,7 +84,7 @@ def test_apply_without_the_model_is_refused_and_leaves_no_history(
 
 def test_an_explicit_model_param_is_allowed(project: Path, model: Path) -> None:
     model.parent.mkdir(parents=True)
-    model.write_bytes(b"x")
+    model.write_bytes(b"rnnoise-nu model file version 1\n")
     result = AnalysisService(ProjectWorkspace.open(project)).add_effect(
         track_id="host", effect="arnndn", params={"model": str(model)}
     )

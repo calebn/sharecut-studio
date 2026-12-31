@@ -49,6 +49,7 @@ from podcast_mcp.models import (
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import DEVNULL, CalledProcessError
+from podcast_mcp.util.wav import long_wav_args
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.ffmpeg.host import FFmpegSelf
@@ -77,6 +78,7 @@ class _RenderCommand:
             *graph_args,
             "-map",
             "[out]",
+            *long_wav_args(self.output_path),
             str(self.output_path),
         ]
 

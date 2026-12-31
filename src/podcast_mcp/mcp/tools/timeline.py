@@ -358,16 +358,60 @@ def remove_effect_tool(
     track_id: str | None = None,
     speaker: str | None = None,
     effect: str | None = None,
+    effect_index: int | None = None,
 ) -> str:
-    """Remove an effect from a track or speaker's effect chain."""
+    """Remove one effect from a track or speaker's chain, by index or by name.
+
+    A name that several effects have is refused (``effect_ambiguous``) with their indexes, and
+    so is an index where another effect is (``effect_changed``). With neither ``effect`` nor
+    ``effect_index``, every effect on the track is removed. ``removed_effects`` says which went.
+    """
+    if effect == "":
+        raise CodedValueError(
+            "effect is empty. Give a name, or leave it out to remove every effect.",
+            code="missing_argument",
+        )
     ws = ProjectWorkspace.open(project_path)
+    lane = resolve_track(ws.project, track_id=track_id, speaker=speaker)
+    picked = None
+    if effect_index is not None:
+        picked = AnalysisService(ws).picked_effect(lane, effect_index, effect)
+    elif effect is not None:
+        picked = AnalysisService(ws).only_effect(lane, effect)
+    return to_json(
+        submit_host_command_result(
+            project_path, "RemoveEffect", {"track_id": lane, **(picked or {"effect": effect})}
+        )
+    )
+
+
+def change_effect_tool(
+    project_path: str,
+    effect_index: int,
+    params: JsonObject | None = None,
+    to_index: int | None = None,
+    track_id: str | None = None,
+    speaker: str | None = None,
+) -> str:
+    """Change one effect's settings where it is in the chain, or move it (TOOL_TIMEBASE: na).
+
+    ``effect_index`` is its place in ``list_effects_tool``, from 0. ``params`` holds only the
+    settings to change; null puts one back to its default. ``to_index`` is its new place.
+    One of them is needed.
+    """
+    if not params and to_index is None:
+        raise CodedValueError("params or to_index is required", code="missing_argument")
+    ws = ProjectWorkspace.open(project_path)
+    lane = resolve_track(ws.project, track_id=track_id, speaker=speaker)
     return to_json(
         submit_host_command_result(
             project_path,
-            "RemoveEffect",
+            "ChangeEffect",
             {
-                "track_id": resolve_track(ws.project, track_id=track_id, speaker=speaker),
-                "effect": effect,
+                "track_id": lane,
+                **AnalysisService(ws).picked_effect(lane, effect_index),
+                "params": params,
+                "to_index": to_index,
             },
         )
     )
@@ -389,7 +433,6 @@ def set_effect_bypass_tool(
             "SetEffectBypass",
             {
                 "track_id": lane,
-                "effect_index": effect_index,
                 "bypass": bypass,
                 **AnalysisService(ws).picked_effect(lane, effect_index),
             },
@@ -503,6 +546,7 @@ def register(mcp: MCPServer) -> None:
         check_loudness_tool,
         add_effect_tool,
         remove_effect_tool,
+        change_effect_tool,
         set_effect_bypass_tool,
         list_effects_tool,
         analyze_cleanup_tool,

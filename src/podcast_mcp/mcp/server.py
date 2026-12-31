@@ -246,6 +246,7 @@ from podcast_mcp.mcp.tools.timeline import (  # noqa: E402, F401
     analyze_cleanup_tool,
     apply_fade_recommendations_tool,
     audio_diagnostics_tool,
+    change_effect_tool,
     check_loudness_tool,
     clear_extracted_room_tone_bed_tool,
     crossfade_joins_tool,

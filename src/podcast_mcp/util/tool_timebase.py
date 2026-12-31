@@ -53,6 +53,7 @@ TOOL_TIMEBASE: dict[str, TimebaseKind] = {
     "trim_clip_edge_tool": "source",
     "roll_clip_join_tool": "source",
     "set_effect_bypass_tool": "na",
+    "change_effect_tool": "na",
     "set_word_suppressed_tool": "source",
     "set_word_automatic_tool": "source",
     "set_words_ignored_tool": "source",

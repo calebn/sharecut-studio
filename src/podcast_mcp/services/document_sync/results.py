@@ -41,6 +41,7 @@ DocumentCommandType = Literal[
     "ApplyFadeRecommendationList",
     "SetEffectBypass",
     "AddEffect",
+    "ChangeEffect",
     "ReconcileTranscript",
     "SuppressBleed",
     "SuppressLowAudibility",

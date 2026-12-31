@@ -175,8 +175,11 @@ ceiling, a volume, a mute or a mix rule, or a changed stem of any included track
 intro, outro and sound effects too), makes the premix stale.
 
 The premix is made at the highest sample rate among its tracks, 48 kHz at most; only tracks
-that all share one rate of 96 kHz or less keep that rate. So an episode whose every track went
-through `loudnorm`, which puts out 192 kHz, stays at 48 kHz.
+that all share one rate of 96 kHz or less keep that rate.
+
+A track with a `loudnorm` in its chain is rendered at its recording's rate: the filter puts out
+192 kHz, and the render brings it back right after the filter. A track, proxy, premix or master WAV of
+over 4 GB (3.1 hours of 96 kHz stereo) is written as RF64, which `open_wav` reads.
 
 `check_loudness_tool` measures the existing exported WAV, or `premix.wav` when there is none,
 without rendering. `pass` judges the measured loudness (within 1.5 LU of the master target);

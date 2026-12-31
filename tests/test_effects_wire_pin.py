@@ -75,6 +75,11 @@ def _refused(call, exc_type: type[Exception], code: str | None, message: str) ->
     assert str(caught.value) == message
 
 
+def _removed(*effects: str) -> dict:
+    gone = [{"effect_index": index, "effect": name} for index, name in enumerate(effects)]
+    return {"track_id": "host", "removed": len(gone), "removed_effects": gone}
+
+
 def test_service_add_and_remove_effect(ws):
     svc = AnalysisService(ws)
     _same(
@@ -85,9 +90,9 @@ def test_service_add_and_remove_effect(ws):
         svc.add_effect(track_id="host", preset="deess"),
         {"track_id": "host", "effects": [HIGHPASS, DEESSER]},
     )
-    _same(svc.remove_effect(track_id="host", effect="highpass"), {"track_id": "host", "removed": 1})
-    _same(svc.remove_effect(track_id="host", effect="zzz"), {"track_id": "host", "removed": 0})
-    _same(svc.remove_effect(speaker="Host"), {"track_id": "host", "removed": 1})
+    _same(svc.remove_effect(track_id="host", effect="highpass"), _removed("highpass"))
+    _same(svc.remove_effect(track_id="host", effect="zzz"), _removed())
+    _same(svc.remove_effect(speaker="Host"), _removed("deesser"))
 
 
 def test_service_add_effect_refusals(ws):
@@ -128,21 +133,21 @@ def test_service_set_effect_bypass_and_refusals(ws):
     )
     _refused(
         lambda: svc.set_effect_bypass(track_id="host", effect_index=9, bypass=True),
-        ValueError,
-        None,
+        CodedValueError,
+        "effect_index_out_of_range",
         "effect_index 9 out of range for track 'host' (len=2)",
     )
     _refused(
         lambda: svc.set_effect_bypass(track_id="host", effect_index=-1, bypass=True),
-        ValueError,
-        None,
+        CodedValueError,
+        "effect_index_out_of_range",
         "effect_index -1 out of range for track 'host' (len=2)",
     )
     _refused(
         lambda: svc.set_effect_bypass(track_id="other", effect_index=0, bypass=True),
-        ValueError,
-        None,
-        "no processing chain for track_id='other'",
+        CodedValueError,
+        "effect_index_out_of_range",
+        "effect_index 0 out of range for track 'other' (len=0)",
     )
 
 
@@ -217,11 +222,9 @@ def test_sync_handlers_return_the_service_dicts(ws):
     )
     _same(
         apply_command(ws, "RemoveEffect", {"track_id": "host", "effect": "highpass"}),
-        {"track_id": "host", "removed": 1},
+        _removed("highpass"),
     )
-    _same(
-        apply_command(ws, "RemoveEffect", {"track_id": "host"}), {"track_id": "host", "removed": 1}
-    )
+    _same(apply_command(ws, "RemoveEffect", {"track_id": "host"}), _removed("deesser"))
 
 
 def test_sync_handler_refusals(ws):
@@ -236,8 +239,8 @@ def test_sync_handler_refusals(ws):
         lambda: apply_command(
             ws, "SetEffectBypass", {"track_id": "host", "effect_index": 7, "bypass": True}
         ),
-        ValueError,
-        None,
+        CodedValueError,
+        "effect_index_out_of_range",
         "effect_index 7 out of range for track 'host' (len=1)",
     )
 
@@ -271,11 +274,9 @@ def test_mcp_tools_return_the_exact_json_text(minimal_project):
         {"presets": PRESETS, "supported_effects": SUPPORTED}, indent=2
     )
     assert tools.remove_effect_tool(p, track_id="host", effect="highpass") == json.dumps(
-        {"track_id": "host", "removed": 1}, indent=2
+        _removed("highpass"), indent=2
     )
-    assert tools.remove_effect_tool(p, track_id="host") == json.dumps(
-        {"track_id": "host", "removed": 1}, indent=2
-    )
+    assert tools.remove_effect_tool(p, track_id="host") == json.dumps(_removed("deesser"), indent=2)
 
 
 def test_mcp_tool_refusals(minimal_project):
@@ -290,8 +291,8 @@ def test_mcp_tool_refusals(minimal_project):
     tools.add_effect_tool(p, track_id="host", effect="highpass")
     _refused(
         lambda: tools.set_effect_bypass_tool(p, 7, True, track_id="host"),
-        ValueError,
-        None,
+        CodedValueError,
+        "effect_index_out_of_range",
         "effect_index 7 out of range for track 'host' (len=1)",
     )
 

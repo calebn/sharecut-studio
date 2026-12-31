@@ -25,6 +25,7 @@ _READ_ONLY = frozenset(
         "join_quality",
         "list_applied_edits",
         "list_bleed_words",
+        "only_effect",
         "picked_effect",
         "preview_crossfade_joins",
         "preview_fade_joins",

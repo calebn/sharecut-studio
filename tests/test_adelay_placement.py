@@ -870,9 +870,9 @@ def test_small_graph_argv_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         for k, path in enumerate(sources)
         for part in ("-t", "4.000000" if k == 0 else "0.500000", "-i", str(path.resolve()))
     ]
-    assert renders == [
-        [FFmpegEngine().ffmpeg, "-y", *inputs, "-filter_complex", graph, "-map", "[out]", str(out)]
-    ]
+    # A track of over 4 GB (three hours of 96 kHz stereo) needs RF64.
+    output = ["-map", "[out]", "-rf64", "auto", str(out)]
+    assert renders == [[FFmpegEngine().ffmpeg, "-y", *inputs, "-filter_complex", graph, *output]]
 
 
 def test_negotiated_inputs_follow_the_render_input_order(

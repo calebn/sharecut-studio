@@ -10,7 +10,7 @@ from podcast_mcp.engines import debleed_pipeline
 from podcast_mcp.engines.audio import Audio, delay_frames
 from podcast_mcp.engines.clip_sources import gate_fill_paths
 from podcast_mcp.engines.clips_ops import MuteIndex, clips_for_track
-from podcast_mcp.engines.effect_filters import graph_rate
+from podcast_mcp.engines.effect_filters import fit_to_rate, graph_rate
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.mono_downmix import fill_channels, track_channels
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
@@ -23,13 +23,15 @@ from podcast_mcp.engines.track_placement import (
 from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import run
+from podcast_mcp.util.wav import long_wav_args
 from podcast_mcp.util.workspace_paths import raise_if_freed, resolve_under_workspace
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.play_audit import RenderDependencies
 
 
-# 33: a mute beside a lowered part fades between the two levels (#1449).
+# 33: a mute beside a lowered part fades between the two levels, and a chain with loudnorm
+# ends at its recording's rate (#1449).
 RENDER_SEMANTICS_REV = 33
 WINDOW_RENDER_SEMANTICS_REV = 5
 
@@ -306,6 +308,7 @@ def render_source_with_chain(
 
     chain = next((c for c in project.processing_chains if c.track_id == track.id), None)
     af = eng.build_track_filter(chain, None) if processing is None else processing.recipe
+    af = fit_to_rate(af, lambda: [eng.probe(src).sample_rate])
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fill = gate_fill_paths(project, track, [src])[0] if processing is None else processing.fill
     _, shape = track_channels(src)
@@ -321,7 +324,8 @@ def render_source_with_chain(
             )
         graph = f"{shaped}{source_fill_mix_filter(eng, src, *labels)},{af or 'anull'}"
         inputs = ["-i", str(src), "-i", str(fill), "-filter_complex", graph]
-    cmd = [eng.ffmpeg, "-y", *inputs, "-acodec", "pcm_s16le", str(output_path)]
+    cmd = [eng.ffmpeg, "-y", *inputs, "-acodec", "pcm_s16le", *long_wav_args(output_path)]
+    cmd.append(str(output_path))
     run(cmd, check=True, capture_output=True)
     return output_path
 

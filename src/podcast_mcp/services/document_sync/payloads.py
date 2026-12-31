@@ -221,6 +221,7 @@ from podcast_mcp.services.document_sync.payloads_tracks import (
     AddEffectCommand,
     AddTrackCommand,
     ApplyDuckingCommand,
+    ChangeEffectCommand,
     RemoveEffectCommand,
     RemoveTrackCommand,
     ReorderTrackCommand,
@@ -325,6 +326,7 @@ DocumentCommandBody = Annotated[
     | ApplyFadeRecommendationListCommand
     | SetEffectBypassCommand
     | AddEffectCommand
+    | ChangeEffectCommand
     | ReconcileTranscriptCommand
     | SuppressBleedCommand
     | SuppressLowAudibilityCommand

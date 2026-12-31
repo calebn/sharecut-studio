@@ -1201,6 +1201,7 @@ def test_automation_command_follows_the_role_on_every_guest_surface(
 EDITOR_PARITY_COMMANDS = [
     "AddChapter",
     "AddEffect",
+    "ChangeEffect",
     "AddSocialClip",
     "ApplyAutoEdits",
     "ApplyEditPlan",

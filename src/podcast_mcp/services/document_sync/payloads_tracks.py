@@ -29,7 +29,8 @@ class SetEffectBypassPayload(BaseModel):
     )
     effect_params: dict[str, Any] | None = Field(
         default=None,
-        description="Its settings when it was picked, which tell two effects of one name apart.",
+        description="Its settings when it was picked, which tell two effects of one name apart. "
+        "Without effect, the one at effect_index must have them, else effect_changed.",
     )
 
 
@@ -42,7 +43,37 @@ class AddEffectPayload(BaseModel):
 
 class RemoveEffectPayload(BaseModel):
     track_id: str
-    effect: str | None = None
+    effect: str | None = Field(
+        default=None,
+        description="Name of the effect to remove. With effect_index: its name when it was picked, "
+        "checked as SetEffectBypass does. Without: the track's only one with this name "
+        "(effect_ambiguous when there are several). Leave out both to remove every effect.",
+    )
+    effect_index: int | None = None
+    effect_params: dict[str, Any] | None = Field(
+        default=None,
+        description="Its settings when it was picked, which tell two effects of one name apart. "
+        "Without effect, the one at effect_index must have them, else effect_changed.",
+    )
+
+
+class ChangeEffectPayload(BaseModel):
+    track_id: str
+    effect_index: int
+    effect: str = Field(
+        description="Name of the effect at effect_index when it was picked. If another one is "
+        "there now, the only one with this name and effect_params is changed, else effect_changed."
+    )
+    effect_params: dict[str, Any] = Field(
+        description="All its settings when it was picked, as listed for the track."
+    )
+    params: dict[str, Any] | None = Field(
+        default=None,
+        description="The settings to change. Others stay; null puts one back to its default.",
+    )
+    to_index: int | None = Field(
+        default=None, description="Its new place in the chain, counted from 0. Left out, it stays."
+    )
 
 
 class SetEnvelopePayload(TimesReadAt):
@@ -128,6 +159,11 @@ class AddEffectCommand(DocumentCommandEnvelope):
 class RemoveEffectCommand(DocumentCommandEnvelope):
     type: Literal["RemoveEffect"] = "RemoveEffect"
     payload: RemoveEffectPayload
+
+
+class ChangeEffectCommand(DocumentCommandEnvelope):
+    type: Literal["ChangeEffect"] = "ChangeEffect"
+    payload: ChangeEffectPayload
 
 
 class SetEnvelopeCommand(DocumentCommandEnvelope):

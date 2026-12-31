@@ -54,6 +54,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ApproveSocialClips` | `ids` (array[string]) | — |
 | `AssignRecordTrack` | `follows` (boolean), `from_track` (string), `from_track_id` (string), `participant_id` (string), `person` (string), `session_id` (string), `staged` (boolean), `to_track` (string), `to_track_id` (string), `track` (string) | — |
 | `AutoFrameShots` | `aspect` (16:9 \| 9:16 \| 1:1) | `cameras` (array[object]), `shots` (array[object]) |
+| `ChangeEffect` | `effect` (string), `effect_index` (integer), `effect_params` (object), `track_id` (string) | `params` (object \| null), `to_index` (integer \| null) |
 | `ClearExtractedRoomToneBed` | `track_id` (string) | — |
 | `ClearFeedField` | `key` (string) | — |
 | `ClearReviewApproval` | `approvals` (array[object]) | — |
@@ -103,7 +104,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `RedoHistory` | `expected_head_id` (string) | `rerender` (boolean) |
 | `RejectEdits` | `ids` (array[string]) | — |
 | `RejectSocialClips` | `ids` (array[string]) | — |
-| `RemoveEffect` | `track_id` (string) | `effect` (string \| null) |
+| `RemoveEffect` | `track_id` (string) | `effect` (string \| null), `effect_index` (integer \| null), `effect_params` (object \| null) |
 | `RemoveGlossaryEntry` | `entry_id` (string), `match` (string), `replace` (string) | — |
 | `RemoveOverlay` | `overlay_id` (string) | — |
 | `RemoveTrack` | `track_id` (string) | — |
@@ -191,7 +192,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 | `WriteFeed` | `show_id` (string), `show_title` (string) | — |
 
-_Generated 159 command types._
+_Generated 160 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import math
 import re
 import time
 from collections.abc import Sequence
@@ -65,10 +64,6 @@ _FULL_STEM_RERENDER_MIN_SEC = 60.0
 # premix rerender and transport stem builds wait this long for the render lock, then
 # play a segment render or the premix/stem already on disk instead of rebuilding.
 _PLAY_RENDER_LOCK_TIMEOUT_SEC = 2.0
-# Sources render at their own rate up to this one; a render above it was resampled
-# (loudnorm outputs 192 kHz), from a source no slower than ``_SOURCE_RATE_MIN``.
-_NATIVE_RATE_MAX = 48000
-_SOURCE_RATE_MIN = 8000
 # File times come from a coarse kernel clock that can stamp a write up to a tick before
 # the wall clock reads; a source written this close before a render counts as written during it.
 _FILE_CLOCK_GRAIN_NS = 10_000_000
@@ -99,10 +94,7 @@ def _window_file_ok(path: Path, start: float, end: float) -> bool:
 
     A cache hit is served only when this holds, so a header-only, truncated or wrong-length
     file under a valid name is re-rendered instead of played. Frame counts of real renders
-    equal ``delay_frames(end) - delay_frames(start)``, give or take one frame; a render
-    resampled above ``_NATIVE_RATE_MAX`` (loudnorm's 192 kHz) carries the rounding of the
-    window's frames at the source rate, at most one source frame per edge, so it is given
-    ``_slack_frames`` of them.
+    equal ``delay_frames(end) - delay_frames(start)``, give or take one frame.
     """
     if path.is_symlink() or not rendered_wav_is_complete(path):
         return False
@@ -112,13 +104,7 @@ def _window_file_ok(path: Path, start: float, end: float) -> bool:
     except (OSError, ValueError, EOFError):
         return False
     expected = delay_frames(end, rate) - delay_frames(start, rate)
-    return abs(frames - expected) <= _slack_frames(rate)
-
-
-def _slack_frames(rate: int) -> int:
-    if rate <= _NATIVE_RATE_MAX:
-        return 1
-    return math.ceil(rate / _SOURCE_RATE_MIN) + 1
+    return abs(frames - expected) <= 1
 
 
 def _wav_peak_abs(path: Path) -> float | None:

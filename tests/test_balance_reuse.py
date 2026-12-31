@@ -348,19 +348,19 @@ def _rewrite_in_place(path: Path, data: bytes) -> None:
 
 def test_digest_moves_when_an_arnndn_model_is_rewritten_in_place(proj, tmp_path):
     model = tmp_path / "model.rnnn"
-    model.write_bytes(b"a" * 64)
+    model.write_bytes(b"rnnoise-nu model file version 1\n" + b"a" * 64)
     _model_chain(proj, model)
     base = balance_mod.balance_basis_digest(proj, "host")
-    _rewrite_in_place(model, b"b" * 64)
+    _rewrite_in_place(model, b"rnnoise-nu model file version 1\n" + b"b" * 64)
     assert balance_mod.balance_basis_digest(proj, "host") != base
 
 
 def test_digest_ignores_a_bypassed_arnndn_model(proj, tmp_path):
     model = tmp_path / "model.rnnn"
-    model.write_bytes(b"a" * 64)
+    model.write_bytes(b"rnnoise-nu model file version 1\n" + b"a" * 64)
     _model_chain(proj, model, bypass=True)
     base = balance_mod.balance_basis_digest(proj, "host")
-    _rewrite_in_place(model, b"b" * 64)
+    _rewrite_in_place(model, b"rnnoise-nu model file version 1\n" + b"b" * 64)
     assert balance_mod.balance_basis_digest(proj, "host") == base
 
 
@@ -391,14 +391,14 @@ def test_digest_moves_when_the_default_rnnoise_model_is_rewritten_in_place(
     proj, tmp_path, monkeypatch
 ):
     model = tmp_path / "default.rnnn"
-    model.write_bytes(b"a" * 64)
+    model.write_bytes(b"rnnoise-nu model file version 1\n" + b"a" * 64)
     monkeypatch.setenv("PODCAST_MCP_RNNOISE_MODEL", str(model))
     proj.processing_chains = [
         ProcessingChain(track_id="host", effects=[ProcessingEffect(effect="arnndn", params={})])
     ]
     base = balance_mod.balance_basis_digest(proj, "host")
     assert base != balance_mod.UNRENDERABLE_CHAIN
-    _rewrite_in_place(model, b"b" * 64)
+    _rewrite_in_place(model, b"rnnoise-nu model file version 1\n" + b"b" * 64)
     assert balance_mod.balance_basis_digest(proj, "host") != base
 
 

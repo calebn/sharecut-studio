@@ -146,6 +146,7 @@ PAYLOAD_CASES = (
     Case("SetFeedField", "guest_editor", "channel_key", {"key": "channel.title"}, True),
     Case("SetFeedField", "guest_editor", "by_agent", {"by": "agent"}, True),
     Case("AddEffect", "guest_editor", "model_param", {"params": {"model": "voice.onnx"}}, True),
+    Case("ChangeEffect", "guest_editor", "model_param", {"params": {"model": "voice.onnx"}}, True),
 )
 
 
