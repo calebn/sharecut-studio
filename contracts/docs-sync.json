@@ -86,7 +86,7 @@
     {
       "id": "mcp-tools-or-nl-social-workflows",
       "when": "MCP tools or NL/social workflows",
-      "update": "`docs/nl-editing.md`, `docs/transcript-workflow.md`, `docs/social-clips.md`, `docs/timeline-comments.md`, relevant `.agents/skills/` (incl. `podcast-transcript-workflow`, `podcast-play-audition`, `podcast-timeline-comments`)",
+      "update": "Tool docstrings; `docs/nl-editing.md` only when which tool to reach for changes; `docs/transcript-workflow.md`, `docs/social-clips.md`, `docs/timeline-comments.md`, relevant `.agents/skills/` (incl. `podcast-transcript-workflow`, `podcast-play-audition`, `podcast-timeline-comments`)",
       "docs": [
         "docs/nl-editing.md",
         "docs/transcript-workflow.md",
@@ -109,7 +109,7 @@
     {
       "id": "prosody-profile",
       "when": "Prosody profile (`analyze_prosody` step, cache, engine, `audition_context` fields)",
-      "update": "`docs/pipeline.md` § Prosody profile, `docs/persistence.md`, `docs/architecture.md`, `docs/setup.md` (extras), `docs/testing.md` (CI extras), `docs/nl-editing.md` (`audition_context_tool` row), `.agents/defaults/pipeline.yaml`, skills `podcast-play-audition`, `podcast-pipeline-run`, `podcast-pipeline-tune`, `podcast-setup`",
+      "update": "`docs/pipeline.md` § Prosody profile, `docs/persistence.md`, `docs/architecture.md`, `docs/setup.md` (extras), `docs/testing.md` (CI extras), `docs/nl-editing.md` § Reading audition evidence, `.agents/defaults/pipeline.yaml`, skills `podcast-play-audition`, `podcast-pipeline-run`, `podcast-pipeline-tune`, `podcast-setup`",
       "docs": [
         "docs/pipeline.md",
         "docs/persistence.md",
@@ -310,7 +310,7 @@
     {
       "id": "filler-lexicon-matching",
       "when": "Filler lexicon matching, backchannels, or the isolated-filler policy (`tighten.filler_words`, `discourse_markers`, `backchannels`, `isolated_filler_candidates`, `util/text.lexicon_form`)",
-      "update": "`docs/filler-cut-quality.md` § Policy and § Intensity presets, `docs/pipeline.md` tighten table, `docs/nl-editing.md` (`propose_edits` skip counts), `.agents/defaults/pipeline.yaml` → `tighten`, `.agents/skills/podcast-tighten-dialogue/`",
+      "update": "`docs/filler-cut-quality.md` § Policy and § Intensity presets, `docs/pipeline.md` tighten table, the `propose_edits` docstring (skip counts), `.agents/defaults/pipeline.yaml` → `tighten`, `.agents/skills/podcast-tighten-dialogue/`",
       "docs": [
         "docs/filler-cut-quality.md",
         "docs/pipeline.md",

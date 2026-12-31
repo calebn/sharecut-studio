@@ -22,7 +22,7 @@ diagnostics as evidence about a line in the middle of the episode.
 The plot shows log-scaled frequency (vertical) against time (horizontal), with color
 intensity showing energy. Full-file plots keep the Hz legend; windowed plots from
 `audition_context` `detail=visual` use the full image width for timeline seconds.
-[NL editing](nl-editing.md#editing-mcp-tools) describes the plot axis, word bounds, the
+[NL editing](nl-editing.md#reading-audition-evidence) describes the plot axis, the
 combined waveform and fresh renders. What to look for:
 
 - **Thin horizontal bands at 50Hz/60Hz (and evenly spaced multiples above them)** — mains
@@ -812,7 +812,7 @@ span (the same numbers as `audio_diagnostics_tool` with a window) and reports `h
 `dsp_unavailable`. It reads a fresh timeline stem, or one continuous run of a selected
 recording; gaps, overlaps, recording switches and source-clock jumps need a fresh stem. Host
 `full` and `visual` detail also report speech-activity frames and pending cut edges
-([NL editing](nl-editing.md#editing-mcp-tools)). `visual` PNGs key the plotted word, comment,
+([NL editing](nl-editing.md#reading-audition-evidence)). `visual` PNGs key the plotted word, comment,
 pending edit and hypothesis markers, with `events[]` giving each one's `t` and `x`; if the
 plot cannot be annotated, `annotate_error` says why.
 
