@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import copy
+import json
 from functools import lru_cache
 from typing import Any
 
@@ -8,9 +8,9 @@ from podcast_mcp.util.contracts import load_contract
 
 
 @lru_cache(maxsize=1)
-def _cached_ffmpeg_policy() -> dict[str, Any]:
-    return load_contract("ffmpeg-build.json")
+def _cached_ffmpeg_policy() -> str:
+    return json.dumps(load_contract("ffmpeg-build.json"))
 
 
 def ffmpeg_policy() -> dict[str, Any]:
-    return copy.deepcopy(_cached_ffmpeg_policy())
+    return json.loads(_cached_ffmpeg_policy())
