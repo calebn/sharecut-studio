@@ -2432,57 +2432,75 @@ def test_a_refused_overlap_keeps_its_reason_when_the_next_take_starts(world: Wor
     assert (row.state, row.reason) == (_S.LAND_FAILED, "segment_overlap")
 
 
-def test_leaving_while_a_download_is_blocked_ends_the_thread_without_a_partial(
-    world: World, monkeypatch: pytest.MonkeyPatch
+def test_leaving_while_a_download_is_blocked_ends_the_thread_and_keeps_its_partial(
+    world: World, monkeypatch: pytest.MonkeyPatch, small_ranges: None
 ) -> None:
     import asyncio
 
     from podcast_mcp.services.record import video_landing_worker as worker_mod
 
     class Blocking:
+        """Holds every range after the first, then drops it: none can finish the file."""
+
         def __init__(self, client: Any) -> None:
             self.client = client
             self.entered = threading.Event()
             self.release = threading.Event()
 
-        def get_range(self, *args: Any, **kwargs: Any) -> Any:
+        def get_range(self, object_key: str, start: int, end: int, **kwargs: Any) -> Any:
+            if start < RANGE:
+                return self.client.get_range(object_key, start, end, **kwargs)
             self.entered.set()
             assert self.release.wait(60)
-            return self.client.get_range(*args, **kwargs)
+            raise RangeReadError("dropped")
 
         def __getattr__(self, name: str) -> Any:
             return getattr(self.client, name)
 
     landed_world(world)
     key = world.row(0, 0, world.mp4(2.0))
-    sha = world.get(key).sha256
-    blocking = Blocking(world.client)
+    assert world.get(key).declared_bytes > 2 * RANGE
+    partial = _part_of(world, key)
+    bucket = world.client
+    blocking = Blocking(bucket)
     world.client = blocking
     monkeypatch.setattr(worker_mod, "JOIN_SECONDS", 0.05)
     worker = world.worker(poll_seconds=0.01)
     seen: list[threading.Thread] = []
 
+    def first_range_written() -> None:
+        assert blocking.entered.wait(60)
+        deadline = time.monotonic() + 60
+        while partial.stat().st_size < RANGE:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+
     async def run() -> None:
         async with worker.running():
             seen.extend(t for t in threading.enumerate() if t.name == "video-landing-worker")
             worker.wake()
-            assert await asyncio.to_thread(blocking.entered.wait, 60)
+            await asyncio.to_thread(first_range_written)
 
     asyncio.run(run())
     assert seen and seen[0].is_alive()
     blocking.release.set()
     seen[0].join(60)
     assert not seen[0].is_alive()
-    staging = video_staging_path(
-        Path(world.project().workspace_dir),
-        session_id=world.sid,
-        participant_id=world.guest,
-        take_index=0,
-        segment_index=0,
-        sha256=sha,
-    )
-    assert not staging.with_name(staging.name + ".partial").exists()
-    assert world.get(key).state is _S.UPLOADED
+    row = world.get(key)
+    assert (row.state, row.relpath) == (_S.UPLOADED, None)
+    assert partial.stat().st_size == RANGE
+    assert sorted(p.name for p in partial.parent.iterdir()) == [
+        partial.name,
+        f"{partial.name}.meta",
+    ]
+
+    line = Line(bucket)
+    line.down = False
+    world.client = line
+    world.drain(world.worker())
+    assert world.get(key).state is _S.LANDED
+    assert min(line.starts) == RANGE
+    assert list(partial.parent.iterdir()) == []
 
 
 def test_video_waiting_for_its_audio_is_not_hashed(
