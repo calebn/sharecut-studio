@@ -1612,3 +1612,36 @@ def test_recovery_bootstrap_reports_owed_segments_for_paused_take(
     # The guest consented before Start, so the whole take is theirs to hold.
     assert payload["takes"][0]["consent_lead_ms"] == 0
     assert payload["takes"][0]["declined_spans"] == []
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        (None, None),
+        ("https://Upload.Example.com:443", {"broker_origin": "https://upload.example.com"}),
+        ("http://upload.example.com", None),
+    ],
+)
+def test_bootstrap_names_the_upload_service_only_on_recovery_links_when_configured(
+    minimal_project, sample_wav, monkeypatch, configured, expected
+):
+    monkeypatch.delenv("PODCAST_GUEST_INBOX_ORIGIN", raising=False)
+    ws, room, _svc, guest_pid, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch
+    )
+    token = ShareService(ws).create_record_recovery_link(
+        session_id=room["session_id"], participant_id=guest_pid
+    )["token"]
+    without = client.get(f"/api/rec/{token}/bootstrap")
+    assert without.status_code == 200
+    assert "inbox" not in without.json()
+
+    if configured is not None:
+        monkeypatch.setenv("PODCAST_GUEST_INBOX_ORIGIN", configured)
+    recovery = client.get(f"/api/rec/{token}/bootstrap")
+    assert recovery.status_code == 200
+    body = recovery.json()
+    assert body.pop("inbox", None) == expected
+    assert body == without.json()
+    live = client.get(f"/api/rec/{room['guest']['token']}/bootstrap")
+    assert "inbox" not in live.json()

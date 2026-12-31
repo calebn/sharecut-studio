@@ -21,7 +21,7 @@ A paid host's guest finishes sending a lossless take while the host's Studio is 
 | Studio | `inbox_root`, `link_root`, `recovery_pk` | Decrypt, verify, land, mint `saved_mac` | Recover audio if both `inbox_root` and the recovery code are lost |
 | Host with the recovery code | `recovery_seed` | Open any envelope and re-derive every link secret after Studio is lost | |
 
-The broker origin is fixed by app configuration and never read from a link.
+The broker origin is fixed by app configuration and never read from a link. The operator sets it in `PODCAST_GUEST_INBOX_ORIGIN` ([setup.md](setup.md)). Studio then sends it in a recovery page's bootstrap, and no shipped page uses it yet.
 
 ## Keys and byte formats
 

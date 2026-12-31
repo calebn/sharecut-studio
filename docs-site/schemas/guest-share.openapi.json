@@ -17507,6 +17507,16 @@
             ],
             "title": "Expires At"
           },
+          "inbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordRecoveryInboxResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
@@ -17714,6 +17724,20 @@
           "duration_ms"
         ],
         "title": "RecordRecoveryDeclinedSpanResponse",
+        "type": "object"
+      },
+      "RecordRecoveryInboxResponse": {
+        "description": "Upload service a recovery page may use.",
+        "properties": {
+          "broker_origin": {
+            "title": "Broker Origin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "broker_origin"
+        ],
+        "title": "RecordRecoveryInboxResponse",
         "type": "object"
       },
       "RecordRemovedSendPauseResponse": {

@@ -55,6 +55,8 @@ export type RecordRecoveryBootstrap = {
   takes: RecordRecoveryTake[];
   uploads: RecordUploadStatus;
   expires_at: string | null;
+  /** Upload service this page may use. Absent means off. */
+  inbox?: { broker_origin: string };
 };
 
 export type RecordBootstrap = RecordLiveBootstrap | RecordRecoveryBootstrap;

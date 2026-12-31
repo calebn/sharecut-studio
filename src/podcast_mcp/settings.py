@@ -524,6 +524,10 @@ VARIABLES: tuple[Variable, ...] = (
     *_group(
         "Recording and ICE",
         (
+            "PODCAST_GUEST_INBOX_ORIGIN",
+            "Origin of the guest upload service, https only except on loopback; empty turns it off.",
+        ),
+        (
             "PODCAST_ICE_STUN_URLS",
             "Comma-separated STUN URLs (stun:/stuns:) for recording WebRTC monitor audio.",
             "stun:stun.l.google.com:19302",
