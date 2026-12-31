@@ -95,6 +95,12 @@ describe("classifyVideoUploadFault", () => {
       stop("video_segment_too_large"),
     ],
     ["quota", refused("video_quota_exceeded", 413), 0, hold("segment")],
+    [
+      "full for good",
+      refused("video_session_full", 413),
+      0,
+      { kind: "stop", code: "video_session_full" },
+    ],
     ["no lease", new VideoAuthMissingError(), 0, hold("segment")],
     [
       "no direct path",

@@ -164,7 +164,7 @@ def test_a_segment_past_what_the_take_lasted_is_noted(room: VideoRoom) -> None:
     status, _body, cache, _retry, code = _answer(
         room.presign(PAYLOAD, segment_index=1, duration_sec=20.5)
     )
-    assert (status, cache, code) == (413, "no-store", "video_quota_exceeded")
+    assert (status, cache, code) == (413, "no-store", "video_session_full")
     assert noted(room) == [(0, 1, "session_full")]
     assert room.row(segment=1) is None
     assert room.presign(PAYLOAD, segment_index=2, duration_sec=20.0).status_code == 200

@@ -837,6 +837,9 @@ def test_an_open_segment_cannot_be_shortened_under_its_bytes(store: VideoSegment
     assert store.get(_key()).duration_sec == 300.0
 
 
+_QUOTA_CODE = {"session": "video_session_full", "live_take": "video_quota_exceeded"}
+
+
 @pytest.mark.parametrize(("live", "limit"), [(False, "session"), (True, "live_take")])
 def test_lengths_add_to_at_most_what_the_take_lasted_and_one_segment(
     store: VideoSegmentStore, live: bool, limit: str
@@ -846,7 +849,7 @@ def test_lengths_add_to_at_most_what_the_take_lasted_and_one_segment(
     _reserve(store, _key(1), duration=600.0, take_span=clock)
     with pytest.raises(caps.VideoQuotaExceededError) as caught:
         _reserve(store, _key(2), duration=0.5, take_span=clock)
-    assert (caught.value.code, caught.value.limit) == ("video_quota_exceeded", limit)
+    assert (caught.value.code, caught.value.limit) == (_QUOTA_CODE[limit], limit)
     assert store.get(_key(2)) is None
 
 
@@ -884,7 +887,7 @@ def test_everyone_together_adds_to_at_most_what_a_full_room_could(
     _fill_the_room(store, clock)
     with pytest.raises(caps.VideoQuotaExceededError) as caught:
         _reserve(store, _key(pid="p_guestmore"), duration=0.5, take_span=clock)
-    assert (caught.value.code, caught.value.limit) == ("video_quota_exceeded", limit)
+    assert (caught.value.code, caught.value.limit) == (_QUOTA_CODE[limit], limit)
     assert store.get(_key(pid="p_guestmore")) is None
     held = _key(4, pid="p_guest9")
     assert _reserve(store, held, duration=900.0, take_span=clock).created is False
@@ -1013,7 +1016,7 @@ def _race(
             _reserve(opened, key, declared=declared, duration=300.0, take_span=_clock(300.0))
             outcomes[slot] = True
         except CodedError as exc:
-            assert exc.code == "video_quota_exceeded"
+            assert exc.code == "video_session_full"
 
     threads = [threading.Thread(target=run, args=(slot,)) for slot in range(len(jobs))]
     for thread in threads:
@@ -1454,7 +1457,7 @@ def test_a_new_length_that_does_not_fit_leaves_the_row_alone(
     before = store.get(_key())
     with pytest.raises(CodedError) as caught:
         _reserve(store, _key(), declared=GIB, duration=101.0, take_span=_clock(0.0))
-    assert caught.value.code == "video_quota_exceeded"
+    assert caught.value.code == "video_session_full"
     assert store.get(_key()) == before
 
 
@@ -1469,7 +1472,7 @@ def test_reopening_a_closed_row_with_a_new_length_is_checked_again(
     before = store.get(_key())
     with pytest.raises(CodedError) as caught:
         _reserve(store, _key(), declared=GIB, duration=101.0, take_span=_clock(0.0))
-    assert caught.value.code == "video_quota_exceeded"
+    assert caught.value.code == "video_session_full"
     assert store.get(_key()) == before
     reopened = _reserve(store, _key(), declared=1)
     assert reopened.created is True and reopened.row.state == "open"
