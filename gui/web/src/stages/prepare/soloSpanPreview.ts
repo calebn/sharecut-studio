@@ -1,5 +1,6 @@
 import { playSpan } from "../../commands/playSpan";
 import type { ExecuteResult } from "../../commands/types";
+import { ownHearing } from "../../state/agentAudition";
 import { useDawStore } from "../../state/dawStore";
 
 type ActivePreview = {
@@ -25,7 +26,9 @@ export function startSoloSpanPreview(opts: {
   const store = useDawStore.getState();
   let captured = store.soloTracks;
   const result: ExecuteResult = playSpan(opts.start, opts.end, 0, () => {
-    captured = activePreview ? activePreview.soloBefore : store.soloTracks;
+    captured = activePreview
+      ? activePreview.soloBefore
+      : ownHearing(store).soloTracks;
     store.setSoloMap({ [opts.trackId]: true });
     store.setSoloPreview(true);
   });

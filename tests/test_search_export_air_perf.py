@@ -18,15 +18,10 @@ from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.transcript_search import phrase_matches, search_transcript
 from podcast_mcp.engines import frozen_lookup
 from podcast_mcp.engines.lane_window import Placement
+from podcast_mcp.engines.mix_silences import HeardWord, MixSilences, _Spans
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.utterance_runs import TranscriptWordRun, placement_ids
-from podcast_mcp.export.heard_runs import (
-    HeardWord,
-    MixSilences,
-    _Spans,
-    turns_play_in_pieces,
-    word_plays,
-)
+from podcast_mcp.export.heard_runs import turns_play_in_pieces, word_plays
 from podcast_mcp.export.readable_placements import ReadablePlacements
 from podcast_mcp.export.transcript import readable_transcript_entries, render_readable_format
 from podcast_mcp.models import (

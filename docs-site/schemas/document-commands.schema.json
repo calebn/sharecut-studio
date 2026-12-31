@@ -19247,6 +19247,22 @@
         "track_id": {
           "title": "Track Id",
           "type": "string"
+        },
+        "track_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "More tracks to set the same way, in the same undo step.",
+          "title": "Track Ids"
         }
       },
       "required": [

@@ -21,6 +21,7 @@ from podcast_mcp.edits.program_direct import (
     ENGINE_REASON,
     ShotReason,
     _seams,
+    _turns,
     direct_full,
     director_config,
     redirect_after_edit,
@@ -33,6 +34,7 @@ from podcast_mcp.engines.utterance_runs import utterance_runs
 from podcast_mcp.engines.video_director import direct_episode
 from podcast_mcp.engines.video_director_types import AudioSeam, CameraAngle, SpeechTurn, TimeSpan
 from podcast_mcp.models import (
+    ClipMuteRegion,
     EditMode,
     EpisodeProject,
     FrameBox,
@@ -430,3 +432,57 @@ def test_a_cut_that_a_camera_holds_its_last_frame_over_is_still_a_cut(late: floa
     assert _seams(SessionTimeline(project, frozen=True), project, [], 20.0) == [
         AudioSeam(10.0, kind="cut")
     ]
+
+
+def _speakers_shown(project: EpisodeProject) -> set[str]:
+    """The cameras on somebody for talking, not to break up a long shot."""
+    direct_full(project)
+    return {s.cam for s in project.timeline.program.shots if s.reason != "monologue_cutaway"}
+
+
+@pytest.mark.parametrize("silence", ["track", "words", "clip", "no words"])
+def test_the_picture_does_not_cut_to_somebody_nobody_hears(silence: str) -> None:
+    project = talk_project([])
+    assert _speakers_shown(project) == {"camA", "camB"}
+    guest = project.transcripts[1]
+    if silence == "words":
+        for word in guest.words:
+            word.ignored = True
+    elif silence == "clip":
+        project.clips[1].mute_regions = [ClipMuteRegion(start_s=0.0, end_s=TALK_SEC)]
+    else:
+        project.tracks[1].muted = True
+    if silence == "no words":
+        project.transcripts = [project.transcripts[0]]
+
+    assert _speakers_shown(project) == {"camA"}
+
+
+def test_a_muted_cough_ends_no_turn_and_a_muted_start_leads_nowhere() -> None:
+    project = talk_project([])
+    project.clips[0].mute_regions = [
+        ClipMuteRegion(start_s=0.0, end_s=2.0),
+        ClipMuteRegion(start_s=3.0, end_s=3.4),
+    ]
+    whole = _turns(SessionTimeline(talk_project([]), frozen=True), talk_project([]), 0.0, 1e9)
+    turns = _turns(SessionTimeline(project, frozen=True), project, 0.0, 1e9)
+
+    assert 1.9 <= turns[0].start_sec <= 2.6
+    assert turns[0].first_word_sec == turns[0].start_sec
+    assert turns[0].end_sec == whole[0].end_sec
+    assert turns[1:] == whole[1:]
+
+
+def test_with_everybody_muted_the_picture_is_cut_as_without_speech() -> None:
+    muted, wordless = talk_project([]), talk_project([])
+    for track in muted.tracks:
+        track.muted = True
+    wordless.transcripts, wordless.tracks = (
+        [],
+        [t.model_copy(update={"muted": True}) for t in wordless.tracks],
+    )
+    direct_full(muted)
+    direct_full(wordless)
+
+    assert muted.timeline.program.shots
+    assert alike(muted.timeline.program.shots) == alike(wordless.timeline.program.shots)

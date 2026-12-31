@@ -209,7 +209,11 @@ export function historyStep(
       return shown(ROOT_LABEL);
     case "set_track_mute":
       return shown(
-        `${params.muted === false ? "Unmuted" : "Muted"} ${trackRef()}`,
+        `${params.muted === false ? "Unmuted" : "Muted"} ${
+          Array.isArray(params.track_ids)
+            ? `${params.track_ids.length} tracks`
+            : trackRef()
+        }`,
       );
     case "set_track_volume": {
       const db = seconds(params.fader_db);

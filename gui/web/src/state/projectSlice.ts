@@ -12,6 +12,7 @@ import { toastCopy } from "../utils/toastCatalog";
 import { waveformViewState } from "../utils/waveformViewPref";
 import { sessionSecOf } from "../utils/zoom";
 import { afterCutAfterProject } from "./afterCutSlice";
+import { endAgentAuditionPatch } from "./agentAudition";
 import {
   historyPreviewProjectInitial,
   previewProjectPatch,
@@ -338,6 +339,7 @@ export const createProjectSlice: StateCreator<
               itemRuns: new Map(),
               finishedVideoExport: null,
               finishedClipExport: null,
+              ...endAgentAuditionPatch(prev),
               ...presenceProjectInitial(),
               playbackRate: effectiveChosen({
                 chosenPlaybackRate: prev.chosenPlaybackRate,

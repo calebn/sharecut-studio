@@ -23,6 +23,7 @@ export function useFollowUi(): void {
   const lastSelSig = useRef("");
   const seenSelection = useRef(false);
   const lastLeaderTab = useRef<string | null>(null);
+  const lastLeaderAudition = useRef<string | null>(null);
 
   useEffect(() => {
     if (!followingClientId) {
@@ -32,6 +33,7 @@ export function useFollowUi(): void {
       lastSelSig.current = "";
       seenSelection.current = false;
       lastLeaderTab.current = null;
+      lastLeaderAudition.current = null;
       useDawStore.getState().setFollowDegraded({});
       return;
     }
@@ -42,6 +44,7 @@ export function useFollowUi(): void {
       lastSelSig.current = "";
       seenSelection.current = false;
       lastLeaderTab.current = null;
+      lastLeaderAudition.current = null;
       useDawStore.getState().setFollowDegraded({});
     }
     const target = resolveFollowTarget(
@@ -115,8 +118,10 @@ export function useFollowUi(): void {
         if (plan.apply.editSurface) {
           s.setEditSurface(plan.apply.editSurface);
         }
-        if (plan.apply.audition) {
-          s.setAuditionMode(plan.apply.audition);
+        const { audition } = plan.apply;
+        if (audition && audition !== lastLeaderAudition.current) {
+          lastLeaderAudition.current = audition;
+          s.setAuditionMode(audition);
         }
         const stageNow =
           plan.apply.stage?.stage ?? useDawStore.getState().stage;

@@ -256,11 +256,14 @@ export function beginDocumentDraft(
     if (
       type === DocumentCommand.SetTrackMute &&
       typeof payload.muted === "boolean"
-    )
-      entries.push([
-        `mix:${track}:muted`,
-        { kind: "mix", track, fields: { muted: payload.muted } },
-      ]);
+    ) {
+      const more = Array.isArray(payload.track_ids) ? payload.track_ids : [];
+      for (const id of new Set([track, ...more]))
+        entries.push([
+          `mix:${id}:muted`,
+          { kind: "mix", track: id, fields: { muted: payload.muted } },
+        ]);
+    }
     if (
       type === DocumentCommand.SetEnvelope &&
       (payload.parameter === undefined || payload.parameter === "volume") &&

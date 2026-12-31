@@ -12,8 +12,14 @@ from podcast_mcp.engines.camera_frame import (
     CameraFrame,
     CameraSpan,
 )
+from podcast_mcp.engines.mix_silences import HeardWord, MixSilences
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
-from podcast_mcp.engines.utterance_runs import recording_span_mapper, transcript_word_runs
+from podcast_mcp.engines.utterance_runs import (
+    UTTERANCE_GAP_SEC,
+    TranscriptWordRun,
+    recording_span_mapper,
+    transcript_word_runs,
+)
 from podcast_mcp.engines.video_director import redirect_window
 from podcast_mcp.engines.video_director_types import (
     AudioSeam,
@@ -25,8 +31,9 @@ from podcast_mcp.engines.video_director_types import (
 )
 from podcast_mcp.models import Director, EpisodeProject, Shot, TimelineComment
 from podcast_mcp.models.video import Aspect, FrameBox
-from podcast_mcp.util.timebase import SourceSec
-from podcast_mcp.util.tracks import dialogue_track_ids
+from podcast_mcp.util.intervals import merge_intervals
+from podcast_mcp.util.timebase import SourceSec, TimelineSec
+from podcast_mcp.util.tracks import dialogue_track_ids, mixed_dialogue_track_ids
 
 ShotReason = Literal[
     "active_speaker",
@@ -130,20 +137,44 @@ def _cameras(
 def _turns(
     timeline: SessionTimeline, project: EpisodeProject, lo: float, hi: float
 ) -> list[SpeechTurn]:
+    """Who is heard when: a word that the mix leaves silent puts nobody on screen."""
     mappers: dict[tuple[str, str | None], SourceSpanMapper] = {}
+    silences = MixSilences(timeline)
     turns: list[SpeechTurn] = []
     for run in transcript_word_runs(project):
         key = (run.track_id, run.source_id)
         if key not in mappers:
             mappers[key] = recording_span_mapper(timeline, *key)
         a, b = SourceSec(run.words[0].start), SourceSec(run.words[-1].end)
+        spans = [(x, y) for x, y in mappers[key](a, b) if y > lo and x < hi and y > x]
         turns.extend(
             SpeechTurn(run.track_id, start, end, first_word_sec=start)
-            for start, end in mappers[key](a, b)
-            if end > lo and start < hi and end > start
+            for start, end in _heard_spans(run, spans, mappers[key], silences)
+            if end > lo and start < hi
         )
     turns.extend(_untranscribed_turns(timeline, project, lo, hi))
     return sorted(turns, key=lambda t: (t.start_sec, t.track_id))
+
+
+def _heard_spans(
+    run: TranscriptWordRun,
+    spans: list[tuple[TimelineSec, TimelineSec]],
+    mapper: SourceSpanMapper,
+    silences: MixSilences,
+) -> Sequence[tuple[float, float]]:
+    """*spans*, where *run* plays, without its silent words. A short pause that leaves is no end."""
+    if not spans or not (
+        any(word.ignored for word in run.words)
+        or any(silences.any_between(run.track_id, a, b) for a, b in spans)
+    ):
+        return spans
+    heard = [
+        (float(a), float(b))
+        for word in run.words
+        for a, b in mapper(SourceSec(word.start), SourceSec(word.end))
+        if b > a and not silences.covers(run.track_id, HeardWord(word, a, b))
+    ]
+    return merge_intervals(heard, gap=UTTERANCE_GAP_SEC)
 
 
 def _lane_clips(timeline: SessionTimeline, track_id: str) -> Iterator[tuple[float, float, bool]]:
@@ -172,7 +203,7 @@ def _untranscribed_turns(
 ) -> list[SpeechTurn]:
     return [
         SpeechTurn(track_id, a, b, first_word_sec=a)
-        for track_id in dialogue_track_ids(project)
+        for track_id in mixed_dialogue_track_ids(project)
         if not ((tr := project.transcript_for_track(track_id)) and tr.words)
         for a, b, _ in _lane_clips(timeline, track_id)
         if b > lo and a < hi

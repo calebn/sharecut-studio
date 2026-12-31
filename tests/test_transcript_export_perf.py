@@ -12,12 +12,12 @@ from typing import Any
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.engines import mix_silences
+from podcast_mcp.engines.mix_silences import HeardWord, MixSilences
 from podcast_mcp.engines.session_timeline import SessionTimeline, source_span_on_timeline
 from podcast_mcp.engines.split_lanes import silent_spans, split_for_track
 from podcast_mcp.engines.video_caption_text import columns
-from podcast_mcp.export import heard_runs as heard_runs_mod
 from podcast_mcp.export import transcript as transcript_mod
-from podcast_mcp.export.heard_runs import HeardWord, MixSilences
 from podcast_mcp.export.transcript import (
     READABLE_TRANSCRIPT_FORMAT,
     CaptionLimits,
@@ -649,8 +649,8 @@ def test_mix_silences_skips_interval_work_when_unmuted_and_short_circuits_played
 
     muted_calls = 0
     within_calls = 0
-    orig_muted = heard_runs_mod._muted_and_audible
-    orig_within = heard_runs_mod._Spans.within
+    orig_muted = mix_silences._muted_and_audible
+    orig_within = mix_silences._Spans.within
 
     def counted_muted(*args: Any, **kwargs: Any) -> Any:
         nonlocal muted_calls
@@ -662,8 +662,8 @@ def test_mix_silences_skips_interval_work_when_unmuted_and_short_circuits_played
         within_calls += 1
         return orig_within(self, word)
 
-    monkeypatch.setattr(heard_runs_mod, "_muted_and_audible", counted_muted)
-    monkeypatch.setattr(heard_runs_mod._Spans, "within", counted_within)
+    monkeypatch.setattr(mix_silences, "_muted_and_audible", counted_muted)
+    monkeypatch.setattr(mix_silences._Spans, "within", counted_within)
 
     # Track t0 has no mutes or splits: zero interval builds and zero _Spans.within calls
     for idx in range(50):

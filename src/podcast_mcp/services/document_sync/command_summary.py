@@ -138,6 +138,14 @@ def describe_word_fixes(payload: Mapping[str, Any]) -> Summary:
     return Summary(_clip(text), None, _track_ids(payload))
 
 
+def describe_set_track_mute(payload: Mapping[str, Any]) -> Summary:
+    tracks = _track_ids(payload)
+    names = ", ".join(_name(track) for track in tracks)
+    turn = "Mute" if payload.get("muted") else "Unmute"
+    line = f"{turn} {'tracks' if len(tracks) > 1 else 'track'} {names} in the mix"
+    return Summary(_clip(line), None, tracks)
+
+
 def _picked_effect(payload: Mapping[str, Any]) -> str:
     params = payload.get("effect_params") if payload.get("effect") else None
     # Text settings are left out: a model's is a place on the host's disk.

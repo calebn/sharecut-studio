@@ -54,6 +54,13 @@ describe("historyStep", () => {
     [
       {
         operation: "set_track_mute",
+        params: { track_id: "ref", muted: true, track_ids: ["ref", "b", "c"] },
+      },
+      "Muted 3 tracks",
+    ],
+    [
+      {
+        operation: "set_track_mute",
         params: { track_id: "ref", muted: false },
       },
       "Unmuted track Reference",

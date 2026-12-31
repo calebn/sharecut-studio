@@ -19,18 +19,22 @@ describe("trackMuteCopy", () => {
   });
 
   it("formats live-region mute announcements for mix and listen-only scopes", () => {
-    expect(muteAnnouncement("Caleb", "host", true, "mix")).toBe(
-      "Caleb muted in the mix.",
+    expect(
+      muteAnnouncement([{ id: "host", label: "Caleb" }], true, "mix"),
+    ).toBe("Caleb muted in the mix.");
+    const three = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    expect(muteAnnouncement(three, true, "mix")).toBe(
+      "3 tracks muted in the mix.",
     );
-    expect(muteAnnouncement("Caleb", "host", false, "mix")).toBe(
-      "Caleb unmuted in the mix.",
-    );
-    expect(muteAnnouncement("  ", "music", true, "listen")).toBe(
-      "music muted for you only.",
-    );
-    expect(muteAnnouncement(undefined, "music", false, "listen")).toBe(
-      "music unmuted for you only.",
-    );
+    expect(
+      muteAnnouncement([{ id: "host", label: "Caleb" }], false, "mix"),
+    ).toBe("Caleb unmuted in the mix.");
+    expect(
+      muteAnnouncement([{ id: "music", label: "  " }], true, "listen"),
+    ).toBe("music muted for you only.");
+    expect(
+      muteAnnouncement([{ id: "music", label: undefined }], false, "listen"),
+    ).toBe("music unmuted for you only.");
   });
 
   it("starts each accessible name with the visible glyph (label in name)", () => {

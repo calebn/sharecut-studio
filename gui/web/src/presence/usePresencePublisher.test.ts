@@ -140,6 +140,31 @@ describe("usePresencePublisher", () => {
     ).toBe(true);
   });
 
+  it("publishes the person's own listening while an assistant plays a track", () => {
+    const mine = { auditionMode: "mix", editedAudition: "mix" } as const;
+    const during = {
+      auditionMode: "fx",
+      editedAudition: "fx",
+      viewerMute: {},
+      soloTracks: { guest: true },
+    } as const;
+    useDawStore.setState({
+      ...during,
+      agentAudition: {
+        before: { ...mine, viewerMute: { host: true }, soloTracks: {} },
+        during,
+        untilSec: 8,
+      },
+    });
+    const sent: Record<string, unknown>[] = [];
+    renderHook(() => usePresencePublisher((frame) => sent.push(frame), "Host"));
+    expect(lastUi(sent)).toMatchObject({
+      audition: "mix",
+      viewer_mute: ["host"],
+      solo: [],
+    });
+  });
+
   it("maps a touch desktop stage to a phone mode that followers apply", () => {
     useDawStore.setState({
       followingClientId: null,

@@ -25,6 +25,7 @@ from podcast_mcp.feed.fields import (
     Found,
     Missing,
     Resolution,
+    credited,
     effective_template,
     lookup,
     named_roster,
@@ -286,11 +287,7 @@ def _usable_pin(spec: FieldSpec, value: object, res: Resolution) -> bool:
 
 def _left_out(res: Resolution) -> set[str]:
     """Speakers (by folded name) listed for nobody: their refused host-list values are withheld but raise no finding."""
-    return {
-        name.casefold()
-        for name in speakers(res)
-        if (out := res.pins.get(person_key(name, "exclude"))) and out.value is True
-    }
+    return {n.casefold() for n in speakers(res)} - {n.casefold() for n in credited(res)}
 
 
 def _check_stored_people(res: Resolution) -> None:

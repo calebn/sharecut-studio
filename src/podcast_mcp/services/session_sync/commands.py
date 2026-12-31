@@ -65,6 +65,7 @@ TRANSPORT_FIELDS = frozenset(
         "match_index",
         "selection",
         "agent_selection_seq",
+        "agent_audition",
         "viewer_mute",
         "solo_tracks",
         "tier",

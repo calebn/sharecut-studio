@@ -94,6 +94,7 @@ def test_default_play_keeps_result(minimal_project, monkeypatch):
                 end_sec=2.0,
                 player_cmd=None,
                 compare_segments=None,
+                note=None,
             )
 
     monkeypatch.setattr("podcast_mcp.cli.play.PlayService", Player)
@@ -236,6 +237,7 @@ def test_quiet_tty_keeps_live_sink(minimal_project, monkeypatch, command):
                 end_sec=2.0,
                 player_cmd=None,
                 compare_segments=None,
+                note=None,
             )
 
     monkeypatch.setattr("podcast_mcp.cli.align_cmd.AlignAcceptService", Service)

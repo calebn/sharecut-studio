@@ -13,7 +13,37 @@ afterEach(() =>
     project: null,
     historyPreviewLive: null,
     soloTracks: {},
+    agentAudition: null,
   }),
+);
+
+it.each([
+  { gone: "guest", back: { cohost: true } },
+  { gone: "cohost", back: {} },
+])(
+  "after an assistant played one track and $gone went, the person hears the rest as before",
+  ({ gone, back }) => {
+    const ids = ["host", "guest", "cohost"];
+    store().hydrate(PATH, show(...ids));
+    const hearing = {
+      auditionMode: store().auditionMode,
+      editedAudition: store().editedAudition,
+      viewerMute: store().viewerMute,
+    };
+    const soloTracks = { guest: true };
+    useDawStore.setState({
+      isPlaying: true,
+      soloTracks,
+      agentAudition: {
+        before: { ...hearing, soloTracks: { cohost: true } },
+        during: { ...hearing, soloTracks },
+        untilSec: 8,
+      },
+    });
+    store().setProject(show(...ids.filter((id) => id !== gone)));
+    store().setIsPlaying(false);
+    expect(store().soloTracks).toEqual(back);
+  },
 );
 
 it.each([

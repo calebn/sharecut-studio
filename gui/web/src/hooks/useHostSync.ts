@@ -371,11 +371,11 @@ export function useHostSync(
             cursorRef.current.value.serverSeq === 0 &&
             remoteSessionRef.current === snap
           ) {
-            const { apply, next } = baselineFromSnapshot(
+            const { apply, next, state } = baselineFromSnapshot(
               snap,
               cursorRef.current.value,
             );
-            if (apply) applySession(snap);
+            if (apply) applySession(state);
             cursorRef.current.value = next;
           }
           return;
@@ -580,7 +580,12 @@ export function useHostSync(
       const state = await loadSessionState(projectPath);
       if (state && isCurrentDocumentScope(scope)) {
         remoteSessionRef.current = state;
-        applyRemote(state);
+        const { value } = cursorRef.current;
+        applyRemote(
+          value.serverSeq === 0
+            ? baselineFromSnapshot(state, value).state
+            : state,
+        );
       }
     },
     SANITY_POLL_MS,

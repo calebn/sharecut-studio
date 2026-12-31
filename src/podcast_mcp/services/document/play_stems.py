@@ -261,6 +261,16 @@ class _PlayStems(_PlayCache):
             code="transport_kind_unknown",
         )
 
+    def _muted_note(self, source: str) -> str | None:
+        """Why Studio, which plays what the mix plays, stays silent for a muted track."""
+        track = self.project.track_by_id(source.partition(":")[2])
+        if track is None or not track.muted:
+            return None
+        return (
+            f"{track.label or track.id} is muted in the mix, so Studio plays no sound here. "
+            "The WAV has the sound. Unmute the track to hear it in Studio."
+        )
+
     def _publish_audition(
         self,
         req: PlayRequest,

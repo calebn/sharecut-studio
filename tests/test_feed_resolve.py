@@ -47,7 +47,7 @@ from podcast_mcp.feed.resolve import (
     resolve,
 )
 from podcast_mcp.models import Clip, SpeakerSplit
-from podcast_mcp.models.feed import FeedSection
+from podcast_mcp.models.feed import FeedSection, Pin
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
 
@@ -282,6 +282,21 @@ def test_speakers_come_from_dialogue_tracks_by_name_once(tmp_path: Path) -> None
 
     assert [c.name for c in view.sections.credits.value] == ["Ana Reyes"]
     assert view.sections.credits.source.rule == "1 speaker"
+
+
+def test_who_is_on_a_muted_track_only_is_credited_when_listed_by_hand(tmp_path: Path) -> None:
+    project = make_project(tmp_path, speakers=("Ana Reyes", "Ben", "Mira Calder", "ben"))
+    project.tracks[1].muted = project.tracks[2].muted = True
+    world = inputs(project, show=complete_show())
+
+    def names(pins: dict[str, Pin]) -> list[str]:
+        return [c.name for c in resolve(world, pins).sections.credits.value]
+
+    assert names({}) == ["Ana Reyes", "Ben"]
+    refused = {"item.person[Mira Calder].img": Pin(value="ftp://x")}
+    assert not _findings(resolve(world, refused), "blocker")
+    by_hand = edited_pins(world, {}, _set("item.person[Mira Calder].exclude", False), "person")
+    assert names(by_hand) == ["Ana Reyes", "Ben", "Mira Calder"]
 
 
 def test_an_ad_and_the_lane_for_crosstalk_are_no_people(tmp_path: Path) -> None:

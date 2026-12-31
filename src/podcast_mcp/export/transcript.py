@@ -10,6 +10,7 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
+from podcast_mcp.engines.mix_silences import HeardWord, MixSilences
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
 from podcast_mcp.engines.timeline_render import heard_duration_sec
 from podcast_mcp.engines.utterance_runs import (
@@ -32,8 +33,6 @@ from podcast_mcp.export.caption_neighbours import (
 )
 from podcast_mcp.export.heard_runs import (
     HeardRun,
-    HeardWord,
-    MixSilences,
     WordPlay,
     heard_word_runs,
     some_words_are_silent,

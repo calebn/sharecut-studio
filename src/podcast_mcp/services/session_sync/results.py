@@ -98,6 +98,14 @@ class AttributionFields(TypedDict):
     origin: str
 
 
+class AgentAudition(TypedDict):
+    """What Studio plays for an assistant until it stops; ``seq`` is its command's ``server_seq``."""
+
+    seq: int
+    track_id: str | None
+    audition_mode: str
+
+
 class SessionSnapshot(TypedDict):
     version: int
     server_seq: int
@@ -116,6 +124,7 @@ class SessionSnapshot(TypedDict):
     match_index: int | None
     selection: dict[str, Any] | None
     agent_selection_seq: int
+    agent_audition: AgentAudition | None
     viewer_mute: dict[str, bool]
     solo_tracks: dict[str, bool]
     tier: str | None
@@ -153,6 +162,7 @@ class WireSnapshot(TypedDict, total=False):
     match_index: int | None
     selection: dict[str, Any] | None
     agent_selection_seq: int
+    agent_audition: AgentAudition | None
     viewer_mute: dict[str, bool]
     solo_tracks: dict[str, bool]
     tier: str | None

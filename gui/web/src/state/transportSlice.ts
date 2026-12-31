@@ -52,8 +52,6 @@ type TransportSlice = Pick<
   | "setViewerMuteMap"
   | "setSoloMap"
   | "setSoloPreview"
-  | "toggleViewerMute"
-  | "toggleSolo"
   | "setPlayUntilSec"
   | "beginAudition"
   | "setAudioError"
@@ -285,14 +283,6 @@ export const createTransportSlice: StateCreator<
   setViewerMuteMap: (viewerMute) => set({ viewerMute }),
   setSoloMap: (soloTracks) => set({ soloTracks }),
   setSoloPreview: (soloPreview) => set({ soloPreview }),
-  toggleViewerMute: (trackId) =>
-    set((s) => ({
-      viewerMute: { ...s.viewerMute, [trackId]: !s.viewerMute[trackId] },
-    })),
-  toggleSolo: (trackId) =>
-    set((s) => ({
-      soloTracks: { ...s.soloTracks, [trackId]: !s.soloTracks[trackId] },
-    })),
   setPlayUntilSec: (playUntilSec) => set({ playUntilSec }),
   beginAudition: ({ playheadSec, untilSec }) =>
     set((s) =>

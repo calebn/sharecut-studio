@@ -89,6 +89,7 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
             render_busy=busy,
         )
         if publish_audition:
+            result.note = self._muted_note(source) if dry_run else None
             # Prefer timeline bounds from the request resolution (start/end),
             # not extract offsets (raw track:* returns source-media seconds).
             timeline_start, timeline_end = start, end
@@ -436,6 +437,8 @@ def _transcript_query_success(
         "end_sec": result.end_sec,
         "player": result.player_cmd,
     }
+    if result.note:
+        play_payload["note"] = result.note
     return {
         "ok": True,
         "query": query,

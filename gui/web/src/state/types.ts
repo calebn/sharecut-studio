@@ -33,6 +33,7 @@ import type { TappedWord } from "../utils/rangeSelect";
 import type { RippleTrim } from "../utils/ripplePreview";
 import type { WaveformScaleMode } from "../waveform/types";
 import type { AfterCutSliceState } from "./afterCutSlice";
+import type { AgentAudition } from "./agentAudition";
 import type { ComposerSession } from "./composerSession";
 import type { HistoryPreviewSliceState } from "./historyPreviewSlice";
 import type { ProgramSessionSliceState } from "./programSessionSlice";
@@ -466,6 +467,9 @@ export interface DawState extends HistoryPreviewSliceState, RunsSliceState {
   lastAppliedCommandId: string | null;
   /** Newest `agent_selection_seq` this tab has adopted, so an agent selection applies once. */
   lastAppliedAgentSelectionSeq: number;
+  lastAppliedAgentAuditionSeq: number;
+  /** An agent's play, and what the person listened to before it. Null once it is over. */
+  agentAudition: AgentAudition | null;
   suppressPublish: boolean;
   /** A remote selection whose target this client does not have yet; resolved when the project arrives or changes. */
   pendingWireSelection: SessionSelection | null;
@@ -656,8 +660,6 @@ export interface DawState extends HistoryPreviewSliceState, RunsSliceState {
   /** Stop: halt and return to playStartSec clamped to the timeline, then forget it (Pause keeps the position). */
   stopPlayback: () => void;
   setAuditionMode: (mode: AuditionMode) => void;
-  toggleViewerMute: (trackId: string) => void;
-  toggleSolo: (trackId: string) => void;
   setTimelineFocused: (focused: boolean) => void;
   setAudioError: (msg: string | null) => void;
   applyAgentSession: (state: SessionState) => void;

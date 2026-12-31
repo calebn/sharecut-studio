@@ -155,7 +155,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetTrackFader` | `fader_db` (number), `track_id` (string) | — |
 | `SetTrackMedia` | `rel_path` (string), `track_id` (string) | — |
 | `SetTrackMeta` | `track_id` (string) | `label` (string \| null), `role` (string \| null), `speaker` (string \| null) |
-| `SetTrackMute` | `muted` (boolean), `track_id` (string) | — |
+| `SetTrackMute` | `muted` (boolean), `track_id` (string) | `track_ids` (array \| null) |
 | `SetTranscriptVocabulary` | `base_revision` (string \| null), `guest_names` (array[string]), `terms` (array[string]) | `base_guest_names` (array \| null), `base_terms` (array \| null) |
 | `SetTranscriptWordAutomatic` | `track_id` (string), `word_index` (integer) | `expected_text` (string \| null), `source_id` (string \| null) |
 | `SetTranscriptWordSuppressed` | `suppressed` (boolean), `track_id` (string), `word_index` (integer) | `expected_text` (string \| null), `source_id` (string \| null) |

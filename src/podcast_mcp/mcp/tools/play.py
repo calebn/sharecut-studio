@@ -31,7 +31,11 @@ def play_audio_tool(
     compare: bool = False,
     follow_transcript: bool = False,
 ) -> str:
-    """Extract and optionally play audio (processed:<id>, track:<id>, premix, export)."""
+    """Extract and optionally play audio (processed:<id>, track:<id>, premix, export).
+
+    With ``dry_run`` an open Studio plays the range, with one track soloed until it stops.
+    ``note`` says when that track is muted in the mix, so Studio stays silent.
+    """
     ws = ProjectWorkspace.open(project_path)
     restore_freed(ws)
     result = PlayService(ws).play(
@@ -58,6 +62,8 @@ def play_audio_tool(
         "end_sec": result.end_sec,
         "player": result.player_cmd,
     }
+    if result.note:
+        payload["note"] = result.note
     if result.compare_segments:
         payload["compare_segments"] = result.compare_segments
     return to_json(payload)

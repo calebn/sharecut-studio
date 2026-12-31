@@ -909,6 +909,8 @@ comment that someone adds while such a step runs moves with the step's cuts, and
 that has a time on the episode's clock
 ([pipeline.md § Edits during a run](pipeline.md#edits-during-a-run)). A camera file that comes in, or that
 gets another place against the sound, re-cuts where it is or was (`redirect_after_media`).
+Who talks is who is heard: ignored words, words mostly under a full mute and muted tracks put nobody on
+screen. Muting a track re-cuts nothing: the shots there change at the next edit in the window or a new Auto cut.
 Someone who talks without a camera of their own, or while it has no picture, is shown by the
 wide. The director never
 re-cuts pinned, reviewed or open-comment shots. Resolving a comment frees its shot, and the
@@ -928,7 +930,7 @@ director in manual mode an edit only remaps the shots. `edits/program_direct.py`
 is the one adapter and shot writer: the edit-time re-cut, the document commands
 and the `services/media/video_program.py` service all go through it. The
 director cuts on every audio edit already on the timeline (a join where the
-source jumps), and a dialogue track with no transcript words counts its clips as
+source jumps), and an unmuted dialogue track with no transcript words counts its clips as
 speech.
 
 Built in VID-18: overlays (b-roll, stills and speaker lower thirds in
@@ -2011,7 +2013,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   unless turned off. Its script then has one event per word, each up until the next one starts.
   A piece without words keeps its key, so turning captions on makes only the pieces with words again
   (`chunk_caption_cache_key`). Words that the mix leaves silent get no caption: ignored ones,
-  those on a muted track and those mostly under a full mute (`export/heard_runs.py`). Only one
+  those on a muted track and those mostly under a full mute (`engines/mix_silences.py`). Only one
   caption is up at a time. When two people talk at once, the one who began keeps theirs until it
   is said and the other's comes after it, at most about 2 seconds late: then it takes the place of
   the first one, also before that is said. A late caption gets a second where it can. When more

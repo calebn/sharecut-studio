@@ -12,6 +12,12 @@ import { guestHearsMixOnly } from "../shareMode";
 import type { LinkedReveal } from "../types/project";
 import type { SessionState, ViewerSessionSnapshot } from "../types/session";
 import { toastCopy } from "../utils/toastCatalog";
+import {
+  type AgentAudition,
+  ownHearing,
+  sessionHearingPatch,
+  silentAgentTrack,
+} from "./agentAudition";
 import { effectiveChosen } from "./playbackSpeed";
 import { selectionPatch } from "./selectionSlice";
 import { FOLLOW_ON_RECORD_REASON } from "./transportAvailability";
@@ -49,6 +55,8 @@ type PresenceSlice = Pick<
   | "lastAppliedRevision"
   | "lastAppliedCommandId"
   | "lastAppliedAgentSelectionSeq"
+  | "lastAppliedAgentAuditionSeq"
+  | "agentAudition"
   | "suppressPublish"
   | "pendingWireSelection"
   | "pendingWireReveal"
@@ -111,6 +119,8 @@ export function presenceProjectInitial() {
     lastAppliedRevision: 0,
     lastAppliedCommandId: null as string | null,
     lastAppliedAgentSelectionSeq: 0,
+    lastAppliedAgentAuditionSeq: 0,
+    agentAudition: null as AgentAudition | null,
   };
 }
 
@@ -240,23 +250,15 @@ export const createPresenceSlice: StateCreator<
       fromAgent &&
       state.selection !== undefined &&
       agentSelectionSeq > get().lastAppliedAgentSelectionSeq;
-    const guestHear = guestHearsMixOnly(get().guestMode);
-    const hear = guestHear
+    const playing =
+      fromAgent && Boolean(state.is_playing) && !episodeTransportBlocked(get());
+    const hear = guestHearsMixOnly(get().guestMode)
       ? { auditionMode: "mix" as const }
-      : {
-          auditionMode: state.audition_mode,
-          ...(state.audition_mode === "raw"
-            ? {}
-            : { editedAudition: state.audition_mode }),
-          viewerMute: state.viewer_mute ?? {},
-          soloTracks: state.solo_tracks ?? {},
-        };
+      : sessionHearingPatch(get(), state, playing);
     // Only agents may remotely drive transport. Viewer echoes/polls update
     // selection-ish fields without stomping local play/pause or auto-stop.
     // Guests hear Full mix only — never copy host audition / mute / solo maps.
     if (fromAgent) {
-      const playing =
-        Boolean(state.is_playing) && !episodeTransportBlocked(get());
       const hasPlayhead =
         typeof state.playhead_sec === "number" &&
         Number.isFinite(state.playhead_sec);
@@ -297,6 +299,10 @@ export const createPresenceSlice: StateCreator<
             )
           : {}),
       });
+      const silent = "agentAudition" in hear && silentAgentTrack(get());
+      if (silent) {
+        get().announceStatus(toastCopy("session.agentTrackMuted", silent));
+      }
       return;
     }
     // Every tab keeps its own selection, host or guest. Only an agent's
@@ -316,7 +322,7 @@ export const createPresenceSlice: StateCreator<
     });
   },
   buildViewerSnapshot: (): ViewerSessionSnapshot => {
-    const s = get();
+    const s = { ...get(), ...ownHearing(get()) };
     const source =
       s.auditionMode === "mix"
         ? "premix"

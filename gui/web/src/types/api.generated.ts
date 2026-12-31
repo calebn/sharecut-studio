@@ -1,5 +1,11 @@
 /** Generated from FastAPI OpenAPI schema by scripts/export_api_types.py — do not edit by hand. Run `make schema-export`. */
 
+export interface AgentAuditionResponse {
+  seq: number;
+  track_id: string | null;
+  audition_mode: string;
+}
+
 /** Wire payload for ``POST /auth/agent-credential``. */
 export interface AgentCredentialResponse {
   token: string;
@@ -3906,6 +3912,7 @@ export interface SessionStateResponse {
   match_index: number | null;
   selection: Record<string, unknown> | null;
   agent_selection_seq: number;
+  agent_audition?: AgentAuditionResponse | null;
   viewer_mute: Record<string, boolean>;
   solo_tracks: Record<string, boolean>;
   tier: string | null;

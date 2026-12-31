@@ -96,7 +96,7 @@ export const TRACK_MIX_COMMANDS: Record<string, CommandDef> = {
     keywords: ["silence"],
     when: "timelineSurface",
     notes:
-      "Mute (edit.mute) on a track: saved mix mute (SetTrackMute) for the host and editors; listen-only mute for other guests (Args: { trackId? })",
+      "Mute (edit.mute) on one or more selected tracks: saved mix mute (SetTrackMute) for the host and editors; listen-only mute for other guests. Mutes all while any plays, else unmutes all (Args: { trackId? }, that track only)",
   },
   "track.setVolume": {
     id: "track.setVolume",
@@ -116,7 +116,7 @@ export const TRACK_MIX_COMMANDS: Record<string, CommandDef> = {
     keywords: ["isolate"],
     when: "timelineSurface",
     notes:
-      "Shift+S: listen-only solo for the selected track, never saved in the mix (Args: { trackId? })",
+      "Shift+S: listen-only solo for every selected track, never saved in the mix (Args: { trackId? }, that track only)",
   },
   "track.clearSolo": {
     id: "track.clearSolo",
