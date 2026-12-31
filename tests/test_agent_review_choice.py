@@ -28,6 +28,8 @@ from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.services.document_sync.payloads import validate_payload
 
+CAPTURED_2_44 = Path(__file__).parent / "fixtures/project_compat/released/develop-2-44"
+
 # What the host did with the switch before the update, and what the episode opens with.
 NEVER = (), "off"
 OFF_THEN_REQUIRED = ("off", "required"), "required"
@@ -243,6 +245,15 @@ def test_the_first_save_writes_the_choice_so_the_journal_is_no_longer_needed(
     assert load_project(path).meta.agent_review == "required"
 
 
+def test_a_captured_2_44_episode_opens_with_its_chosen_review(tmp_path: Path) -> None:
+    folder = tmp_path / "captured"
+    shutil.copytree(CAPTURED_2_44, folder)
+    before = _raw(folder / "episode.sharecut")
+    assert before["version"] == "2.44" and "agent_review" not in before["meta"]
+
+    assert load_project(folder / "episode.sharecut").meta.agent_review == "required"
+
+
 def _notice(path: Path) -> object:
     view = build_project_view(DocumentSyncService.open(path).ws, audience="host")
     return view.model_dump(mode="json")["meta"].get("agent_review_changed")
@@ -252,8 +263,14 @@ def _notice(path: Path) -> object:
 def test_a_recovered_choice_is_not_reported_as_changed_outside(
     episode: Callable[..., Path], tmp_path: Path, duplicated: bool
 ) -> None:
-    # A repeat of the value journals only an ``unchanged`` row.
-    path = episode("required")
+    # A repeat of the value journals only an ``unchanged`` row, which the notice passes over.
+    path = episode()
+    project = load_project(path)
+    project.meta.agent_review = "required"
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(project)
+    _switch(path, "required")
+    _as_saved_by_2_44(path)
     if duplicated:
         path = copy_relocated_workspace(path, tmp_path / "duplicate", name="Copy")
 

@@ -1388,7 +1388,7 @@ export interface SetActiveReviewVersionPayload {
 }
 
 export interface SetAgentReviewPayload {
-  /** required: the host's assistants wait for the host to approve their edits (the default). off: the host lets assistants apply edits directly. */
+  /** off (the default): the host's assistants' edits apply at once, credited and undoable. required: their edits wait for the host to approve them. */
   mode: "required" | "off";
 }
 

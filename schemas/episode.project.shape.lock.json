@@ -1,5 +1,5 @@
 {
-  "project_version": "2.44",
+  "project_version": "2.45",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -1359,7 +1359,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.44",
+              "default": "2.45",
               "type": "string"
             }
           },
@@ -2267,7 +2267,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.44",
+              "default": "2.45",
               "type": "string"
             }
           },
@@ -3277,7 +3277,7 @@
         "ProjectMeta": {
           "properties": {
             "agent_review": {
-              "default": "required",
+              "default": "off",
               "enum": [
                 "required",
                 "off"
@@ -5342,7 +5342,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.44",
+              "default": "2.45",
               "type": "string"
             }
           },
@@ -7992,7 +7992,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.44",
+              "default": "2.45",
               "type": "string"
             }
           },
@@ -8900,7 +8900,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.44",
+              "default": "2.45",
               "type": "string"
             }
           },
@@ -9910,7 +9910,7 @@
         "ProjectMeta": {
           "properties": {
             "agent_review": {
-              "default": "required",
+              "default": "off",
               "enum": [
                 "required",
                 "off"
@@ -12071,7 +12071,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.44",
+              "default": "2.45",
               "type": "string"
             }
           },

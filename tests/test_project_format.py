@@ -16,7 +16,7 @@ def test_v2_round_trip(tmp_path: Path):
     project.timeline.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE))
     path = save_project(project)
     loaded = load_project(path)
-    assert loaded.version == "2.44"
+    assert loaded.version == "2.45"
     assert loaded.meta.name == "roundtrip"
     assert loaded.tracks[0].id == "host"
 
@@ -72,19 +72,19 @@ def test_a_2_0_document_opens_in_memory_and_is_written_as_2_1_only_by_a_save(tmp
     path = tmp_path / "episode.sharecut"
     before = path.read_bytes()
     project = load_project(path)
-    assert project.version == "2.44"
+    assert project.version == "2.45"
     assert project.timeline.join_fade_max_ms is None
     assert path.read_bytes() == before
     assert json.loads(before)["version"] == "2.0"
     save_project(project)
-    assert json.loads(path.read_text(encoding="utf-8"))["version"] == "2.44"
+    assert json.loads(path.read_text(encoding="utf-8"))["version"] == "2.45"
 
 
 @pytest.mark.parametrize(
     ("version", "code", "advice"),
     [
         ("3.0", "project_version_newer", "Update the app"),
-        ("2.45", "project_version_newer", "Update the app"),
+        ("2.46", "project_version_newer", "Update the app"),
         ("1.0", "project_version_unsupported", "restore a backup"),
         ("two", "project_version_unsupported", "restore a backup"),
         (None, "project_version_unsupported", "restore a backup"),
@@ -147,20 +147,20 @@ def test_a_non_text_version_is_named_in_the_refusal(tmp_path: Path, version, nam
     assert named in str(refusal.value)
 
 
-def test_agent_review_defaults_to_required_and_is_left_out_of_the_file(tmp_path: Path):
+def test_agent_review_defaults_to_off_and_is_left_out_of_the_file(tmp_path: Path):
     project = EpisodeProject.create("review-default", str(tmp_path))
-    assert project.meta.agent_review == "required"
+    assert project.meta.agent_review == "off"
     path = save_project(project)
     assert "agent_review" not in json.loads(path.read_text(encoding="utf-8"))["meta"]
-    assert load_project(path).meta.agent_review == "required"
-
-
-def test_agent_review_off_round_trips(tmp_path: Path):
-    project = EpisodeProject.create("review-off", str(tmp_path))
-    project.meta.agent_review = "off"
-    path = save_project(project)
-    assert json.loads(path.read_text(encoding="utf-8"))["meta"]["agent_review"] == "off"
     assert load_project(path).meta.agent_review == "off"
+
+
+def test_agent_review_required_round_trips(tmp_path: Path):
+    project = EpisodeProject.create("review-required", str(tmp_path))
+    project.meta.agent_review = "required"
+    path = save_project(project)
+    assert json.loads(path.read_text(encoding="utf-8"))["meta"]["agent_review"] == "required"
+    assert load_project(path).meta.agent_review == "required"
 
 
 def test_agent_review_with_an_unknown_value_is_refused_not_read_as_off(tmp_path: Path):

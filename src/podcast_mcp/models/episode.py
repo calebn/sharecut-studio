@@ -101,9 +101,7 @@ class ProjectMeta(BaseModel):
     schema_id: str = "podcast-mcp/episode/2"
     ingest_alignment: dict[str, SpeakerIngestAlignment] | None = None
     analysis_reads_first_audio_stream: bool = False
-    agent_review: AgentReview = Field(
-        default="required", exclude_if=lambda value: value == "required"
-    )
+    agent_review: AgentReview = Field(default="off", exclude_if=lambda value: value == "off")
     room_tone_extract_bed: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -543,7 +541,7 @@ def _parse_project(path: Path, text: str) -> EpisodeProject:
         raise _unreadable_project("not valid JSON") from exc
     if not isinstance(data, dict):
         raise _unreadable_project("not a JSON object")
-    require_v2_document(data)
+    require_v2_document(data, path.parent)
     hydrate_document(data, path.parent)
     # hydrate_document already produced a Pydantic-validated TranscriptsSection; skip re-validating it.
     hydrated_transcripts: TranscriptsSection | None = None
