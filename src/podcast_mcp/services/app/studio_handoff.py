@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from podcast_mcp import __version__
+from podcast_mcp import __version__, settings
 from podcast_mcp.models.actor import HostAgent, HostPerson
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.app.studio_host import (
@@ -44,6 +44,7 @@ from podcast_mcp.services.app.workspace_quiescence import (
 )
 from podcast_mcp.services.document import queue_room_tone_pools
 from podcast_mcp.services.jobs import LIVE_JOB_STATUSES
+from podcast_mcp.services.session_sync import is_bind_loopback
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.process import pid_is_alive
 
@@ -469,6 +470,19 @@ def match_served_project(served: Path | None, project: Path | str) -> ProjectMat
         return ProjectMatch(served_path, requested != served_path and requested_stat.st_nlink > 1)
     except (OSError, ValueError):
         return None
+
+
+def page_session(
+    state: StudioHostState, served: Path | None, project: str
+) -> dict[str, str | None] | None:
+    """What this run tells a second launch about its session token; None for another project.
+
+    The token is None for a Studio bound to loopback alone, which has none to give.
+    """
+    if match_served_project(served, project) is None:
+        return None
+    token = None if is_bind_loopback(state.bind_host) else settings.text("PODCAST_SESSION_TOKEN")
+    return {"instance": state.instance, "session_token": token or None}
 
 
 def busy_notice(jobs: Any, project: str) -> str | None:
