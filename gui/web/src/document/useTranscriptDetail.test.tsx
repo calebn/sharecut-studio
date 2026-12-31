@@ -143,9 +143,29 @@ it("a detail with a drifted token waits for its shell recovery instead of failin
       }),
     }),
   );
-  // The recovery's shell fetch is the second call; no failure cover meanwhile.
-  expect(loadDetail.mock.calls[1]?.[1]).toBe("shell");
+  // The recovery's full fetch is the second call; no failure cover meanwhile.
+  expect(loadDetail.mock.calls[1]?.[1]).toBe("full");
   expect(result.current.kind).toBe("pending");
+
+  await act(async () =>
+    shell.resolve({
+      server_seq: 0,
+      state_token: "b".repeat(64),
+      project: minimalProject({
+        meta: {
+          name: "Test Episode",
+          workspace_dir: "/tmp/test",
+          hydration: { transcript_words: true },
+        },
+      }),
+    }),
+  );
+  // One full recovery finishes hydration with no follow-up detail request.
+  expect(loadDetail.mock.calls.map((call) => call[1])).toEqual([
+    "detail",
+    "full",
+  ]);
+  expect(result.current.kind).toBe("ready");
 });
 
 it("reads the detail again when a recovery refused the answer and its shell changed nothing", async () => {
@@ -184,7 +204,7 @@ it("reads the detail again when a recovery refused the answer and its shell chan
 
   expect(loadDetail.mock.calls.map((call) => call[1])).toEqual([
     "detail",
-    "shell",
+    "full",
     "detail",
   ]);
   await act(async () => second.resolve(words));
@@ -537,7 +557,7 @@ describe("a refresh that stops moving", () => {
     });
     expect(loadDetail).toHaveBeenCalledWith(
       "share:tok",
-      "shell",
+      "full",
       expect.anything(),
     );
   });

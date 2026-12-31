@@ -85,6 +85,27 @@ const RELOADS = {
 };
 const OWN_PAUSE = ["pause", "resume"];
 
+function fullReadFrom(read: Read): DocumentSnapshot {
+  const shell = body(read.shell);
+  const detail = body(read.detail);
+  const project = shell.project!;
+  const patch = detail.patch!;
+  return {
+    ...shell,
+    project: {
+      ...project,
+      transcript: patch.transcript ?? project.transcript,
+      meta: {
+        ...project.meta,
+        hydration: {
+          ...project.meta.hydration,
+          ...patch.meta?.hydration,
+        },
+      },
+    },
+  };
+}
+
 describe("a guest page applying what its socket is sent", () => {
   it.each(Object.keys(RELOADS) as (keyof typeof RELOADS)[])(
     "%s equals a reload after every step",
@@ -93,6 +114,62 @@ describe("a guest page applying what its socket is sent", () => {
       expect(loads.filter((name) => !OWN_PAUSE.includes(name))).toEqual(
         RELOADS[link],
       );
+      for (const { name, applied, read } of pages) {
+        open(shareProjectKey(`${link}-fresh`), read);
+        expect(applied, name).toEqual(shown());
+      }
+    },
+  );
+
+  it.each(["viewer", "commenter", "editor"] as const)(
+    "%s with transcript words recovers from phrase fix in one phase=full read and keeps applying deltas",
+    async (link) => {
+      let now = session.boot[link]!;
+      const callsByStep: Record<string, string[]> = {};
+      vi.mocked(loadDocumentState).mockReset();
+      vi.mocked(loadDocumentState).mockImplementation(async (_path, phase) => {
+        if (phase === "full") return fullReadFrom(now) as never;
+        return body(phase === "detail" ? now.detail : now.shell) as never;
+      });
+      const path = shareProjectKey(link);
+      resetDocumentSeqForTests();
+      resetDocumentAuthority(path);
+      useDawStore
+        .getState()
+        .hydrate(
+          path,
+          minimalProject(),
+          link === "viewer"
+            ? "view"
+            : link === "commenter"
+              ? "comment"
+              : "edit",
+          link === "viewer"
+            ? ["play", "view"]
+            : link === "commenter"
+              ? ["play", "view", "comment", "suggest"]
+              : ["play", "view", "comment", "suggest", "edit"],
+          null,
+          true,
+        );
+      applyDocumentSnapshot(body(now.shell));
+      applyDocumentSnapshot(body(now.detail));
+      const pages: { name: string; applied: unknown; read: Read }[] = [];
+      for (const step of session.steps) {
+        now = step.reads[link]!;
+        const start = vi.mocked(loadDocumentState).mock.calls.length;
+        for (const frame of step.frames[link] ?? [])
+          applyDocumentSnapshot(structuredClone(frame.snapshot));
+        await tick();
+        const phases = vi
+          .mocked(loadDocumentState)
+          .mock.calls.slice(start)
+          .map(([, phase]) => phase ?? "shell");
+        callsByStep[step.name] = phases;
+        pages.push({ name: step.name, applied: shown(), read: now });
+      }
+      expect(callsByStep[NEW_WORD]).toEqual(["full"]);
+      expect(callsByStep["cut after a fix"]).toEqual([]);
       for (const { name, applied, read } of pages) {
         open(shareProjectKey(`${link}-fresh`), read);
         expect(applied, name).toEqual(shown());

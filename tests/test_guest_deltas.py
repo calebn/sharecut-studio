@@ -377,6 +377,60 @@ def test_a_new_word_is_never_put_on_a_page_by_a_delta(tmp_path: Path, tmp_worksp
         assert "nearly" not in json.dumps(frame), role
 
 
+def test_guest_resync_phase_full_recovers_word_correction_in_one_read(
+    tmp_path: Path, tmp_workspace: Path
+) -> None:
+    world = _recorded_world(tmp_path)
+    staged = {"track_id": "host", "start_word_index": 6, "end_word_index": 7}
+    _host(world, "StageWordsCut", {**staged, "review_required": True})
+    _host(world, "AddComment", {"body": "private note", "author": "Host", "timeline_start": 1.0})
+    from podcast_mcp.services.document_sync import submit_system_mutation
+
+    ws = ProjectWorkspace.open(world.path)
+
+    def _mark_hosts(project: Any) -> None:
+        project.comments[-1].visibility = "hosts"
+
+    submit_system_mutation(ws, "mark host-only comment", _mark_hosts, mode="save")
+    fix = {"track_id": "host", "start_word_index": 2, "end_word_index": 2, "text": "two words"}
+
+    with _sockets(world, ROLES) as sockets:
+        _host(world, "CorrectTranscriptPhrase", fix)
+        frames = {role: _until(s, "Applied")[-1] for role, s in sockets.items()}
+
+    for role in ROLES:
+        assert frames[role]["snapshot"]["resync"], role
+        full = _state(world, role, "full")
+        shell = _state(world, role, "shell")
+        detail = _state(world, role, "detail")
+        project = full["project"]
+        assert project["meta"]["hydration"]["transcript_words"] is True, role
+        words = project["transcript"]["words"]
+        assert words["detail"] == ("reading" if role == "viewer" else "full"), role
+        assert words == detail["patch"]["transcript"]["words"], role
+        assert project["transcript"] == detail["patch"]["transcript"], role
+        assert project["clips"] == shell["project"]["clips"], role
+        assert "two words" in json.dumps(project["transcript"]), role
+        assert "private note" not in json.dumps(project), role
+        assert str(tmp_path) not in json.dumps(project), role
+        (pending_row,) = project["pending_edits"]
+        assert ("unsure_words" in pending_row) is (role != "viewer"), role
+
+    pinned_full = _state(world, "pinned", "full")["project"]
+    assert pinned_full["meta"]["hydration"]["transcript_words"] is True
+    assert pinned_full["transcript"]["words"]["detail"] == "reading"
+    assert "two words" not in json.dumps(pinned_full["transcript"])
+
+    from podcast_mcp.services.collaboration import sanitize_guest_document_event
+
+    none_snap = sanitize_guest_document_event(
+        {"snapshot": DocumentSyncService.open(world.path).document_snapshot(projection="full")},
+        reading=[],
+    )["snapshot"]
+    assert none_snap["project"]["meta"]["hydration"]["transcript_words"] is False
+    assert "words" not in none_snap["project"]["transcript"]
+
+
 def test_a_pinned_viewers_facts_hold_text_and_times_only(
     tmp_path: Path, tmp_workspace: Path
 ) -> None:

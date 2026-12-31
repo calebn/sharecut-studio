@@ -262,6 +262,85 @@ describe("applyDocumentSnapshot", () => {
     await recoverDocument(4);
     expect(useDawStore.getState().project?.tracks[0]?.id).toBe("fresh");
   });
+
+  it("recovers with phase=full in one read for a guest whose link reads transcript words", async () => {
+    resetDocumentSeqForTests();
+    const path = "share:tok";
+    useDawStore
+      .getState()
+      .hydrate(
+        path,
+        minimalProject({ tracks: [track("stale")] }),
+        "view",
+        ["play", "view"],
+        null,
+        true,
+      );
+    vi.mocked(loadDocumentState).mockReset();
+    const full = minimalProject({
+      tracks: [track("fresh")],
+      meta: {
+        name: "Test Episode",
+        workspace_dir: "",
+        hydration: { transcript_words: true },
+      },
+    });
+    vi.mocked(loadDocumentState).mockResolvedValue({
+      server_seq: 6,
+      state_token: "a".repeat(64),
+      project: full,
+    });
+    applyDocumentSnapshot({ server_seq: 4, resync: true });
+    await recoverDocument(4);
+    expect(loadDocumentState).toHaveBeenCalledTimes(1);
+    expect(loadDocumentState).toHaveBeenCalledWith(
+      path,
+      "full",
+      expect.any(AbortSignal),
+    );
+    expect(useDawStore.getState().project?.tracks[0]?.id).toBe("fresh");
+    expect(
+      useDawStore.getState().project?.meta.hydration?.transcript_words,
+    ).toBe(true);
+  });
+
+  it("recovers with phase=shell for a guest whose link does not read transcript words", async () => {
+    resetDocumentSeqForTests();
+    const path = "share:tok";
+    useDawStore
+      .getState()
+      .hydrate(
+        path,
+        minimalProject({ tracks: [track("stale")] }),
+        "view",
+        ["play"],
+        null,
+        false,
+      );
+    vi.mocked(loadDocumentState).mockReset();
+    const shell = minimalProject({
+      tracks: [track("fresh")],
+      meta: {
+        name: "Test Episode",
+        workspace_dir: "",
+        hydration: { transcript_words: false },
+      },
+    });
+    vi.mocked(loadDocumentState).mockResolvedValue({
+      server_seq: 6,
+      state_token: "b".repeat(64),
+      project: shell,
+    });
+    applyDocumentSnapshot({ server_seq: 4, resync: true });
+    await recoverDocument(4);
+    expect(loadDocumentState).toHaveBeenCalledTimes(1);
+    expect(loadDocumentState).toHaveBeenCalledWith(
+      path,
+      "shell",
+      expect.any(AbortSignal),
+    );
+    expect(useDawStore.getState().project?.tracks[0]?.id).toBe("fresh");
+  });
 });
 
 describe("applyDocumentResult", () => {

@@ -1,5 +1,5 @@
 import { loadDocumentState } from "../api/project";
-import { isShareProjectKey } from "../shareMode";
+import { isShareProjectKey, readsTranscriptWords } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { flushInbound } from "../sync/inboundQueue";
 import {
@@ -163,7 +163,12 @@ export function recoverDocument(
     while (isCurrentDocumentScope(scope) && !signal.aborted) {
       const snap = await loadDocumentState(
         scope.path,
-        isShareProjectKey(scope.path) ? "shell" : "full",
+        readsTranscriptWords(
+          scope.path,
+          useDawStore.getState().shareTranscriptWords,
+        )
+          ? "full"
+          : "shell",
         signal,
       );
       if (!isCurrentDocumentScope(scope)) return null;

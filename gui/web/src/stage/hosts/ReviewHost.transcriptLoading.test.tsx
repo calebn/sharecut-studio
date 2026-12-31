@@ -504,7 +504,7 @@ describe("guest transcript detail loading in Review", () => {
 
     expect(loadDetail.mock.calls.map(([, phase]) => phase)).toEqual([
       "detail",
-      "shell",
+      "full",
       "detail",
     ]);
     expect(documentAuthority.token).toBe(refreshedToken);
@@ -513,6 +513,49 @@ describe("guest transcript detail loading in Review", () => {
     expect(
       useDawStore.getState().project?.meta.hydration?.transcript_words,
     ).toBe(false);
+  });
+
+  it("finishes a detail token mismatch in one full recovery read without a third detail request", async () => {
+    const detail = deferred<{
+      server_seq: number;
+      state_token: string;
+      project: ReturnType<typeof minimalProject>;
+    }>();
+    const refreshedToken = "d".repeat(64);
+    const full = minimalProject({
+      meta: {
+        name: "Test Episode",
+        workspace_dir: "/tmp/test",
+        hydration: { transcript_words: true },
+      },
+    });
+    loadDetail.mockReturnValueOnce(detail.promise).mockResolvedValueOnce({
+      server_seq: 0,
+      state_token: refreshedToken,
+      project: full,
+    });
+    join("comment", false);
+    render(<ReviewHost guestShare />);
+
+    await act(async () =>
+      detail.resolve({
+        server_seq: 0,
+        state_token: "e".repeat(64),
+        project: full,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        useDawStore.getState().project?.meta.hydration?.transcript_words,
+      ).toBe(true),
+    );
+
+    expect(loadDetail.mock.calls.map(([, phase]) => phase)).toEqual([
+      "detail",
+      "full",
+    ]);
+    expect(documentAuthority.token).toBe(refreshedToken);
+    expect(transcriptDetailSnapshot()).toEqual({ kind: "idle" });
   });
 
   it("replaces a same-path request when a newer snapshot changes the sequence and token", () => {
