@@ -35,6 +35,7 @@ const STOP_CODES: ReadonlySet<string> = new Set([
   "video_segment_conflict",
   "video_attempts_exceeded",
   "video_segment_too_large",
+  "video_session_full",
 ]);
 
 const REFUSAL_CODES: ReadonlySet<string> = new Set([

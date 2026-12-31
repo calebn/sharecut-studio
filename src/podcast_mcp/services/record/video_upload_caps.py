@@ -37,11 +37,15 @@ class VideoSegmentTooLargeError(RecordUploadError):
 
 
 class VideoQuotaExceededError(RecordUploadError):
+    """Over a limit. ``live_take`` may pass later, as the take grows; ``session`` never does."""
+
     code = "video_quota_exceeded"
 
     def __init__(self, message: str, *, limit: Literal["session", "live_take"]) -> None:
         super().__init__(message)
         self.limit = limit
+        if limit == "session":
+            self.code = "video_session_full"
 
 
 class VideoSegmentConflictError(RecordUploadError):

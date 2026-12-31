@@ -241,6 +241,7 @@ _GUEST_MESSAGES = {
     "video_object_rejected": "The video part did not arrive intact. Send it again.",
     "video_parts_missing": "Part of the video is still missing. Send it again.",
     "video_quota_exceeded": "There is no room for more video from you right now. Keep your copy and tell the host.",
+    "video_session_full": "The host can't take any more video from you. Keep your copy and tell the host.",
     "video_segment_conflict": "A different recording already holds this place. Keep your copy and tell the host.",
     "video_segment_too_large": "This video part is too large to send. Keep your copy and tell the host.",
     "video_store_error": "The video could not be sent just now. Try again in a moment.",

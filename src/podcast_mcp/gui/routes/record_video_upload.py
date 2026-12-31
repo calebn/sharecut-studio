@@ -84,6 +84,7 @@ _STATUS = {
     "video_object_rejected": 409,
     "video_segment_too_large": 413,
     "video_quota_exceeded": 413,
+    "video_session_full": 413,
     "video_store_error": 503,
 }
 
