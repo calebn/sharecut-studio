@@ -91,8 +91,8 @@ it; the CLI, MCP and internal revokes are final.
 - Restore returns the same token and `id`, never past the link's own `expires_at`.
 - Correctness never depends on the sweep timer: listing, restore, minting a record room or Listen link,
   and host start sweep too.
-- A final revoke has no Undo. Links a room End cannot bring back are reported as a count
-  (`not_restorable`), never as tokens.
+- A final revoke has no Undo. When a room End offers Undo, Studio shows a count
+  (`not_restorable`) for links Undo cannot bring back. The host API returns revoked tokens.
 
 ### REST surface
 
@@ -115,10 +115,14 @@ index. Treat it as capability-adjacent.
 - The registry and its WAL, SHM and journal files must be private, under ancestors that other accounts
   cannot replace (POSIX: `0600` files in a `0700` folder). Anything else is refused with `registry_not_private` and not repaired (an owned
   parent folder's POSIX mode is the one thing tightened).
-- The review artifacts folder must be owned by the host user and not writable by group or others, and
+- On POSIX the review artifacts folder must be owned by the host user and not writable by group or others, and
   its staging folders private (`0700`); anything else is refused with `review_artifacts_not_private`.
 - Guests and relayed callers get the same error code with a fixed message: no path, command or account
   identifier.
+
+The registry and backups need trusted paths without symlink aliases or unsafe ACLs. On Windows
+both require local NTFS. These checks cannot revoke open handles or protect against the host
+account or an administrator changing the files.
 
 ### Backup / restore
 
@@ -228,7 +232,8 @@ version. Commenters can still comment, but document commands such as suggesting
 a cut or mute are refused with `frozen_review_view`, so the page does not offer
 them: no **Suggest a cut** in the selection bar, no Cut or Mute range rows in
 Commands and shortcuts and no retiming of the Commenter's own suggestion. Editor links, the host,
-play-only links and unpinned links stay live. A pinned link whose published
+and unpinned links stay live. A pinned play-only link keeps its published mix.
+A pinned Viewer or Commenter link whose published
 version or timeline is unavailable asks the guest to get a new link from the
 host. The host can publish a new mix and send a new pinned link. See
 [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
@@ -266,7 +271,9 @@ A paused link refuses approving.
 A guest's proxy chunks hold only the audio that a clip on the shared timeline plays. Samples of a cut
 or deleted span, an unused take, a fully muted span, an ignored word and a muted track are zero. Clip
 gain, fades, the volume envelope, a Lower mute and the audio a blending crossfade borrows past a clip
-edge play, so they stay in. A paused link holds the chunks of its snapshot.
+edge play, so they stay in. A paused link holds the chunks of its snapshot. A snapshot
+without masked chunks is refused until the host resumes sharing and pauses again. Later cuts
+cannot recall audio or transcript words a guest has already received.
 
 ### Guest picture
 
@@ -308,8 +315,9 @@ host keeps every file.
   plays every source span it was mixed from (`review_mix_out_of_date`), and the premix and stems only
   while current (`shared_audio_out_of_date`, `shared_track_muted`). It never hands out an object-store
   URL for the mix, which would outlive a later cut.
-- A pinned Viewer or Commenter link and a Listen link keep their published version's mix.
-- A paused link is judged against the timeline saved at pause.
+- Every pinned non-Editor link keeps its published mix, including play-only and Listen links.
+- A paused link is judged against the timeline saved at pause. Missing source span records block
+  the live published mix and a paused link's saved audio.
 
 ### Decision: Guest powers follow the share's capabilities
 
@@ -375,7 +383,8 @@ A link an assistant made is narrower than its role
 The table describes live timelines (every unpinned link, Commenters included). Pinned Viewer and Commenter links play the published
 version. Commenters can still comment, but document commands such as suggesting
 a cut or mute are refused with `frozen_review_view`. Editor links, the host,
-play-only links and unpinned links stay live. A pinned link whose published
+and unpinned links stay live. A pinned play-only link keeps its published mix.
+A pinned Viewer or Commenter link whose published
 version or timeline is unavailable asks the guest to get a new link from the
 host. The host can publish a new mix and send a new pinned link. See
 [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
@@ -507,8 +516,8 @@ An Editor link holds every document command the host runs. The only commands it
 does not hold in `EDIT_COMMANDS` are the comment commands (`AddComment`,
 `UpdateComment`, `ResolveComment`, `DeleteComment`, `AddReply`, `SetActionDone`,
 `AddAction`), which follow the comment capabilities, and any command named in
-`HOST_ONLY_DOCUMENT_COMMANDS` in `services/document_sync/capabilities.py`. That
-set holds `ProposeSocialClips` (rerunning clip proposals recomputes the candidate list under the project lock, so it is the host's), `ApproveSocialClips` and `UpdateSocialClipDetails` (retitling and approving clips decides what exports, so it is the host's; an Editor can still add, trim and remove clips) and `SetRecordSessionName` (naming a record session is the host's) and `AcceptSessionSuggestion`, `SkipSessionSuggestion` and `SelectSessionTake` (deciding a staged record session is the host's; the `session_suggestions` field of the project payload is host only and is stripped from every guest view), and `RestoreHistory`, `SaveSnapshot`, `RenameSnapshot`, `DeleteSnapshot` and `UndeleteSnapshot` (going back rewinds everyone's steps, and snapshots belong to the host's history log; guests undo and redo only their own edits). A test fails when a new command type is in none of the Editor,
+`HOST_ONLY_DOCUMENT_COMMANDS` in `services/document_sync/capabilities.py`. Examples
+include `ProposeSocialClips` (rerunning clip proposals recomputes the candidate list under the project lock, so it is the host's), `ApproveSocialClips` and `UpdateSocialClipDetails` (retitling and approving clips decides what exports, so it is the host's; an Editor can still add, trim and remove clips) and `SetRecordSessionName` (naming a record session is the host's) and `AcceptSessionSuggestion`, `SkipSessionSuggestion` and `SelectSessionTake` (deciding a staged record session is the host's; the `session_suggestions` field of the project payload is host only and is stripped from every guest view), and `RestoreHistory`, `SaveSnapshot`, `RenameSnapshot`, `DeleteSnapshot` and `UndeleteSnapshot` (going back rewinds everyone's steps, and snapshots belong to the host's history log; guests undo and redo only their own edits). A test fails when a new command type is in none of the Editor,
 Commenter, comment or host-only sets, so a new command cannot ship unclassified.
 Commenter and Viewer commands are unchanged.
 
@@ -530,17 +539,18 @@ guest `ApplySuggestedActions` hold pending edits over unsure words, a guest `Add
 `ChangeEffect` cannot carry a `model` param (it names a file on the host), and every `AddEffect`
 caller has its params checked against the effect's schema (`engines/effect_filters.py`).
 
-Owner routes stay host-only. An Editor reaches project work only through the share-scoped twins in
-`GUEST_OWNER_ROUTES` (`services/collaboration/guest_routes.py`) and their guest MCP tools, which run
-the same core under the same gate. Rules for every twin:
+Owner routes stay host-only. For operations listed in
+`GUEST_OWNER_ROUTES` (`services/collaboration/guest_routes.py`), an Editor uses the share-scoped
+route or its guest MCP tool. Both run the same core under the same gate.
 
 - A route with no row is denied. A handler never takes a project path, or any file path, from the
   client, and request models refuse unknown fields.
 - A start that spends host CPU needs `PODCAST_GUEST_RENDER`; status, events and cancel work without it.
   A start never downloads a model (`model_needed`).
 - A job is visible only to the twin family of its kind, only in the share's project, as a fixed-copy
-  view. A job one link started is visible to, and cancellable by, that link only; a job the host started
-  is visible to every Editor link, which can cancel it (render preview has no cancel twin).
+  view. An unpaused Editor link sees jobs it started and jobs the host started. It cannot see
+  another link's jobs. It can cancel visible pipeline, export and speaker jobs unless the link
+  carries the assistant mark. Render preview has no guest cancel route.
 - A refusal carries the host route's code with fixed guest copy, never the host's message or a path.
 - A guest pipeline run never runs `export_deliverables`, never replaces a hand-edited transcript and
   does not change the staged working set.
@@ -550,7 +560,8 @@ the same core under the same gate. Rules for every twin:
   An audio file downloads only while every recording span it holds is still shared, by the
   [published mix](#guest-mix-downloads) rule; one with no record of its spans is refused to an Editor.
 - Edit impact and social clip views withhold text and ids that name a host path, show host-internal
-  edit reasons as "Edited by host" and honor a pinned snapshot. Approving, proposing, retitling and
+  edit reasons as "Edited by host" and use the frozen snapshot for pinned Viewers and Commenters.
+  Editors read live data even when pinned. Approving, proposing, retitling and
   exporting social clips stay with the host.
 - An Editor's review-gate mark is recorded as `share:<id>`, never as the host or an agent, and its
   waiver never overwrites a clear gate. Logs name a link by share id, never by token.
@@ -604,9 +615,7 @@ enforced-by:
 supersedes: D-editor-host-only-exceptions
 -->
 
-The Editor does not get the routes, tools, or powers below. These eleven
-exceptions are the settled host-only list for Editor links; the routes and tools
-in them are not document commands, and dedicated guest MCP feed tools stay
+The Editor does not get the routes, tools, or powers below. Dedicated guest MCP feed tools stay
 deferred to `#2684`.
 
 1. Manage share links and roles, including the MCP URL. An Editor could mint
@@ -966,7 +975,13 @@ room a person opened does not return the person's invite: it adds the assistant'
 that room. A participant's recovery link works the same way, and Studio's record session list
 and room End and restore answers leave a person's tokens out for it.
 
-The guest page still shows Approve and Export on a marked link; using them answers with the refusal.
+The guest page still shows Approve and Export on a marked link. Both are refused. A comment shows
+the name its writer typed. An Editor using a person-made link can approve suggestions from a marked
+link. Only the host can decide an assistant's own proposals.
+
+Older unmarked links have no assistant limits. An older Studio ignores marks and can mint unmarked
+links even for forwarded MCP calls. Restart Studio after updating. These controls cannot stop a
+process with shell access from reading the registry or calling the local host API.
 
 ### Decision: The host chooses whether assistants wait for review
 
@@ -1024,6 +1039,16 @@ host-retitled candidates). The gate checks the project condition again alongside
 under the project lock so an item added concurrently never gets silently dropped. At `off`,
 both apply unconditionally ([#6321](https://github.com/calebn/sharecut-studio/issues/6321)).
 
+Agent detection relies on cooperative clients. The CLI treats an unmarked terminal as the host
+unless the caller declares an agent. An agent name is client-supplied, so one agent can claim
+another's name to withdraw its pending items. A CLI preflight check cannot catch a switch
+to required review between that check and execution.
+
+A local writer can change the project setting outside the journal or change the journal itself.
+Studio's host notice compares the current value with the last recorded change. It can miss a file
+change reversed before the next read. The reported surface is the client's claim, not proof of
+identity. Edits made in the meantime remain in History.
+
 ### Login policy
 
 Production public shares are **link only**. Restricted /
@@ -1037,7 +1062,9 @@ Backend stubs exist under `services/share_auth/` and `/auth/*`, but by default `
 **not mounted** and Restricted shares cannot be minted. Leftover Restricted
 tokens still 401 via `ShareIdentityMiddleware`.
 
-Accounts mode is for tests and stays off in production. Every `/auth` handler passes a `next` target
+Accounts mode is for tests and stays off in production until registration verifies email ownership.
+A first registrant can receive a later invite for that address until the owner verifies it.
+Verification keeps the invites. Every `/auth` handler passes a `next` target
 through `safe_next_path` (`util/safe_redirect.py`). Registration never replaces an existing password,
 and verifying an email drops any password, sessions, passkeys and agent credentials set before it. The
 magic sign-in link is printed or returned only on a loopback, non-relayed request with
