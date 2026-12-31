@@ -31,7 +31,7 @@ from podcast_mcp.util.dsp import (
 )
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.media_identity import same_recording
-from podcast_mcp.util.parallel import run_parallel
+from podcast_mcp.util.parallel import run_parallel, spare_core_workers
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
 from podcast_mcp.util.tracks import dialogue_track_ids, recording_audio_path, track_audio_path
 
@@ -589,14 +589,23 @@ def record_track_level_profiles(project: EpisodeProject) -> None:
     A profile measured earlier in this process is recorded without a decode; one not yet
     measured is decoded here.
     """
-    for track_id in dialogue_track_ids(project):
-        if (track := project.track_by_id(track_id)) is None or track.media is None:
-            continue
-        for rate in (WAVEFORM_SAMPLE_RATE, JUMP_SAMPLE_RATE):
-            try:
-                track_level_profile(project, track_id, sample_rate=rate, record=True)
-            except Exception:
-                log.debug("level profile not recorded for %s", track_id, exc_info=True)
+    jobs = [
+        (track_id, rate)
+        for track_id in dialogue_track_ids(project)
+        if (track := project.track_by_id(track_id)) is not None and track.media is not None
+        for rate in (WAVEFORM_SAMPLE_RATE, JUMP_SAMPLE_RATE)
+    ]
+    if not jobs:
+        return
+
+    def _record_one(job: tuple[str, int]) -> None:
+        track_id, rate = job
+        try:
+            track_level_profile(project, track_id, sample_rate=rate, record=True)
+        except Exception:
+            log.debug("level profile not recorded for %s", track_id, exc_info=True)
+
+    run_parallel(jobs, _record_one, max_workers=spare_core_workers(4, item_count=len(jobs)))
 
 
 def decode_track(

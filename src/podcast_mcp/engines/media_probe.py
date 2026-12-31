@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -13,15 +14,69 @@ from podcast_mcp.util.batch_scope import scoped_by_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
 from podcast_mcp.util.project_state import FileRevision, file_revision
+from podcast_mcp.util.wav import pcm_wav_probe_info
 
 log = logging.getLogger(__name__)
 MEDIA_PROBE_CACHE_SIZE = 1024
+_DEFAULT_FFMPEG_PROBE = FFmpegEngine.probe
+_PROBE_LOCKS_GUARD = threading.Lock()
+_PROBE_INFLIGHT: dict[tuple[str, FileRevision], tuple[threading.Lock, int]] = {}
+
+
+def _probe_pcm_wave(path: Path) -> AudioProbe | None:
+    if FFmpegEngine.probe is not _DEFAULT_FFMPEG_PROBE:
+        return None
+    pcm = pcm_wav_probe_info(path)
+    if pcm is None:
+        return None
+    duration_sec, sample_rate, channels, sample_fmt = pcm
+    return AudioProbe(
+        duration_sec=duration_sec,
+        sample_rate=sample_rate,
+        channels=channels,
+        audio_start_sec=0.0,
+        rebases_audio_reads=False,
+        duration_estimated=False,
+        audio_duration_sec=duration_sec,
+        sample_fmt=sample_fmt,
+        names_speakers=False,
+        audio_stream_count=1,
+        legacy_default_audio_index=0,
+        scan_timed_out=False,
+    )
 
 
 @lru_cache(maxsize=MEDIA_PROBE_CACHE_SIZE)
 def _cached_media_probe(path: str, revision: FileRevision) -> AudioProbe:
     del revision
+    pcm_probe = _probe_pcm_wave(Path(path))
+    if pcm_probe is not None:
+        return pcm_probe
     return FFmpegEngine().probe(Path(path))
+
+
+def _cached_media_probe_single_flight(path: str, revision: FileRevision) -> AudioProbe:
+    key = (path, revision)
+    with _PROBE_LOCKS_GUARD:
+        entry = _PROBE_INFLIGHT.get(key)
+        if entry is None:
+            lock = threading.Lock()
+            _PROBE_INFLIGHT[key] = (lock, 1)
+        else:
+            lock, waiters = entry
+            _PROBE_INFLIGHT[key] = (lock, waiters + 1)
+    try:
+        with lock:
+            return _cached_media_probe(path, revision)
+    finally:
+        with _PROBE_LOCKS_GUARD:
+            current = _PROBE_INFLIGHT.get(key)
+            if current is not None:
+                cur_lock, waiters = current
+                if waiters <= 1:
+                    _PROBE_INFLIGHT.pop(key, None)
+                else:
+                    _PROBE_INFLIGHT[key] = (cur_lock, waiters - 1)
 
 
 def probe_media(path: Path) -> AudioProbe | None:
@@ -35,7 +90,7 @@ def probe_media(path: Path) -> AudioProbe | None:
         return None
     try:
         resolved = path.resolve()
-        return replace(_cached_media_probe(str(resolved), file_revision(resolved)))
+        return replace(_cached_media_probe_single_flight(str(resolved), file_revision(resolved)))
     except Exception as exc:
         log.debug("probe failed for %s: %s", path, exc)
         return None

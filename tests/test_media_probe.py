@@ -245,3 +245,70 @@ def test_a_missing_recording_is_not_called_unplayable(
         audio_start_sec(path)
     assert refused.value.code == code
     assert str(tmp_path) not in str(refused.value)
+
+
+def test_probe_media_fast_paths_canonical_pcm_wav_and_skips_ffprobe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import wave
+
+    from podcast_mcp.engines import media_probe
+    from podcast_mcp.util.wav import pcm_wav_probe_info
+
+    wav = tmp_path / "pcm.wav"
+    with wave.open(str(wav), "wb") as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(48000)
+        handle.writeframes(b"\x00\x00\x00\x00" * 4800)
+
+    expected = FFmpegEngine().probe(wav)
+    assert pcm_wav_probe_info(wav) == (0.1, 48000, 2, "s16")
+
+    def fail_run(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("canonical PCM WAV probe must not spawn ffprobe")
+
+    monkeypatch.setattr("podcast_mcp.engines.ffmpeg.probe.runtime.run", fail_run)
+    got = probe_media(wav)
+    assert got == expected
+    assert media_probe.MEDIA_PROBE_CACHE_SIZE > 0
+
+
+def test_probe_media_single_flight_deduplicates_concurrent_ffprobe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    target = tmp_path / "clip.m4a"
+    target.write_bytes(b"not-a-wav")
+    calls = 0
+    calls_lock = threading.Lock()
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_probe(_engine: FFmpegEngine, _selected: Path) -> AudioProbe:
+        nonlocal calls
+        with calls_lock:
+            calls += 1
+        entered.set()
+        release.wait(timeout=2.0)
+        return AudioProbe(
+            duration_sec=4.0,
+            sample_rate=48000,
+            channels=1,
+            audio_duration_sec=4.0,
+            audio_start_sec=0.0,
+            rebases_audio_reads=False,
+        )
+
+    monkeypatch.setattr(FFmpegEngine, "probe", slow_probe)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        first = pool.submit(probe_media, target)
+        assert entered.wait(timeout=2.0)
+        others = [pool.submit(probe_media, target) for _ in range(3)]
+        release.set()
+        results = [first.result(), *(fut.result() for fut in others)]
+
+    assert calls == 1
+    assert all(r is not None and r.duration_sec == 4.0 for r in results)
