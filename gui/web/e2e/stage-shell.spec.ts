@@ -26,7 +26,7 @@ import {
 import { expectFitsViewport } from "./overlayReachability";
 import { openPhoneMix } from "./phoneMix";
 import { openPhoneTimeline } from "./phoneTimeline";
-import { expectPlaybackProgress } from "./playback";
+import { expectPausedClockToHold, expectPlaybackProgress } from "./playback";
 import { readyPodcastListing } from "./podcastListingFixture";
 import { setRootFontSize } from "./rootFontSize";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
@@ -1674,6 +1674,20 @@ test.describe("Stage shell on a phone", () => {
       clock,
       parseTimecodeSec(await clock.innerText()),
     );
+
+    await stageTab(page, "edit").tap();
+    await expect(stageTab(page, "edit")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.locator(".edit-workspace")).toBeVisible();
+    await expectPlaybackProgress(
+      clock,
+      parseTimecodeSec(await clock.innerText()),
+    );
+    await play.tap();
+    await expect(play).toHaveAttribute("aria-label", /Play/);
+    await expectPausedClockToHold(clock);
   });
 
   test("a second Deliver tap that beats the switch returns to the list", async ({

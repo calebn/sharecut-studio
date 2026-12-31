@@ -61,6 +61,7 @@ describe("useViewportPan", () => {
     delete root.dataset.viewportPan;
     root.style.removeProperty("--viewport-pan-top");
     root.style.removeProperty("--viewport-pan-height");
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -76,6 +77,49 @@ describe("useViewportPan", () => {
     flush();
     expect(root.dataset.viewportPan).toBeUndefined();
     expect(root.style.getPropertyValue("--viewport-pan-top")).toBe("");
+  });
+
+  it("clears the Home Screen rotation offset when it duplicates page scroll at full height", () => {
+    const scroll = vi.fn();
+    vi.stubGlobal("scrollTo", scroll);
+    vi.stubGlobal("navigator", { standalone: true });
+    vi.stubGlobal("innerHeight", 894);
+    render(<Probe />);
+    act(() => viewport.move({ offsetTop: 62, height: 894 }));
+    flush();
+    expect(root.dataset.viewportPan).toBe("on");
+
+    vi.stubGlobal("scrollY", 62);
+    flush();
+    expect(root.dataset.viewportPan).toBeUndefined();
+    expect(root.style.getPropertyValue("--viewport-pan-top")).toBe("");
+
+    expect(scroll).toHaveBeenCalledWith(0, 0);
+    flush();
+    fire(window, "resize");
+    flush(1600);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(frames).toHaveLength(0);
+
+    act(() => viewport.move({ height: 832 }));
+    flush();
+    expect(root.dataset.viewportPan).toBe("on");
+    act(() => viewport.move({ height: 894 }));
+    flush();
+    expect(scroll).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps Safari's pan correction outside the Home Screen app", () => {
+    const scroll = vi.fn();
+    vi.stubGlobal("scrollTo", scroll);
+    vi.stubGlobal("navigator", { standalone: false });
+    vi.stubGlobal("innerHeight", 894);
+    vi.stubGlobal("scrollY", 62);
+    render(<Probe />);
+    act(() => viewport.move({ offsetTop: 62, height: 894 }));
+    flush();
+    expect(root.dataset.viewportPan).toBe("on");
+    expect(scroll).not.toHaveBeenCalled();
   });
 
   it("leaves a pinch zoom, an open keyboard and a focused field alone", () => {
