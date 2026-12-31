@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useRoomToneWaitIds } from "../services/offlineQueue/offlineAttention";
 import {
   loadCommandQueue,
   loadConflicts,
@@ -9,7 +10,10 @@ import {
 } from "../services/offlineQueue/offlineStore";
 import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
 import { DocumentCommand } from "../types/documentCommands.generated";
-import { PENDING_REVIEW_QUEUED_MESSAGE } from "../utils/pendingEditLabels";
+import {
+  PENDING_REVIEW_QUEUED_MESSAGE,
+  ROOM_TONE_WAIT_MESSAGE,
+} from "../utils/pendingEditLabels";
 
 /** How often a shown Still sending notice re-checks the project's command queue. */
 export const QUEUED_NOTICE_POLL_MS = 1_000;
@@ -72,7 +76,11 @@ export function useQueuedReviewNotice(
       ? timingQueue
       : null;
   const checking = timingEditId != null && !currentTiming;
-  const queued = localQueued || currentTiming?.queued === true;
+  const waitingRoomTone = useRoomToneWaitIds(projectPath).has(
+    timingEditId ?? "",
+  );
+  const queued =
+    waitingRoomTone || localQueued || currentTiming?.queued === true;
   const setQueued = useCallback(
     (value: boolean, timingCommandId?: string) => {
       setLocalQueued(value);
@@ -157,11 +165,13 @@ export function useQueuedReviewNotice(
     };
   }, [projectPath, timingEditId, commandId]);
 
-  const noticeText = queued
-    ? PENDING_REVIEW_QUEUED_MESSAGE
-    : checking
-      ? "Checking queued timing…"
-      : undefined;
+  const noticeText = waitingRoomTone
+    ? ROOM_TONE_WAIT_MESSAGE
+    : queued
+      ? PENDING_REVIEW_QUEUED_MESSAGE
+      : checking
+        ? "Checking queued timing…"
+        : undefined;
   return {
     noticeText,
     queued,

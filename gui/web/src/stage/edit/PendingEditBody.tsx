@@ -40,7 +40,6 @@ import { useQueuedReviewNotice } from "../../inspector/useQueuedReviewNotice";
 import { useCommentPicture } from "../../panels/useCommentPicture";
 import { presenceAnchor, presenceAnchorProps } from "../../presence/anchors";
 import { decisionKindOf } from "../../review/reviewItems";
-import { useRoomToneWaitIds } from "../../services/offlineQueue/offlineAttention";
 import {
   canComment,
   canReply,
@@ -77,8 +76,6 @@ import { isKept, newPostKey } from "../../utils/keptPost";
 import {
   pendingReasonLabel,
   pendingTypeLabel,
-  ROOM_TONE_WAIT_LABEL,
-  ROOM_TONE_WAIT_MESSAGE,
 } from "../../utils/pendingEditLabels";
 import { pendingEditTimingFieldId } from "../../utils/pendingEditTimingField";
 import {
@@ -196,13 +193,9 @@ export function PendingEditBody({
     settlement,
     setQueued,
   } = useQueuedReviewNotice(projectPath, edit.id);
-  const waitingRoomTone = useRoomToneWaitIds(projectPath).has(edit.id);
-  const noticeText = waitingRoomTone
-    ? ROOM_TONE_WAIT_MESSAGE
-    : queuedNoticeText;
-  const timingBusy = busy || queued || checkingQueue || waitingRoomTone;
+  const timingBusy = busy || queued || checkingQueue;
   const timingWait = useDisabledReasonNote(
-    noticeText ?? (canNudge && busy ? BUSY_REASON : undefined),
+    queuedNoticeText ?? (canNudge && busy ? BUSY_REASON : undefined),
     "ui-field-hint",
     true,
   );
@@ -295,7 +288,6 @@ export function PendingEditBody({
     action: "approve" | "reject",
     fromBar = false,
   ): Promise<string | null> => {
-    if (waitingRoomTone) return ROOM_TONE_WAIT_LABEL;
     if (timingBusy) return BUSY_REASON;
     const live = useDawStore.getState();
     // The bar's Cut and Keep run through here with the flag already set; the sheet's own
@@ -348,10 +340,8 @@ export function PendingEditBody({
               .announceStatus(errorMessage(error), { tone: "error" });
           throw error;
         }
-        if (outcome.queued && outcome.landing) {
-          finishPendingReview(capture, outcome);
-          return;
-        }
+        if (outcome.queued && outcome.landing)
+          return finishPendingReview(capture, outcome);
         const current = useDawStore.getState();
         if (
           current.projectPath !== projectPath ||
@@ -602,9 +592,8 @@ export function PendingEditBody({
       ? REFINE_GATE_GUI_MESSAGE
       : combinedError;
 
-  const reviewBlockedReason = waitingRoomTone
-    ? ROOM_TONE_WAIT_LABEL
-    : timingBusy || deciding
+  const reviewBlockedReason =
+    timingBusy || deciding
       ? BUSY_REASON
       : !canApply
         ? EXACT_RANGE_REVIEW_REASON
@@ -722,9 +711,9 @@ export function PendingEditBody({
         >
           {renderTimingFields()}
         </DecisionCard>
-        {!canNudge && noticeText ? (
+        {!canNudge && queuedNoticeText ? (
           <p className="ui-field-hint" role="status">
-            {noticeText}
+            {queuedNoticeText}
           </p>
         ) : null}
         {!isShareProjectKey(projectPath) ? (
