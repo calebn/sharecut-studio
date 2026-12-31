@@ -309,25 +309,13 @@ def test_sqlite_accepts_the_empty_authority_uri_form(tmp_path) -> None:
     sqlite3.connect(f"{uri}?mode=rw", uri=True).close()
 
 
-class _ShareDatabase:
-    """A database on a Windows network share, as ``open_untouched_sqlite`` reads its path."""
-
-    name = "document.db"
-
-    def with_name(self, name: str) -> Path:
-        return Path("/no-such-folder") / name
-
-    def resolve(self) -> _ShareDatabase:
-        return self
-
-    def as_uri(self) -> str:
-        return "file://server/share/document.db"
-
-
-def test_untouched_open_gives_sqlite_an_empty_authority(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_untouched_open_gives_sqlite_an_empty_authority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "as_uri", lambda self: "file://server/share/document.db")
     opened: list[str] = []
     monkeypatch.setattr(sqlite3, "connect", lambda target, **_kwargs: opened.append(target))
 
-    sqlite_open.open_untouched_sqlite(_ShareDatabase())  # type: ignore[arg-type]
+    sqlite_open.open_untouched_sqlite(tmp_path / "document.db")
 
     assert opened == ["file:////server/share/document.db?immutable=1"]
