@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -109,12 +109,20 @@ class RemoveRun:
     known_log_ids: set[str] = field(default_factory=set)
     known_decision_ids: set[str] = field(default_factory=set)
 
-    def current_decision(self, previous: EpisodeProject, edit: EditDecision) -> EditDecision:
+    def current_decision(
+        self,
+        previous: EpisodeProject,
+        edit: EditDecision,
+        *,
+        as_moved_fn: Callable[
+            [EpisodeProject, Sequence[EditDecision]], Mapping[str, EditDecision]
+        ] = as_moved,
+    ) -> EditDecision:
         idx = self.decision_indices.get(edit.id)
         decisions = previous.edit_decisions
         if idx is not None and idx < len(decisions) and decisions[idx].id == edit.id:
             return decisions[idx]
-        return as_moved(previous, [edit])[edit.id]
+        return as_moved_fn(previous, [edit])[edit.id]
 
     def rewind(
         self,

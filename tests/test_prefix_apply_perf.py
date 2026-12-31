@@ -13,7 +13,9 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import (
+    cut_application,
     cut_batch,
+    cut_effects,
     cut_prefix,
     cut_proof,
     speech_energy_guard,
@@ -492,3 +494,89 @@ def test_measure_single_peer_track_matches_standalone_and_caches_per_track(
             ]
             assert reused_verdicts == standalone_verdicts
             assert math.isfinite(state.gain)
+
+
+def test_apply_prefix_edits_rewinds_and_holds_unremoved_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    defaults = load_defaults()
+    decisions = [_cut("r-ok", 4.0, 4.4), _cut("r-held", 12.0, 12.4)]
+    project = _project(tmp_path, decisions)
+
+    calls: list[list[str]] = []
+    real_unremoved = cut_effects.unremoved_source_holds
+
+    def spy_unremoved(
+        before: EpisodeProject,
+        candidate: EpisodeProject,
+        accepted: list[EditDecision],
+    ) -> list[CutScopeHold]:
+        accepted_ids = [edit.id for edit in accepted]
+        calls.append(accepted_ids)
+        holds = real_unremoved(before, candidate, accepted)
+        if len(calls) == 1 and "r-held" in accepted_ids:
+            return [CutScopeHold("r-held", (), "source_geometry", detail="source_receipt"), *holds]
+        return holds
+
+    monkeypatch.setattr(cut_effects, "unremoved_source_holds", spy_unremoved)
+
+    applied = apply_prefix_edits(
+        project,
+        ("filler:",),
+        config_key="tighten",
+        defaults=defaults,
+    )
+    assert applied == 1
+    assert calls == [["r-held", "r-ok"], ["r-ok"]]
+    assert [edit.id for edit in project.edit_decisions] == ["r-held"]
+
+
+def test_remove_run_current_decision_respects_as_moved_fn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    defaults = load_defaults()
+    decisions = [_cut("r0", 4.0, 4.4), _cut("r1", 10.0, 10.4)]
+    project = _project(tmp_path, decisions)
+    moved_edit = decisions[0].model_copy(update={"start": 18.0, "end": 18.4})
+    reordered = project.model_copy(deep=False)
+    reordered.editorial = project.editorial.model_copy(update={"edit_decisions": [moved_edit]})
+
+    direct_calls = 0
+
+    def fake_as_moved(proj: EpisodeProject, items: Any) -> dict[str, EditDecision]:
+        nonlocal direct_calls
+        direct_calls += 1
+        assert proj is reordered
+        return {items[0].id: moved_edit}
+
+    run = cut_batch.RemoveRun(reordered, set(), decision_indices={decisions[0].id: 5})
+    assert run.current_decision(reordered, decisions[0], as_moved_fn=fake_as_moved) == moved_edit
+    assert direct_calls == 1
+
+    # Batch apply through cut_application must forward cut_application.as_moved on an index miss.
+    app_calls = 0
+    real_as_moved = cut_application.as_moved
+
+    def counted_as_moved(proj: EpisodeProject, items: Any) -> dict[str, EditDecision]:
+        nonlocal app_calls
+        app_calls += 1
+        return real_as_moved(proj, items)
+
+    monkeypatch.setattr(cut_application, "as_moved", counted_as_moved)
+
+    real_run_cls = cut_application._RemoveRun
+
+    class StaleIndexRun(real_run_cls):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            kwargs["decision_indices"] = {}
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(cut_application, "_RemoveRun", StaleIndexRun)
+    applied = cut_application.approve_edits(
+        project,
+        [decisions[0].id, decisions[1].id],
+        defaults=defaults,
+        application_intent=CutIntent.HUMAN_BOUNDARIES,
+    )
+    assert applied == 2
+    assert app_calls >= 3

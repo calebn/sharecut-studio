@@ -160,7 +160,7 @@ def _apply_batch_remove(
     rules: _ApprovalRules,
 ) -> bool:
     previous = run.project
-    edit = run.current_decision(previous, edit)
+    edit = run.current_decision(previous, edit, as_moved_fn=as_moved)
     read = verdict_cache.batch_cuts_read(
         previous,
         edit,

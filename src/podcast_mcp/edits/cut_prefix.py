@@ -255,7 +255,8 @@ def _apply_prefix_removes(
         precompute_verdicts(project, [e.id for e in removes], defaults=defaults)
     neighbours = build_cut_neighbours(project, removes)
     mute_base = _cut_copy(project)
-    remove_ids = {e.id for e in removes}
+    remove_by_id = {e.id: e for e in removes}
+    remove_ids = set(remove_by_id)
     excluded: set[str] = set()
     order = sorted(removes, key=lambda e: e.start, reverse=True)
     run = RemoveRun(
@@ -293,6 +294,16 @@ def _apply_prefix_removes(
             needs_rewind, resume = run.redo_mark(newly_held, neighbours)
             if needs_rewind:
                 continue
+        source_holds = cut_effects.unremoved_source_holds(
+            mute_base,
+            run.project,
+            [remove_by_id[eid] for eid in run.applied_removes],
+        )
+        if source_holds:
+            held_ids = {h.edit_id for h in source_holds}
+            excluded.update(held_ids)
+            _, resume = run.redo_mark(newly_held | held_ids, neighbours)
+            continue
         faded, resume = _finalize_prefix_fades(
             run,
             remove_ids,

@@ -11,6 +11,7 @@ _EDITS = _SRC / "podcast_mcp" / "edits"
 # Cut and cycle-broken modules whose function-level imports are all gone.
 _NO_INLINE_IMPORTS = (
     "cut_application",
+    "cut_batch",
     "cut_effects",
     "cut_holds",
     "cut_inspect",
