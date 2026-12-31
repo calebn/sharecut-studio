@@ -8,7 +8,7 @@ import {
 } from "./preRollClock";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
 import { partialCoverage, rowsHoldNoAudio } from "./takeCoverage";
-import type { RecordSnapshot } from "./types";
+import { discardedTakes, type RecordSnapshot } from "./types";
 
 type PhaseOptions = {
   elapsedSinceSnapshotMs?: number;
@@ -128,7 +128,12 @@ export function hostRoomPhase(
     case "paused":
       return { kind: "paused", clockSec };
     case "stopped": {
-      if (snapshot.take_index < 0 || !snapshot.takes?.length) {
+      if (
+        snapshot.take_index < 0 ||
+        !snapshot.takes?.length ||
+        // Nothing of a discarded take is uploaded, so there is no save to wait for.
+        discardedTakes(snapshot).has(snapshot.take_index)
+      ) {
         return { kind: "waiting" };
       }
       const fold = takeSaveFold(snapshot, options.segments ?? []);
