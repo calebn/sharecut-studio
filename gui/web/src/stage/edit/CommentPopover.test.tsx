@@ -1,6 +1,7 @@
 import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import preview from "../../../.storybook/preview";
 import { clearRegisteredCommands, execute } from "../../commands/execute";
@@ -15,6 +16,8 @@ import {
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
 import { HISTORY_ROOT_ID } from "../../types/project";
+import { Dialog } from "../../ui/Dialog";
+import { claimTopLayerFloor } from "../../ui/topLayerFloor";
 import { CommentPopover } from "./CommentPopover";
 import * as stories from "./CommentPopover.stories";
 import { EditWorkspace } from "./EditWorkspace";
@@ -261,6 +264,167 @@ describe("the comment popover on the desktop and the tablet", () => {
         hidden: true,
       }),
     ).toHaveValue("Still typing");
+  });
+
+  it("hides the top-layer panel and releases topLayerFloor while a modal Dialog is open without losing drafts", async () => {
+    stubViewportShell("desktop");
+    openComment();
+    const toast = document.createElement("div");
+    document.body.append(toast);
+    const releaseFloor = claimTopLayerFloor(toast);
+    const showPopover = vi.spyOn(HTMLElement.prototype, "showPopover");
+    const hidePopover = vi.spyOn(HTMLElement.prototype, "hidePopover");
+
+    function Harness() {
+      const [modalOpen, setModalOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setModalOpen(true)}>
+            Open modal
+          </button>
+          <EditWorkspace />
+          <Dialog
+            open={modalOpen}
+            onClose={() => setModalOpen(false)}
+            title="Command palette"
+          >
+            <p>Modal body</p>
+          </Dialog>
+        </>
+      );
+    }
+
+    try {
+      render(<Harness />);
+      await inspect();
+      const panel = screen.getByRole("dialog", { name: "Comment" });
+      expect(panel).not.toHaveAttribute("data-away");
+      expect(panel).not.toHaveAttribute("inert");
+      expect(showPopover.mock.contexts).toContain(panel);
+      expect(showPopover.mock.contexts).toContain(toast);
+
+      await userEvent.type(
+        within(panel).getByRole("textbox", { name: "Reply to caleb" }),
+        "Half a reply",
+      );
+
+      const showCountBeforeModal = showPopover.mock.contexts.filter(
+        (ctx) => ctx === panel,
+      ).length;
+      const toastShowCountBeforeModal = showPopover.mock.contexts.filter(
+        (ctx) => ctx === toast,
+      ).length;
+
+      await userEvent.click(screen.getByRole("button", { name: "Open modal" }));
+
+      const modal = screen.getByRole("dialog", { name: "Command palette" });
+      expect(modal).toBeVisible();
+      expect(hidePopover.mock.contexts).toContain(panel);
+      expect(hidePopover.mock.contexts).toContain(toast);
+      expect(toast).not.toHaveAttribute("popover");
+      expect(panel).toHaveAttribute("data-away");
+      expect(panel).toHaveAttribute("inert");
+      expect(panel).toBeInTheDocument();
+      expect(
+        within(panel).getByRole("textbox", {
+          name: "Reply to caleb",
+          hidden: true,
+        }),
+      ).toHaveValue("Half a reply");
+      await expectNoA11yViolations(modal);
+
+      await userEvent.click(
+        within(modal).getByRole("button", { name: "Close" }),
+      );
+
+      expect(
+        screen.queryByRole("dialog", { name: "Command palette" }),
+      ).toBeNull();
+      expect(
+        showPopover.mock.contexts.filter((ctx) => ctx === panel).length,
+      ).toBeGreaterThan(showCountBeforeModal);
+      expect(
+        showPopover.mock.contexts.filter((ctx) => ctx === toast).length,
+      ).toBeGreaterThan(toastShowCountBeforeModal);
+      expect(panel).not.toHaveAttribute("data-away");
+      expect(panel).not.toHaveAttribute("inert");
+      expect(
+        within(panel).getByRole("textbox", { name: "Reply to caleb" }),
+      ).toHaveValue("Half a reply");
+      await expectNoA11yViolations(panel);
+    } finally {
+      showPopover.mockRestore();
+      hidePopover.mockRestore();
+      releaseFloor();
+      toast.remove();
+    }
+  });
+
+  it("hides and restores CommentPanel via data-away and inert without Popover API", async () => {
+    stubViewportShell("desktop");
+    openComment();
+    const proto = HTMLElement.prototype as Partial<HTMLElement>;
+    const { showPopover, hidePopover } = proto;
+    delete proto.showPopover;
+    delete proto.hidePopover;
+
+    function Harness() {
+      const [modalOpen, setModalOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setModalOpen(true)}>
+            Open modal
+          </button>
+          <EditWorkspace />
+          <Dialog
+            open={modalOpen}
+            onClose={() => setModalOpen(false)}
+            title="Settings"
+          >
+            <p>Modal body</p>
+          </Dialog>
+        </>
+      );
+    }
+
+    try {
+      render(<Harness />);
+      await inspect();
+      const panel = screen.getByRole("dialog", { name: "Comment" });
+      expect(panel).not.toHaveAttribute("popover");
+      expect(panel).not.toHaveAttribute("data-away");
+      expect(panel).not.toHaveAttribute("inert");
+
+      await userEvent.type(
+        within(panel).getByRole("textbox", { name: "Reply to caleb" }),
+        "Fallback draft",
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Open modal" }));
+      expect(panel).toHaveAttribute("data-away");
+      expect(panel).toHaveAttribute("inert");
+      expect(
+        within(panel).getByRole("textbox", {
+          name: "Reply to caleb",
+          hidden: true,
+        }),
+      ).toHaveValue("Fallback draft");
+
+      await userEvent.click(
+        within(screen.getByRole("dialog", { name: "Settings" })).getByRole(
+          "button",
+          { name: "Close" },
+        ),
+      );
+      expect(panel).not.toHaveAttribute("data-away");
+      expect(panel).not.toHaveAttribute("inert");
+      expect(
+        within(panel).getByRole("textbox", { name: "Reply to caleb" }),
+      ).toHaveValue("Fallback draft");
+    } finally {
+      proto.showPopover = showPopover;
+      proto.hidePopover = hidePopover;
+    }
   });
 
   it("moves focus into the card when the comment is deleted while open", async () => {

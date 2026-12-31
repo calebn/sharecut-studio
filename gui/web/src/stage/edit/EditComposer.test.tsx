@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const wire = vi.hoisted(() => ({
@@ -59,6 +60,7 @@ import {
   sampleTrack,
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
+import { Dialog } from "../../ui/Dialog";
 import { ApiError } from "../../utils/apiError";
 import { StageFrame } from "../frame/StageFrame";
 import "../../test/allStages";
@@ -342,5 +344,62 @@ describe("EditComposer", () => {
     await waitFor(() => expect(field()).toHaveFocus());
     await userEvent.keyboard("{Escape}");
     expect(commentButton()).not.toHaveFocus();
+  });
+
+  it("hides the floating CommentPanel while a modal Dialog is open without losing the draft", async () => {
+    const showPopover = vi.spyOn(HTMLElement.prototype, "showPopover");
+    const hidePopover = vi.spyOn(HTMLElement.prototype, "hidePopover");
+
+    function ModalTrigger() {
+      const [modalOpen, setModalOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setModalOpen(true)}>
+            Open modal
+          </button>
+          <Dialog
+            open={modalOpen}
+            onClose={() => setModalOpen(false)}
+            title="Ask"
+          >
+            <p>Ask body</p>
+          </Dialog>
+        </>
+      );
+    }
+
+    mount();
+    const { container } = render(<ModalTrigger />);
+    await userEvent.click(commentButton());
+    await waitFor(() => expect(field()).toHaveFocus());
+    await userEvent.keyboard("Half a new comment");
+
+    const panel = dialog();
+    expect(showPopover.mock.contexts).toContain(panel);
+    const showCountBeforeModal = showPopover.mock.contexts.filter(
+      (ctx) => ctx === panel,
+    ).length;
+
+    await userEvent.click(
+      within(container).getByRole("button", { name: "Open modal" }),
+    );
+    const modal = screen.getByRole("dialog", { name: "Ask" });
+    expect(modal).toBeVisible();
+    expect(hidePopover.mock.contexts).toContain(panel);
+    expect(panel).toHaveAttribute("data-away");
+    expect(panel).toHaveAttribute("inert");
+    expect(panel).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("textbox", { name: "Comment", hidden: true }),
+    ).toHaveValue("Half a new comment");
+
+    await userEvent.click(within(modal).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Ask" })).toBeNull();
+    expect(
+      showPopover.mock.contexts.filter((ctx) => ctx === panel).length,
+    ).toBeGreaterThan(showCountBeforeModal);
+    expect(panel).not.toHaveAttribute("data-away");
+    expect(panel).not.toHaveAttribute("inert");
+    expect(field()).toHaveValue("Half a new comment");
   });
 });
