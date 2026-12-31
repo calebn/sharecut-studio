@@ -2503,6 +2503,51 @@ def test_leaving_while_a_download_is_blocked_ends_the_thread_and_keeps_its_parti
     assert list(partial.parent.iterdir()) == []
 
 
+def test_data_that_arrives_after_leaving_is_not_staged(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from podcast_mcp.services.record import video_landing_worker as worker_mod
+
+    class Late:
+        """Holds the whole file until the worker has been left, then gives it."""
+
+        def __init__(self, client: Any) -> None:
+            self.client = client
+            self.entered = threading.Event()
+            self.release = threading.Event()
+
+        def get_range(self, *args: Any, **kwargs: Any) -> Any:
+            self.entered.set()
+            assert self.release.wait(60)
+            return self.client.get_range(*args, **kwargs)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.client, name)
+
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    late = Late(world.client)
+    world.client = late
+    monkeypatch.setattr(worker_mod, "JOIN_SECONDS", 0.05)
+    worker = world.worker(poll_seconds=0.01)
+    seen: list[threading.Thread] = []
+
+    async def run() -> None:
+        async with worker.running():
+            seen.extend(t for t in threading.enumerate() if t.name == "video-landing-worker")
+            worker.wake()
+            assert await asyncio.to_thread(late.entered.wait, 60)
+
+    asyncio.run(run())
+    assert seen and seen[0].is_alive()
+    late.release.set()
+    seen[0].join(60)
+    assert not seen[0].is_alive()
+    assert world.get(key).state is _S.UPLOADED
+
+
 def test_video_waiting_for_its_audio_is_not_hashed(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
