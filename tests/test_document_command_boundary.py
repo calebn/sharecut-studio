@@ -58,10 +58,8 @@ def _edit_share(ws: ProjectWorkspace, monkeypatch, tmp_workspace) -> dict:
 
 
 def test_openapi_document_command_matches_published_schema():
-    """Live OpenAPI oneOf set matches the checked-in schema, and MCP names the same commands."""
+    """Live OpenAPI oneOf set matches the checked-in schema."""
     published = document_command_json_schema()
-    mcp = tool_input_schema("guest_submit_document_command")
-    assert mcp["properties"]["type"]["enum"] == list(published["discriminator"]["mapping"])
 
     client = TestClient(create_app())
     openapi = client.get("/openapi.json").json()
@@ -75,6 +73,28 @@ def test_openapi_document_command_matches_published_schema():
     pub_cmds = sorted(k for k in pub_defs if k.endswith("Command"))
     assert sorted(oa_refs) == pub_cmds
     assert len(oa_refs) == len(pub_cmds) >= 30
+
+
+def test_guest_mcp_input_schema_carries_every_payload_and_envelope_field():
+    published = document_command_json_schema()
+    definitions = dict(published["$defs"])
+    branches = {
+        command: definitions.pop(ref.rsplit("/", 1)[-1])["properties"]
+        for command, ref in published["discriminator"]["mapping"].items()
+    }
+    mcp = tool_input_schema("guest_submit_document_command")
+    properties = mcp["properties"]
+
+    assert properties["type"]["enum"] == list(branches)
+    entries = properties["payload"]["anyOf"]
+    assert [entry["title"] for entry in entries] == list(branches)
+    for entry in entries:
+        assert entry == {**branches[entry["title"]]["payload"], "title": entry["title"]}
+    assert mcp["$defs"] == definitions
+    assert set(properties) == {key for branch in branches.values() for key in branch}
+    for command, branch in branches.items():
+        for key in set(branch) - {"type", "payload"}:
+            assert properties[key] == branch[key], (command, key)
 
 
 def test_word_correction_schema_requires_non_empty_text_but_phrase_allows_deletion() -> None:

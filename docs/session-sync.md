@@ -432,7 +432,7 @@ Every command type has one `CommandSpec` in `services/document_sync/registry.py`
 | Checked-in schema and docs catalog | `schemas/document-commands.schema.json`, `docs-site/pages/document-commands.md`, `docs-site/schemas/` | `make schema-export`; stale fails `make generated-check` / pre-commit / `make ci` |
 | Live OpenAPI | Host GUI `GET /openapi.json`; disable with `PODCAST_GUI_OPENAPI=0` | `tests/test_document_command_boundary.py` checks the command set matches the schema |
 | Guest OpenAPI artifact | `docs-site/schemas/guest-share.openapi.json` | Static export only, **not** served as Swagger on the relay |
-| Guest MCP `inputSchema` | `guest_submit_document_command` | Loaded from the same schema |
+| Guest MCP `inputSchema` | `guest_submit_document_command` | One object derived from the same schema: `type` enum, `payload` `anyOf`, shared envelope fields |
 | Human docs | This table and [host-online-relay.md](host-online-relay.md) | Update when adding a type or changing caps; do not repeat every field here |
 | Boundary tests | `tests/test_document_command_boundary.py` | Invalid payload fails on host HTTP (422), guest HTTP (422), host MCP (`ValidationError`), guest MCP (`-32602`) |
 

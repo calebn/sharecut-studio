@@ -23,7 +23,7 @@ actor and surface.
 | Host HTTP `POST /api/document/command` | FastAPI body = `DocumentCommandBody` |
 | Guest HTTP `POST /api/review/{token}/daw/document/command` | Same models + share caps |
 | Host MCP / CLI helpers | `validate_payload` / typed submit |
-| Guest MCP `guest_submit_document_command` | `inputSchema` = this schema |
+| Guest MCP `guest_submit_document_command` | `inputSchema` = one object derived from this schema (`type` enum, `payload` `anyOf`); the server validates with the same models |
 
 Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document-commands.schema.json).
 

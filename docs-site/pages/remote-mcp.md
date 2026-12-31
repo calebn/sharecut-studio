@@ -35,7 +35,9 @@ Host product surfaces (GUI / keys / host MCP / skills): [Capabilities](#/capabil
 
 ## Document submit
 
-`guest_submit_document_command` uses the **same** JSON Schema as host/guest HTTP:
+`guest_submit_document_command` validates with the same models as host/guest HTTP. Its `inputSchema` is
+derived from their JSON Schema as one object: `type` lists the commands, `payload` is an `anyOf` of each
+command's payload, and only `type` is required.
 
 - Live catalog: [Document commands](#/document-commands)
 - Schema file: [document-commands.schema.json](../schemas/document-commands.schema.json)

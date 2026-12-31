@@ -896,7 +896,7 @@ Best practice: **one Pydantic source of truth**, publish + assert at every adapt
 2. Run `make schema-export` (updates `schemas/document-commands.schema.json`, `docs-site/schemas/…`, `docs-site/pages/document-commands.md`, share/MCP generated tables, guest OpenAPI, and `gui/web/src/types/*.generated.ts`).
 3. Keep human docs pointing at that file / the live catalog ([session-sync.md](session-sync.md) § Document plane, [docs.sharecut.studio/#/document-commands](https://docs.sharecut.studio/#/document-commands)) — do not re-list every field in engineer markdown.
 4. CI/pre-commit (`make generated-check`) fails if the checked-in schema or docs-site outputs drift.
-5. `test_document_command_boundary.py` fails if OpenAPI or MCP `inputSchema` drift, or if any submit path stops rejecting bad payloads at the boundary.
+5. `test_document_command_boundary.py` fails if the OpenAPI command set drifts, if the guest MCP `inputSchema` stops matching the schema's command names, payload definitions or envelope fields, or if any submit path stops rejecting bad payloads at the boundary.
 
 TypeScript codegen uses the web project's Biome configuration; a formatter failure
 must fail export/check rather than writing an unformatted artifact. Install the
