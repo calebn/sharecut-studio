@@ -859,3 +859,25 @@ def test_only_shutdown_preserves_an_interrupted_setup_run(
     reopened._dispatch(threading.Event())
     assert len(runs) == (1 if person_stopped else 2)
     assert not reopened.waiting(imported_project)
+
+
+def test_shutdown_keeps_intent_when_foreground_signal_stops_the_media_probe_first(
+    imported_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(served_project=imported_project)
+    queue = app.state.setup_runs
+    queue.path = tmp_path / "setup-runs.json"
+    monkeypatch.setattr(queue_module, "_models_ready", lambda _run: False)
+    queue.enqueue(imported_project)
+    monkeypatch.setattr(queue_module, "_models_ready", lambda _run: True)
+    closing = threading.Event()
+    app.state.is_closing = closing.is_set
+
+    def probe_interrupted(*_args, **_kwargs):
+        closing.set()
+        return Job(id="interrupted", kind="pipeline", status="error")
+
+    monkeypatch.setattr(queue.jobs, "start", probe_interrupted)
+    queue._dispatch(threading.Event())
+    assert closing.is_set()
+    assert queue.waiting(imported_project)
