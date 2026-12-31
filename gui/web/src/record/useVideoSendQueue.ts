@@ -195,17 +195,21 @@ export function useVideoSendQueue(params: {
     const free = async (): Promise<boolean> => {
       const queue = queueRef.current;
       const { uploader, ready: canCheck } = latest.current;
-      if (!queue || !uploader || !canCheck || signal.aborted) return false;
-      const rows = async () => {
-        const answer = await raceTimeout(
-          uploader.status(signal),
-          ROOM_ASK_MS,
-          () => null,
-        );
-        if (!answer) throw new Error("The host did not answer in time");
-        return answer.segments;
+      if (!queue || signal.aborted) return false;
+      // Only the host can say what is safe to free. Audio's room needs no host.
+      const freeOne = async () => {
+        if (!uploader || !canCheck) return false;
+        const rows = async () => {
+          const answer = await raceTimeout(
+            uploader.status(signal),
+            ROOM_ASK_MS,
+            () => null,
+          );
+          if (!answer) throw new Error("The host did not answer in time");
+          return answer.segments;
+        };
+        return queue.freeOldest({ rows, signal });
       };
-      const freeOne = () => queue.freeOldest({ rows, signal });
       if (await audioReserveHeld()) return freeOne();
       for (let freed = 0; ; freed += 1) {
         const room = await rebuildAudioReserve();
