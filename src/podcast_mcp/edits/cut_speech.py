@@ -37,7 +37,7 @@ from podcast_mcp.models import (
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
-from podcast_mcp.util.timebase import SourceSec, clock_label
+from podcast_mcp.util.timebase import SourceSec, TimelineSec, clock_label
 from podcast_mcp.util.word_spacing import spaced
 
 CUT_SPEECH_REASON: Final = "cuts_other_speech"
@@ -128,32 +128,34 @@ def _chosen_on_timeline(
 ) -> list[tuple[float, float]]:
     """Where ``track_id``'s ``chosen`` source spans sit inside timeline ``[start, end)`` now.
 
-    ``timeline`` is ``SessionTimeline(project)`` when the caller already built it.
+    ``timeline`` is the frozen ``SessionTimeline`` when the caller already built it. Each
+    lane's spans map as one batch per recording, and each recording extent's per ``source_id``.
     """
-    timeline = SessionTimeline(project) if timeline is None else timeline
-    out: list[tuple[float, float]] = []
+    timeline = SessionTimeline(project, frozen=True) if timeline is None else timeline
+    lane_spans: list[tuple[SourceSec, SourceSec]] = []
+    recording_spans: dict[str | None, list[tuple[SourceSec, SourceSec]]] = {}
     for extent in (e for e in chosen if e.track_id == track_id):
+        span = (SourceSec(extent.start), SourceSec(extent.end))
         if isinstance(extent, LaneSourceExtent):
-            source_ids = {clip.source_id for clip in clips_for_track(project, track_id)}
-            mapped = [
-                span
-                for source_id in source_ids
-                for span in timeline.map_selected_source_span(
-                    track_id, source_id, SourceSec(extent.start), SourceSec(extent.end)
-                )
-            ]
+            lane_spans.append(span)
         else:
-            mapped = timeline.map_placements_source_span(
-                track_id,
-                project.equivalent_source_ids(track_id, extent.source_id),
-                SourceSec(extent.start),
-                SourceSec(extent.end),
-            )
-        for tl_start, tl_end in mapped:
-            a = max(float(tl_start), start)
-            b = min(float(tl_end), end)
-            if b > a:
-                out.append((a, b))
+            recording_spans.setdefault(extent.source_id, []).append(span)
+    mapped: list[tuple[TimelineSec, TimelineSec]] = []
+    if lane_spans:
+        source_ids = {clip.source_id for clip in clips_for_track(project, track_id)}
+        for source_id in source_ids:
+            for found in timeline.map_selected_source_spans(track_id, source_id, lane_spans):
+                mapped.extend(found)
+    for source_id, spans in recording_spans.items():
+        equivalent = project.equivalent_source_ids(track_id, source_id)
+        for found in timeline.map_placements_source_spans(track_id, equivalent, spans):
+            mapped.extend(found)
+    out: list[tuple[float, float]] = []
+    for tl_start, tl_end in mapped:
+        a = max(float(tl_start), start)
+        b = min(float(tl_end), end)
+        if b > a:
+            out.append((a, b))
     return merge_intervals(out, gap=1e-6)
 
 
@@ -244,11 +246,12 @@ def assess_cut_speech(
     words: dict[str, list[CutSpeechWord]] = {}
     sound: dict[str, list[RangeInterval]] = {}
     unlabeled: list[tuple[str, list[tuple[float, float]]]] = []
+    chosen_timeline = SessionTimeline(project, frozen=True) if also_chosen else None
     for start, end in removal.spans:
         for tid in scope:
             parts = subtract_intervals(
                 removal.unselected_on(tid, start, end),
-                _chosen_on_timeline(project, tid, also_chosen, start, end),
+                _chosen_on_timeline(project, tid, also_chosen, start, end, chosen_timeline),
                 epsilon=1e-6,
             )
             if not parts:

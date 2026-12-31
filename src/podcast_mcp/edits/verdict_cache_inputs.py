@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import copy
+import json
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from itertools import accumulate
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar, cast
 
 from podcast_mcp.edits.cut_speech import LaneSourceExtent
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import ClipJoinMode, FadeCurve
+from podcast_mcp.util.batch_scope import scoped, scoped_get
+from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.intervals import merge_intervals
 
 if TYPE_CHECKING:
@@ -20,13 +24,107 @@ if TYPE_CHECKING:
 
 
 _KeyT = TypeVar("_KeyT")
+_LiveT = TypeVar("_LiveT")
+_MadeT = TypeVar("_MadeT")
 _ExtentGroupKey = tuple[str, bool, str | None]
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=repr)
+
+
+class Encoded:
+    """A key input with its canonical JSON text, so a batch encodes what does not change once."""
+
+    __slots__ = ("raw",)
+
+    def __init__(self, value: Any) -> None:
+        self.raw = _dumps(value)
+
+
+def canonical_json(value: Any) -> str:
+    """``json.dumps(value, sort_keys=True, separators=(",", ":"), default=repr)``, byte for byte.
+
+    A payload holding :class:`Encoded` inputs splices their text; the rest encodes as ever.
+    """
+    if isinstance(value, Encoded):
+        return value.raw
+    if isinstance(value, dict) and any(isinstance(item, Encoded) for item in value.values()):
+        return (
+            "{"
+            + ",".join(f"{json.dumps(k)}:{canonical_json(value[k])}" for k in sorted(value))
+            + "}"
+        )
+    return _dumps(value)
+
+
+def encoded_models(key: Hashable, models: Sequence[Any]) -> Encoded:
+    """The JSON of ``models`` as :class:`Encoded`, made again only when a model changes."""
+    return batch_memo(
+        key,
+        list(models),
+        lambda live: Encoded([model.model_dump(mode="json") for model in live]),
+    )
+
+
+def encoded_value(key: Hashable, value: Any) -> Encoded:
+    """``value`` as :class:`Encoded`, made again only when it changes (type for type)."""
+    return batch_memo(key, value, Encoded, strict=True)
+
+
+def volume_envelopes(project: EpisodeProject, track_ids: Iterable[str]) -> list[Any]:
+    """Each listed track's volume envelope, in track order."""
+    found = (project.volume_envelope_for(tid) for tid in track_ids)
+    return [envelope for envelope in found if envelope is not None]
+
+
+def _same(left: Any, right: Any) -> bool:
+    """Equal with equal types all the way down, so ``1``, ``1.0`` and ``True`` stay apart."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(_same(v, right[k]) for k, v in left.items())
+    if isinstance(left, (list, tuple)):
+        return len(left) == len(right) and all(
+            _same(a, b) for a, b in zip(left, right, strict=True)
+        )
+    return bool(left == right)
+
+
+def batch_memo(
+    key: Hashable,
+    live: _LiveT,
+    make: Callable[[_LiveT], _MadeT],
+    *,
+    strict: bool = False,
+) -> _MadeT:
+    """``make(live)``, reused inside a batch scope while ``live`` equals what it was made from.
+
+    The reuse is by a copy taken then, so an in-place change to ``live`` misses. A value that
+    cannot be copied is made every time. Outside a batch scope this is ``make(live)``.
+    """
+    memo_key = ("verdict_memo", key)
+    box: dict[str, tuple[Any, Any]] = scoped(memo_key, dict)
+    if scoped_get(memo_key) is not box:
+        return make(live)
+    held = box.get("entry")
+    if held is not None and (_same(held[0], live) if strict else held[0] == live):
+        return cast(_MadeT, held[1])
+    made = make(live)
+    try:
+        box["entry"] = (copy.deepcopy(live), made)
+    except (TypeError, copy.Error):
+        box.pop("entry", None)
+    return made
 
 
 class _WordIndex(NamedTuple):
     words: tuple[TranscriptWord, ...]
     starts: tuple[float, ...]
     end_reach: tuple[float, ...]
+    # Each word's JSON dump, made the first time a key reads it. The index is memoized on the
+    # words, so a change to them drops the dumps with it.
+    dumps: list[dict[str, Any] | None]
 
     @classmethod
     def build(cls, words: Sequence[TranscriptWord]) -> _WordIndex:
@@ -35,7 +133,20 @@ class _WordIndex(NamedTuple):
             ordered,
             tuple(word.start for word in ordered),
             tuple(accumulate((word.end for word in ordered), max)),
+            [None] * len(ordered),
         )
+
+    def dumped_overlapping(self, first: float, last: float) -> list[dict[str, Any]]:
+        """:meth:`overlapping` as ``model_dump(mode="json")``, each word dumped once."""
+        found: list[dict[str, Any]] = []
+        for at in range(bisect_left(self.end_reach, first), bisect_right(self.starts, last)):
+            word = self.words[at]
+            if word.end >= first:
+                dump = self.dumps[at]
+                if dump is None:
+                    dump = self.dumps[at] = word.model_dump(mode="json")
+                found.append(dump)
+        return found
 
     def overlapping(self, first: float, last: float) -> Iterator[TranscriptWord]:
         start = bisect_left(self.end_reach, first)
@@ -82,7 +193,7 @@ def _words_near(project: EpisodeProject) -> Callable[[str, str | None, float, fl
         found = index[track_id, source_id]
         if found is None:
             return None
-        return [word.model_dump(mode="json") for word in found.overlapping(first, last)]
+        return found.dumped_overlapping(first, last)
 
     return near
 
@@ -244,3 +355,13 @@ def _outside_ramp_edges(clip: Clip, opens: bool, closes: bool) -> tuple[bool, bo
 
 def _ramp_word_range(at: float, fade_ms: int) -> tuple[float, float]:
     return at - fade_ms / 1000 - 1, at + fade_ms / 1000 + 1
+
+
+def setup_context_digest(context: Mapping[str, Any]) -> str:
+    """Canonical digest of ``project.setup.context``, cached while unchanged in a batch."""
+
+    def context_digest(ctx: Mapping[str, Any]) -> str:
+        settings = {key: leaf.model_dump(mode="json") for key, leaf in ctx.items()}
+        return short_digest(json.dumps(settings, sort_keys=True))
+
+    return batch_memo("setup.context", context, context_digest)

@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import json
 import math
 import threading
 from bisect import bisect_left, bisect_right
@@ -58,8 +57,13 @@ from podcast_mcp.edits.verdict_cache_inputs import (
     _ramp_word_range,
     _word_index,
     _words_near,
+    canonical_json,
     chosen_by_track_in_window,
     cuts_overlapping_window,
+    encoded_models,
+    encoded_value,
+    setup_context_digest,
+    volume_envelopes,
 )
 from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import (
@@ -79,7 +83,6 @@ from podcast_mcp.models import ClipJoinMode, EditDecisionType, FadeCurve
 from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
-from podcast_mcp.util.hashing import short_digest
 
 if TYPE_CHECKING:
     from podcast_mcp.edits.cut_placement import CutScopeHold
@@ -194,8 +197,7 @@ def _pad_plan(plan: Any) -> Any:
 
 
 def _digest(payload: Any) -> str:
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=repr)
-    return hashlib.sha256(raw.encode()).hexdigest()
+    return hashlib.sha256(canonical_json(payload).encode()).hexdigest()
 
 
 def _is_pause(edit: EditDecision) -> bool:
@@ -546,20 +548,16 @@ def _payload(
         return {
             "edit": edit.model_dump(mode="json"),
             "manual": manual,
-            "defaults": defaults,
+            "defaults": encoded_value("defaults", defaults),
             "span": [float(span[0]), float(span[1])],
             "heard": scan.heard,
             "elsewhere": scan.elsewhere,
             "downstream": scan.downstream,
             "joins": folds,
-            "tracks": [t.model_dump(mode="json") for t in project.tracks],
-            "sources": [s.model_dump(mode="json") for s in project.sources],
-            "chains": [c.model_dump(mode="json") for c in project.processing_chains],
-            "envelopes": [
-                env.model_dump(mode="json")
-                for tid in track_ids
-                if (env := project.volume_envelope_for(tid)) is not None
-            ],
+            "tracks": encoded_models("tracks", project.tracks),
+            "sources": encoded_models("sources", project.sources),
+            "chains": encoded_models("chains", project.processing_chains),
+            "envelopes": encoded_models("envelopes", volume_envelopes(project, track_ids)),
             "media": media,
             "words": words,
             "pause": _pause_words_seen(project, edit, span, near),
@@ -720,6 +718,9 @@ def _join_folds(
 ) -> list[_JoinFold] | None:
     """Fold adjacent pieces, declining a key when a join before the window can reach it."""
     clips = clips_for_track(project, track_id)
+    if not any(clip.join_in_mode == ClipJoinMode.CROSSFADE for clip in clips):
+        # A piece keeps its clip's join mode or is a fade, so no join here is a crossfade.
+        return []
     pieces, _ = expand_timed_clips(clips, micro_fade_ms=shell_micro_fade_ms(clips, defaults))
     folds: list[_JoinFold] = []
     earliest_tail = window_start - _OUTSIDE_JOIN_GRID_SLACK_SEC
@@ -754,5 +755,4 @@ def _disk_stamps(project: EpisodeProject) -> list[list[str]]:
     files = sorted((project.artifacts_dir() / "speaker_profiles").glob("*.json"))
     files += [workspace / "show_glossary.yaml", workspace / "transcript_context.yaml"]
     stamps = [[str(f), repr(file_stamp(f).revision) if f.is_file() else ""] for f in files]
-    settings = {key: leaf.model_dump(mode="json") for key, leaf in project.setup.context.items()}
-    return [*stamps, ["setup.context", short_digest(json.dumps(settings, sort_keys=True))]]
+    return [*stamps, ["setup.context", setup_context_digest(project.setup.context)]]
