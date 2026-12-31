@@ -101,6 +101,8 @@ const removals = (fs: FakeSyncOpfs) =>
   );
 
 /** A take that records, on a disk that then has no room for one byte more. */
+type Props = { roomStopped: boolean; online?: boolean };
+
 async function recordingOnFullDisk(
   fs: FakeSyncOpfs,
   rows: () => Row[] | Promise<Row[]>,
@@ -113,7 +115,7 @@ async function recordingOnFullDisk(
     wakeKey: "p1:one",
   });
   const hook = renderHook(
-    ({ roomStopped }) =>
+    ({ roomStopped, online = true }) =>
       useVideoKeeperCapture({
         roomStopped,
         enabled: true,
@@ -123,9 +125,9 @@ async function recordingOnFullDisk(
         adapter,
         opfsRoot: fs.root,
         keepSegmentRecords: true,
-        uploader,
+        uploader: online ? uploader : undefined,
       }),
-    { initialProps: { roomStopped: false } },
+    { initialProps: { roomStopped: false } as Props },
   );
   await waitFor(() => expect(hook.result.current.send?.checking).toBe(false));
   await act(async () => {
@@ -312,6 +314,21 @@ describe("a video write with no room left", () => {
       [0, 1, 2].map((segment) => `removeEntry ${mp4(segment)}`),
     );
     expect(fs.bytes(mp4(3))).toEqual(part(3).data);
+  });
+
+  it("keeps audio's room again with no connection, and writes", async () => {
+    const fs = device();
+    const take = await recordingOnFullDisk(fs, () => [0, 1, 2].map(saved));
+    audioTookItsRoom(1);
+    fs.setCapacity(fs.usedBytes() + PART_BYTES * 3);
+    refuseTwice(fs);
+    take.hook.rerender({ roomStopped: false, online: false });
+
+    expect(await take.write()).toBeNull();
+
+    expect(removals(fs)).toEqual([]);
+    expect(rebuildAudioReserve).toHaveBeenCalledTimes(1);
+    expect(fs.bytes(mp4(3))).toEqual(take.data);
   });
 
   it("frees nothing where audio's room fits again as things are", async () => {
