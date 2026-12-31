@@ -400,7 +400,7 @@ def _tests_tree(tmp_path: Path) -> Path:
 @pytest.fixture
 def no_smoke(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cp, "SMOKE_TESTS", ())
-    monkeypatch.setattr(cp, "SRC_CATALOG_TESTS", ())
+    monkeypatch.setattr(cp, "NAMED_SRC_SCANS", ())
 
 
 def test_changed_tests_selects_changed_test_files_and_their_references(
@@ -434,12 +434,17 @@ def test_a_src_change_selects_the_guards_that_walk_the_src_tree() -> None:
         "src/podcast_mcp/gui/routes/record_host_video.py",
         "src/podcast_mcp/engines/ungated_audio.py",
         "src/podcast_mcp/engines/_debleed_ckernels.c",
+        "src/podcast_relay/README.md",
     ],
 )
-def test_a_src_change_always_selects_the_route_inventory_and_store_catalog(
+def test_a_src_change_always_selects_the_named_scans(
     changed: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    guards = {"tests/test_gui_route_inventory.py", "tests/test_persistent_store_catalog.py"}
+    guards = {
+        "tests/test_gui_route_inventory.py",
+        "tests/test_persistent_store_catalog.py",
+        "tests/test_process_caches.py",
+    }
     monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 0)
     assert guards <= set(cp.changed_tests([changed]))
     assert not guards & set(cp.changed_tests(["README.md"]))
@@ -457,16 +462,20 @@ def test_the_always_run_src_scans_stay_cheap() -> None:
     sources = cp._test_sources(ROOT)
     durations = cp.load_durations()
     scans = cp._src_scans(cp._src_tree_guards(sources), durations)
-    assert set(cp.SRC_CATALOG_TESTS) < scans
-    assert sum(durations.get(path, cp.UNRECORDED_SECONDS) for path in scans) <= 100
+    assert set(cp.NAMED_SRC_SCANS) < scans
+    total = sum(durations.get(path, cp.UNRECORDED_SECONDS) for path in scans)
+    assert total <= 100, (
+        f"the scans every src/ change runs record {total:.0f} s, over 100 s: speed up the slowest"
+        " one, lower FAST_SCAN_SECONDS, or raise this cap if the pull request time is worth it."
+        " tests/test_word_text_source.py has no recorded time, so it counts 5 s but runs longer."
+    )
 
 
 def test_a_slow_tree_scan_still_waits_for_the_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    walk = 'FILES = (ROOT / "src").rglob("*.py")\n'
     root = _priced_tree(
-        tmp_path, monkeypatch, {"test_fast_walk": (walk, 5), "test_slow_walk": (walk, 6)}
+        tmp_path, monkeypatch, {"test_fast_walk": (WALK, 5), "test_slow_walk": (WALK, 6)}
     )
     monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 0)
     changed = ["src/podcast_mcp/edits/cuts.py"]
@@ -508,7 +517,7 @@ def _priced_tree(
     seconds = {f"tests/{name}.py": cost for name, (_, cost) in tests.items()}
     monkeypatch.setattr(cp, "load_durations", lambda: seconds)
     monkeypatch.setattr(cp, "SMOKE_TESTS", ())
-    monkeypatch.setattr(cp, "SRC_CATALOG_TESTS", ())
+    monkeypatch.setattr(cp, "NAMED_SRC_SCANS", ())
     return tmp_path
 
 
@@ -582,15 +591,40 @@ def test_changed_test_files_spend_the_budget_but_are_never_dropped(
     assert _stems(cp.changed_tests(changed, root)) == ["test_big", "test_new"]
 
 
-def test_the_src_catalog_tests_do_not_spend_the_reached_budget(
+WALK = 'FILES = (ROOT / "src").rglob("*.py")\n'
+
+
+def test_the_always_run_scans_never_displace_a_reached_test(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = _priced_tree(tmp_path, monkeypatch, {"test_catalog": ("", 700), "test_quick": (CUTS, 1)})
-    monkeypatch.setattr(cp, "SRC_CATALOG_TESTS", ("tests/test_catalog.py",))
-    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 1)
-    # Edited too, so it would be charged as an edited file if it were not always selected.
-    changed = ["tests/test_catalog.py", "src/podcast_mcp/edits/cuts.py"]
-    assert _stems(cp.changed_tests(changed, root)) == ["test_catalog", "test_quick"]
+    root = _priced_tree(
+        tmp_path,
+        monkeypatch,
+        {
+            "test_cuts_a": (CUTS, 1),
+            "test_cuts_b": (CUTS, 8),
+            "test_fast_walk": (WALK, 1),
+            "test_slow_walk": (WALK, 8),
+        },
+    )
+    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 10)
+    changed = ["src/podcast_mcp/edits/cuts.py"]
+    # The guard group's first turn is the fast scan the budget would pick anyway; had it
+    # moved on to the slow scan instead, test_cuts_b would no longer fit.
+    assert _stems(cp.changed_tests(changed, root)) == [
+        "test_cuts_a",
+        "test_cuts_b",
+        "test_fast_walk",
+    ]
+
+
+def test_a_slow_tree_scan_runs_when_the_budget_allows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _priced_tree(tmp_path, monkeypatch, {"test_slow_walk": (WALK, 6)})
+    monkeypatch.setattr(cp, "REACHED_BUDGET_SECONDS", 6)
+    changed = ["src/podcast_mcp/edits/cuts.py"]
+    assert _stems(cp.changed_tests(changed, root)) == ["test_slow_walk"]
 
 
 def test_an_unrecorded_test_file_costs_five_seconds(
@@ -650,7 +684,7 @@ def test_a_broad_diff_stays_within_the_budget() -> None:
 
 def test_every_smoke_test_exists_and_the_set_is_fast() -> None:
     assert len(set(cp.SMOKE_TESTS)) == len(cp.SMOKE_TESTS)
-    for path in (*cp.SMOKE_TESTS, *cp.SRC_CATALOG_TESTS):
+    for path in (*cp.SMOKE_TESTS, *cp.NAMED_SRC_SCANS):
         source = (ROOT / path).read_text(encoding="utf-8")
         assert not re.search(r"^pytestmark.*e2e_(slow|real)", source, re.MULTILINE), path
     durations = cp.load_durations()
