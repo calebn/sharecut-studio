@@ -718,8 +718,9 @@ told apart, so the panel says to press **Sync** if the picture is off. Its previ
 only in your bucket** and leads to Storage (`file_state`: `present`, `missing`, `changed` or `released`). The list compares
 the size. Reading a file can download it from a cloud drive, so the list reads one only when its
 stat stamp differs from the one that last matched (`verified.json` in its preview cache entry).
-With no kept stamp it goes by the size and what this process has read. A changed file gets no new
-previews and doesn't export.
+With no kept stamp it reads one whose modified or change time is after that entry was made. With
+no entry it goes by the size and what this process has read. A changed file gets no new previews
+and doesn't export.
 
 **Find** and **Use changed file** tell most wrong files by their size, header and three samples of
 1 MB, which takes no time for a file of any size. The one that fits is then read in full, once, for

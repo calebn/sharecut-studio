@@ -834,7 +834,6 @@ def test_render_routes_live_ffmpeg_roundtrip(
     proj.timeline.tracks[0].media.duration_sec = 0.5
     proj.timeline.program.shots = [Shot(id="s1", start=0.0, end=0.5, cam="cam1")]
     proj.timeline.program.overlays = []
-    save_project(proj, proj_path)
 
     raw_cam = workspace / "raw" / "video" / "cam1.mp4"
     master_wav = workspace / "artifacts" / "mastered.wav"
@@ -859,6 +858,9 @@ def test_render_routes_live_ffmpeg_roundtrip(
         check=True,
         timeout=30,
     )
+    assert proj.sources[1].storage is not None
+    proj.sources[1].storage.quick_fp = compute_quick_fp(raw_cam).digest
+    save_project(proj, proj_path)
     subprocess.run(
         [
             eng.ffmpeg,
