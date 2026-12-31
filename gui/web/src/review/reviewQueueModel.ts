@@ -470,6 +470,8 @@ export type GuestPostsAttention = {
 export type ReviewAttention = {
   /** Edits queued but not yet applied. */
   pending: number;
+  /** Why the waiting edits do not go out yet, when the host is what holds them. */
+  pendingNote?: string;
   guest?: boolean;
   rows: readonly AttentionRow[];
   unreadable: boolean;

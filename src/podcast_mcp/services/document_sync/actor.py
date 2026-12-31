@@ -13,6 +13,7 @@ from podcast_mcp.models.actor import (
     SubmitActor,
     System,
     author_of,
+    is_through_link_assistant,
 )
 from podcast_mcp.models.agent_policy import ActorClass
 from podcast_mcp.services.collaboration import ReviewRole, review_role_for_capabilities, share_id_of
@@ -75,13 +76,21 @@ def host_actor_for_role(role: str, client_id: str) -> HostPerson | HostAgent:
     raise CodedValueError(f"Unknown client role: {role!r}", code="unknown_client_role")
 
 
-def guest_actor(share: Mapping[str, Any], client_id: str, display_name: str | None = None) -> Guest:
+def guest_actor(
+    share: Mapping[str, Any],
+    client_id: str,
+    display_name: str | None = None,
+    *,
+    seen_as: str | None = None,
+) -> Guest:
     return Guest(
         share_id_of(share),
         client_id,
         frozenset(share.get("capabilities") or ()),
         display_name,
         assistant_made=bool(share.get("minted_by")),
+        seen_as=seen_as,
+        through_assistant=is_through_link_assistant(),
     )
 
 

@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { requestGuestDrainLazy } from "../services/offlineQueue/requestDrainLazy";
 import { useDawStore } from "../state/dawStore";
+import { noteGuestSignIn } from "../state/editHold";
 import {
   noteReviewAnswer,
   noteReviewTransportFailure,
@@ -9,6 +10,7 @@ import {
 import { useLiveReviewSync } from "../state/liveReviewSync";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
+import { rememberSharingPaused } from "../utils/pausedShares";
 import { useGuestSync } from "./useGuestSync";
 
 const store = vi.hoisted(() => ({ queue: vi.fn(), outbox: vi.fn() }));
@@ -114,4 +116,21 @@ it("tracks live WS offline/online status, keeps project intact on drop, and igno
     await vi.advanceTimersByTimeAsync(5000);
   });
   expect(sync.current.wsConnected).toBe(true);
+});
+
+it("sends what waited when the host resumes a paused link, and when a sign-in is back", async () => {
+  store.queue.mockResolvedValue([{ command_id: "c1" }]);
+  renderHook(() => useGuestSync("share:tok9", vi.fn(), vi.fn(), true));
+  for (const hold of [rememberSharingPaused, noteGuestSignIn]) {
+    act(() => hold("tok9", true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    vi.mocked(requestGuestDrainLazy).mockClear();
+    await act(async () => {
+      hold("tok9", false);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(vi.mocked(requestGuestDrainLazy).mock.calls).toEqual([["tok9"]]);
+  }
 });

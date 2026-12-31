@@ -18,6 +18,13 @@ export type HistoryRowModel = {
   undone: boolean;
 };
 
+/** Who made a step, when it was not the host: their assistant, a guest, or the assistant on a guest's link. */
+function stepWriter({ agent, guest }: HistoryGroup): string | null {
+  if (agent == null) return guest ?? null;
+  const assistant = agentDisplayName(agent);
+  return guest ? `${assistant} for ${guest}` : assistant;
+}
+
 export function HistoryRow({
   row,
   selected,
@@ -39,6 +46,7 @@ export function HistoryRow({
   const rowClass = `history-row clickable${selected ? " selected" : ""}${row.undone ? " history-row--undone" : ""}`;
   const at = g.created_at ? new Date(g.created_at) : null;
   const age = at ? relativeTime(g.created_at ?? null, new Date()) : "";
+  const writer = stepWriter(g);
   const rowBody = (
     <>
       <span className="history-kind" aria-hidden="true">
@@ -46,8 +54,8 @@ export function HistoryRow({
       </span>
       <span className="history-title">
         <span className="history-label">{row.label}</span>
-        {g.agent != null ? (
-          <span className="history-tag">by {agentDisplayName(g.agent)}</span>
+        {writer !== null ? (
+          <span className="history-tag">by {writer}</span>
         ) : null}
         {row.undone ? <span className="history-tag">Undone</span> : null}
         {here ? (

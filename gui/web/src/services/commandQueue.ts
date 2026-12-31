@@ -36,6 +36,7 @@ import {
   ApiError,
   CUT_SCOPE_CHANGED_CODE,
   FROZEN_REVIEW_VIEW_CODE,
+  isEditHeld,
   isRetryLater,
   projectUnavailableReason,
   refusalReason,
@@ -54,6 +55,7 @@ import {
   commandSide,
   type DocumentCommandOptions,
   HISTORY_UNKNOWN_REASON,
+  noteEditHeld,
   queuedResult,
   queueHeadAfterPriorSend,
   RETRY_REASON,
@@ -441,6 +443,12 @@ async function submitThroughQueue(
         blockingRefusal(cmd, unavailable),
         side.ownsQueueRow || admitted.persisted,
       );
+      throw failure;
+    }
+    if (ns.isShare && isEditHeld(failure) && admitted.persisted) {
+      noteEditHeld(projectPath, failure);
+      await settleCommandOutcome(ns, cmd, null, false);
+      if (staysQueued) return queuedResult(command_id, client_seq);
       throw failure;
     }
     if (isRetryLater(failure) || status >= 500) {

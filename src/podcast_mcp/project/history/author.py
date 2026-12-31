@@ -26,8 +26,11 @@ def history_author(author: str) -> Iterator[None]:
 
 @contextmanager
 def share_history_author(author: str | None) -> Iterator[None]:
-    """Stamp a guest workspace's writes with its share, except a job's own ``system`` steps."""
-    if author is None or current_history_author() == SYSTEM_AUTHOR:
+    """Stamp a guest workspace's writes with its share, except a job's own ``system`` steps.
+
+    A guest already named as the writer stays: they say more than the link alone does.
+    """
+    if author is None or current_history_author() in (SYSTEM_AUTHOR, author):
         yield
         return
     with history_author(author):

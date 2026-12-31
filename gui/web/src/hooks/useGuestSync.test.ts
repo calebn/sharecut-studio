@@ -31,6 +31,7 @@ vi.mock("../api/project", () => ({
 
 vi.mock("../services/offlineQueue/offlineStore", () => ({
   mergeOfflineSnapshot: vi.fn(async () => undefined),
+  loadCommandQueue: vi.fn(async () => []),
 }));
 
 vi.mock("../services/offlineQueue/drainOfflineQueue", () => ({

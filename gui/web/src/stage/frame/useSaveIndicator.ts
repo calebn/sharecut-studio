@@ -46,6 +46,7 @@ export function saveIndicatorOf(
       return {
         state: state.guest ? "waiting" : "offline",
         waiting: state.count,
+        ...(state.hold ? { hold: state.hold } : {}),
         ...(state.guest ? {} : downloadOf()),
       };
     case "unreachable":

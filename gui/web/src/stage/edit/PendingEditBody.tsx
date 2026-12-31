@@ -50,7 +50,7 @@ import {
   shareTokenFromKey,
 } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
-import { hostCauseNow } from "../../state/hostReach";
+import { postWaitsFor } from "../../state/editHold";
 import { useItemDrafts } from "../../state/unsentText";
 import { useDaw } from "../../state/useDaw";
 import { CommentCard } from "../../system/CommentCard";
@@ -539,7 +539,7 @@ export function PendingEditBody({
       if (token && isKept(sent)) {
         useDawStore
           .getState()
-          .announceStatus(keptLine("Comment", hostCauseNow(token)));
+          .announceStatus(keptLine("Comment", postWaitsFor(token)));
       }
       drafts.sent(edit.id, text);
       if (replyField.current) replyField.current.focus();

@@ -400,6 +400,7 @@ export interface HistoryEntryView {
   created_at?: string;
   operation?: string | null;
   agent?: string | null;
+  guest?: string | null;
   current: boolean;
 }
 
@@ -420,6 +421,8 @@ export interface HistoryGroup {
   /** History entry id (snapshot groups). */
   id?: string;
   agent?: string | null;
+  /** Who made it through a share link: the name they gave, or "a guest". */
+  guest?: string | null;
 }
 
 export interface SavedSnapshotView {

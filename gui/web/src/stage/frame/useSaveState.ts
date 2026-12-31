@@ -11,6 +11,7 @@ import {
 } from "../../services/offlineQueue/offlineAttention";
 import { requestHostDrainLazy } from "../../services/offlineQueue/requestDrainLazy";
 import { isShareProjectKey, shareTokenFromKey } from "../../shareMode";
+import { useEditHold } from "../../state/editHold";
 import { useHostCause } from "../../state/hostReach";
 import { useReadsSavedCopy } from "../../state/savedCopy";
 import { useStorageHealth } from "../../state/storageHealth";
@@ -59,6 +60,7 @@ export function useSaveState(): {
   const busy = useDocumentBusy(projectPath);
   const token = shareTokenFromKey(projectPath);
   const hostCause = useHostCause(token);
+  const editHold = useEditHold(token);
   const attention = useOfflineAttention(projectPath || null);
   const storage = useStorageHealth();
   const [retrying, setRetrying] = useState(false);
@@ -73,6 +75,8 @@ export function useSaveState(): {
         conflicts: attention.conflicts,
         unreachable,
         away: unreachable ? null : hostCause,
+        // A pause holds no comments, so a comment on its way is not held by it.
+        hold: editHold === "paused" && !attention.pending ? null : editHold,
         unreadable:
           attention.status === "unreadable" || attention.status === "retrying",
         loaded: attention.loaded,

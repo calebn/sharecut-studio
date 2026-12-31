@@ -1,4 +1,5 @@
 import type { OfflineConflict } from "../../services/offlineQueue/offlineStore";
+import type { EditHold } from "../../state/editHold";
 import type { HostCause } from "../../state/hostReach";
 import type { StorageCause, StorageHealth } from "../../state/storageHealth";
 
@@ -6,7 +7,7 @@ import type { StorageCause, StorageHealth } from "../../state/storageHealth";
 export type SaveState =
   | { kind: "saving" }
   | { kind: "saved" }
-  | { kind: "waiting"; count: number; guest?: boolean }
+  | { kind: "waiting"; count: number; guest?: boolean; hold?: EditHold }
   | { kind: "unreachable"; count: number }
   | { kind: "unkept"; cause: StorageCause }
   | { kind: "away"; cause: HostCause; count: number }
@@ -29,6 +30,8 @@ type SaveStateInput = {
   /** A share guest is reading the saved copy because the host cannot be reached. */
   unreachable: boolean;
   away: HostCause | null;
+  /** Why the host, though it answers, takes none of what is waiting. */
+  hold?: EditHold | null;
   /** The saved edits on this device could not be read. */
   unreadable: boolean;
   /** A read of the queue has succeeded at least once. */
@@ -98,6 +101,7 @@ export function saveStateOf(input: SaveStateInput): SaveState | null {
       kind: "waiting",
       count: input.pending,
       ...(input.guest ? { guest: true } : {}),
+      ...(input.hold ? { hold: input.hold } : {}),
     };
   }
   return { kind: "saved" };

@@ -41,6 +41,7 @@ import {
   loadOfflineSnapshot,
   retireOfflineSnapshot,
 } from "./services/offlineQueue/offlineStore";
+import { unsentEditsNote } from "./services/offlineQueue/unsentEditsNote";
 import { isShareProjectKey, shareProjectKey } from "./shareMode";
 import { projectPathAt, type ShareRoute, shareRouteAt } from "./shareRoute";
 import { GuestLoadingScreen } from "./stage/frame/GuestLoadingScreen";
@@ -479,32 +480,34 @@ function AppInner({ bootName }: { bootName: string | null }) {
       if (tracker.newest?.reviewToken !== token || isLinkEnded(token)) return;
       markLinkEnded(token);
       abortAll(tracker.flight);
-      void collectKeptPosts(token).then((kept) => {
-        if (tracker.newest?.reviewToken === token) {
-          flushSync(() => {
-            const store = useDawStore.getState();
-            let unsent = kept;
-            if (store.projectPath === shareProjectKey(token)) {
-              unsent = collectUnsent(kept);
-              store.setIsPlaying(false);
-              useDawStore.setState(composerPatch(initialSession));
-            }
-            setBootstrap((state) =>
-              state.request.reviewToken === token
-                ? {
-                    ...state,
-                    status: "settled",
-                    guest: null,
-                    cached: null,
-                    error: { failure: { kind }, unsent },
-                  }
-                : state,
-            );
-          });
-        }
-        void retireOfflineSnapshot(token);
-        void forgetLinkAudio(token);
-      });
+      void Promise.all([collectKeptPosts(token), unsentEditsNote(token)]).then(
+        ([kept, note]) => {
+          if (tracker.newest?.reviewToken === token) {
+            flushSync(() => {
+              const store = useDawStore.getState();
+              let unsent = kept;
+              if (store.projectPath === shareProjectKey(token)) {
+                unsent = collectUnsent(kept);
+                store.setIsPlaying(false);
+                useDawStore.setState(composerPatch(initialSession));
+              }
+              setBootstrap((state) =>
+                state.request.reviewToken === token
+                  ? {
+                      ...state,
+                      status: "settled",
+                      guest: null,
+                      cached: null,
+                      error: { failure: { kind }, unsent, note },
+                    }
+                  : state,
+              );
+            });
+          }
+          void retireOfflineSnapshot(token);
+          void forgetLinkAudio(token);
+        },
+      );
     },
     [],
   );
@@ -582,16 +585,22 @@ function AppInner({ bootName }: { bootName: string | null }) {
         const failure = classifyBootstrapFailure(e, navigator.onLine !== false);
         if (failure.kind === "bad-link") {
           let unsent: UnsentText[] | undefined;
+          let note: string | undefined;
           if (e instanceof ApiError && e.code === "share_not_found") {
             const kept = await collectKeptPosts(reviewToken);
             unsent = collectUnsent(kept);
+            note = await unsentEditsNote(reviewToken);
             void clearOfflineSnapshot(reviewToken).catch(() => undefined);
             void clearOutbox(reviewToken).catch(() => undefined);
             void forgetLinkAudio(reviewToken);
           }
           outcome = {
             kind: "error",
-            error: unsent?.length ? { failure, unsent } : { failure },
+            error: {
+              failure,
+              ...(unsent?.length ? { unsent } : {}),
+              ...(note ? { note } : {}),
+            },
           };
           return;
         }

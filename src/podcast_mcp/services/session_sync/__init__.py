@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.session_sync.commands import (
         GUEST_CLIENT_ID_PREFIX,
+        GUEST_FALLBACK_NAME,
         AgentPlaySubmission,
         SyncCommand,
         guest_display_name,
@@ -77,6 +78,7 @@ if TYPE_CHECKING:
         SessionSyncService,
         best_effort_meta,
         meta_workspace_dir,
+        presence_name,
         read_session_state,
         resolve_meta_path,
         session_dir_for_workspace,
@@ -112,6 +114,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "GUEST_CLIENT_ID_PREFIX",
+    "GUEST_FALLBACK_NAME",
     "ROSTER_REQUEST",
     "AgentPlaySubmission",
     "AttributionFields",
@@ -174,6 +177,7 @@ __all__ = [
     "normalize_presence_playhead",
     "open_store_operation",
     "pin_cached_stores",
+    "presence_name",
     "publish_agent_play",
     "publish_viewer_snapshot",
     "read_session_state",
@@ -210,6 +214,7 @@ _MODULE_BY_NAME = {
     "CommandType": "results",
     "HostCredential": "authz",
     "GUEST_CLIENT_ID_PREFIX": "commands",
+    "GUEST_FALLBACK_NAME": "commands",
     "JournalCommandRow": "results",
     "PresenceDeltaEvent": "results",
     "PresenceMetaDict": "results",
@@ -267,6 +272,7 @@ _MODULE_BY_NAME = {
     "guest_display_name": "commands",
     "meta_workspace_dir": "service",
     "normalize_presence_playhead": "commands",
+    "presence_name": "service",
     "publish_agent_play": "viewer",
     "publish_viewer_snapshot": "viewer",
     "read_session_state": "service",

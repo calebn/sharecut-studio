@@ -125,6 +125,17 @@ describe("SaveIndicator light", () => {
     );
   });
 
+  it("says that a pause keeps the waiting edits and sends them by itself", () => {
+    render(<SaveIndicator state="waiting" waiting={2} hold="paused" />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Not saved yet, 2 waiting to send. The host paused updates. Your edits are kept on this device and send on their own when the host resumes.",
+    );
+    fireEvent.click(screen.getByRole("button"));
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "The host paused updates. Your edits are kept on this device",
+    );
+  });
+
   it("flips aria-expanded as the popover opens and closes", () => {
     render(<SaveIndicator state="saving" />);
     const button = screen.getByRole("button", { name: "Saving" });

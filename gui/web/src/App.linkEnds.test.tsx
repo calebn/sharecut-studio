@@ -20,6 +20,7 @@ import {
 import App from "./App";
 import { apiSend } from "./api/http";
 import { resetFeaturesCache } from "./extensions/features";
+import { enqueueCommand } from "./services/offlineQueue/offlineStore";
 import { composerPatch, initialSession } from "./state/composerSession";
 import { useDawStore } from "./state/dawStore";
 import { appendOutbox } from "./state/outboxStore";
@@ -261,6 +262,27 @@ describe("a review link turned off while the episode is open", () => {
     ).toHaveValue(
       "Your reply:\ntyped reply\n\nYour comment:\nwaiting comment\n\nYour reply:\nwaiting reply",
     );
+  });
+
+  it("says how many edits never reached the host, as when a pause ends by turning the link off", async () => {
+    stubIndexedDb(new Map<string, unknown>());
+    for (const n of [1, 2])
+      await enqueueCommand("ends-edits", {
+        command_id: `e${n}`,
+        client_id: "tab",
+        client_seq: n,
+        type: "SetTrackMeta",
+        payload: {},
+        created_at: n,
+      });
+    stubHost({ project: [OPEN, DEAD], meta: DEAD });
+    await openEpisode("ends-edits");
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(
+      await screen.findByText(
+        "2 edits you made here never reached the host. Tell them what you changed.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("gives up the audio only once the cover is on screen, and the cover never waits for it", async () => {

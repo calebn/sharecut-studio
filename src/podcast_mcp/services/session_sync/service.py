@@ -765,3 +765,15 @@ class SessionSyncService:
 def read_session_state(project: EpisodeProject) -> SessionApiSnapshot | None:
     """Current session snapshot, or ``None`` when there is no applied authority."""
     return SessionSyncService(project).state_or_none()
+
+
+def presence_name(project: EpisodeProject, client_id: str) -> str | None:
+    """The name that presence shows for ``client_id`` now, or ``None`` when it is not here."""
+
+    def read() -> str | None:
+        store = _store_for(project)
+        rows = [] if store is None else store.list_clients()
+        return next((r["label"] or None for r in rows if r["client_id"] == client_id), None)
+
+    path = sync_db_path(project)
+    return best_effort_meta(read, None, what="presence", path=path)

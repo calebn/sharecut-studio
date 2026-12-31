@@ -379,6 +379,8 @@ The Needs attention rows are the text beside the colour and hold the actions (**
 
 **A guest edit waiting to send.** The light counts waiting edits; the queue and announcement count edits separately from kept comments and replies. A retryable outcome stays out of the conflict count while held for replay; a refusal or History-inspection outcome stays in Needs attention with its reason.
 
+**A paused link, or a sign-in that ran out.** The host answers, but takes no edits (`409 share_paused`) or nothing at all (`401`). Waiting edits stay queued in order and none is sent while the page knows it (`state/editHold.ts`); a pause leaves comments going out, a sign-in holds those too. The light, its popover and Needs attention give the reason. The queue drains when the host resumes, or at the first answer that lets the guest in again. A link that ends with edits waiting says how many on its cover.
+
 **A guest's comment while the host is away**
 
 - Each Post (a new comment or a reply) gets a key and is sent with a 15 s timeout; the same words reposted after a failure keep it. The server stores the comment under `g-{share id}-{key}` and returns it again for a repeat (no second history entry or notice), so resending is safe; a repeat returns the first body, and a reply key is scoped to its comment (`comment_exists` elsewhere).

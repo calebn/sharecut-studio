@@ -9,6 +9,7 @@ import { noAnswerStatus } from "../guestLoadFailure";
 import { authHeaders } from "../sessionAuth";
 import { reviewApiBase, SHARE_PREFIX } from "../shareMode";
 import { recordApiBase } from "../shareRoute";
+import { noteGuestSignIn } from "../state/editHold";
 import {
   hostReachEpoch,
   noteReviewAnswer,
@@ -197,6 +198,7 @@ async function sendOnce(
       noteReviewTransportFailure(token, startedAt);
     } else {
       noteReviewAnswer(token, startedAt);
+      if (res.ok || res.status === 401) noteGuestSignIn(token, !res.ok);
     }
   }
   // Only a 404 and a 503 have their header read: every other answer is none of this.

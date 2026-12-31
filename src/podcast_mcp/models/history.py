@@ -118,8 +118,18 @@ EXPORTED_PARAM = "exported_clips"
 of the moves (``project/history/unstepped_facts.py``)."""
 CARRIED_CLIPS_PARAM = "carried_clips"
 """The same, for every step known when the undone steps after this one were dropped."""
+LINK_WRITER_PARAM = "link_writer"
+"""Who made a step through a share link, for the host's History: ``name`` as presence or their
+comment showed it, or ``assistant`` when their AI assistant did."""
 KEPT_PARAMS = frozenset(
-    {MOVES_PARAM, UNDONE_PARAM, LEFT_OUT_PARAM, EXPORTED_PARAM, CARRIED_CLIPS_PARAM}
+    {
+        MOVES_PARAM,
+        UNDONE_PARAM,
+        LEFT_OUT_PARAM,
+        EXPORTED_PARAM,
+        CARRIED_CLIPS_PARAM,
+        LINK_WRITER_PARAM,
+    }
 )
 
 

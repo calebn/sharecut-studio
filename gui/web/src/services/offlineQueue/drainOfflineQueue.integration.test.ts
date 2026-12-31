@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { noteGuestSignIn } from "../../state/editHold";
+import { rememberSharingPaused } from "../../utils/pausedShares";
 import type { OfflineConflict, QueuedCommand } from "./offlineStore";
 
 const hostQueues = new Map<string, QueuedCommand[]>();
@@ -135,6 +137,8 @@ beforeEach(() => {
   guestQueues.clear();
   hostConflicts.length = 0;
   guestConflicts.length = 0;
+  rememberSharingPaused(TOKEN, false);
+  noteGuestSignIn(TOKEN, false);
 });
 
 afterEach(() => {
@@ -331,6 +335,65 @@ describe("guest drain against the real submit layer", () => {
 
     expect(posted).toEqual(["held", "held", "later"]);
     expect(ids(guestQueues.get(TOKEN))).toEqual([]);
+  });
+
+  it.each([
+    { status: 409, code: "share_paused" },
+    { status: 401, code: "authentication_required" },
+  ])("keeps every edit in order through a hold ($code)", async (held) => {
+    guestQueues.set(TOKEN, [rec("a", 1), rec("b", 2), rec("c", 3)]);
+    const answers: Record<string, StubAnswer> = { a: held, b: held, c: held };
+    const posted = stubServer(answers);
+
+    await drain();
+    await drain();
+
+    expect(posted).toEqual(["a"]);
+    expect(ids(guestQueues.get(TOKEN))).toEqual(["a", "b", "c"]);
+    expect(guestConflicts).toEqual([]);
+
+    for (const id of ["a", "b", "c"]) delete answers[id];
+    rememberSharingPaused(TOKEN, false);
+    noteGuestSignIn(TOKEN, false);
+    await drain();
+
+    expect(posted).toEqual(["a", "a", "b", "c"]);
+    expect(ids(guestQueues.get(TOKEN))).toEqual([]);
+  });
+
+  it("starts no run while the link is known to be paused, so the light never says Saving", async () => {
+    guestQueues.set(TOKEN, [rec("a", 1)]);
+    const posted = stubServer({});
+    const { requestGuestDrain } = await import("./drainOfflineQueue");
+    const { activeDocumentDrain } = await import(
+      "../../state/documentSendOrder"
+    );
+    rememberSharingPaused(TOKEN, true);
+    const held = requestGuestDrain(TOKEN);
+    expect(activeDocumentDrain(`share:${TOKEN}`)).toBeNull();
+    await held;
+    expect(posted).toEqual([]);
+    expect(ids(guestQueues.get(TOKEN))).toEqual(["a"]);
+
+    rememberSharingPaused(TOKEN, false);
+    await requestGuestDrain(TOKEN);
+    expect(posted).toEqual(["a"]);
+  });
+
+  it("stops between two edits when the host pauses the link", async () => {
+    guestQueues.set(TOKEN, [rec("a", 1), rec("b", 2)]);
+    const posted = stubServer({});
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const res = await answer(url, init);
+      rememberSharingPaused(TOKEN, true);
+      return res;
+    });
+
+    await drain();
+
+    expect(posted).toEqual(["a"]);
+    expect(ids(guestQueues.get(TOKEN))).toEqual(["b"]);
   });
 
   it("records orphaned history as inspect-only uncertainty before later work", async () => {

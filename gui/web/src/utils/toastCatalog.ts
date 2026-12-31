@@ -429,14 +429,15 @@ export const TOAST_COPY = {
     verb: "cut" | "mute",
     subject: string,
     suggestion: boolean,
-    cause: "device" | "host" | null,
+    cause: "device" | "host" | "paused" | "sign-in" | null,
   ) => {
-    const ending =
-      cause === "device"
-        ? "sends when you're back online."
-        : cause === "host"
-          ? "sends when the host is back."
-          : "will be sent again.";
+    const ending = {
+      device: "sends when you're back online.",
+      host: "sends when the host is back.",
+      paused: "sends when the host resumes updates.",
+      "sign-in": "sends once you sign in again.",
+      unknown: "will be sent again.",
+    }[cause ?? "unknown"];
     return suggestion
       ? `Couldn't send your suggestion to ${verb} ${subject} yet. It's kept and ${ending}`
       : `Couldn't ${verb} ${subject} yet. Your ${verb} is kept and ${ending}`;

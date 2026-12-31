@@ -27,7 +27,7 @@ import {
 } from "../shareMode";
 import type { AfterCut } from "../state/afterCutSlice";
 import { useDawStore } from "../state/dawStore";
-import { hostCauseNow } from "../state/hostReach";
+import { editWaitsFor } from "../state/editHold";
 import { isRangeSelection } from "../state/selection";
 import { RECORD_NO_PLAYER_REASON } from "../state/transportAvailability";
 import { episodeTransportBlocked } from "../state/transportSlice";
@@ -311,7 +311,7 @@ export async function runRangeAction(
         }
         const shareToken = shareTokenFromKey(state.projectPath);
         const cause = shareToken
-          ? hostCauseNow(shareToken)
+          ? editWaitsFor(shareToken)
           : navigator.onLine === false
             ? "device"
             : null;

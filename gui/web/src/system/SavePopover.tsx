@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { HOLD_TEXT } from "../state/editHold";
 import { storageSentence } from "../state/storageHealth";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -51,6 +52,8 @@ function words(props: SaveIndicatorProps): { title: string; body: string } {
       };
     case "offline":
     case "waiting": {
+      if (props.hold)
+        return { title: "Not saved yet", body: HOLD_TEXT[props.hold] };
       const to = props.state === "waiting" ? "send to the host" : "send";
       return {
         title: "Not saved yet",

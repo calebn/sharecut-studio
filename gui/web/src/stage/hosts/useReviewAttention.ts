@@ -11,8 +11,13 @@ import {
   refreshOfflineAttention,
   useOfflineAttention,
 } from "../../services/offlineQueue/offlineAttention";
-import { hasShareCapability, isShareProjectKey } from "../../shareMode";
+import {
+  hasShareCapability,
+  isShareProjectKey,
+  shareTokenFromKey,
+} from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
+import { HOLD_TEXT, useEditHold } from "../../state/editHold";
 import { conflictRowActions } from "./conflictRowActions";
 import { useGuestPostsAttention } from "./useGuestPostsAttention";
 
@@ -22,6 +27,7 @@ export function useReviewAttention(
 ): ReviewAttention | undefined {
   const saved = useOfflineAttention(projectPath || null);
   const posts = useGuestPostsAttention(projectPath);
+  const hold = useEditHold(shareTokenFromKey(projectPath));
   const canHear = useDawStore((s) =>
     hasShareCapability(s.shareCapabilities, "play"),
   );
@@ -31,6 +37,7 @@ export function useReviewAttention(
     const active = saved.conflicts.filter((conflict) => !conflict.dismissed);
     return {
       pending: saved.pending,
+      pendingNote: hold ? HOLD_TEXT[hold] : undefined,
       guest: share,
       rows: attentionRowsOf(
         saved.recoverySelection ? [...active, saved.recoverySelection] : active,
@@ -62,5 +69,5 @@ export function useReviewAttention(
         ? undefined
         : () => runPointerCommand("stage.edit", { sheet: "history" }),
     };
-  }, [projectPath, saved, canHear, posts]);
+  }, [projectPath, saved, canHear, posts, hold]);
 }

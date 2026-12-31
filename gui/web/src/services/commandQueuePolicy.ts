@@ -10,9 +10,12 @@ import {
 } from "../state/documentSendOrder";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import {
+  type ApiError,
   HISTORY_REFUSAL_CODES,
+  isEditHeld,
   isRetryLater,
   projectUnavailableReason,
+  SHARE_PAUSED_CODE,
   writeFailureReason,
 } from "../utils/apiError";
 import {
@@ -20,6 +23,7 @@ import {
   newCommandId,
   nextDocumentClientSeq,
 } from "../utils/documentClient";
+import { rememberSharingPaused } from "../utils/pausedShares";
 import { raceTimeout } from "../utils/raceTimeout";
 import { isHistoryCommand } from "./historyCommandType";
 import {
@@ -140,6 +144,13 @@ export async function clearBlockingOutcomes(ns: QueueNamespace): Promise<void> {
   }
 }
 
+/** The refusal can be this page's first word of a pause; a 401 is noted where it is answered. */
+export function noteEditHeld(projectPath: string, failure: ApiError): void {
+  const token = shareTokenFromKey(projectPath);
+  if (token && failure.code === SHARE_PAUSED_CODE)
+    rememberSharingPaused(token, true);
+}
+
 export async function settleHistoryFailure(
   ns: QueueNamespace,
   cmd: QueuedCommand,
@@ -169,7 +180,8 @@ export async function settleHistoryFailure(
     );
     return new Error(reason);
   }
-  if (HISTORY_REFUSAL_CODES.has(failure.code)) {
+  if (isEditHeld(failure)) noteEditHeld(ns.path, failure);
+  if (HISTORY_REFUSAL_CODES.has(failure.code) || isEditHeld(failure)) {
     await settleCommandOutcome(ns, cmd, null, true);
     return failure;
   }
