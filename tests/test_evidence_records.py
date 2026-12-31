@@ -706,7 +706,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # caching without changing placement graphs, evaluated samples, or keys.
 # #7479: mono_downmix.py, ungated_audio.py, and windowed_rms.py add batch-scoped speaker/WAV
 # metadata caching and pre-allocation bounds checks without changing evaluated samples or keys.
-EVIDENCE_CODE_PIN = "30f6b4ad4edc5b30"
+# #7515: media_probe.py batch-scopes _is_riff_wave and session_timeline.py memoizes frozen
+# map_source_span + exposes source_index_key without changing evaluated samples or keys.
+EVIDENCE_CODE_PIN = "db6a6a695fb2c5d4"
 EVIDENCE_RECORD_REV_PIN = 5
 
 

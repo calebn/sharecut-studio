@@ -11,7 +11,7 @@ import yaml
 from podcast_mcp import settings
 from podcast_mcp.config.setting_kinds import with_shipped_kinds
 from podcast_mcp.util import host_platform
-from podcast_mcp.util.batch_scope import frozen
+from podcast_mcp.util.batch_scope import frozen, scoped_by_file
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -94,12 +94,7 @@ BAD_SCALAR = (ValueError, TypeError, IndexError, KeyError, AttributeError)
 _PARSED_DEFAULTS: BoundedCache[str, tuple[bytes, dict[str, Any]]] = BoundedCache(16)
 
 
-def _parsed_defaults(path: Path) -> dict[str, Any]:
-    """A private copy of *path*'s parsed YAML, re-parsed only when the file's bytes change.
-
-    Comparing bytes (not mtime/size) catches a same-length edit saved within a coarse
-    filesystem's mtime granularity; reading the small file is cheap, parsing it is not.
-    """
+def _load_parsed_defaults(path: Path) -> dict[str, Any]:
     raw = path.read_bytes()
     key = str(path)
     hit = _PARSED_DEFAULTS.get(key)
@@ -119,7 +114,21 @@ def _parsed_defaults(path: Path) -> dict[str, Any]:
             data = with_shipped_kinds(data, bundled_defaults(), strict=False)
         hit = (raw, data or {})
         _PARSED_DEFAULTS.put(key, hit)
-    return copy.deepcopy(hit[1])
+    return hit[1]
+
+
+def _parsed_defaults(path: Path) -> dict[str, Any]:
+    """A private copy of *path*'s parsed YAML, re-parsed only when the file's bytes change.
+
+    Comparing bytes (not mtime/size) catches a same-length edit saved within a coarse
+    filesystem's mtime granularity; reading the small file is cheap, parsing it is not.
+    Inside an active batch scope, key by stat stamp so tight loops avoid opening the YAML.
+    """
+    try:
+        parsed = scoped_by_file("parsed_defaults", path, None, lambda: _load_parsed_defaults(path))
+    except OSError:
+        parsed = _load_parsed_defaults(path)
+    return copy.deepcopy(parsed)
 
 
 def bundled_defaults() -> dict[str, Any]:

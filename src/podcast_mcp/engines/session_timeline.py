@@ -469,16 +469,24 @@ class SessionTimeline(SessionTimelineQueriesMixin, CameraFrameMixin, FrozenLooku
 
     # --- Range mapping ---
 
+    def source_index_key(self, track_id: str) -> tuple[_Span, ...] | None:
+        """Hashable clip-span signature governing :meth:`map_source_span` on ``track_id``."""
+        idx = self._index(track_id)
+        return None if idx is None else idx.by_source
+
     def map_source_span(
         self, track_id: str, start: SourceSec, end: SourceSec
     ) -> list[tuple[TimelineSec, TimelineSec]]:
-        """Timeline intervals covering the surviving parts of a source span.
+        """Surviving timeline intervals for ``[start, end]``; adjacent results are merged."""
+        if self._frozen:
+            return list(self._map_source_span_frozen(track_id, start, end))
+        return self._map_source_span(self._index(track_id), start, end)
 
-        A span crossing removed material may map to several intervals; parts
-        entirely cut away are omitted. Adjacent results are merged.
-        """
-        idx = self._index(track_id)
-        return self._map_source_span(idx, start, end)
+    @frozen_cached
+    def _map_source_span_frozen(
+        self, track_id: str, start: SourceSec, end: SourceSec
+    ) -> tuple[tuple[TimelineSec, TimelineSec], ...]:
+        return tuple(self._map_source_span(self._index(track_id), start, end))
 
     def map_source_spans(
         self, track_id: str, spans: Sequence[tuple[SourceSec, SourceSec]]
