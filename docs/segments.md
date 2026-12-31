@@ -133,7 +133,7 @@ In Studio, select exactly one copied clip in Edit to review its newer version: R
 
 Host agents have `segment_*_tool` (`mcp/tools/segments.py`) and `kit_*_tool` (`mcp/tools/kits.py`); each tool's description says what it takes. They use the same services as the CLI, so errors carry the same codes. There is no MCP tool for removing, exporting or importing a segment or a kit; those are CLI only (and Studio routes). All are host only: the guest share MCP has an explicit tool allowlist with none of them on it, and `InsertSegment` stays out of every share role's document commands.
 
-By default an agent's insert or update is held for the host (`pending_host_approval`) and the host approves or rejects it in Studio, unless the host lets assistants apply directly (agent review off). A host insert is applied at once. `kit_apply_tool` refuses an agent at either setting.
+At agent review `required` an agent's insert or update is held for the host (`pending_host_approval`) and the host approves or rejects it in Studio. A host insert is applied at once. `kit_apply_tool` refuses an agent at either setting.
 
 ## Studio routes
 

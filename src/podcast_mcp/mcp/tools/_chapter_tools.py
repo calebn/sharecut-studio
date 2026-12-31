@@ -14,12 +14,11 @@ def add_chapter_tool(
     end: float | None = None,
     image_url: str | None = None,
 ) -> str:
-    """Propose a chapter marker at a timeline time; the host approves it unless the host let
-    assistants apply directly (check ``status``).
+    """Propose a chapter marker at a timeline time; it applies at once, or waits for the host
+    while review is on (check ``status``).
 
     Submits ``ProposeChapter`` to queue a reviewable pending proposal without mutating
-    ``project.chapters``; it waits in Studio's Review Queue unless the host let assistants apply
-    directly. ``image_url`` is the address of a picture to show during the chapter, never a link:
+    ``project.chapters``; it waits in Studio's Review Queue when the host turned review on. ``image_url`` is the address of a picture to show during the chapter, never a link:
     put links in the show notes.
     Refuses a blank title (chapter_title_required) and a time in a printed second another
     chapter starts in (chapter_time_taken).

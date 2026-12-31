@@ -75,7 +75,7 @@ def build_edit_context(
             "Times in transcript_excerpt are the recording's own, as cut_time_range_tool takes them; "
             "transcript_timestamps gives when the episode plays each of the same turns. "
             "Both hold part of a long transcript: transcript_page.next_offset is the offset of the next part. "
-            "By default an agent's edits wait in the host's Review Queue and only the host approves them. "
+            "Your edits apply at once and are undoable unless the host turned on review; then they wait in the host's Review Queue and only the host approves them. "
             "Cuts are boundary-optimized by default (docs/inaudible-cuts.md); "
             "preview_inaudible_cut_tool or podcast edit preview-cut to inspect shifts; "
             "use_inaudible_opt=false or --no-inaudible-opt to disable per call. "

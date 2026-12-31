@@ -2,7 +2,7 @@
 name: podcast-transcript-audition
 description: >-
   Resolve one ambiguous transcript span at a time: play audio, present fix
-  options, wait for the user, apply that single correction (held for host approval by default when an agent applies it; applied at once at agent review `off`), then move on. Use
+  options, wait for the user, apply that single correction (held for host approval at agent review `required` when an agent applies it; applied at once at agent review `off`), then move on. Use
   when garbled or low-confidence ASR needs listen-first decisions — not bulk
   refine (podcast-transcript-refine) or single known-word fixes
   (podcast-transcript-correct). Hub: podcast-transcript-workflow.
@@ -23,7 +23,7 @@ ONE issue per agent turn until the user responds.
     → present (single form)
     → STOP (wait)
     → user picks A/B/C/D or custom text
-    → apply (single span, single undo step; an agent's correction is held for the host by default and applied at once at agent review `off`)
+    → apply (single span, single undo step; an agent's correction is held for the host at agent review `required` and applied at once at agent review `off`)
     → host approves (or, at agent review `off`, the correction has already applied), then verify
     → optionally surface "next issue" count — do NOT play it yet
 ```
@@ -108,7 +108,7 @@ One issue → one history step:
 - `correct_transcript_phrase_tool` or `apply_transcript_cleanup_tool` with **only that span**
 - Re-read word indices immediately before apply
 - Label: `after transcript cleanup` (one host undo reverts this issue)
-- By default an agent's correction waits for host approval in the Review Queue and the text does not change until the host approves; when the host lets assistants apply directly (agent review `off`) it applies at once; a held call replies `status: pending_host_approval`, otherwise it applied
+- At agent review `required` an agent's correction waits for host approval in the Review Queue and the text does not change until the host approves; at agent review `off` (the default) it applies at once; a held call replies `status: pending_host_approval`, otherwise it applied
 
 If the fix must match on **both tracks** (user chose aligned wording), apply **olga then vicky as two separate undo steps** in the same turn *only after* the user confirmed one wording applies to both — still one conceptual issue.
 

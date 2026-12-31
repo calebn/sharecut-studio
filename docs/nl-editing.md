@@ -9,19 +9,19 @@ The server publishes each tool's description and argument schema (`tools/list`; 
 | To | Start with |
 |----|------------|
 | Find what was said | `build_edit_context`, `get_transcript`, `search_transcript_tool` |
-| Cut by words or time (approval by default; transcript refine done or waived first) | `cut_text_match_tool`, `cut_utterance_tool`, `cut_words_tool`, `cut_time_range_tool`, `apply_edit_plan_tool` |
+| Cut by words or time (approval at agent review `required`; transcript refine done or waived first) | `cut_text_match_tool`, `cut_utterance_tool`, `cut_words_tool`, `cut_time_range_tool`, `apply_edit_plan_tool` |
 | Remove time from every dialogue track (transcript refine done or waived first) | `ripple_delete_tool`, `ripple_delete_text_tool`; `suggest_handoff_cut_tool` first at a narrative transition |
 | Tighten fillers and pauses | `propose_edits`, then `apply_edits`; `shorten_gaps_tool` for pauses alone. Listen first; don't bulk-apply |
 | Rearrange | `move_segment_tool`, `move_by_text_tool` (every dialogue track); `move_clips_tool` (only the named clips); `copy_segment_tool`, `paste_segment_tool` |
 | Review what is pending | `list_edit_decisions_tool`, `triage_review_queue_tool`, `play_pending_preview_tool` |
 | Check a cut you can't hear | `audition_context_tool`, `join_quality_tool`, `join_qa_sweep_tool` (join scores are advisory) |
 | Correct the transcript | `correct_transcript_tool`, `correct_transcript_phrase_tool`; `apply_transcript_cleanup_tool` for a batch in one undo step; [transcript workflow](transcript-workflow.md) |
-| Undo | `history_status_tool`, `history_undo` (host by default), `revert_applied_edit_tool` ([restore](#restore-an-applied-edit)), `reject_edits_tool` (your pending edits) |
+| Undo | `history_status_tool`, `history_undo` (an agent moves only its own head step, none with review on), `revert_applied_edit_tool` ([restore](#restore-an-applied-edit)), `reject_edits_tool` (your pending edits) |
 | Reach a document command with no tool of its own | `document_command_schema_tool`, then `submit_document_command_tool`; prefer the named tool, which adds its own checks |
 
 Agents compose NL requests: **search transcript → read timestamps → call primitive tool**.
 
-A host agent's edits wait for the host's approval by default (`agent_review` `required`): a reply of `pending_host_approval` means stop and wait, not retry. The host approves in Studio or with `podcast edit approve`; a held pipeline run, audio or video export, or storage transfer needs Studio running. The host can switch review off (**Let AI assistants apply edits without asking** in Studio's Settings, or `podcast episode set-agent-review --mode off|required`), and an agent must never run that command itself. Which calls are held, proposed or refused is the decisions "Host agent edits wait for the host by default" and "The host chooses whether assistants wait for review" in [share tokens](share-tokens.md); `document_command_schema_tool` lists each command's outcome. An agent's CLI document commands are held the same way ([setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal)).
+A host agent's edits apply at once by default (`agent_review` `off`), credited to the agent and undoable; what Undo can't reverse still asks. The host can turn review on (`required`), and then a reply of `pending_host_approval` means stop and wait, not retry. The host approves in Studio or with `podcast edit approve`; a held pipeline run, audio or video export, or storage transfer needs Studio running. Turn it on or off with **Review AI assistants' edits before they apply** in Studio's Settings, or `podcast episode set-agent-review --mode off|required`; an agent must never run that command itself. Which calls are held, proposed or refused is the decisions "Host agent edits wait for the host while review is on" and "Assistant edits apply at once and review is opt-in" in [share tokens](share-tokens.md); `document_command_schema_tool` lists each command's outcome. An agent's CLI document commands are held the same way ([setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal)).
 
 ## Reading audition evidence
 

@@ -16142,7 +16142,7 @@
           },
           "review_required": {
             "default": true,
-            "description": "False applies the edit now when the host lets assistants apply directly.",
+            "description": "False applies the edit now at agent review off (the default).",
             "title": "Review Required",
             "type": "boolean"
           },
@@ -16513,7 +16513,7 @@
           },
           "review_required": {
             "default": true,
-            "description": "False applies the edit now when the host lets assistants apply directly.",
+            "description": "False applies the edit now at agent review off (the default).",
             "title": "Review Required",
             "type": "boolean"
           },
@@ -16673,7 +16673,7 @@
           },
           "review_required": {
             "default": true,
-            "description": "False applies the edit now when the host lets assistants apply directly.",
+            "description": "False applies the edit now at agent review off (the default).",
             "title": "Review Required",
             "type": "boolean"
           },

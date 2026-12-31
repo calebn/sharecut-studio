@@ -137,7 +137,7 @@ class ProposeChapterPayload(BaseModel):
     url: str | None = None
     review_required: bool = Field(
         default=True,
-        description="False applies the edit now when the host lets assistants apply directly.",
+        description="False applies the edit now at agent review off (the default).",
     )
     reason: str = ""
 
@@ -158,7 +158,7 @@ class ProposeDuckingPayload(DuckingConfigBase):
     )
     review_required: bool = Field(
         default=True,
-        description="False applies the edit now when the host lets assistants apply directly.",
+        description="False applies the edit now at agent review off (the default).",
     )
     reason: str = ""
 
@@ -186,7 +186,7 @@ class ProposeEnvelopePayload(BaseModel):
     )
     review_required: bool = Field(
         default=True,
-        description="False applies the edit now when the host lets assistants apply directly.",
+        description="False applies the edit now at agent review off (the default).",
     )
     reason: str = ""
 

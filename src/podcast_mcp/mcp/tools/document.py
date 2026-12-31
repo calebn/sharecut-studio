@@ -19,9 +19,8 @@ def document_command_schema_tool(command_type: str | None = None) -> str:
     With no ``command_type`` the result lists every type with ``submittable`` (false when
     ``submit_document_command_tool`` refuses it, with the ``refusal`` naming the named tool to
     use), the least ``guest_role`` and any ``host_only_reason``. ``agent_outcome`` is what an
-    assistant's call does by default (``hold``, ``propose``, ``allow``, ``allow_own`` or
-    ``refuse``), ``agent_outcome_off`` what it does when the host lets assistants apply
-    directly, and ``agent_reason`` and ``agent_reason_off`` say why for ``allow``, ``allow_own``
+    assistant's call does at agent review ``required`` (``hold``, ``propose``, ``allow``, ``allow_own`` or
+    ``refuse``), ``agent_outcome_off`` what it does at agent review `off` (the default), and ``agent_reason`` and ``agent_reason_off`` say why for ``allow``, ``allow_own``
     and ``refuse``. With a
     type it adds the ``payload_schema`` to build the ``payload`` from. Time fields follow the
     command's own payload: read each field's description before you send it. A baseline field
@@ -45,7 +44,7 @@ def submit_document_command_tool(
     payload is checked against the type's schema (``document_command_schema_tool``) and an
     unknown top-level field is refused. The edit is a typed journal row and one history step,
     reaches an open Studio tab and the host can undo it. When the policy says hold, an agent's
-    command is held for host approval by default (it applies when the host set agent review off). Prefer the named tool when one
+    command is held for host approval at agent review `required` (it applies when the host set agent review off). Prefer the named tool when one
     exists: it adds the safety checks and options that tool documents. A type whose named tool
     does work a bare submit cannot (``InsertSegment``) is refused with the tool to use. Reuse
     ``command_id`` only to retry the same edit. Errors: ``document_command_unknown``,

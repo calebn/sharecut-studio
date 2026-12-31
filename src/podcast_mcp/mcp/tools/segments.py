@@ -91,7 +91,7 @@ def segment_insert_tool(
     A dialogue segment cannot be placed ``own_lane``. The edit goes through the document plane
     as ``InsertSegment``:
     it is journaled, shows in Studio at once and is one undo step the host can undo. When you are
-    an agent it is held for the host by default (``pending_host_approval``), not applied, unless
+    an agent it is held for the host at agent review `required` (``pending_host_approval``), not applied, unless
     the host set agent review off. Use
     ``dry_run=true`` first: it reports the new duration and what would move, and changes
     nothing (it also probes the segment's audio, so it refuses what the insert would).
@@ -132,7 +132,7 @@ def segment_update_tool(
     and length, and a ``revision``. To apply, pass ``apply=true`` with that value as
     ``expected_revision``. Only a full, unedited single-clip non-dialogue segment on its own
     track, with the same layout, duration and mix metadata in both versions, is replaced;
-    nothing ripples and it is one undo step. An agent's apply is held for the host by default.
+    nothing ripples and it is one undo step. An agent's apply is held for the host at agent review `required`.
     Errors: ``segment_update_preview_required``, ``segment_update_changed``,
     ``segment_update_unsupported``.
     """
