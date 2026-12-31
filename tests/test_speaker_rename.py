@@ -8,7 +8,13 @@ from typing import Any
 
 import pytest
 
-from podcast_mcp.models import EpisodeProject, SocialClipCandidate, save_project
+from podcast_mcp.models import (
+    EpisodeProject,
+    SocialClipCandidate,
+    SpeakerSplit,
+    SpeakerTurnRecord,
+    save_project,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.feed import FeedService
 from podcast_mcp.services.document_sync import submit_host_document_command
@@ -113,3 +119,41 @@ def test_undo_puts_the_choices_back(episode: Episode) -> None:
     episode.rename(episode.first, "Anna")
     episode.send("UndoHistory", expected_head_id=episode.project.history.head_id())
     assert ("host", "Ana") in episode.listed()
+
+
+def test_a_split_lane_is_called_what_its_speaker_is(episode: Episode) -> None:
+    def names() -> list[tuple[str, str | None]]:
+        return [(track.label, track.speaker) for track in episode.project.tracks[:2]]
+
+    def split(project: EpisodeProject) -> None:
+        for number, track in enumerate(project.tracks[:2], start=1):
+            track.label = track.speaker = f"Speaker {number}"
+        turn = SpeakerTurnRecord(start_s=0.0, end_s=1.0, speakers=[episode.first], confidence=0.9)
+        project.editorial.speaker_splits = [
+            SpeakerSplit(
+                id="split",
+                media_path="raw/room.wav",
+                lanes=[episode.first, episode.second],
+                turns=[turn],
+                crosstalk_mode="owner",
+                backend="test",
+                method="cluster",
+            )
+        ]
+
+    # Before any split a track keeps its label.
+    episode.send("SetTrackMeta", track_id=episode.first, label="Ana")
+    episode.rename(episode.first, "Anna")
+    assert names()[0] == ("Ana", "Anna")
+
+    project = episode.project
+    split(project)
+    save_project(project, episode.path)
+    episode.rename(episode.first, "Maya")
+    assert names() == [("Maya", "Maya"), ("Speaker 2", "Speaker 2")]
+    episode.send("UndoHistory", expected_head_id=episode.project.history.head_id())
+    assert names()[0] == ("Speaker 1", "Speaker 1")
+    # A label given by hand stays, also where the speaker is renamed again.
+    episode.send("SetTrackMeta", track_id=episode.first, label="Desk mic")
+    episode.rename(episode.first, "Maya")
+    assert names()[0] == ("Desk mic", "Maya")

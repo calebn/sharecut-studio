@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.lane_mutes import hand_over_mute, open_span
+from podcast_mcp.edits.lane_mutes import open_span
 from podcast_mcp.edits.speaker_split import (
     SPLIT_FADE_MS,
     LaneSpanMove,
@@ -34,6 +34,7 @@ from podcast_mcp.engines.speaker_split import (
     attribute_speakers,
     voiced_frames,
 )
+from podcast_mcp.engines.split_lanes import hand_over_mute
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.export.transcript import timeline_utterances

@@ -67,7 +67,11 @@ def track_set_meta_tool(
     role: str | None = None,
     speaker: str | None = None,
 ) -> dict[str, Any]:
-    """Update a track's label, role, or speaker metadata."""
+    """Update a track's label, role, or speaker metadata.
+
+    On a lane of a speaker split, a new speaker name also becomes the label, unless the label
+    was changed by hand or you pass one.
+    """
     return dict(
         submit_host_command_result(
             project_path,

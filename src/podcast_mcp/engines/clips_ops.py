@@ -11,7 +11,7 @@ from operator import attrgetter
 from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.engines import alignment_key, mute_regions
+from podcast_mcp.engines import alignment_key, mute_regions, split_lanes
 from podcast_mcp.engines import clips_ranges as _ranges
 from podcast_mcp.engines import clips_trim_roll as _trim_roll
 from podcast_mcp.engines.clips_ranges import (
@@ -396,7 +396,17 @@ def crossfade_ms_at_join(left: Clip, right: Clip) -> int:
     return max(min(vals), max(vals) // 2)
 
 
+_MutedSpan = tuple[float, float, str | None]
+
+
 class MuteIndex:
+    """Where a recording is silent on a lane, for the room a blend may borrow beside a join.
+
+    The lanes of a speaker split count as the one recording they play. A hand-over between them
+    leaves it the audio, on another lane, and every other mute counts on each of them. So they
+    all borrow the same, and their blends sum to the one the recording had before the split.
+    """
+
     def __init__(
         self, project: EpisodeProject, *, ignored: mute_regions.IgnoredWordRegions | None = None
     ) -> None:
@@ -404,20 +414,50 @@ class MuteIndex:
         self._ignored = (
             ignored if ignored is not None else mute_regions.ignored_word_regions(project)
         )
-        self._spans: dict[tuple[str, str | None], list[tuple[float, float, str | None]]] = {}
+        self._spans: dict[tuple[str, str | None], list[_MutedSpan]] = {}
         for clip in project.clips:
             for r in clip.mute_regions:
                 self._spans.setdefault((clip.track_id, clip.source_id), []).append(
                     (r.start_s, r.end_s, clip.id)
                 )
-        self._sorted: dict[
-            tuple[str, str | None], tuple[list[float], list[tuple[float, float, str | None]], float]
-        ] = {}
+        self._sorted: dict[tuple[str, str | None], tuple[list[float], list[_MutedSpan], float]] = {}
         self._aliases: dict[tuple[str, str | None], frozenset[str | None]] = {}
+
+    def _muted(self, track_id: str, source_id: str | None) -> list[_MutedSpan]:
+        return [
+            *self._spans.get((track_id, source_id), ()),
+            *(
+                (r.start_s, r.end_s, None)
+                for r in self._ignored.raw_for_source(track_id, source_id)
+            ),
+        ]
+
+    def _across_split(
+        self, track_id: str, source_id: str | None, spans: list[_MutedSpan]
+    ) -> list[_MutedSpan]:
+        lanes = split_lanes.recording_lanes(self._project, track_id)
+        if not lanes:
+            return spans
+        own = split_lanes.own_silence(self._project, track_id)
+        found = [(lo, hi, owner) for start, end, owner in spans for lo, hi in own((start, end))]
+        if source_id is not None:
+            return found
+        clips = [c for c in self._project.clips if c.source_id is None and c.track_id in lanes]
+        at = {_place(clip): clip.id for clip in clips if clip.track_id == track_id}
+        twins = {clip.id: at.get(_place(clip)) for clip in clips}
+        for lane in lanes:
+            if lane != track_id:
+                own = split_lanes.own_silence(self._project, lane)
+                found += [
+                    (lo, hi, twins.get(owner) if owner is not None else None)
+                    for start, end, owner in self._muted(lane, None)
+                    for lo, hi in own((start, end))
+                ]
+        return found
 
     def _group(
         self, track_id: str, source_id: str | None
-    ) -> list[tuple[list[float], list[tuple[float, float, str | None]], float]]:
+    ) -> list[tuple[list[float], list[_MutedSpan], float]]:
         key = (track_id, source_id)
         if (aliases := self._aliases.get(key)) is None:
             aliases = self._aliases[key] = self._project.equivalent_source_ids(
@@ -426,13 +466,9 @@ class MuteIndex:
         groups = []
         for sid in aliases:
             if (built := self._sorted.get((track_id, sid))) is None:
-                spans = [
-                    *self._spans.get((track_id, sid), ()),
-                    *(
-                        (r.start_s, r.end_s, None)
-                        for r in self._ignored.raw_for_source(track_id, sid)
-                    ),
-                ]
+                spans = self._muted(track_id, sid)
+                if None in aliases:
+                    spans = self._across_split(track_id, sid, spans)
                 spans.sort(key=lambda span: (span[0], span[1]))
                 built = self._sorted[(track_id, sid)] = (
                     [sp[0] for sp in spans],
@@ -468,6 +504,10 @@ class MuteIndex:
                 elif start < edge and end >= edge - reach:
                     room = min(room, 0.0 if end >= edge else edge - end)
         return room
+
+
+def _place(clip: Clip) -> tuple[float, float, float]:
+    return round(clip.source_start, 6), round(clip.source_end, 6), round(clip.timeline_start, 6)
 
 
 def mute_index(project: EpisodeProject) -> MuteIndex:

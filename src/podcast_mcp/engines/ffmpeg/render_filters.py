@@ -28,18 +28,17 @@ def mute_gain_expression(envelopes: tuple[MuteSampleEnvelope, ...]) -> str:
         if fade_out + fade_in > last - first:  # too short for both ramps: cut hard
             gains.append((str(first), f"if(gte(n,{first})*lt(n,{last}),{floor:g},1)"))
             continue
-        span = 1.0 - floor
         expr = "1"
         if fade_in > 0:
             expr = (
                 f"if(between(n,{last - fade_in},{last}),"
-                f"{floor:g}+{span:g}*(n-({last - fade_in}))/{fade_in},1)"
+                f"{floor:g}+{samples.after - floor:g}*(n-({last - fade_in}))/{fade_in},1)"
             )
         expr = f"if(between(n,{first + fade_out},{last - fade_in}),{floor:g},{expr})"
         if fade_out > 0:
             expr = (
                 f"if(between(n,{first},{first + fade_out}),"
-                f"1-{span:g}*(n-({first}))/{fade_out},{expr})"
+                f"{samples.before:g}-{samples.before - floor:g}*(n-({first}))/{fade_out},{expr})"
             )
         gains.append((str(first), expr))
     if not gains:

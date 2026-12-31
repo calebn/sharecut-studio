@@ -27,7 +27,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.comment_lanes import hand_comments
 from podcast_mcp.edits.envelope_follow import levels_follow_line
 from podcast_mcp.edits.join_splice_dsp import is_room_tone_pad_clip
-from podcast_mcp.edits.lane_mutes import add_mutes, close_span, hand_over_mute, open_span, quieted
+from podcast_mcp.edits.lane_mutes import add_mutes, close_span, open_span, quieted
 from podcast_mcp.edits.lane_pieces import Lane, in_step, swap_line, times_heard
 from podcast_mcp.edits.lane_records import hand_gaps, share_unmutes
 from podcast_mcp.edits.lane_waiting import point_ranges_at_lanes, share_waiting, waiting_ranges
@@ -44,6 +44,7 @@ from podcast_mcp.engines.split_lanes import (
     SPLIT_FADE_MS,
     covers,
     given_spans,
+    hand_over_mute,
     owned_spans,
     split_for_track,
     split_lane_ids,

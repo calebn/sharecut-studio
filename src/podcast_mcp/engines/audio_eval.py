@@ -267,10 +267,10 @@ def _muted(
             rise = env.last - env.fade_in
             if env.fade_out > 0:
                 out = n < env.first + env.fade_out
-                curve[out] = 1.0 - (1.0 - floor) * (n[out] - env.first) / env.fade_out
+                curve[out] = env.before - (env.before - floor) * (n[out] - env.first) / env.fade_out
             if env.fade_in > 0:
                 back = n >= rise
-                curve[back] = floor + (1.0 - floor) * (n[back] - rise) / env.fade_in
+                curve[back] = floor + (env.after - floor) * (n[back] - rise) / env.fade_in
         window = slice(first - start, last - start)
         gain[window] = np.minimum(gain[window], curve)
     return piece * gain

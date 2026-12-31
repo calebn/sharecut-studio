@@ -2,9 +2,24 @@
 
 from __future__ import annotations
 
+import re
+
+from podcast_mcp.engines.split_lanes import split_for_track
 from podcast_mcp.feed.field_resolvers import PERSON_KEY, person_key
 from podcast_mcp.feed.notes import clean_text
-from podcast_mcp.models import EpisodeProject, TrackRole
+from podcast_mcp.models import EpisodeProject, Track, TrackRole
+
+_SPLIT_NAME = re.compile(r"Speaker \d+")
+
+
+def rename_split_lane(project: EpisodeProject, track: Track, old: str | None) -> None:
+    """Name a speaker split's lane after the new name of its speaker.
+
+    The split called the lane what it called the voice. A label somebody gave the lane stays.
+    """
+    named_by_split = track.label == old or _SPLIT_NAME.fullmatch(track.label)
+    if track.speaker and named_by_split and split_for_track(project, track.id) is not None:
+        track.label = track.speaker
 
 
 def follow_speaker_rename(project: EpisodeProject, track_id: str, old: str | None) -> None:

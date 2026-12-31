@@ -68,7 +68,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `DeleteSnapshot` | `snapshot_id` (string) | — |
 | `DeleteSocialClip` | `id` (string) | — |
 | `DuplicateSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | `times_head_id` (string \| null) |
-| `EditSelectedRange` | `action` (cut \| mute), `targets` (array[object]) | `mode` (ripple \| gap), `override_audio_checks` (boolean) |
+| `EditSelectedRange` | `action` (cut \| mute), `targets` (array[object]) | `mode` (ripple \| gap), `override_audio_checks` (boolean), `words` (boolean) |
 | `ExportAudio` | `files` (array[string]), `settings` (object) | — |
 | `ExportPart` | `end_s` (number), `files` (array[string]), `name` (string), `settings` (object), `start_s` (number) | — |
 | `ExportSocialClips` | `files` (array[string]), `ids` (array[string]) | — |

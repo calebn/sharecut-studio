@@ -140,7 +140,6 @@ CLI_RENDERS = frozenset(
         "speaker gate-track",
         "speaker label",
         "speaker score",
-        "speaker split",
         "track room-tone extract",
         "pipeline bounce",
         "pipeline export-audio",

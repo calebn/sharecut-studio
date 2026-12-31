@@ -8,6 +8,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1448,7 +1449,11 @@ def test_a_split_plan_records_the_recording_it_fetched(
         "attribute_split",
         lambda self, *a, **k: (
             restore_freed(self.ws),
-            (["a", "b"], SplitMediaIdentity.capture(self.ws.project.tracks[0].media), None),
+            (
+                ["a", "b"],
+                SplitMediaIdentity.capture(self.ws.project.tracks[0].media),
+                SimpleNamespace(backend="fake"),
+            ),
         )[1],
     )
     monkeypatch.setattr(speaker_plans, "SplitPlan", lambda **fields: fields)

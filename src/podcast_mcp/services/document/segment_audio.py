@@ -171,7 +171,9 @@ def _run_audio(project: EpisodeProject, run: Run, ignored: IgnoredWordRegions) -
             fade_out_sec=lengths[1] if curved[1] else 0.0,
             fade_in_curve=clip.fade_in_curve,
             fade_out_curve=clip.fade_out_curve,
-            mute_spans=mute_spans_for_source_window(clip, start, end, extra=ignored.for_clip(clip)),
+            mute_spans=mute_spans_for_source_window(
+                clip, start, end, extra=ignored.for_render(clip)
+            ),
             fill_path=gate_fill_paths(project, run.track, [source])[0],
             gain_db=clip.gain_db,
         )

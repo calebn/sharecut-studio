@@ -391,7 +391,9 @@ describe("a drifting clip's mutes sit at its rate (#5589)", () => {
     sourceStartSec: 10,
     timeScale: scale,
     // Source seconds 20 to 22, with 0.5 s ramps on the source clock.
-    mute: [{ start: 20, end: 22, fadeOutSec: 0.5, fadeInSec: 0.5, gain: 0 }],
+    mute: muteSpansOf([
+      { start_s: 20, end_s: 22, fade_out_ms: 500, fade_in_ms: 500 },
+    ]),
   };
   const at = (sourceSec: number) => 100 + (sourceSec - 10) * scale;
 

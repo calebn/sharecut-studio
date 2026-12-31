@@ -54,7 +54,7 @@ def lane_spans(
     for index, clip in enumerate(pieces):
         silent = [
             (r.start_s + r.fade_out_ms / 1000, r.end_s - r.fade_in_ms / 1000)
-            for r in [*clip.mute_regions, *ignored.for_clip(clip)]
+            for r in [*clip.mute_regions, *ignored.for_render(clip)]
             if r.gain_db is None
         ]
         played = (

@@ -128,7 +128,7 @@ def test_first_stream_fix_moves_render_and_proxy_identities(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     p, track, clip = _project(tmp_path)
-    assert timeline_render.RENDER_SEMANTICS_REV == 32
+    assert timeline_render.RENDER_SEMANTICS_REV == 33
     captured = proxy.SourceProxyInputs.capture_occurrence(
         p, clip.id, FFmpegEngine(), defaults=load_defaults()
     )

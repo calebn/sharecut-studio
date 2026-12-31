@@ -51,7 +51,7 @@ def track_artifact_hash(
                 if c.bleed_restore is not None
                 else None,
                 "mute_regions": mute_regions_payload(c.mute_regions),
-                "ignored_words": mute_regions_payload(ignored_lookup.for_clip(c)),
+                "ignored_words": mute_regions_payload(ignored_lookup.for_render(c)),
             }
             for c in restored_clips
         ]

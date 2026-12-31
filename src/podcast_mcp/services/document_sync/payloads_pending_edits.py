@@ -128,7 +128,21 @@ class EditSelectedRangePayload(BaseModel):
         description="One target per speaker (track set), applied together as one history step.",
     )
     mode: EditModeField = EditMode.GAP
+    words: bool = Field(
+        default=False,
+        description=(
+            "The ranges are words chosen in the script. A mute then also silences what the "
+            "other lanes of a speaker split play of them, but no word of another speaker. "
+            "Leave it out for a range drawn on a lane."
+        ),
+    )
     override_audio_checks: bool = Field(default=False, description=OVERRIDE_DESCRIPTION)
+
+    @model_validator(mode="after")
+    def _words_are_muted(self) -> EditSelectedRangePayload:
+        if self.words and self.action != "mute":
+            raise ValueError("words goes with action mute")
+        return self
 
 
 class SuggestPendingEditPayload(BaseModel):

@@ -9,6 +9,7 @@ import {
   type SplitSpeakersEntryProps,
   SplitSpeakersPanel,
 } from "./SplitSpeakersPanel";
+import { splitDraftSignature } from "./splitSpeakersModel";
 
 const PREVIEW: SplitSpeakersPreviewResult = {
   dry_run: true,
@@ -165,11 +166,8 @@ describe("SplitSpeakersPanel", () => {
 
   it("shows pre-apply turns with confidence, Low confidence / Overlapping speech badges, Hear voice, and Apply", async () => {
     const onRun = vi.fn();
-    const sig = JSON.stringify({
-      trackId: "t1",
-      speakerCount: 2,
-      names: ["Ana", "Speaker 2"],
-      enrollment: { Ana: [[5, 10]] },
+    const sig = splitDraftSignature("t1", 2, ["Ana", "Speaker 2"], {
+      Ana: [[5, 10]],
     });
     const { container } = render(
       <SplitSpeakersPanel
@@ -212,14 +210,52 @@ describe("SplitSpeakersPanel", () => {
     });
   });
 
-  it("blocks Apply split with a clear reason when an optional sample becomes incomplete after preview", async () => {
+  it("puts a name typed after the preview on its voice, and applies without finding voices again", async () => {
     const onRun = vi.fn();
-    const sig = JSON.stringify({
+    const signature = splitDraftSignature("t1", 2, ["Speaker 1", "Speaker 2"], {
+      "Speaker 1": [[5, 10]],
+    });
+    render(
+      <SplitSpeakersPanel
+        {...baseProps({
+          onRun,
+          previews: { t1: { result: PREVIEW, signature } },
+        })}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Number of people"), "2");
+    await userEvent.type(
+      screen.getByLabelText("Sample from (Speaker 1)"),
+      "0:05",
+    );
+    await userEvent.type(
+      screen.getByLabelText("Sample to (Speaker 1)"),
+      "0:10",
+    );
+    await userEvent.type(screen.getByLabelText("Voice 1 name"), "Maya");
+    expect(screen.getByRole("button", { name: "Hear Maya" })).toBeVisible();
+    const turns = screen.getByRole("list", { name: "Speaker turns" });
+    expect(within(turns).getByText("Maya + Speaker 2")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Apply split" }));
+    expect(onRun).toHaveBeenLastCalledWith({
       trackId: "t1",
       speakerCount: 2,
-      names: null,
-      enrollment: null,
+      names: ["Maya", "Speaker 2"],
+      enrollment: { Maya: [[5, 10]] },
+      mode: "apply",
     });
+
+    // Another sample is another preview.
+    const until = screen.getByLabelText("Sample to (Maya)");
+    await userEvent.clear(until);
+    await userEvent.type(until, "0:12");
+    expect(screen.getByRole("button", { name: "Apply split" })).toBeGated();
+  });
+
+  it("blocks Apply split with a clear reason when an optional sample becomes incomplete after preview", async () => {
+    const onRun = vi.fn();
+    const sig = splitDraftSignature("t1", 2, null, null);
     render(
       <SplitSpeakersPanel
         {...baseProps({

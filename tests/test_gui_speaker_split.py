@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
 
@@ -706,3 +707,62 @@ def test_the_route_dry_run_returns_turn_details_and_voice_clips_without_mutating
     assert {c["speaker"] for c in result["voice_clips"]} == {"Ana", "Ben"}
     assert all(c["timeline_spans"] for c in result["voice_clips"])
     assert ProjectWorkspace.open(room).project.model_dump_json() == before
+
+
+def _changes_nothing(room: Path) -> dict[str, object]:
+    return {}
+
+
+def _cuts(room: Path) -> dict[str, object]:
+    ws = ProjectWorkspace.open(room)
+    ws.project.clips[0].source_end = 9.0
+    ws.save()
+    return {}
+
+
+def _records_again(room: Path) -> dict[str, object]:
+    recording = room.parent / "raw" / "room.wav"
+    recording.write_bytes(recording.read_bytes()[:-200])
+    return {}
+
+
+@pytest.mark.parametrize(
+    ("change", "listens"),
+    [
+        (_changes_nothing, 1),
+        (_cuts, 1),
+        (_records_again, 2),
+        (lambda _room: {"speaker_count": 3, "names": ["Maya", "Ben", "Cem"]}, 2),
+        (lambda _room: {"enrollment": {"Ben": [(6.0, 9.0)]}}, 2),
+    ],
+    ids=["nothing", "cut", "audio", "count", "sample"],
+)
+def test_apply_uses_the_voices_that_the_preview_heard(
+    room: Path, monkeypatch: pytest.MonkeyPatch, change, listens: int
+) -> None:
+    heard: list[int] = []
+
+    def listen(*_args, speaker_count: int, **_kwargs) -> SpeakerAttribution:
+        heard.append(speaker_count)
+        return replace(SCRIPTED, speaker_count=speaker_count)
+
+    monkeypatch.setattr("podcast_mcp.services.media.speaker.attribute_speakers", listen)
+    manager = JobManager()
+
+    def run(**options) -> dict:
+        ask = {"track_id": "room", "speaker_count": 2, **options}
+        job = manager.start_split_speakers(room, **ask)
+        manager.wait(job, timeout=5)
+        assert job.snapshot()["status"] == "ok", job.snapshot()
+        return job.snapshot()["result"]
+
+    assert run(dry_run=True)["speakers"] == ["Speaker 1", "Speaker 2"]
+    named = run(dry_run=True, names=["Maya", "Ben"])
+    assert named["speakers"] == ["Maya", "Ben"]
+    assert named["turn_details"][0]["speakers"] == ["Maya"]
+    assert heard == [2]
+
+    options = {"names": ["Maya", "Ben"], **change(room)}
+    lanes = run(**options)["lanes"]
+    assert [lane["name"] for lane in lanes] == options["names"]
+    assert len(heard) == listens

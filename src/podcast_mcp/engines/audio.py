@@ -19,6 +19,8 @@ class MuteSampleEnvelope:
     fade_out: int
     fade_in: int
     gain: float = 0.0
+    before: float = 1.0
+    after: float = 1.0
 
     def silent_span(self) -> tuple[int, int]:
         """Half-open sample run whose generated gain is exactly zero (empty when lowered)."""
@@ -40,7 +42,8 @@ class MuteEnvelope:
 
     The gain falls to ``gain`` (zero for a mute, a linear floor for Lower) over the first
     ``fade_out_sec`` of ``[start, end)``, stays there and rises back to one over its
-    last ``fade_in_sec``.
+    last ``fade_in_sec``. Beside another envelope it comes from, and goes to, the gain that
+    one holds (``before``, ``after``).
     """
 
     start: float
@@ -48,6 +51,8 @@ class MuteEnvelope:
     fade_out_sec: float
     fade_in_sec: float
     gain: float = 0.0
+    before: float = 1.0
+    after: float = 1.0
 
     def samples(
         self, sample_rate: int, *, source_start: float = 0.0, origin: int = 0
@@ -58,6 +63,8 @@ class MuteEnvelope:
             delay_frames(self.fade_out_sec, sample_rate),
             delay_frames(self.fade_in_sec, sample_rate),
             self.gain,
+            self.before,
+            self.after,
         )
 
 

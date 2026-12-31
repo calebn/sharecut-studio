@@ -17,6 +17,7 @@ from podcast_mcp.edits.filler_pacing import filler_pad_mode
 from podcast_mcp.edits.project_copy import adopt_cut_copy
 from podcast_mcp.edits.project_copy import cut_copy as _cut_copy
 from podcast_mcp.edits.timeline_ops import mute_room_tone_fill
+from podcast_mcp.edits.word_mutes import mute_on_siblings, spans_meant
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.mute_regions import add_source_mute
 from podcast_mcp.models import (
@@ -101,7 +102,26 @@ def _apply_mute_edit(
         if add_source_mute(clip, region):
             written = True
             muted_source_id = muted_source_id or clip.source_id
-    track_ids = [tid] if written else []
+    siblings = (
+        mute_on_siblings(
+            project,
+            published,
+            tid,
+            edit.source_id,
+            spans_meant(published, edit),
+            ClipMuteRegion(start_s=edit.start, end_s=edit.end),
+        )
+        if written
+        else []
+    )
+    per_track = {tid: list(span)} if written else {}
+    for part in siblings:
+        lo, hi = per_track.setdefault(part.track_id, [part.start, part.end])
+        per_track[part.track_id] = [min(lo, part.start), max(hi, part.end)]
+    own = unmute_source(published, tid, muted_source_id, span) if written else None
+    inverse = (
+        UnmuteSource(spans=opens) if (opens := [*(own.spans if own else ()), *siblings]) else None
+    )
     ids = frozenset({edit.id})
     held = _completed_holds(
         published,
@@ -120,15 +140,15 @@ def _apply_mute_edit(
     return project, (
         tl_start,
         tl_end,
-        track_ids,
+        list(per_track),
         {
             "scope": getattr(edit, "scope", "session") or "session",
             "mute": True,
             **({"source_id": edit.source_id} if edit.source_id is not None else {}),
             # What reverting subtracts: the muted region, fades included.
-            "per_track_source": {tid: list(span)} if written else {},
+            "per_track_source": per_track,
         },
-        unmute_source(published, tid, muted_source_id, span) if written else None,
+        inverse,
     )
 
 
@@ -179,13 +199,31 @@ def apply_lower(
                 written_spans.append((lo, hi))
     if not written_spans:
         return False
+    spans = [
+        UnmuteSpan(track_id=tid, source_id=decision.source_id, start=lo, end=hi)
+        for lo, hi in written_spans
+    ]
+    spans += mute_on_siblings(
+        project,
+        published,
+        tid,
+        decision.source_id,
+        spans_meant(published, decision),
+        ClipMuteRegion(
+            start_s=decision.start,
+            end_s=decision.end,
+            fade_out_ms=LOWER_FADE_MS,
+            fade_in_ms=LOWER_FADE_MS,
+            gain_db=db,
+        ),
+    )
     archive_decision(
         project,
         decision,
         operation="approve_edits",
         timeline_start=observation.span[0],
         timeline_end=observation.span[1],
-        track_ids=[tid],
+        track_ids=list(dict.fromkeys(span.track_id for span in spans)),
         params={
             "scope": "track",
             "mute": True,
@@ -193,17 +231,7 @@ def apply_lower(
             "lowered_db": db,
             "per_track_source": {tid: [decision.start, decision.end]},
         },
-        inverse=UnmuteSource(
-            spans=[
-                UnmuteSpan(
-                    track_id=tid,
-                    source_id=decision.source_id,
-                    start=lo,
-                    end=hi,
-                )
-                for lo, hi in written_spans
-            ]
-        ),
+        inverse=UnmuteSource(spans=spans),
     )
     ids = frozenset({decision.id})
     held = _completed_holds(

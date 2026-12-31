@@ -228,4 +228,7 @@ def test_a_call_with_nothing_to_change_is_answered_and_queues_nothing(
     monkeypatch.setenv("CLAUDECODE", "1")
     ran = RUN.invoke(app, [*op.split("."), "--project", str(ws.path), *args.split()])
     assert ran.exit_code == 0 and json.loads(ran.stdout), ran.output
-    assert _files(ws.path.parent) == before
+    # What a split's dry run heard is kept, so that the split doesn't listen again.
+    heard = {f for f in _files(ws.path.parent) if f.startswith("artifacts/held_plans/split-")}
+    assert len(heard) == (op == "speaker.split")
+    assert {f: v for f, v in _files(ws.path.parent).items() if f not in heard} == before

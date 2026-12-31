@@ -6,7 +6,7 @@ from collections.abc import Iterable, Sequence
 
 from podcast_mcp.edits.timeline_ops import mute_room_tone_fill
 from podcast_mcp.engines.mute_regions import add_source_mute, merge_mute_regions, spans_touch
-from podcast_mcp.engines.split_lanes import nominal_mute_span
+from podcast_mcp.engines.split_lanes import hand_over_mute, nominal_mute_span
 from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject
 from podcast_mcp.models.timeline import MUTE_FADE_MS
 from podcast_mcp.util.intervals import subtract_intervals
@@ -15,19 +15,6 @@ _EPS = 1e-9
 _LEAST_SEC = 1e-6
 
 Span = tuple[float, float]
-
-
-def hand_over_mute(span: Span, duration: float, fade_ms: int) -> ClipMuteRegion:
-    """A mute whose fades are centred on the span's edges; none at the media's ends."""
-    half = fade_ms / 2000.0
-    start, end = span
-    at_start, at_end = start <= _EPS, end >= duration - _EPS
-    return ClipMuteRegion(
-        start_s=start if at_start else max(0.0, start - half),
-        end_s=end if at_end else end + half,
-        fade_out_ms=0 if at_start else fade_ms,
-        fade_in_ms=0 if at_end else fade_ms,
-    )
 
 
 def _lowered_leftovers(region: ClipMuteRegion, span: Span, fade_ms: int) -> list[ClipMuteRegion]:

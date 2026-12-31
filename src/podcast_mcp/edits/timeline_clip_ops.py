@@ -422,7 +422,7 @@ def list_clips(
             rec = recordings[rec_key] = (
                 source_duration_sec(project, c) if known else None,
                 recording_key(project, c, secret=secret),
-                bool(ignored_words.raw_for_source(tid, c.source_id)),
+                ignored_words.silences(tid, c.source_id),
             )
         duration, key, has_ignored = rec
         join_mode_str = join_mode_values[c.join_in_mode]
@@ -463,9 +463,9 @@ def list_clips(
         if not c.auto_reduction:
             row["auto_reduction"] = False
         if has_ignored:
-            ignored = ignored_words.for_clip(c)
+            ignored = ignored_words.for_render(c)
             if ignored:
-                # Transcript-ignored words render as mutes without being stored on the clip.
+                # Mutes the render adds, not stored on the clip: ignored words mostly.
                 row["ignored_word_regions"] = mute_regions_payload(ignored)
         row["clipping_regions"] = (
             clip_clipping_payload(src, c.source_start, c.source_end)

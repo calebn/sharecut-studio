@@ -17,6 +17,7 @@ import {
   MAX_SPLIT_SPEAKERS,
   MIN_SPLIT_SPEAKERS,
   mapSourceSpanToTimeline,
+  namedPreview,
   parseSpeakerCountInput,
   resolveSplitDraft,
   type SpeakerDraftRow,
@@ -226,12 +227,15 @@ export function SplitSpeakersPanel({
     resolved.enrollment,
   );
   const storedPreview: StoredSplitPreview | undefined = previews[track.id];
-  const preview: SplitSpeakersPreviewResult | undefined = storedPreview?.result;
   const previewStale =
     storedPreview !== undefined &&
     (storedPreview.signature !== signature ||
       resolved.hasError ||
       parsedCount === null);
+  const preview: SplitSpeakersPreviewResult | undefined =
+    storedPreview && !previewStale
+      ? namedPreview(storedPreview.result, resolved.names)
+      : storedPreview?.result;
 
   const splitProgress = splitting[track.id];
   const anySplitBusy = Object.keys(splitting).length > 0;
@@ -261,7 +265,7 @@ export function SplitSpeakersPanel({
       : resolved.hasError
         ? "Fix the highlighted voice sample or name fields first."
         : previewStale
-          ? "Settings changed. Run Find voices again before applying."
+          ? "The number of people or a sample changed. Run Find voices again before applying."
           : busy
             ? "Wait for the running job to finish before applying."
             : undefined;
@@ -557,10 +561,10 @@ export function SplitSpeakersPanel({
 
         {preview ? (
           <div className="sys-split-rows" data-split-preview>
-            {previewStale ? (
+            {previewStale && !resolved.hasError ? (
               <p className="sys-split-row-error">
-                Settings changed since this preview. Run Find voices again to
-                update the turns before applying.
+                The number of people or a sample changed since this preview. Run
+                Find voices again to update the turns before applying.
               </p>
             ) : null}
             <p className="sys-split-note">
@@ -568,12 +572,12 @@ export function SplitSpeakersPanel({
             </p>
 
             <ul className="sys-split-voices" aria-label="Voices found">
-              {preview.speakers.map((speaker) => {
+              {preview.speakers.map((speaker, index) => {
                 const clip = preview.voice_clips.find(
                   (candidate) => candidate.speaker === speaker,
                 );
                 const span = clip?.timeline_spans[0];
-                const voiceSpanId = `voice-${track.id}-${speaker}`;
+                const voiceSpanId = `voice-${track.id}-${index}`;
                 const active = playingSpanId === voiceSpanId && isPlaying;
                 const spokenSec = preview.seconds_by_speaker[speaker] ?? 0;
                 return (

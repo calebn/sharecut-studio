@@ -17,24 +17,35 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+from itertools import pairwise
 from typing import Any, TypeVar
 
 from podcast_mcp.engines.audio import MuteEnvelope, MuteSampleEnvelope
 from podcast_mcp.engines.dragged_clips import RecordingTranscripts
 from podcast_mcp.engines.ranges import subtract_ranges_from_intervals
 from podcast_mcp.engines.session_timeline import map_timeline_spans_over_clips
+from podcast_mcp.engines.split_lanes import (
+    given_away,
+    part_on_lane,
+    recording_lanes,
+    split_for_track,
+)
 from podcast_mcp.models import (
     Clip,
+    ClipJoinMode,
     ClipMuteRegion,
     EpisodeProject,
     FadeCurve,
     RoomToneFill,
+    Transcript,
 )
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 
 REGION_TOUCH_SEC = 1e-6
+_BORROW_SLACK_SEC = 0.01
 
 _RangeMute = TypeVar("_RangeMute", bound=ClipMuteRegion)
 
@@ -96,43 +107,52 @@ def sample_mute_envelopes(
 
 
 def _envelopes(regions: Sequence[ClipMuteRegion], origin: float) -> list[MuteEnvelope]:
-    """``regions`` as envelopes from ``origin``, merged where they overlap or abut.
+    """``regions`` as envelopes from ``origin`` that never overlap: the quietest region counts.
 
-    A merged envelope fades out as its first region does and back in as its last
-    does, so every sample has one gain whatever the regions' fills.
+    Regions of one gain that touch are one envelope, which fades out as the first does and back
+    in as the last does. Between two gains only the quieter one fades, from gain to gain and not
+    by way of full level, so every sample has one gain whatever the regions' fills.
     """
-    out: list[MuteEnvelope] = []
-    for region in sorted(regions, key=lambda r: (r.start_s, r.end_s)):
-        env = MuteEnvelope(
-            start=region.start_s - origin,
-            end=region.end_s - origin,
-            fade_out_sec=region.fade_out_ms / 1000.0,
-            fade_in_sec=region.fade_in_ms / 1000.0,
-            gain=_linear_gain(region),
-        )
-        if out and env.start <= out[-1].end + 1e-6:
-            prev = out[-1]
-            if env.gain == prev.gain:
-                if env.end > prev.end:
-                    out[-1] = MuteEnvelope(
-                        prev.start, env.end, prev.fade_out_sec, env.fade_in_sec, env.gain
-                    )
-                continue
-            # Different gains never share an envelope: the quieter one keeps the overlap.
-            if env.gain < prev.gain:
-                if env.start > prev.start + 1e-9:
-                    out[-1] = MuteEnvelope(
-                        prev.start, env.start, prev.fade_out_sec, prev.fade_in_sec, prev.gain
-                    )
-                    out.append(env)
-                else:
-                    out[-1] = env
-                continue
-            if env.end > prev.end + 1e-9:
-                env = MuteEnvelope(prev.end, env.end, env.fade_out_sec, env.fade_in_sec, env.gain)
-                out.append(env)
+    ordered = sorted(regions, key=lambda r: (r.start_s, r.end_s))
+    fade_out: dict[tuple[float, float], int] = {}
+    fade_in: dict[tuple[float, float], int] = {}
+    for region in ordered:
+        fade_out.setdefault((region.start_s, _linear_gain(region)), region.fade_out_ms)
+        fade_in.setdefault((region.end_s, _linear_gain(region)), region.fade_in_ms)
+    held: list[MuteEnvelope] = []
+    active: list[ClipMuteRegion] = []
+    begun = 0
+    for start, end in pairwise(sorted({at for r in ordered for at in (r.start_s, r.end_s)})):
+        while begun < len(ordered) and ordered[begun].start_s <= start:
+            active.append(ordered[begun])
+            begun += 1
+        active = [region for region in active if region.end_s > start]
+        if not active:
             continue
-        out.append(env)
+        gain = min(map(_linear_gain, active))
+        last = held[-1] if held else None
+        if last is not None and last.gain == gain and start - last.end <= REGION_TOUCH_SEC:
+            held[-1] = replace(last, end=end)
+        else:
+            held.append(MuteEnvelope(start, end, 0.0, 0.0, gain))
+    out: list[MuteEnvelope] = []
+    for index, envelope in enumerate(held):
+        start, end, gain = envelope.start, envelope.end, envelope.gain
+        left = held[index - 1] if index else None
+        right = held[index + 1] if index + 1 < len(held) else None
+        before = left.gain if left and start - left.end <= REGION_TOUCH_SEC else 1.0
+        after = right.gain if right and right.start - end <= REGION_TOUCH_SEC else 1.0
+        out.append(
+            MuteEnvelope(
+                start - origin,
+                end - origin,
+                fade_out.get((start, gain), 0) / 1000.0 if before > gain else 0.0,
+                fade_in.get((end, gain), 0) / 1000.0 if after > gain else 0.0,
+                gain,
+                before,
+                after,
+            )
+        )
     return out
 
 
@@ -296,33 +316,49 @@ def room_tone_fills_for_source_window(
     )
 
 
+def _ignored_spans(transcripts: Iterable[Transcript]) -> list[tuple[float, float]]:
+    """The ignored words' source spans, with those that a cut archived: the rest stays silent."""
+    return [
+        (word.start, word.end)
+        for transcript in transcripts
+        for word in (*transcript.words, *(entry.word for entry in transcript.archived_words))
+        if word.ignored and word.end > word.start
+    ]
+
+
 class IgnoredWordRegions:
     """Ignored-word spans (#633) per clip, computed at render time.
 
     Read-only: nothing is written to ``clip.mute_regions``. The unclamped span list
     is built once per ``(track_id, source_id)`` transcript, so looping over C clips
     of one source costs O(W + C·k) rather than O(C·W). A clip that was dragged to another
-    lane keeps the ignored words of the lane it was recorded on.
+    lane keeps the ignored words of the lane it was recorded on. The lanes of a speaker split
+    play one recording, so each is also silent in its part of a sibling's ignored word.
     """
 
     def __init__(self, project: EpisodeProject) -> None:
+        self._project = project
         self._transcripts = RecordingTranscripts(project)
         self._raw: dict[tuple[str, str | None], list[ClipMuteRegion]] = {}
+        self._borrowed: dict[str, dict[str, list[ClipMuteRegion]]] = {}
 
     def _raw_for(self, track_id: str, source_id: str | None) -> list[ClipMuteRegion]:
         key = (track_id, source_id)
         cached = self._raw.get(key)
         if cached is None:
-            regions: list[ClipMuteRegion] = []
-            for transcript in self._transcripts.of_recording(track_id, source_id):
-                # A cut through a muted word archives it, and the rest stays silent.
-                for w in transcript.words:
-                    if w.ignored and w.end > w.start:
-                        regions.append(ClipMuteRegion(start_s=w.start, end_s=w.end))
-                for entry in transcript.archived_words:
-                    w = entry.word
-                    if w.ignored and w.end > w.start:
-                        regions.append(ClipMuteRegion(start_s=w.start, end_s=w.end))
+            transcripts = self._transcripts.of_recording(track_id, source_id)
+            spans = _ignored_spans(transcripts)
+            lanes = recording_lanes(self._project, track_id)
+            if lanes and source_id in self._project.equivalent_source_ids(track_id, None):
+                for lane in lanes:
+                    theirs = self._transcripts.of_recording(lane, None)
+                    # A clip dragged here from ``lane`` has its words already.
+                    if lane != track_id and not any(
+                        t is own for own in transcripts for t in theirs
+                    ):
+                        said = _ignored_spans(theirs)
+                        spans += part_on_lane(self._project, track_id, lane, said) if said else []
+            regions = [ClipMuteRegion(start_s=start, end_s=end) for start, end in spans]
             cached = self._raw.setdefault(key, regions)
         return cached
 
@@ -366,6 +402,54 @@ class IgnoredWordRegions:
         if len(ordinals) == 1:
             return [raw[ordinals[0]]]
         return merge_mute_regions([raw[i] for i in ordinals])
+
+    def for_render(self, clip: Clip) -> list[ClipMuteRegion]:
+        """What a render silences besides ``clip.mute_regions``: :meth:`for_clip`, and the audio
+        beside the clip that a blend borrows where another lane of a speaker split has it.
+
+        A clip cut after the split has no mute for what lies past its edges.
+        """
+        return [*self.for_clip(clip), *self._lane_borrowed(clip.track_id).get(clip.id, ())]
+
+    def silences(self, track_id: str, source_id: str | None) -> bool:
+        """Whether :meth:`for_render` has something for a clip of this recording on the track."""
+        return bool(self._raw_for(track_id, source_id) or self._lane_borrowed(track_id))
+
+    def _lane_borrowed(self, track_id: str) -> dict[str, list[ClipMuteRegion]]:
+        found = self._borrowed.get(track_id)
+        if found is None:
+            found = self._borrowed[track_id] = _given_beside_blends(self._project, track_id)
+        return found
+
+
+def _given_beside_blends(project: EpisodeProject, track_id: str) -> dict[str, list[ClipMuteRegion]]:
+    """By clip id, the hand-over mutes past the edges of a split lane's crossfaded clips."""
+    split = split_for_track(project, track_id)
+    if split is None or track_id not in recording_lanes(project, track_id):
+        return {}
+    clips = sorted(
+        (c for c in project.clips if c.track_id == track_id), key=lambda c: c.timeline_start
+    )
+    joins = [pair for pair in pairwise(clips) if pair[1].join_in_mode is ClipJoinMode.CROSSFADE]
+    if not joins:
+        return {}
+    given = given_away(split, track_id)
+    starts, ends = [r.start_s for r in given], [r.end_s for r in given]
+    own = project.equivalent_source_ids(track_id, None)
+    found: dict[str, list[ClipMuteRegion]] = {}
+    for left, right in joins:
+        # A blend borrows half its length on each side, at least one step of it.
+        reach = max(left.fade_out_ms, right.fade_in_ms) / 2000.0 + _BORROW_SLACK_SEC
+        after = given[
+            bisect_left(starts, left.source_end) : bisect_left(starts, left.source_end + reach)
+        ]
+        before = given[
+            bisect_right(ends, right.source_start - reach) : bisect_right(ends, right.source_start)
+        ]
+        for clip, regions in ((left, after), (right, before)):
+            if regions and clip.source_id in own:
+                found.setdefault(clip.id, []).extend(regions)
+    return found
 
 
 def ignored_word_regions(project: EpisodeProject) -> IgnoredWordRegions:

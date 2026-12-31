@@ -26,6 +26,8 @@ from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
+WORDS_SCOPE = "selected_words"
+"""``EditDecision.scope`` of a range chosen as words of the script, not drawn on a lane."""
 _HEARD_SEC = 1e-5
 # A fade this short is the seam a split, a cut, its pad or its Restore leaves, not one somebody
 # drew. The longest is the fade in after a padded filler (``filler_post_pad_fade_in_max_ms``).

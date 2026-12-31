@@ -476,9 +476,9 @@ def _prepare_placed_clip(env: _PlacementEnv, index: int, clip: Clip) -> _Prepare
     ignored_key = (clip.track_id, clip.source_id)
     has_ignored = env.ignored_present.get(ignored_key)
     if has_ignored is None:
-        has_ignored = bool(env.ignored_lookup.raw_for_source(clip.track_id, clip.source_id))
+        has_ignored = env.ignored_lookup.silences(clip.track_id, clip.source_id)
         env.ignored_present[ignored_key] = has_ignored
-    ignored = env.ignored_lookup.for_clip(clip) if has_ignored else ()
+    ignored = env.ignored_lookup.for_render(clip) if has_ignored else ()
     fade_in_sec, fade_out_sec = env.fades[index]
     stored_fades = _stored_fades(env, index, clip, src, source_start)
     if stored_fades is not None:

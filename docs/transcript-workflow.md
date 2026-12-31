@@ -505,7 +505,8 @@ Mute row (Restore ignored words once ignored) on a selected Script range both ca
 range) stays struck through in the transcript and in the combined transcript; only its
 audio is muted, computed from the transcript at render time and never written to
 `Clip.mute_regions`, so restore always un-mutes exactly what ignore muted and
-never an unrelated tighten mute. This is different from `set_word_suppressed`,
+never an unrelated tighten mute. On a lane of a speaker split, the word's part on the
+other lanes is silent too, except under another speaker's own words. This is different from `set_word_suppressed`,
 which is text-only: a suppressed word is dropped from the combined transcript but
 its audio is untouched. When that drop would otherwise take the word out of every
 same-track utterance's `[start, end)` window — its utterance's first or last word,

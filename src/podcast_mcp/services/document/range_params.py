@@ -122,7 +122,8 @@ def plan_range_edit(
 ) -> RangeEditPlan:
     from podcast_mcp.edits.range_edits import edit_selected_range
 
-    params = range_edit_params(targets, action, action_id, propose, mode)
+    named = "cut" if action == "cut" else "mute"
+    params = range_edit_params(targets, named, action_id, propose, mode)
 
     def mutate(p: EpisodeProject) -> RangeEditResult:
         add_range_excerpt(params, p, targets, ws.effective_config())

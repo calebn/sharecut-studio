@@ -8,9 +8,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from podcast_mcp.edits.lane_records import named_lanes
-from podcast_mcp.edits.range_target import build_range_target, range_is_current
+from podcast_mcp.edits.range_target import WORDS_SCOPE, build_range_target, range_is_current
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
-from podcast_mcp.engines.split_lanes import given_spans, silent_spans, word_middle
+from podcast_mcp.engines.split_lanes import given_spans, silent_spans, word_middle, words_in
 from podcast_mcp.models import (
     EditDecision,
     EditDecisionType,
@@ -146,6 +146,24 @@ def _has(project: EpisodeProject, lane: str, times: Sequence[Span]) -> list[Span
     return [span for span in intersect_intervals(out, times) if span[1] - span[0] > _LEAST_SEC]
 
 
+def _words_at(project: EpisodeProject, lane: str, times: Sequence[Span]) -> list[Span]:
+    """When the words of ``lane`` play that have their middle in ``times``."""
+    own = project.equivalent_source_ids(lane, None)
+    out: list[Span] = []
+    for clip in project.clips:
+        if clip.track_id != lane or clip.source_id not in own:
+            continue
+        for start, end, at in clip.virtual_pieces():
+            scale = clip.time_scale
+            heard = [(start + (a - at) / scale, start + (b - at) / scale) for a, b in times]
+            words = words_in(project, lane, intersect_intervals(heard, [(start, end)]))
+            out += [
+                (at + (a - start) * scale, at + (b - start) * scale)
+                for a, b in intersect_intervals(merge_intervals(words), [(start, end)])
+            ]
+    return merge_intervals(out)
+
+
 def _times(intervals: Iterable[RangeInterval]) -> list[Span]:
     return [(interval.start, interval.end) for interval in intervals]
 
@@ -203,6 +221,8 @@ def _pointed(
     suggested = merge_intervals([span for spans in row.heard.values() for span in spans])
     has = {lane: _has(project, lane, times) for lane in lanes}
     theirs = {lane: _wide(intersect_intervals(spans, suggested)) for lane, spans in has.items()}
+    if edit.scope == WORDS_SCOPE:  # A word is muted on every lane, so its whole span is meant.
+        theirs = {lane: _words_at(project, lane, times) for lane in lanes}
     lost = {lane for lane in lanes if row.heard.get(lane) and not theirs[lane]}
     names = named_lanes(target.track_ids, lost, [lane for lane in lanes if theirs[lane]])
     # A ripple cut takes the time out of every track, whichever it names.

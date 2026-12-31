@@ -153,7 +153,7 @@ class _SourceLookupCache:
             self.media_by_source[key] = media
         has_ignored = self.has_ignored_by_source.get(key)
         if has_ignored is None:
-            has_ignored = bool(self.ignored_lookup.raw_for_source(clip.track_id, clip.source_id))
+            has_ignored = self.ignored_lookup.silences(clip.track_id, clip.source_id)
             self.has_ignored_by_source[key] = has_ignored
         if not need_json:
             return media, "", "", has_ignored
@@ -282,7 +282,7 @@ def _clip_audio_payload(
     if clip.bleed_restore is not None:
         clip_payload["bleed_restore"] = clip.bleed_restore.model_dump(mode="json")
     if ignored_lookup is not None and (
-        ignored_regions := mute_regions_payload(ignored_lookup.for_clip(clip))
+        ignored_regions := mute_regions_payload(ignored_lookup.for_render(clip))
     ):
         clip_payload["ignored_words"] = ignored_regions
     return clip_payload

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import pairwise
@@ -20,6 +21,7 @@ from podcast_mcp.engines.clips_ops import (
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_spans_for_source_window
+from podcast_mcp.engines.split_lanes import SPLIT_FADE_MS, hand_overs, split_for_track
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
 from podcast_mcp.engines.track_placement import played_fades
 from podcast_mcp.models import Clip, EpisodeProject, FadeCurve, Track
@@ -194,6 +196,25 @@ def _borrowed(edge: float, by: float, bound: float) -> float:
     return max(bound, edge + by) if by < 0 else min(bound, edge + by)
 
 
+def _clear_of_hand_overs(project: EpisodeProject, left: Clip, right: Clip, borrow: float) -> float:
+    """``borrow``, less where a speaker split hands over to another lane inside the blend.
+
+    An item has one fade at each end, so it can't play a hand-over in the middle of one. The
+    lanes all get the same shorter blend, which still sums to the recording.
+    """
+    split = split_for_track(project, left.track_id)
+    if split is None:
+        return borrow
+    times = hand_overs(split)
+    for clip, edge in ((left, left.source_end), (right, right.source_start)):
+        if clip.source_id is None:
+            after = bisect_left(times, edge)
+            for at in times[max(0, after - 1) : after + 1]:
+                clear = abs(at - edge) - SPLIT_FADE_MS / 2000
+                borrow = min(borrow, max(clear, _MIN_PIECE_SEC))
+    return borrow
+
+
 def _played_clips(project: EpisodeProject, clips: list[Clip], *, blends: bool) -> list[Clip]:
     """A lane's step-free ``clips`` with the fades that the show plays at their joins.
 
@@ -204,7 +225,8 @@ def _played_clips(project: EpisodeProject, clips: list[Clip], *, blends: bool) -
     borrows = [0.0] * (len(clips) + 1)
     if blends:
         for index, (left, right) in enumerate(pairwise(clips), start=1):
-            borrows[index] = crossfade_borrow_sec(project, left, right, mutes)
+            borrow = crossfade_borrow_sec(project, left, right, mutes)
+            borrows[index] = _clear_of_hand_overs(project, left, right, borrow)
     played = []
     fades = played_fades(clips, borrows[:-1], DEFAULT_MICRO_FADE_MS)
     for index, (clip, (fade_in, fade_out)) in enumerate(zip(clips, fades, strict=True)):
@@ -240,7 +262,7 @@ def _audible_pieces(clip: Clip, ignored: IgnoredWordRegions) -> list[Clip]:
     """
     length = clip.source_end - clip.source_start
     spans = mute_spans_for_source_window(
-        clip, clip.source_start, clip.source_end, extra=ignored.for_clip(clip)
+        clip, clip.source_start, clip.source_end, extra=ignored.for_render(clip)
     )
     # (piece start, piece end, fade in, fade out), seconds from the clip's source start.
     cuts: list[tuple[float, float, int, int]] = []

@@ -9,6 +9,7 @@ import { readNow } from "../document/timesHead";
 import { setClipboard } from "../edit/clipboard";
 import { exportRequestNow } from "../edit/exportRange";
 import {
+  chosenInScript,
   cutClosesTime,
   type RangeResolution,
   rangeIsCurrent,
@@ -35,6 +36,7 @@ import { DocumentCommand } from "../types/documentCommands.generated";
 import type { ExactRangeTarget } from "../types/project";
 import { ApiError, errorMessage, readApiError } from "../utils/apiError";
 import { editOffReason } from "../utils/pausedShares";
+import { siblingSplitLanes } from "../utils/speakerSplit";
 import { toastCopy } from "../utils/toastCatalog";
 import { scriptBodyFocused, WAIT_MS } from "./afterCutWindow";
 import { startBounce } from "./bounceRunnerHandle";
@@ -236,6 +238,12 @@ export async function runRangeAction(
           : null;
       const closesTime =
         action === "cut" && !override && cutClosesTime(selection);
+      const { tracks } = state.project;
+      const splitWords =
+        action === "mute" &&
+        !override &&
+        chosenInScript(selection) &&
+        target.track_ids.some((id) => siblingSplitLanes(tracks, id).length > 0);
       const baseHead = state.project.history?.head_id ?? null;
       const holdUntil = cutToast && !cutToast.follow ? 0 : Date.now() + WAIT_MS;
       const nextAfterCut: AfterCut | null =
@@ -273,6 +281,7 @@ export async function runRangeAction(
         action,
         [target],
         closesTime ? "ripple" : "gap",
+        splitWords,
       );
       const live = useDawStore.getState();
       if (live.projectEpoch !== epoch) return { status: "ok" };

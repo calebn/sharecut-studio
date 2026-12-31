@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { muteSpansOf } from "../gainCurve";
 import type { ClipEnvelope } from "../proxyMath";
 import { compileEnvelope } from "./transportPlan";
 import {
@@ -561,9 +562,9 @@ describe("SignedRateCore gain", () => {
       timelineStartSec: 0,
       timelineEndSec: 1,
       sourceStartSec: 0,
-      mute: [
-        { start: 0.3, end: 0.5, fadeOutSec: 0.01, fadeInSec: 0.01, gain: 0 },
-      ],
+      mute: muteSpansOf([
+        { start_s: 0.3, end_s: 0.5, fade_out_ms: 10, fade_in_ms: 10 },
+      ]),
       automaticMute: [],
       fadeInSec: 0.1,
       fadeOutSec: 0.2,
