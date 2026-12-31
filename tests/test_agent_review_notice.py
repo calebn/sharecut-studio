@@ -71,7 +71,6 @@ def test_the_default_value_has_no_notice(cell: Callable[..., DocumentSyncService
 def test_a_required_value_with_no_row_has_no_notice(
     cell: Callable[..., DocumentSyncService],
 ) -> None:
-    # An older episode, or a copy of one, holds "required" with no journal to name who chose it.
     assert "agent_review_changed" not in _meta(cell("required"))
 
 

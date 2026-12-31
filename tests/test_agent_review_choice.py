@@ -30,7 +30,6 @@ from podcast_mcp.services.document_sync.payloads import validate_payload
 
 CAPTURED_2_44 = Path(__file__).parent / "fixtures/project_compat/released/develop-2-44"
 
-# What the host did with the switch before the update, and what the episode opens with.
 NEVER = (), "off"
 OFF_THEN_REQUIRED = ("off", "required"), "required"
 REQUIRED_AGAIN = ("required", "required"), "required"
@@ -263,7 +262,6 @@ def _notice(path: Path) -> object:
 def test_a_recovered_choice_is_not_reported_as_changed_outside(
     episode: Callable[..., Path], tmp_path: Path, duplicated: bool
 ) -> None:
-    # A repeat of the value journals only an ``unchanged`` row, which the notice passes over.
     path = episode()
     project = load_project(path)
     project.meta.agent_review = "required"
