@@ -69,15 +69,15 @@ STEP_INPUT_FACETS: Mapping[str, frozenset[DependencyFacet]] = MappingProxyType(
             {"media", "audio", "transcripts", "speaker_context", "decisions", "chapters"}
         ),
         "focus_from_transcript": frozenset(
-            {"media", "audio", "transcripts", "speaker_context", "decisions", "chapters"}
+            {"media", "audio", "transcripts", "speaker_context", "decisions", "chapters", "video"}
         ),
         "analyze_fillers_pauses": frozenset(
             {"media", "audio", "transcripts", "speaker_context", "decisions"}
         ),
         "tighten_from_transcript": frozenset(
-            {"media", "audio", "transcripts", "speaker_context", "decisions"}
+            {"media", "audio", "transcripts", "speaker_context", "decisions", "video"}
         ),
-        "apply_sound_actions": frozenset({"media", "audio", "transcripts", "decisions"}),
+        "apply_sound_actions": frozenset({"media", "audio", "transcripts", "decisions", "video"}),
         "clean_audio": _MEDIA_AUDIO,
         "compress_tracks": _MEDIA_AUDIO,
         "balance_tracks": _MEDIA_AUDIO,
