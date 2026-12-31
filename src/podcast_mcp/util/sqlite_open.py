@@ -83,6 +83,17 @@ def open_lock_sqlite(target: Path, *, timeout: float) -> sqlite3.Connection:
     return connection
 
 
+def open_untouched_sqlite(path: Path, *, timeout: float = 5) -> sqlite3.Connection:
+    """Read the database at *path* without changing it or switching its journal mode.
+
+    ``immutable`` leaves no ``-wal`` or ``-shm`` file beside a database that is closed. One
+    with a ``-wal`` is open or unclean, so its rows are read through it.
+    """
+    in_use = path.with_name(f"{path.name}-wal").exists()
+    uri = f"{path.resolve().as_uri()}?{'mode=ro' if in_use else 'immutable=1'}"
+    return sqlite3.connect(uri, uri=True, timeout=timeout)
+
+
 def _target_file_path(target: str | Path, *, uri: bool) -> Path | None:
     text = str(target)
     if not text or text == ":memory:":
