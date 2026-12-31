@@ -171,3 +171,91 @@ describe("entriesBetween", () => {
     expect(entriesBetween(null, id("e1"), id("e3")).size).toBe(0);
   });
 });
+
+function uncachedEntryPlace(
+  history: ProjectView["history"] | null | undefined,
+  entryId: HistoryEntryId,
+): "undone" | "present" | "unknown" {
+  if (!history) return "unknown";
+  const at = new Map<string, number>();
+  if (history.entries && history.entries.length > 0) {
+    for (const e of history.entries) at.set(e.id, e.index);
+  } else {
+    for (const g of history.groups ?? []) {
+      if (g.id != null && g.index != null) at.set(g.id, g.index);
+      if (g.before_id != null && g.before_index != null)
+        at.set(g.before_id, g.before_index);
+      if (g.after_id != null && g.after_index != null)
+        at.set(g.after_id, g.after_index);
+    }
+  }
+  if (at.size > 0) {
+    const entry = at.get(entryId);
+    if (entry === undefined) return "unknown";
+    const head =
+      history.head_id === HISTORY_ROOT_ID ? -1 : at.get(history.head_id);
+    if (head === undefined) return "unknown";
+    return head < entry ? "undone" : "present";
+  }
+  const group = history.groups?.find((g) => g.after_id === entryId);
+  if (group == null) return "unknown";
+  return history.head_id === group.before_id ? "undone" : "present";
+}
+
+describe("entryUndone parity & scale", () => {
+  it("matches uncached entryPlace across 1,200 entries and 400 groups", () => {
+    const entryCount = 1200;
+    const groupCount = 400;
+    const entries: HistoryEntryView[] = Array.from(
+      { length: entryCount },
+      (_, index) => ({
+        index,
+        id: id(`entry-${index}`),
+        label: `step ${index}`,
+        current: index === 799,
+      }),
+    );
+    const groups = Array.from({ length: groupCount }, (_, g) => ({
+      kind: "snapshot" as const,
+      index: g * 3 + 2,
+      id: id(`entry-${g * 3 + 2}`),
+      label: `group ${g}`,
+    }));
+    const h: ProjectView["history"] = {
+      ...minimalProject().history,
+      head_id: id("entry-799"),
+      entries,
+      groups,
+    };
+
+    for (const g of groups) {
+      expect(entryPlace(h, g.id)).toBe(uncachedEntryPlace(h, g.id));
+    }
+    expect(entryPlace(h, id("missing"))).toBe("unknown");
+
+    const atRoot: ProjectView["history"] = { ...h, head_id: HISTORY_ROOT_ID };
+    for (let i = 0; i < 20; i += 1) {
+      const target = id(`entry-${i * 50}`);
+      expect(entryPlace(atRoot, target)).toBe(
+        uncachedEntryPlace(atRoot, target),
+      );
+    }
+
+    const between = entriesBetween(h, id("entry-100"), id("entry-499"));
+    expect(between.size).toBe(399);
+    expect(between.has("entry-100")).toBe(false);
+    expect(between.has("entry-499")).toBe(true);
+  });
+
+  it("invalidates cached entry positions if an entries array grows in place", () => {
+    const h = realHistory("s0", ["s0", "e1"]);
+    expect(entryPlace(h, id("e2"))).toBe("unknown");
+    h.entries?.push({
+      index: 2,
+      id: id("e2"),
+      label: "step 2",
+      current: false,
+    });
+    expect(entryPlace(h, id("e2"))).toBe("undone");
+  });
+});

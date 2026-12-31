@@ -1150,4 +1150,59 @@ describe("useFixedPlayheadScroll", () => {
       expect(el.scrollLeft).toBe(500);
     });
   });
+
+  it("does not re-render FixedPlayheadRecenter on 60Hz playheadSec ticks when fixedPlayhead is false", () => {
+    let recenterRenders = 0;
+    function CountingRecenter({
+      binding,
+    }: {
+      binding: ReturnType<typeof useFixedPlayheadScroll>["binding"];
+    }) {
+      recenterRenders += 1;
+      return <FixedPlayheadRecenter binding={binding} />;
+    }
+    function Harness({ fixedPlayhead }: { fixedPlayhead: boolean }) {
+      const zoomPxPerSec = useDawStore((s) => s.zoomPxPerSec);
+      const scroll = useFixedPlayheadScroll({
+        ...input,
+        zoomPxPerSec,
+        fixedPlayhead,
+      });
+      return <CountingRecenter binding={scroll.binding} />;
+    }
+
+    const view = render(<Harness fixedPlayhead={false} />);
+    expect(timelineViewportRegistry.getLeadPx()).toBe(0);
+    const beforeTicks = recenterRenders;
+
+    for (let i = 1; i <= 20; i += 1) {
+      act(() => {
+        useDawStore.getState().setPlayheadSec(i * 0.5, "playback");
+      });
+    }
+    expect(recenterRenders).toBe(beforeTicks);
+
+    // Toggling to fixedPlayhead=true recenters cleanly when past center.
+    view.rerender(<Harness fixedPlayhead={true} />);
+    expect(timelineViewportRegistry.getLeadPx()).toBe(200);
+    act(() => {
+      useDawStore.getState().setPlayheadSec(30, "playback");
+    });
+    expect(useDawStore.getState().scrollLeft).toBe(100);
+    expect(el.scrollLeft).toBe(300);
+
+    // Toggling back to fixedPlayhead=false clears lead/negative scroll and stops 60Hz renders.
+    act(() => useDawStore.getState().setScrollLeft(-50));
+    view.rerender(<Harness fixedPlayhead={false} />);
+    expect(timelineViewportRegistry.getLeadPx()).toBe(0);
+    expect(useDawStore.getState().scrollLeft).toBe(0);
+
+    const afterToggle = recenterRenders;
+    for (let i = 1; i <= 20; i += 1) {
+      act(() => {
+        useDawStore.getState().setPlayheadSec(30 + i * 0.5, "playback");
+      });
+    }
+    expect(recenterRenders).toBe(afterToggle);
+  });
 });

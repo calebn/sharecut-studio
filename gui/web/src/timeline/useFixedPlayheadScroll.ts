@@ -407,20 +407,26 @@ export function FixedPlayheadRecenter({ binding }: { binding: ScrollBinding }) {
     scrubRevisionRef,
     scrubSecRef,
   } = binding;
-  const playheadSec = useDawStore((s) => s.playheadSec);
+  const watchPlayhead =
+    fixedPlayhead || timelineViewportRegistry.getVisualPan() !== null;
+  const playheadSec = useDawStore((s) =>
+    watchPlayhead ? s.playheadSec : null,
+  );
   const playheadSeekRevision = useDawStore((s) => s.playheadSeekRevision);
   const zoomPxPerSec = useDawStore((s) => s.zoomPxPerSec);
   const scrollLeft = useDawStore((s) => s.scrollLeft);
   const userZoomed = useDawStore((s) => s.userZoomed);
   const project = useDawStore((s) => s.project);
   const projectPath = useDawStore((s) => s.projectPath);
-  const recordState = useRecordHostStore((s) => s.snapshot?.state);
+  const recordState = useRecordHostStore((s) =>
+    watchPlayhead ? s.snapshot?.state : undefined,
+  );
   const setScrollLeft = useDawStore((s) => s.setScrollLeft);
   const setPlayheadSec = useDawStore((s) => s.setPlayheadSec);
   const readyRef = useRef(false);
   const prevRef = useRef({
     zoom: zoomPxPerSec,
-    playhead: playheadSec,
+    playhead: useDawStore.getState().playheadSec,
     scroll: scrollLeft,
     requestedScroll: scrollLeft,
     visualPan: false,
@@ -468,6 +474,7 @@ export function FixedPlayheadRecenter({ binding }: { binding: ScrollBinding }) {
     // follows a playhead that moved while it was away.
     const firstLook = !readyRef.current;
     readyRef.current = true;
+    if (!fixedPlayhead && pan === null) return;
 
     const retainsOriginalPanGeometry =
       pan !== null &&

@@ -1,5 +1,8 @@
 import {
+  memo,
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
   useEffect,
   useId,
   useRef,
@@ -10,6 +13,7 @@ import { useLongPress } from "../hooks/useLongPress";
 import { titleWithAriaKey as withKey } from "../keymap/shortcutDisplay";
 import { Menu, MenuSection, SegmentedControl, ToggleButton } from "../ui";
 import { tip } from "../ui/tip";
+import { transportTimecode } from "../utils/time";
 import { HistoryButtons } from "./HistoryButtons";
 import { HEAR_MODES } from "./hearModes";
 import { OverviewStrip } from "./OverviewStrip";
@@ -17,6 +21,7 @@ import { PlayerChapters } from "./PlayerChapters";
 import {
   CutsPill,
   Dock,
+  LiveOverviewStrip,
   PlayCluster,
   type PlayerProps,
   SpeedButton,
@@ -210,8 +215,74 @@ function HearOriginal({
   );
 }
 
+type ExpandTimeButtonProps = {
+  time: string;
+  total: string;
+  hasTotal: boolean;
+  expandLabel: string;
+  onExpand?: () => void;
+  buttonRef: RefObject<HTMLButtonElement | null>;
+  errorMark: ReactNode;
+};
+
+function ExpandTimeButton({
+  time,
+  total,
+  hasTotal,
+  expandLabel,
+  onExpand,
+  buttonRef,
+  errorMark,
+}: ExpandTimeButtonProps) {
+  const clock = hasTotal ? `${time} / ${total}` : time;
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className="sys-player-time"
+      data-player-expand={onExpand ? "" : undefined}
+      aria-label={`${clock}. ${expandLabel}`}
+      onClick={onExpand}
+    >
+      <span className="sys-player-now">{time}</span>
+      {hasTotal ? (
+        <span className="sys-player-total">{` / ${total}`}</span>
+      ) : null}
+      {errorMark}
+    </button>
+  );
+}
+
+const LiveExpandTimeButton = memo(function LiveExpandTimeButton({
+  useLivePlayhead,
+  duration,
+  ...rest
+}: Omit<ExpandTimeButtonProps, "time"> & {
+  useLivePlayhead: () => number;
+  duration?: number;
+}) {
+  const playheadSec = useLivePlayhead();
+  const liveTime = transportTimecode(playheadSec, duration ?? 0).current;
+  return <ExpandTimeButton {...rest} time={liveTime} />;
+});
+
+const LiveNowTime = memo(function LiveNowTime({
+  useLivePlayhead,
+  duration,
+}: {
+  useLivePlayhead: () => number;
+  duration?: number;
+}) {
+  const playheadSec = useLivePlayhead();
+  return (
+    <span className="sys-player-now">
+      {transportTimecode(playheadSec, duration ?? 0).current}
+    </span>
+  );
+});
+
 /** The Player in its 56 px bar form and its expanded form. Props only. */
-export function Player(props: PlayerProps) {
+export const Player = memo(function Player(props: PlayerProps) {
   const headingId = useId();
   const statusId = useId();
   const speedReasonId = useId();
@@ -235,6 +306,7 @@ export function Player(props: PlayerProps) {
     peaks,
     ticks,
     playhead,
+    useLivePlayhead,
     onComment,
     onExpand,
     expandChevron,
@@ -266,7 +338,6 @@ export function Player(props: PlayerProps) {
     const hasTotal = onSeekTo
       ? (duration ?? 0) > 0
       : duration === undefined || duration > 0;
-    const clock = hasTotal ? `${time} / ${total}` : time;
     const errorLabel =
       state === "error" ? (props.errorLabel ?? "Audio error") : undefined;
     const expandLabel = errorLabel
@@ -308,22 +379,29 @@ export function Player(props: PlayerProps) {
                 describedBy={statusId}
                 buttonRef={barToggleRef}
                 onOpenChange={setTimeOpen}
+                useLivePlayhead={useLivePlayhead}
+              />
+            ) : useLivePlayhead ? (
+              <LiveExpandTimeButton
+                useLivePlayhead={useLivePlayhead}
+                duration={duration}
+                total={total}
+                hasTotal={hasTotal}
+                expandLabel={expandLabel}
+                onExpand={onExpand}
+                buttonRef={barToggleRef}
+                errorMark={errorMark}
               />
             ) : (
-              <button
-                ref={barToggleRef}
-                type="button"
-                className="sys-player-time"
-                data-player-expand={onExpand ? "" : undefined}
-                aria-label={`${clock}. ${expandLabel}`}
-                onClick={onExpand}
-              >
-                <span className="sys-player-now">{time}</span>
-                {hasTotal ? (
-                  <span className="sys-player-total">{` / ${total}`}</span>
-                ) : null}
-                {errorMark}
-              </button>
+              <ExpandTimeButton
+                time={time}
+                total={total}
+                hasTotal={hasTotal}
+                expandLabel={expandLabel}
+                onExpand={onExpand}
+                buttonRef={barToggleRef}
+                errorMark={errorMark}
+              />
             )}
             {expandChevron && onExpand ? (
               <button
@@ -400,16 +478,29 @@ export function Player(props: PlayerProps) {
           </button>
         ) : null}
       </div>
-      <OverviewStrip
-        height={64}
-        peaks={peaks}
-        ticks={ticks}
-        playhead={playhead}
-        duration={props.duration}
-        onSeek={props.onSeek}
-        onScrub={props.onScrub}
-        label="Episode overview"
-      />
+      {useLivePlayhead ? (
+        <LiveOverviewStrip
+          height={64}
+          useLivePlayhead={useLivePlayhead}
+          peaks={peaks}
+          ticks={ticks}
+          duration={props.duration}
+          onSeek={props.onSeek}
+          onScrub={props.onScrub}
+          label="Episode overview"
+        />
+      ) : (
+        <OverviewStrip
+          height={64}
+          peaks={peaks}
+          ticks={ticks}
+          playhead={playhead}
+          duration={props.duration}
+          onSeek={props.onSeek}
+          onScrub={props.onScrub}
+          label="Episode overview"
+        />
+      )}
       <p className="sys-player-readout">
         {onSeekTo ? (
           <TimeGoTo
@@ -419,10 +510,18 @@ export function Player(props: PlayerProps) {
             onSeekTo={onSeekTo}
             unavailable={props.playUnavailable}
             describedBy={statusId}
+            useLivePlayhead={useLivePlayhead}
           />
         ) : (
           <>
-            <span className="sys-player-now">{time}</span>
+            {useLivePlayhead ? (
+              <LiveNowTime
+                useLivePlayhead={useLivePlayhead}
+                duration={duration}
+              />
+            ) : (
+              <span className="sys-player-now">{time}</span>
+            )}
             {(props.duration ?? 0) > 0 ? (
               <span className="sys-player-total">{` / ${total}`}</span>
             ) : null}
@@ -465,4 +564,4 @@ export function Player(props: PlayerProps) {
       />
     </section>
   );
-}
+});

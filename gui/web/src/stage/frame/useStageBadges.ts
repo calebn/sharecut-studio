@@ -123,13 +123,18 @@ export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
     projectEpoch,
     historyHeadId,
     isHost,
+    isShareWithPendingReview,
+    comments,
     pendingEdits,
+    impactPendingReviewCount,
+    sessionSuggestionCount,
     utterances,
     transcriptWordsReady,
-    pendingReviewCount,
-    openCommentCount,
   } = useDaw((s) => {
     const isHost = !isShareProjectKey(s.projectPath) && s.guestMode === null;
+    const isShareWithPendingReview =
+      isShareProjectKey(s.projectPath) &&
+      canReviewPendingEdit(s.projectPath, s.shareCapabilities);
     return {
       pipelineJob: s.pipelineJob,
       activityJob: s.activityJob,
@@ -137,21 +142,40 @@ export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
       projectEpoch: s.projectEpoch,
       historyHeadId: s.project?.history.head_id ?? null,
       isHost,
+      isShareWithPendingReview,
+      comments: s.project?.comments,
       pendingEdits: s.project?.pending_edits,
+      impactPendingReviewCount:
+        s.project?.edit_impact.pending_review_count ?? 0,
+      // Staged record sessions are Pickups in the host's queue only.
+      sessionSuggestionCount: isHost
+        ? (s.project?.session_suggestions?.length ?? 0)
+        : 0,
       utterances: s.project?.transcript?.utterances,
       transcriptWordsReady:
         s.project?.meta?.hydration?.transcript_words !== false,
-      pendingReviewCount:
-        (isShareProjectKey(s.projectPath) &&
-        canReviewPendingEdit(s.projectPath, s.shareCapabilities)
-          ? reviewCountOf(s.project?.pending_edits ?? [], true)
-          : (s.project?.edit_impact.pending_review_count ?? 0)) +
-        // Staged record sessions are Pickups in the host's queue only.
-        (isHost ? (s.project?.session_suggestions?.length ?? 0) : 0),
-      openCommentCount:
-        s.project?.comments?.filter((c) => !c.resolved).length ?? 0,
     };
   });
+  const pendingReviewCount = useMemo(
+    () =>
+      (isShareWithPendingReview
+        ? reviewCountOf(pendingEdits ?? [], true)
+        : impactPendingReviewCount) + sessionSuggestionCount,
+    [
+      isShareWithPendingReview,
+      pendingEdits,
+      impactPendingReviewCount,
+      sessionSuggestionCount,
+    ],
+  );
+  const openCommentCount = useMemo(() => {
+    if (!comments) return 0;
+    let open = 0;
+    for (const comment of comments) {
+      if (!comment.resolved) open += 1;
+    }
+    return open;
+  }, [comments]);
   const transcriptCheck = useHostTranscriptCheck(
     isHost,
     projectPath,

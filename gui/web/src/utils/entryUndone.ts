@@ -1,25 +1,66 @@
 import {
   HISTORY_ROOT_ID,
   type HistoryEntryId,
+  type HistoryEntryView,
+  type HistoryGroup,
   type ProjectView,
 } from "../types/project";
 
 type History = ProjectView["history"];
 
-function positions(history: History): Map<string, number> {
-  const at = new Map<string, number>();
-  if (history.entries && history.entries.length > 0) {
-    for (const e of history.entries) at.set(e.id, e.index);
-    return at;
-  }
-  for (const g of history.groups ?? []) {
-    if (g.id != null && g.index != null) at.set(g.id, g.index);
+type CachedEntries = {
+  readonly length: number;
+  readonly map: ReadonlyMap<string, number>;
+};
+
+type CachedGroups = {
+  readonly length: number;
+  readonly map: ReadonlyMap<string, number>;
+  readonly beforeByAfter: ReadonlyMap<string, string | undefined>;
+};
+
+const EMPTY_POSITIONS: ReadonlyMap<string, number> = new Map();
+const entriesCache = new WeakMap<readonly HistoryEntryView[], CachedEntries>();
+const groupsCache = new WeakMap<readonly HistoryGroup[], CachedGroups>();
+
+function cachedGroupIndex(groups: readonly HistoryGroup[]): CachedGroups {
+  const existing = groupsCache.get(groups);
+  if (existing && existing.length === groups.length) return existing;
+  const map = new Map<string, number>();
+  const beforeByAfter = new Map<string, string | undefined>();
+  for (const g of groups) {
+    if (g.id != null && g.index != null) map.set(g.id, g.index);
     if (g.before_id != null && g.before_index != null)
-      at.set(g.before_id, g.before_index);
+      map.set(g.before_id, g.before_index);
     if (g.after_id != null && g.after_index != null)
-      at.set(g.after_id, g.after_index);
+      map.set(g.after_id, g.after_index);
+    if (g.after_id != null && !beforeByAfter.has(g.after_id))
+      beforeByAfter.set(g.after_id, g.before_id);
   }
-  return at;
+  const entry: CachedGroups = {
+    length: groups.length,
+    map,
+    beforeByAfter,
+  };
+  groupsCache.set(groups, entry);
+  return entry;
+}
+
+function positions(history: History): ReadonlyMap<string, number> {
+  const entries = history.entries;
+  if (entries && entries.length > 0) {
+    const existing = entriesCache.get(entries);
+    if (existing && existing.length === entries.length) return existing.map;
+    const map = new Map<string, number>();
+    for (const e of entries) map.set(e.id, e.index);
+    entriesCache.set(entries, { length: entries.length, map });
+    return map;
+  }
+  const groups = history.groups;
+  if (groups && groups.length > 0) {
+    return cachedGroupIndex(groups).map;
+  }
+  return EMPTY_POSITIONS;
 }
 
 export type EntryPlace = "undone" | "present" | "unknown";
@@ -40,9 +81,11 @@ export function entryPlace(
     if (head === undefined) return "unknown";
     return head < entry ? "undone" : "present";
   }
-  const group = history.groups?.find((g) => g.after_id === entryId);
-  if (group == null) return "unknown";
-  return history.head_id === group.before_id ? "undone" : "present";
+  const groups = history.groups;
+  if (!groups || groups.length === 0) return "unknown";
+  const { beforeByAfter } = cachedGroupIndex(groups);
+  if (!beforeByAfter.has(entryId)) return "unknown";
+  return history.head_id === beforeByAfter.get(entryId) ? "undone" : "present";
 }
 
 /** True when the head sits before this entry (Ctrl+Z or History stepped back); Redo or a newer edit makes it false. */

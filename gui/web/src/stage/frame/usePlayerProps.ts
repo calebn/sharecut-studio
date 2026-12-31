@@ -44,7 +44,7 @@ import { useReadsSavedCopy } from "../../state/savedCopy";
 import { transportAvailability } from "../../state/transportAvailability";
 import { useDaw } from "../../state/useDaw";
 import { HEAR_MODES } from "../../system/hearModes";
-import type { PlayerProps } from "../../system/Player";
+import type { HearMode, PlayerProps } from "../../system/Player";
 import { soloPillCopy } from "../../tracks/trackMuteCopy";
 import type { AuditionMode } from "../../types/session";
 import {
@@ -92,10 +92,15 @@ function retryEpisodeAudio() {
   runPointerCommand("transport.togglePlay", { episodeOnly: true });
 }
 
+/** Live playhead hook passed to `Player` leaf readouts so 60 Hz ticks skip `usePlayerProps` and `Player`. */
+export function useLivePlayhead(): number {
+  return useDawStore((s) => s.playheadSec);
+}
+
 /**
- * The Player's props from the transport, project and presence state. The
- * playhead is read here, so the bar re-renders on each tick and nothing
- * around it does.
+ * The Player's props from the transport, project and presence state.
+ * Clock and overview leaves read `useLivePlayhead`, so neither this hook
+ * nor `Player` re-renders on 60 Hz playhead ticks.
  */
 export function usePlayerProps(
   form: PlayerProps["form"],
@@ -166,7 +171,6 @@ export function usePlayerProps(
     isSuggestionSelected(s.selection),
   );
   const reviewCanHear = useReviewCanHear();
-  const playheadSec = useDawStore((s) => s.playheadSec);
   const pickHearMode = useCallback((mode: AuditionMode) => {
     const changed = mode !== useDawStore.getState().auditionMode;
     void executePointerCommand("transport.audition", { mode }).then(
@@ -213,13 +217,16 @@ export function usePlayerProps(
     [chapters, comments, duration, suggestionsShown, pendingEdits],
   );
 
-  const clock =
-    form === "dock"
-      ? {
-          current: formatTimeShort(playheadSec),
-          total: formatTimeShort(duration),
-        }
-      : transportTimecode(playheadSec, duration);
+  const clock = useMemo(
+    () =>
+      form === "dock"
+        ? {
+            current: formatTimeShort(0),
+            total: formatTimeShort(duration),
+          }
+        : transportTimecode(0, duration),
+    [form, duration],
+  );
   const guest = isGuestSession(projectPath, guestMode);
   const shareToken =
     guest && !frozenReview ? shareTokenFromKey(projectPath) : null;
@@ -329,7 +336,10 @@ export function usePlayerProps(
     hasAudioError,
     frameRecovery,
   });
-  const soloIds = Object.keys(soloTracks).filter((id) => soloTracks[id]);
+  const soloIds = useMemo(
+    () => Object.keys(soloTracks).filter((id) => soloTracks[id]),
+    [soloTracks],
+  );
   const soloNames = useMemo(
     () =>
       (project?.tracks ?? NONE)
@@ -338,10 +348,13 @@ export function usePlayerProps(
     [project?.tracks, soloTracks],
   );
   const soloHidden = guest || (soloPreview && stage === "prepare");
-  const soloCopy =
-    soloIds.length > 0 && !soloHidden
-      ? soloPillCopy(soloNames, soloIds.length - soloNames.length)
-      : undefined;
+  const soloCopy = useMemo(
+    () =>
+      soloIds.length > 0 && !soloHidden
+        ? soloPillCopy(soloNames, soloIds.length - soloNames.length)
+        : undefined,
+    [soloIds.length, soloHidden, soloNames],
+  );
   const playing = previewPlaying ?? isPlaying;
   // Why Play cannot start, else the mix's state. A missing mix is also what
   // `NO_PREVIEW_ERROR` reports when Play was pressed with nothing to play, so
@@ -359,21 +372,41 @@ export function usePlayerProps(
       : mixBehind && !mixUpdatePending && mixFailure == null
         ? staleMixLabel(breakdown)
         : undefined;
-  const mixAction: PlayerProps["mixAction"] =
-    !mixBehind || audioError === NO_PREVIEW_ERROR
-      ? undefined
-      : mixFailure != null
-        ? {
-            kind: "retry",
-            reason: mixFailure.reason,
-            onAction: () => useDawStore.getState().setMixRefreshFailed(null),
-          }
-        : !autoMixRuns && mayRefreshMix && hasSource
+  const clearMixRefreshFailed = useCallback(
+    () => useDawStore.getState().setMixRefreshFailed(null),
+    [],
+  );
+  const refreshMix = useCallback(
+    () => runPointerCommand("render.refreshMix"),
+    [],
+  );
+  const mixAction: PlayerProps["mixAction"] = useMemo(
+    () =>
+      !mixBehind || audioError === NO_PREVIEW_ERROR
+        ? undefined
+        : mixFailure != null
           ? {
-              kind: "refresh",
-              onAction: () => runPointerCommand("render.refreshMix"),
+              kind: "retry",
+              reason: mixFailure.reason,
+              onAction: clearMixRefreshFailed,
             }
-          : undefined;
+          : !autoMixRuns && mayRefreshMix && hasSource
+            ? {
+                kind: "refresh",
+                onAction: refreshMix,
+              }
+            : undefined,
+    [
+      mixBehind,
+      audioError,
+      mixFailure,
+      clearMixRefreshFailed,
+      autoMixRuns,
+      mayRefreshMix,
+      hasSource,
+      refreshMix,
+    ],
+  );
   const mayComment = canComment(projectPath, guestMode, shareCapabilities);
   const followed = useFollowedIdentity(followingClientId);
   // Subscribe to runtime worklet availability so the speed button updates immediately
@@ -382,109 +415,178 @@ export function usePlayerProps(
   // The phone bar has no room for it; tapping the time opens the expanded card, which does.
   const showSpeed = !(form === "bar" && shellBreakpoint === "phone");
   const speedRefusal = playbackSpeedRefusal({ followingClientId, projectPath });
-  const speedOf = (): PlayerProps["speed"] =>
-    showSpeed
-      ? {
-          rate:
-            followingClientId == null
-              ? playbackRate
-              : Math.round(playbackRate * 4) / 4,
-          next: nextPlaybackSpeed(chosenPlaybackRate),
-          scan:
-            followingClientId == null &&
-            playbackRate !==
-              effectiveChosen({ chosenPlaybackRate, projectPath }),
-          disabledReason:
-            speedRefusal === undefined
-              ? undefined
-              : followingClientId == null
-                ? speedRefusal
-                : `Following ${followed.name}. Speed follows them.`,
-          onCycle: () => runPointerCommand("transport.cyclePlaybackSpeed"),
-        }
-      : undefined;
+  const cycleSpeed = useCallback(
+    () => runPointerCommand("transport.cyclePlaybackSpeed"),
+    [],
+  );
+  const speed: PlayerProps["speed"] = useMemo(
+    () =>
+      showSpeed
+        ? {
+            rate:
+              followingClientId == null
+                ? playbackRate
+                : Math.round(playbackRate * 4) / 4,
+            next: nextPlaybackSpeed(chosenPlaybackRate),
+            scan:
+              followingClientId == null &&
+              playbackRate !==
+                effectiveChosen({ chosenPlaybackRate, projectPath }),
+            disabledReason:
+              speedRefusal === undefined
+                ? undefined
+                : followingClientId == null
+                  ? speedRefusal
+                  : `Following ${followed.name}. Speed follows them.`,
+            onCycle: cycleSpeed,
+          }
+        : undefined,
+    [
+      showSpeed,
+      followingClientId,
+      playbackRate,
+      chosenPlaybackRate,
+      projectPath,
+      speedRefusal,
+      followed.name,
+      cycleSpeed,
+    ],
+  );
+  const abKeys = useMemo(
+    () => abKeysOf(stage, { reviewCanHear, suggestionSelected }),
+    [stage, reviewCanHear, suggestionSelected],
+  );
+  const clearSolo = useCallback(() => runPointerCommand("track.clearSolo"), []);
+  const leaderColorIndex = leader?.meta?.color_index ?? 0;
+  const following = useMemo(
+    () =>
+      followingClientId
+        ? {
+            name: followed.name,
+            srName: followed.srName,
+            colorIndex: leaderColorIndex,
+            detail: followDetail(
+              followDegraded,
+              (tab) => TAB_LABELS[tab],
+              guestMode != null,
+            ),
+          }
+        : undefined,
+    [
+      followingClientId,
+      followed.name,
+      followed.srName,
+      leaderColorIndex,
+      followDegraded,
+      guestMode,
+    ],
+  );
+  const onHearMode = useCallback(
+    (mode: HearMode) => pickHearMode(auditionOf(mode)),
+    [pickHearMode],
+  );
+  const hearMenu = useMemo(
+    () =>
+      guest
+        ? undefined
+        : {
+            mode: hearModeOf(auditionMode),
+            editMode: hearModeOf(editedAudition),
+            onMode: onHearMode,
+          },
+    [guest, auditionMode, editedAudition, onHearMode],
+  );
+  const onPlayPause = useCallback(
+    () => runPointerCommand("transport.togglePlay"),
+    [],
+  );
+  const onSkip = useCallback(
+    (seconds: number) => skipListen(seconds, duration),
+    [duration],
+  );
+  const postComment = useCallback(
+    () =>
+      runPointerCommand("comment.draftAt", {
+        atTime: useDawStore.getState().playheadSec,
+        keepPin: true,
+      }),
+    [],
+  );
+  const openChapters = useCallback(
+    () => dispatchComposer({ type: "show", surface: "chapters" }),
+    [],
+  );
+  const statusForInfo =
+    form === "dock" ? (unavailable ?? mixStatus) : undefined;
+  const onStatusInfo = useMemo(
+    () =>
+      statusForInfo
+        ? () => useDawStore.getState().announceStatus(statusForInfo)
+        : undefined,
+    [statusForInfo],
+  );
+  const expandPlayer = useCallback(
+    () => onFormChange("expanded"),
+    [onFormChange],
+  );
+  const seekToSec = useCallback(
+    (sec: number) => void seekTransport(clampToSession(sec, duration), null),
+    [duration],
+  );
+  const onCollapse = useCallback(() => onFormChange("bar"), [onFormChange]);
+  const onUnfollow = useCallback(
+    () => runPointerCommand("presence.unfollow"),
+    [],
+  );
 
   return {
     form,
     playing,
     time: clock.current,
     total: clock.total,
+    useLivePlayhead,
     cuts: removedSeconds === null ? undefined : cutsLabel(removedSeconds),
-    speed: speedOf(),
+    speed,
     state,
     errorLabel: hasAudioError ? audioErrorLabel(audioError) : undefined,
     status: unavailable ?? mixStatus,
     mixAction,
     playUnavailable: unavailable !== undefined,
     hearOriginal: auditionSideOf(auditionMode) === "A",
-    abKeys: abKeysOf(stage, { reviewCanHear, suggestionSelected }),
+    abKeys,
     solo: soloCopy,
-    onClearSolo: soloCopy
-      ? () => runPointerCommand("track.clearSolo")
-      : undefined,
+    onClearSolo: soloCopy ? clearSolo : undefined,
     guest,
     liveSync,
     peaks: guest ? reviewPeaks : undefined,
-    following: followingClientId
-      ? {
-          name: followed.name,
-          srName: followed.srName,
-          colorIndex: leader?.meta?.color_index ?? 0,
-          detail: followDetail(
-            followDegraded,
-            (tab) => TAB_LABELS[tab],
-            guestMode != null,
-          ),
-        }
-      : undefined,
+    following,
     title: project?.meta.name,
     chapters,
     chapter,
     ticks,
-    playhead: duration > 0 ? playheadSec / duration : 0,
+    playhead: 0,
     duration,
     onSeek,
     onScrub,
-    hearMenu: guest
-      ? undefined
-      : {
-          mode: hearModeOf(auditionMode),
-          editMode: hearModeOf(editedAudition),
-          onMode: (mode) => pickHearMode(auditionOf(mode)),
-        },
-    onPlayPause: () => runPointerCommand("transport.togglePlay"),
-    onSkip: (seconds) => skipListen(seconds, duration),
+    hearMenu,
+    onPlayPause,
+    onSkip,
     onHearOriginal: guest ? undefined : onHearOriginal,
     // Only a link that may comment gets the button; the command opens the
     // draft itself (the Review composer for a host).
-    onComment: mayComment
-      ? () =>
-          runPointerCommand("comment.draftAt", {
-            atTime: useDawStore.getState().playheadSec,
-            keepPin: true,
-          })
-      : undefined,
+    onComment: mayComment ? postComment : undefined,
     commentUnavailable: project == null,
     onChapters:
       form === "dock" && chapters.length > 0 && !chaptersFillMiddle
-        ? () => dispatchComposer({ type: "show", surface: "chapters" })
+        ? openChapters
         : undefined,
-    onStatusInfo:
-      form === "dock" && (unavailable ?? mixStatus)
-        ? () =>
-            useDawStore
-              .getState()
-              .announceStatus((unavailable ?? mixStatus) as string)
-        : undefined,
-    onExpand: form !== "dock" ? () => onFormChange("expanded") : undefined,
+    onStatusInfo,
+    onExpand: form !== "dock" ? expandPlayer : undefined,
     expandChevron: shellBreakpoint !== "phone" || undefined,
-    onSeekTo:
-      form === "dock"
-        ? undefined
-        : (sec) => void seekTransport(clampToSession(sec, duration), null),
-    onCollapse: () => onFormChange("bar"),
+    onSeekTo: form === "dock" ? undefined : seekToSec,
+    onCollapse,
     onRetry: retryEpisodeAudio,
     onChapter: seekTo,
-    onUnfollow: () => runPointerCommand("presence.unfollow"),
+    onUnfollow,
   };
 }

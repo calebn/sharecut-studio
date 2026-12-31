@@ -121,6 +121,127 @@ function footprint(
   }
 }
 
+class MinHeap<T> {
+  private readonly items: T[] = [];
+  private readonly less: (a: T, b: T) => boolean;
+
+  constructor(less: (a: T, b: T) => boolean) {
+    this.less = less;
+  }
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  peek(): T | undefined {
+    return this.items[0];
+  }
+
+  push(value: T): void {
+    const items = this.items;
+    let i = items.length;
+    items.push(value);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      const parent = items[p]!;
+      if (!this.less(value, parent)) break;
+      items[i] = parent;
+      i = p;
+    }
+    items[i] = value;
+  }
+
+  pop(): T | undefined {
+    const items = this.items;
+    const n = items.length;
+    if (n === 0) return undefined;
+    const top = items[0]!;
+    const last = items.pop()!;
+    const m = n - 1;
+    if (m > 0) {
+      let i = 0;
+      const half = m >> 1;
+      while (i < half) {
+        let child = (i << 1) + 1;
+        const right = child + 1;
+        if (right < m && this.less(items[right]!, items[child]!)) {
+          child = right;
+        }
+        if (!this.less(items[child]!, last)) break;
+        items[i] = items[child]!;
+        i = child;
+      }
+      items[i] = last;
+    }
+    return top;
+  }
+}
+
+function isPointCommentItem(item: PlacedItem): item is PlacedMarker {
+  return (
+    item.type === "marker" &&
+    item.marker.kind === "comment" &&
+    !isRange(item.marker)
+  );
+}
+
+/**
+ * Sweep sorted `targets` against sorted `sources` (both ascending) to find the
+ * extreme `sourceVal` (max when `dir === "before"`, min when `dir === "after"`)
+ * among sources whose `sourceLimit` sits on the requested side of `targetVal`,
+ * excluding the target itself.
+ */
+function sweepExtremum(
+  dir: "before" | "after",
+  targets: readonly number[],
+  sources: readonly number[],
+  targetVal: (i: number) => number,
+  sourceLimit: (j: number) => number,
+  sourceVal: (j: number) => number,
+  onMatch: (targetIdx: number, extremum: number) => void,
+): void {
+  const before = dir === "before";
+  const step = before ? 1 : -1;
+  let j = before ? 0 : sources.length - 1;
+  let hasBest = false;
+  let bestVal = 0;
+  let bestIdx = -1;
+  let hasSecond = false;
+  let secondVal = 0;
+  for (
+    let k = before ? 0 : targets.length - 1;
+    before ? k < targets.length : k >= 0;
+    k += step
+  ) {
+    const i = targets[k]!;
+    const limit = targetVal(i);
+    while (before ? j < sources.length : j >= 0) {
+      const sIdx = sources[j]!;
+      const sLimit = sourceLimit(sIdx);
+      if (before ? sLimit > limit : sLimit < limit) break;
+      const v = sourceVal(sIdx);
+      if (!hasBest || (before ? v >= bestVal : v <= bestVal)) {
+        if (hasBest) {
+          secondVal = bestVal;
+          hasSecond = true;
+        }
+        bestVal = v;
+        bestIdx = sIdx;
+        hasBest = true;
+      } else if (!hasSecond || (before ? v > secondVal : v < secondVal)) {
+        secondVal = v;
+        hasSecond = true;
+      }
+      j += step;
+    }
+    if (bestIdx !== i) {
+      if (hasBest) onMatch(i, bestVal);
+    } else if (hasSecond) {
+      onMatch(i, secondVal);
+    }
+  }
+}
+
 /**
  * Markers whose glyphs overlap fold into one: the earliest stays and a "+N"
  * chip right after it carries the rest, so a press never lands on two. A
@@ -151,30 +272,45 @@ export function layoutMarkers(
   const all = markers.map((marker) =>
     footprint(marker, start, pxPerSecond, unit),
   );
-  const pinned = all.find((foot) => foot.marker.id === pinnedId);
-  const feet = all
-    .filter((foot) => foot !== pinned)
-    .sort((a, b) => a.l - b.l || a.marker.id.localeCompare(b.marker.id));
+  const pinned =
+    pinnedId === undefined
+      ? undefined
+      : all.find((foot) => foot.marker.id === pinnedId);
+  const feet = (
+    pinned ? all.filter((foot) => foot !== pinned) : all.slice()
+  ).sort((a, b) => a.l - b.l || a.marker.id.localeCompare(b.marker.id));
 
   const chipFitsInside = (head: Footprint) =>
     head.marker.kind === "clip" &&
     head.l + glyph + chipGap + chipWidth + chipGap <= head.r - bracketPx;
-  const chipLeftOf = (head: Footprint) =>
-    head.marker.kind === "clip" && !chipFitsInside(head)
+  const chipLeftOf = (head: Footprint, inside: boolean) =>
+    head.marker.kind === "clip" && !inside
       ? head.r + chipGap
       : head.l + glyph + chipGap;
 
-  type Group = { head: Footprint; rest: Footprint[] };
+  type Group = {
+    index: number;
+    head: Footprint;
+    rest: Footprint[];
+    inside: boolean;
+    chipLeft: number;
+    chipRight: number;
+    endTrigger: number;
+    inEndActive: boolean;
+  };
   const groups: Group[] = [];
+  const startActive: Group[] = [];
+  const outsideClipActive: Group[] = [];
+  const pendingEnd = new MinHeap<Group>((a, b) => a.endTrigger < b.endTrigger);
+  const endActiveByEnd = new MinHeap<Group>((a, b) => a.head.r < b.head.r);
+  const endActiveByIndex = new MinHeap<Group>((a, b) => a.index < b.index);
+
   const groupCovers = (group: Group, foot: Footprint) => {
-    const chipLeft = chipLeftOf(group.head);
-    const chipRight = chipLeft + chipWidth;
     if (group.head.marker.kind === "clip") {
       const hasChip = group.rest.length > 0;
-      const inside = chipFitsInside(group.head);
       const startReach =
-        hasChip && inside
-          ? chipRight
+        hasChip && group.inside
+          ? group.chipRight
           : group.head.r <= group.head.l + clipMin
             ? group.head.r
             : group.head.l + glyph;
@@ -182,15 +318,91 @@ export function layoutMarkers(
       if (foot.l < group.head.r && foot.l + glyph > group.head.r - bracketPx) {
         return true;
       }
-      return hasChip && !inside && foot.l < chipRight && foot.r > chipLeft;
+      return (
+        hasChip &&
+        !group.inside &&
+        foot.l < group.chipRight &&
+        foot.r > group.chipLeft
+      );
     }
-    const reach = group.rest.length > 0 ? chipRight : group.head.l + glyph;
+    const reach =
+      group.rest.length > 0 ? group.chipRight : group.head.l + glyph;
     return foot.l < reach;
   };
+
   for (const foot of feet) {
-    const owner = groups.find((group) => groupCovers(group, foot));
-    if (owner) owner.rest.push(foot);
-    else groups.push({ head: foot, rest: [] });
+    // Retire groups whose start/outside-chip reach no longer reaches foot.l.
+    let writeStart = 0;
+    for (let i = 0; i < startActive.length; i += 1) {
+      const g = startActive[i]!;
+      if (foot.l < g.chipRight) {
+        startActive[writeStart++] = g;
+      }
+    }
+    startActive.length = writeStart;
+
+    let writeOutside = 0;
+    for (let i = 0; i < outsideClipActive.length; i += 1) {
+      const g = outsideClipActive[i]!;
+      if (foot.l < g.chipRight) {
+        outsideClipActive[writeOutside++] = g;
+      }
+    }
+    outsideClipActive.length = writeOutside;
+
+    while (pendingEnd.size > 0 && pendingEnd.peek()!.endTrigger < foot.l) {
+      const g = pendingEnd.pop()!;
+      g.inEndActive = true;
+      endActiveByEnd.push(g);
+      endActiveByIndex.push(g);
+    }
+    while (endActiveByEnd.size > 0 && endActiveByEnd.peek()!.head.r <= foot.l) {
+      endActiveByEnd.pop()!.inEndActive = false;
+    }
+    while (endActiveByIndex.size > 0 && !endActiveByIndex.peek()!.inEndActive) {
+      endActiveByIndex.pop();
+    }
+
+    let owner = endActiveByIndex.peek();
+    for (let i = 0; i < startActive.length; i += 1) {
+      const g = startActive[i]!;
+      if ((!owner || g.index < owner.index) && groupCovers(g, foot)) {
+        owner = g;
+      }
+    }
+    for (let i = 0; i < outsideClipActive.length; i += 1) {
+      const g = outsideClipActive[i]!;
+      if ((!owner || g.index < owner.index) && groupCovers(g, foot)) {
+        owner = g;
+      }
+    }
+
+    if (owner) {
+      owner.rest.push(foot);
+    } else {
+      const inside = chipFitsInside(foot);
+      const chipLeft = chipLeftOf(foot, inside);
+      const chipRight = chipLeft + chipWidth;
+      const group: Group = {
+        index: groups.length,
+        head: foot,
+        rest: [],
+        inside,
+        chipLeft,
+        chipRight,
+        endTrigger: foot.r - bracketPx - glyph,
+        inEndActive: false,
+      };
+      groups.push(group);
+      if (foot.marker.kind === "clip" && !inside) {
+        outsideClipActive.push(group);
+      } else {
+        startActive.push(group);
+        if (foot.marker.kind === "clip") {
+          pendingEnd.push(group);
+        }
+      }
+    }
   }
 
   type Open = {
@@ -241,7 +453,7 @@ export function layoutMarkers(
           ? 2 * reachMax
           : 0),
     );
-  groups.forEach(({ head, rest }, index) => {
+  groups.forEach(({ head, rest, inside, chipLeft }, index) => {
     const next =
       pinned &&
       pinned.l > head.l &&
@@ -253,8 +465,7 @@ export function layoutMarkers(
       pinned && pinned.l > head.l ? pinned.l : width,
     );
     const chipInside =
-      rest.length > 0 && (head.marker.kind !== "clip" || chipFitsInside(head));
-    const chipLeft = chipLeftOf(head);
+      rest.length > 0 && (head.marker.kind !== "clip" || inside);
     const titleEnd =
       rest.length > 0
         ? Math.max(head.l + glyph, chipLeft)
@@ -293,19 +504,44 @@ export function layoutMarkers(
       (item.type === "marker" && item.marker.id === pinnedId) ||
       (item.r >= -CULL_PX && item.l <= width + CULL_PX),
   );
-  const placed = near.map((item, index): PlacedItem => {
-    let gapBefore = item.type === "stack" ? item.l - item.glyphEnd : item.l;
-    let gapAfter = width - item.r;
-    near.forEach((other, at) => {
-      if (at === index) return;
-      if (other.r <= item.l) {
-        gapBefore = Math.min(gapBefore, item.l - other.r);
-      } else if (other.l >= item.r) {
-        gapAfter = Math.min(gapAfter, other.l - item.r);
-      }
-    });
-    const reachStart = clamp(gapBefore / 2, 0, reachMax);
-    const reachEnd = clamp(gapAfter / 2, 0, reachMax);
+  const nearCount = near.length;
+  const gapBefore = new Float64Array(nearCount);
+  const gapAfter = new Float64Array(nearCount);
+  const nearIndices = new Array<number>(nearCount);
+  for (let i = 0; i < nearCount; i += 1) {
+    const item = near[i]!;
+    gapBefore[i] = item.type === "stack" ? item.l - item.glyphEnd : item.l;
+    gapAfter[i] = width - item.r;
+    nearIndices[i] = i;
+  }
+  const nearByL = nearIndices.slice().sort((a, b) => near[a]!.l - near[b]!.l);
+  const nearByR = nearIndices.slice().sort((a, b) => near[a]!.r - near[b]!.r);
+  sweepExtremum(
+    "before",
+    nearByL,
+    nearByR,
+    (i) => near[i]!.l,
+    (j) => near[j]!.r,
+    (j) => near[j]!.r,
+    (i, maxR) => {
+      gapBefore[i] = Math.min(gapBefore[i]!, near[i]!.l - maxR);
+    },
+  );
+  sweepExtremum(
+    "after",
+    nearByR,
+    nearByL,
+    (i) => near[i]!.r,
+    (j) => near[j]!.l,
+    (j) => near[j]!.l,
+    (i, minL) => {
+      gapAfter[i] = Math.min(gapAfter[i]!, minL - near[i]!.r);
+    },
+  );
+
+  const placed: PlacedItem[] = near.map((item, index): PlacedItem => {
+    const reachStart = clamp(gapBefore[index]! / 2, 0, reachMax);
+    const reachEnd = clamp(gapAfter[index]! / 2, 0, reachMax);
     if (item.type === "stack") {
       return {
         type: "stack",
@@ -329,75 +565,177 @@ export function layoutMarkers(
       reachEnd,
     };
   });
+
   const sizeOf = (item: PlacedStack) => {
     const size = stackButtons?.get(item.hidden[0]?.id ?? "");
     return size?.count === item.hidden.length ? size : undefined;
   };
-  const stacks = placed.map((item) => {
-    if (item.type !== "stack") return item;
-    const size = sizeOf(item);
-    if (!size) return item;
-    let { reachStart, reachEnd } = item;
-    for (const point of placed) {
-      if (
-        point.type !== "marker" ||
-        point.marker.kind !== "comment" ||
-        isRange(point.marker)
-      ) {
-        continue;
-      }
-      if (point.right <= item.left) {
-        reachStart = Math.min(
-          reachStart,
+  const byLeft = (arr: readonly number[], itemsArr: readonly PlacedItem[]) =>
+    arr.slice().sort((a, b) => itemsArr[a]!.left - itemsArr[b]!.left);
+  const byRight = (arr: readonly number[], itemsArr: readonly PlacedItem[]) =>
+    arr.slice().sort((a, b) => itemsArr[a]!.right - itemsArr[b]!.right);
+
+  const pointIndices: number[] = [];
+  const sizedStackIndices: number[] = [];
+  const nonSizedIndices: number[] = [];
+  const stackSizes = new Map<number, StackButtonMetrics>();
+  for (let i = 0; i < placed.length; i += 1) {
+    const item = placed[i]!;
+    if (isPointCommentItem(item)) pointIndices.push(i);
+    const size = item.type === "stack" ? sizeOf(item) : undefined;
+    if (size) {
+      sizedStackIndices.push(i);
+      stackSizes.set(i, size);
+    } else {
+      nonSizedIndices.push(i);
+    }
+  }
+  if (pointIndices.length === 0) return placed;
+
+  const ptsByL = byLeft(pointIndices, placed);
+  const ptsByR = byRight(pointIndices, placed);
+  const sizedByL = byLeft(sizedStackIndices, placed);
+  const sizedByR = byRight(sizedStackIndices, placed);
+
+  // Pass 3: tighten sized-stack reach against neighbouring point comments.
+  if (sizedStackIndices.length > 0) {
+    sweepExtremum(
+      "before",
+      sizedByL,
+      ptsByR,
+      (i) => placed[i]!.left,
+      (j) => placed[j]!.right,
+      (j) => placed[j]!.right,
+      (i, maxPointR) => {
+        const item = placed[i] as PlacedStack;
+        const size = stackSizes.get(i)!;
+        item.reachStart = Math.min(
+          item.reachStart,
           clamp(
-            item.left - point.right - reachMax + size.borderStart,
+            item.left - maxPointR - reachMax + size.borderStart,
             0,
             reachMax,
           ),
         );
-      } else if (point.left >= item.right) {
-        reachEnd = Math.min(
-          reachEnd,
+      },
+    );
+    sweepExtremum(
+      "after",
+      sizedByR,
+      ptsByL,
+      (i) => placed[i]!.right,
+      (j) => placed[j]!.left,
+      (j) => placed[j]!.left,
+      (i, minPointL) => {
+        const item = placed[i] as PlacedStack;
+        const size = stackSizes.get(i)!;
+        item.reachEnd = Math.min(
+          item.reachEnd,
           clamp(
-            point.left - reachMax - item.left - size.width + size.borderEnd,
+            minPointL - reachMax - item.left - size.width + size.borderEnd,
             0,
             reachMax,
           ),
         );
+      },
+    );
+  }
+
+  // Pass 4: compute final reach for point-comment markers against all items.
+  for (const i of pointIndices) {
+    const item = placed[i]!;
+    item.reachStart = clamp(item.left / 2, 0, reachMax);
+    item.reachEnd = clamp((width - item.right) / 2, 0, reachMax);
+  }
+  const nonSizedByR = byRight(nonSizedIndices, placed);
+  const nonSizedByL = byLeft(nonSizedIndices, placed);
+  sweepExtremum(
+    "before",
+    ptsByL,
+    nonSizedByR,
+    (i) => placed[i]!.left,
+    (j) => placed[j]!.right,
+    (j) => placed[j]!.right,
+    (i, maxOtherR) => {
+      const item = placed[i]!;
+      item.reachStart = Math.min(
+        item.reachStart,
+        clamp((item.left - maxOtherR) / 2, 0, reachMax),
+      );
+    },
+  );
+  sweepExtremum(
+    "after",
+    ptsByR,
+    nonSizedByL,
+    (i) => placed[i]!.right,
+    (j) => placed[j]!.left,
+    (j) => placed[j]!.left,
+    (i, minOtherL) => {
+      const item = placed[i]!;
+      item.reachEnd = Math.min(
+        item.reachEnd,
+        clamp((minOtherL - item.right) / 2, 0, reachMax),
+      );
+    },
+  );
+
+  if (sizedStackIndices.length > 0) {
+    let j = 0;
+    let bestSizedIdx = -1;
+    let bestEffRight = Number.NEGATIVE_INFINITY;
+    for (let k = 0; k < ptsByL.length; k += 1) {
+      const i = ptsByL[k]!;
+      const item = placed[i]!;
+      while (j < sizedByR.length && placed[sizedByR[j]!]!.right <= item.left) {
+        const sIdx = sizedByR[j]!;
+        const sItem = placed[sIdx]!;
+        const size = stackSizes.get(sIdx)!;
+        const effRight =
+          sItem.left +
+          size.width +
+          Math.max(0, sItem.reachEnd - size.borderEnd);
+        if (bestSizedIdx < 0 || effRight > bestEffRight) {
+          bestEffRight = effRight;
+          bestSizedIdx = sIdx;
+        }
+        j += 1;
+      }
+      if (bestSizedIdx >= 0) {
+        const sItem = placed[bestSizedIdx]!;
+        const size = stackSizes.get(bestSizedIdx)!;
+        const available =
+          item.left -
+          sItem.left -
+          size.width -
+          Math.max(0, sItem.reachEnd - size.borderEnd);
+        item.reachStart = Math.min(
+          item.reachStart,
+          clamp(available, 0, reachMax),
+        );
       }
     }
-    return { ...item, reachStart, reachEnd };
-  });
-  return stacks.map((item) => {
-    if (
-      item.type !== "marker" ||
-      item.marker.kind !== "comment" ||
-      isRange(item.marker)
-    ) {
-      return item;
-    }
-    let reachStart = clamp(item.left / 2, 0, reachMax);
-    let reachEnd = clamp((width - item.right) / 2, 0, reachMax);
-    for (const other of stacks) {
-      if (other === item) continue;
-      const size = other.type === "stack" ? sizeOf(other) : undefined;
-      if (other.right <= item.left) {
-        const available = size
-          ? item.left -
-            other.left -
-            size.width -
-            Math.max(0, other.reachEnd - size.borderEnd)
-          : (item.left - other.right) / 2;
-        reachStart = Math.min(reachStart, clamp(available, 0, reachMax));
-      } else if (other.left >= item.right) {
-        const available = size
-          ? other.left -
-            Math.max(0, other.reachStart - size.borderStart) -
-            item.right
-          : (other.left - item.right) / 2;
-        reachEnd = Math.min(reachEnd, clamp(available, 0, reachMax));
-      }
-    }
-    return { ...item, reachStart, reachEnd };
-  });
+
+    sweepExtremum(
+      "after",
+      ptsByR,
+      sizedByL,
+      (i) => placed[i]!.right,
+      (jIdx) => placed[jIdx]!.left,
+      (jIdx) => {
+        const sItem = placed[jIdx]!;
+        const size = stackSizes.get(jIdx)!;
+        return sItem.left - Math.max(0, sItem.reachStart - size.borderStart);
+      },
+      (i, minEffLeft) => {
+        const item = placed[i]!;
+        item.reachEnd = Math.min(
+          item.reachEnd,
+          clamp(minEffLeft - item.right, 0, reachMax),
+        );
+      },
+    );
+  }
+
+  return placed;
 }

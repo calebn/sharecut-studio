@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { PlayerChapter } from "./Player";
 
 /** A key for each row that stays with its chapter; two chapters may share a title. */
@@ -11,7 +12,7 @@ function rowKeys(chapters: readonly PlayerChapter[]): string[] {
 }
 
 /** The chapter list: one row per chapter, the current one marked. Shared by the expanded Player and the Chapters sheet. */
-export function PlayerChapters({
+export const PlayerChapters = memo(function PlayerChapters({
   chapters,
   current,
   onChapter,
@@ -39,4 +40,4 @@ export function PlayerChapters({
       ))}
     </ol>
   );
-}
+});

@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   type KeyboardEventHandler,
+  memo,
   type RefObject,
   useLayoutEffect,
   useRef,
@@ -12,10 +13,14 @@ import { unavailableReason } from "../ui/disabledReason";
 import { tip } from "../ui/tip";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { formatPlaybackSpeed } from "../utils/playbackSpeedPref";
-import { SKIP_SEC } from "../utils/time";
+import { formatTimeShort, SKIP_SEC } from "../utils/time";
 import { DockComment } from "./DockComment";
 import type { HistoryButtonsProps } from "./HistoryButtons";
-import { OverviewStrip, type OverviewTick } from "./OverviewStrip";
+import {
+  OverviewStrip,
+  type OverviewStripProps,
+  type OverviewTick,
+} from "./OverviewStrip";
 import { type MixActionProp, PlayerStatePills } from "./PlayerStatePills";
 import { SystemIcon } from "./SystemIcon";
 import { VerbButton } from "./VerbButton";
@@ -114,6 +119,8 @@ export type PlayerProps = {
   /** The "×" on the Following pill. */
   onUnfollow?: () => void;
   onClearSolo?: () => void;
+  /** Optional live playhead hook so clock/overview leaves update at 60 Hz without re-rendering Player. */
+  useLivePlayhead?: () => number;
 } & MixActionProp;
 
 function Skip({
@@ -304,12 +311,65 @@ function useDockReserve(
   );
 }
 
+/** Overview strip leaf subscribing to the live playhead without re-rendering the Player. */
+export const LiveOverviewStrip = memo(function LiveOverviewStrip({
+  useLivePlayhead,
+  duration = 0,
+  ...rest
+}: Omit<OverviewStripProps, "playhead"> & {
+  useLivePlayhead: () => number;
+}) {
+  const playheadSec = useLivePlayhead();
+  return (
+    <OverviewStrip
+      {...rest}
+      duration={duration}
+      playhead={duration > 0 ? playheadSec / duration : 0}
+    />
+  );
+});
+
+const LiveDockElapsed = memo(function LiveDockElapsed({
+  useLivePlayhead,
+}: {
+  useLivePlayhead: () => number;
+}) {
+  const playheadSec = useLivePlayhead();
+  return (
+    <span className="sys-listen-dock-elapsed sys-player-now">
+      {formatTimeShort(playheadSec)}
+    </span>
+  );
+});
+
+const LiveDockComment = memo(function LiveDockComment({
+  useLivePlayhead,
+  unavailable,
+  statusId,
+  onComment,
+}: {
+  useLivePlayhead: () => number;
+  unavailable?: boolean;
+  statusId?: string;
+  onComment: () => void;
+}) {
+  const playheadSec = useLivePlayhead();
+  return (
+    <DockComment
+      time={formatTimeShort(playheadSec)}
+      unavailable={unavailable}
+      statusId={statusId}
+      onComment={onComment}
+    />
+  );
+});
+
 /**
  * The phone guest's Listen dock: the scrubber, the readout, and the transport
  * with a labelled Comment button. It never expands, so nothing is hidden a
  * tap away. The status reads as text here, not a clipped glyph.
  */
-export function Dock(
+export const Dock = memo(function Dock(
   props: PlayerProps & { statusId: string; speedReasonId: string },
 ) {
   const {
@@ -320,6 +380,7 @@ export function Dock(
     status,
     chapters = [],
     chapter,
+    useLivePlayhead,
   } = props;
   const centre = status ?? chapters[chapter ?? -1]?.title;
   const dockRef = useRef<HTMLDivElement>(null);
@@ -334,18 +395,35 @@ export function Dock(
     >
       <div ref={dockRef} className="sys-listen-dock">
         <div className="sys-listen-dock-strip">
-          <OverviewStrip
-            height={32}
-            peaks={props.peaks}
-            ticks={props.ticks}
-            playhead={props.playhead}
-            duration={props.duration}
-            onSeek={props.onSeek}
-            onScrub={props.onScrub}
-            label="Episode overview"
-          />
+          {useLivePlayhead ? (
+            <LiveOverviewStrip
+              height={32}
+              useLivePlayhead={useLivePlayhead}
+              peaks={props.peaks}
+              ticks={props.ticks}
+              duration={props.duration}
+              onSeek={props.onSeek}
+              onScrub={props.onScrub}
+              label="Episode overview"
+            />
+          ) : (
+            <OverviewStrip
+              height={32}
+              peaks={props.peaks}
+              ticks={props.ticks}
+              playhead={props.playhead}
+              duration={props.duration}
+              onSeek={props.onSeek}
+              onScrub={props.onScrub}
+              label="Episode overview"
+            />
+          )}
         </div>
-        <span className="sys-listen-dock-elapsed sys-player-now">{time}</span>
+        {useLivePlayhead ? (
+          <LiveDockElapsed useLivePlayhead={useLivePlayhead} />
+        ) : (
+          <span className="sys-listen-dock-elapsed sys-player-now">{time}</span>
+        )}
         <div className="sys-listen-dock-centre">
           {status ? (
             <>
@@ -393,15 +471,24 @@ export function Dock(
           </div>
           <SpeedButton speed={props.speed} reasonId={props.speedReasonId} />
           {props.onComment ? (
-            <DockComment
-              time={time}
-              unavailable={props.commentUnavailable}
-              statusId={status ? props.statusId : undefined}
-              onComment={props.onComment}
-            />
+            useLivePlayhead ? (
+              <LiveDockComment
+                useLivePlayhead={useLivePlayhead}
+                unavailable={props.commentUnavailable}
+                statusId={status ? props.statusId : undefined}
+                onComment={props.onComment}
+              />
+            ) : (
+              <DockComment
+                time={time}
+                unavailable={props.commentUnavailable}
+                statusId={status ? props.statusId : undefined}
+                onComment={props.onComment}
+              />
+            )
           ) : null}
         </div>
       </div>
     </div>
   );
-}
+});
