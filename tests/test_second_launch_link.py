@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -22,7 +23,7 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.gui.bind import exclusive_listen_socket
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, save_project
-from podcast_mcp.models.actor import AgentSlug, HostAgent, acting_as
+from podcast_mcp.models.actor import AgentSlug, HostAgent, acting_as, without_actor
 from podcast_mcp.services.app import (
     GuiLaunchResult,
     ensure_local_tls_cert,
@@ -30,12 +31,18 @@ from podcast_mcp.services.app import (
     studio_host_path,
 )
 from podcast_mcp.services.app.studio_host import running_page_session
-from podcast_mcp.services.collaboration import launch_viewer_for_sharing
+from podcast_mcp.services.collaboration import (
+    grant_delegated_sharing_approval,
+    launch_scope_key,
+    launch_viewer_for_sharing,
+)
 from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.util.bind_address import bind_covers
 
 pytestmark = pytest.mark.timeout(120)
 
 RUNNING_TOKEN = "token-of-the-running-studio"
+ASSISTANT = HostAgent(AgentSlug("assistant"), "mcp:assistant")
 
 
 def _project(folder: Path) -> Path:
@@ -393,3 +400,65 @@ def test_an_approved_network_viewer_with_no_link_is_not_a_failed_command(
 
     assert result["already_running"]
     assert result["url"] == ""
+
+
+def test_an_approved_assistant_foreground_launch_prints_no_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lan: str
+) -> None:
+    project = _project(tmp_path / "episode")
+    with _network_studio(project) as port:
+        with without_actor():
+            grant_delegated_sharing_approval(
+                project,
+                action="launch_network_viewer",
+                scope_key=launch_scope_key("0.0.0.0", port),
+                actor_slug="claude-code",
+            )
+        monkeypatch.setenv("CLAUDECODE", "1")
+        argv = ["gui", "--project", str(project), "--host", "0.0.0.0", "--port", str(port)]
+        result = CliRunner().invoke(app, [*argv, "--no-open"])
+
+    assert "already running" in result.output, result.output
+    assert "On your network:" in result.output
+    assert RUNNING_TOKEN not in result.output
+    assert "session_token=" not in result.output
+
+
+def test_an_assistant_launch_inside_the_running_studio_returns_no_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lan: str
+) -> None:
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", RUNNING_TOKEN)
+    project = _project(tmp_path / "episode")
+    with _studio_in_this_process(project) as port, acting_as(ASSISTANT):
+        result = ensure_viewer(project, host="0.0.0.0", port=port, open_browser=False)
+
+    assert result.ok, result.error
+    assert result.network_url is not None
+    assert _token(result.url) == _token(result.network_url) == []
+
+
+def test_an_assistant_starting_a_viewer_is_not_given_an_inherited_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Studio's own process holds its token, and a viewer started from it inherits it."""
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", RUNNING_TOKEN)
+    project = _project(tmp_path / "episode")
+    launch = "podcast_mcp.services.app.gui_launch"
+    child = MagicMock(pid=4242)
+    child.poll.return_value = None
+    checks = iter([False, True])
+    monkeypatch.setattr(f"{launch}.is_viewer_up", lambda *args, **kwargs: next(checks))
+    monkeypatch.setattr(f"{launch}._port_in_use", lambda host, port: False)
+    monkeypatch.setattr(f"{launch}.port_is_taken", lambda host, port: False)
+    monkeypatch.setattr(f"{launch}.popen", lambda *args, **kwargs: child)
+
+    with acting_as(ASSISTANT):
+        result = ensure_viewer(project, host="127.0.0.2", open_browser=False)
+
+    assert result.ok, result.error
+    assert _token(result.url) == []
+
+
+def test_a_one_address_studio_covers_that_address_alone() -> None:
+    assert bind_covers("192.168.1.20", "192.168.1.20")
+    assert not bind_covers("192.168.1.20", "192.168.1.21")
