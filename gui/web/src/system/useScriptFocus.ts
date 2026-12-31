@@ -194,6 +194,9 @@ export function useFocusKeeping({
       stops.find((stop) => stop.start >= from) ??
       stops[stops.length - 1];
     if (!heir) return;
-    focusInternally(focusable(registryRef.current.get(heir.start)));
+    // The reader may have scrolled away; only the reading position moves the body.
+    focusInternally(focusable(registryRef.current.get(heir.start)), {
+      preventScroll: true,
+    });
   });
 }
