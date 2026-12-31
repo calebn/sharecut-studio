@@ -158,6 +158,26 @@ def test_the_session_token_is_given_to_this_computer_only(
     assert (RUNNING_TOKEN in response.text) == (status == 200)
 
 
+def test_a_studio_on_one_network_address_refuses_its_own_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other handoff routes accept this peer; the session token stays loopback only."""
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", RUNNING_TOKEN)
+    project = _project(tmp_path / "episode")
+    studio = create_app(served_project=project, bind_host="192.168.1.20")
+    studio.state.studio_host.listen_host = "192.168.1.20"
+    client = TestClient(studio, client=("192.168.1.20", 1234))
+    params = {"project": str(project)}
+    headers = {"X-Sharecut-Handoff-Token": studio.state.studio_host.token}
+
+    ping = client.get("/api/handoff/ping", params=params, headers=headers)
+    response = client.get("/api/handoff/page-token", params=params, headers=headers)
+
+    assert ping.status_code == 200
+    assert response.status_code == 403
+    assert RUNNING_TOKEN not in response.text
+
+
 def test_a_loopback_studio_has_no_session_token_to_give(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
