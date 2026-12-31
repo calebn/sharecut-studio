@@ -34893,6 +34893,16 @@
               "title": "Token",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "client_retries",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Client Retries",
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
