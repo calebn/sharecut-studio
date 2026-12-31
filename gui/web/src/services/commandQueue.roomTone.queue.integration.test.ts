@@ -1,0 +1,83 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { commandLocks } from "../test/commandLocks";
+import { filed, rows } from "../test/roomToneQueue";
+import { ApiError } from "../utils/apiError";
+
+const post = vi.fn();
+vi.mock("../document/applyDocumentUpdate", () => ({
+  applyDocumentResult: vi.fn(),
+  refreshDocumentDisplay: vi.fn(),
+  recoverDocument: vi.fn(),
+}));
+vi.mock("../api/documentTransport", () => ({
+  postHostDocumentCommand: post,
+  postGuestDocumentCommand: post,
+}));
+vi.mock("./offlineQueue/offlineStore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./offlineQueue/offlineStore")>()),
+  ...(await import("../test/roomToneQueue")).roomToneStore,
+}));
+
+const measuring = {
+  ok: false,
+  status: 503,
+  failure: new ApiError("m", "room_tone_measuring", 503, null, null, 2),
+};
+
+describe.each([
+  { side: "host", path: "/tmp/episode.sharecut" },
+  { side: "guest", path: "share:tok" },
+])("the queue is what waits on the $side", ({ path }) => {
+  beforeEach(() => {
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: commandLocks(),
+    });
+    rows.length = 0;
+    filed.length = 0;
+    sessionStorage.clear();
+    vi.resetModules();
+    vi.useFakeTimers();
+    post.mockReset().mockResolvedValue(measuring);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const approve = async (id: string) => {
+    const { submitDocumentCommand } = await import("../api");
+    return (await submitDocumentCommand(path, "ApproveEdits", {
+      ids: [id],
+    })) as { landing?: Promise<unknown> };
+  };
+
+  it("resolves the landing when another tab sends the approval", async () => {
+    const first = await approve("f1");
+    const landed = vi.fn();
+    void first.landing?.then(landed);
+    rows.length = 0;
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(landed).toHaveBeenCalledWith(null);
+  });
+
+  it("waits with every approval queued behind the head", async () => {
+    await approve("f1");
+    const second = await approve("f2");
+    expect(second.landing).toBeDefined();
+    const { roomToneWaitingIds } = await import(
+      "./offlineQueue/offlineStoreTypes"
+    );
+    expect(roomToneWaitingIds(rows)).toEqual(["f1", "f2"]);
+  });
+
+  it("files nothing when the resend fails offline", async () => {
+    await approve("f1");
+    post.mockRejectedValue(new TypeError("Failed to fetch"));
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post.mock.calls.length).toBeGreaterThan(1);
+    expect(filed).toEqual([]);
+    expect(rows).toHaveLength(1);
+  });
+});
