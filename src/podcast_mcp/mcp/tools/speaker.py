@@ -228,9 +228,9 @@ def speaker_merge_lane_tool(project_path: str, from_lane: str, to_lane: str) -> 
     the recording is no longer split (``split_ended``) and can be split again. A refused merge
     changes nothing and says what to do.
 
-    An agent's call is held for the host by default (pending_host_approval; stop and wait, do not
-    retry) and applies at once at agent review `off`. The merge is worked out again when the host
-    approves.
+    An agent's call is held for the host at agent review `required` (pending_host_approval; stop
+    and wait, do not retry) and applies at once at agent review `off`. The merge is worked out
+    again when the host approves.
     """
     return to_json(submit_lane_merge(ProjectWorkspace.open(project_path), from_lane, to_lane))
 
