@@ -1796,9 +1796,11 @@ account that is not email-verified, has no password and has no linked OIDC
 identity (an invited one) can be claimed by registering its email. OIDC and
 magic-link accounts cannot be claimed. Registration does not verify the email,
 so anyone can register an email first, and an invite sent to it later reaches
-that registrant until the real owner verifies. Accounts mode
-(`PODCAST_SHARE_ACCOUNTS`) stays off until email verification exists at
-registration. Verifying an email (magic link or OIDC) drops any password,
+that registrant until the real owner verifies. Until
+registration does (`REGISTRATION_VERIFIES_EMAIL` in `util/share_accounts.py`),
+accounts mode (`PODCAST_SHARE_ACCOUNTS`) is refused except in a source checkout
+with no public relay or public origin, and `podcast doctor` warns when it is set
+and refused. Verifying an email (magic link or OIDC) drops any password,
 sessions, passkeys and agent credentials set before verification; share invites
 stay.
 

@@ -56,6 +56,7 @@ from podcast_mcp.util.binaries import (
 )
 from podcast_mcp.util.hardware import accelerator_preference, hardware_profile
 from podcast_mcp.util.model_assets import rnnoise_override
+from podcast_mcp.util.share_accounts import share_accounts_refusal
 
 
 @dataclass(frozen=True)
@@ -230,6 +231,7 @@ def run_doctor_checks(
     report.checks.extend(_segment_library_checks(deep=deep))
     report.checks.extend(_kit_library_checks())
     report.checks.extend(_guest_inbox_checks())
+    report.checks.extend(_share_accounts_checks())
     ep = _load_project(project)
     if ep is not None:
         report.checks.extend(_recording_checks(ep))
@@ -255,6 +257,12 @@ def _guest_inbox_checks() -> list[DoctorCheck]:
             err=True,
         )
     ]
+
+
+def _share_accounts_checks() -> list[DoctorCheck]:
+    """A warning when accounts mode is set and refused; silent otherwise."""
+    refusal = share_accounts_refusal()
+    return [DoctorCheck("warn", refusal, err=True)] if refusal else []
 
 
 def _recording_checks(project: EpisodeProject) -> list[DoctorCheck]:
