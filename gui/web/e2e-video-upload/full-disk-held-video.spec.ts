@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { ONE_SECOND_KEEPER_PCM_BYTES } from "../e2e/keeperOpfs";
 import { LAPTOP } from "../e2e/recordLiveTake";
 import {
   createRecordRoom,
@@ -23,57 +24,17 @@ import { withBrowserPages } from "../e2e/twoBrowserPages";
 import { KEEPER_OPFS_ROOT } from "../src/record/keeper/opfsPath";
 
 // A guest's device fills up in a long take while the host's computer holds the
-// earlier parts of their video (#6521). The disk is stood in for by refusing
-// the video writer's writes past a size, in the way Chrome refuses one on a
-// full disk (the write returns a huge number instead of its length); freeing a
-// video file makes room again. The browser's own quota override can't stage
-// this: Chrome takes room for a file in large steps, so audio's next write
-// fails first, takes its reserve, and video stops as it does on any full disk
-// (`full-disk.spec.ts`).
+// earlier parts of their video (#6521). The browser's own quota stands in for
+// the disk: it is enforced on every write, as a full disk is. In Chromium an
+// audio write fails first here, so audio takes the room kept for it (#6894),
+// and video goes on once held parts are freed and that room is kept again.
 
 const ROTATE_SEC = 6;
-/** Room for a few more seconds of video once the disk is nearly full. */
-const ROOM_LEFT_BYTES = 20 * 1024 * 1024;
+/** Room for a few more parts of video once the quota is cut. */
+const ROOM_LEFT_BYTES = 150 * 1024 * 1024;
 const VIDEO_STOPPED = /^Stopped video to protect your audio recording/;
 const VIDEO_NOT_SAVED = /This device couldn't save your video/;
-/** Holds the number of bytes all video files may take, once there is a limit. */
-const LIMIT_FILE = "e2e-video-limit";
-const REFUSALS = "e2e-video-refused";
-
-/** Runs in the writer's worker, ahead of its own code. */
-const FULL_DISK = `
-  const videoBytes = async (dir) => {
-    let total = 0;
-    for await (const [name, handle] of dir.entries()) {
-      try {
-        if (handle.kind === "directory") total += await videoBytes(handle);
-        else if (/^video-\\d+\\.mp4$/.test(name)) total += (await handle.getFile()).size;
-      } catch {}
-    }
-    return total;
-  };
-  const openSync = FileSystemFileHandle.prototype.createSyncAccessHandle;
-  FileSystemFileHandle.prototype.createSyncAccessHandle = async function (...args) {
-    const access = await openSync.apply(this, args);
-    if (!/^video-\\d+\\.mp4$/.test(this.name)) return access;
-    const write = access.write.bind(access);
-    access.write = async (bytes, options) => {
-      const root = await navigator.storage.getDirectory();
-      let limit = Infinity;
-      try {
-        const file = await root.getFileHandle("${LIMIT_FILE}");
-        limit = Number(await (await file.getFile()).text());
-      } catch {}
-      const grows = Math.max(0, options.at + bytes.byteLength - access.getSize());
-      if ((await videoBytes(root)) + grows > limit) {
-        new BroadcastChannel("${REFUSALS}").postMessage(null);
-        return 4294967288;
-      }
-      return write(bytes, options);
-    };
-    return access;
-  };
-`;
+const AUDIO_NOT_SAVED = /This device couldn't save the recording/;
 
 type Row = {
   segment_index: number;
@@ -85,31 +46,38 @@ type Row = {
 
 type Removal = { segment: number; row: Row | null };
 
+type AudioFile = { name: string; bytes: number; sha256: string };
+
 type Probe = Window & {
   __videoRows?: Row[];
   __videoRemovals?: Removal[];
-  __videoRefusals?: number;
+  /** When the page began to write the file that keeps room for audio. */
+  __reserveFills?: number[];
+  /** Audio files the page removed once the host had them. */
+  __audioRemoved?: AudioFile[];
   __videoAuth?: { participant: string; lease: string };
 };
 
 /** Notes each video file the page removes, with what the host had just said. */
 async function installProbe(guest: Page, relayed: boolean) {
-  await guest.context().route("**/syncWriter.worker-*.js", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({
-      response,
-      body: `${FULL_DISK}\n${await response.text()}`,
-    });
-  });
   await guest.addInitScript(
-    ({ rotateSec, relayed, refusals }) => {
+    ({ rotateSec, relayed }) => {
       const probe = window as unknown as Probe;
       Object.assign(window, { __SHARECUT_E2E_VIDEO_ROTATE_SEC: rotateSec });
       probe.__videoRemovals = [];
-      probe.__videoRefusals = 0;
-      new BroadcastChannel(refusals).onmessage = () => {
-        probe.__videoRefusals = (probe.__videoRefusals ?? 0) + 1;
-      };
+      probe.__reserveFills = [];
+      probe.__audioRemoved = [];
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (
+        this: Worker,
+        ...args: unknown[]
+      ) {
+        const message = args[0] as { type?: string; offset?: number };
+        if (message?.type === "fill" && message.offset === 0) {
+          probe.__reserveFills?.push(Date.now());
+        }
+        return post.apply(this, args as Parameters<typeof post>);
+      } as typeof post;
       // A real camera's video is many times the size of the audio. The fake one
       // compresses to less than it, so the camera films noise instead.
       const media = navigator.mediaDevices;
@@ -161,7 +129,26 @@ async function installProbe(guest: Page, relayed: boolean) {
               null,
           });
         }
-        return remove.call(this, name, options);
+        if (!/^\d+\.wav$/.test(name)) {
+          return remove.call(this, name, options);
+        }
+        return this.getFileHandle(name)
+          .then((handle) => handle.getFile())
+          .then(async (file) => {
+            const digest = await crypto.subtle.digest(
+              "SHA-256",
+              await file.arrayBuffer(),
+            );
+            probe.__audioRemoved?.push({
+              name,
+              bytes: file.size,
+              sha256: Array.from(new Uint8Array(digest), (byte) =>
+                byte.toString(16).padStart(2, "0"),
+              ).join(""),
+            });
+          })
+          .catch(() => undefined)
+          .then(() => remove.call(this, name, options));
       };
       const real = window.fetch.bind(window);
       window.fetch = (input, init) => {
@@ -192,7 +179,7 @@ async function installProbe(guest: Page, relayed: boolean) {
         });
       };
     },
-    { rotateSec: ROTATE_SEC, relayed, refusals: REFUSALS },
+    { rotateSec: ROTATE_SEC, relayed },
   );
 }
 
@@ -269,32 +256,61 @@ async function reserveSizes(guest: Page): Promise<number[]> {
 const removals = (guest: Page) =>
   guest.evaluate(() => (window as unknown as Probe).__videoRemovals ?? []);
 
-/** Leaves video this much more than what its files take now. */
-async function nearlyFill(guest: Page, folder: readonly string[]) {
-  const used = Object.values(await deviceParts(guest, folder)).reduce(
-    (total, part) => total + (part.bytes ?? 0),
-    0,
+const reserveFills = (guest: Page) =>
+  guest.evaluate(
+    () => (window as unknown as Probe).__reserveFills?.length ?? 0,
   );
-  await guest.evaluate(
-    async ({ name, limit }) => {
-      const root = await navigator.storage.getDirectory();
-      const file = await root.getFileHandle(name, { create: true });
-      const out = await file.createWritable();
-      await out.write(limit);
-      await out.close();
-    },
-    { name: LIMIT_FILE, limit: String(used + ROOM_LEFT_BYTES) },
-  );
+
+async function cutQuota(guest: Page): Promise<void> {
+  const { origin, usage } = await guest.evaluate(async () => ({
+    origin: location.origin,
+    usage: (await navigator.storage.estimate()).usage ?? 0,
+  }));
+  const cdp = await guest.context().newCDPSession(guest);
+  await cdp.send("Storage.overrideQuotaForOrigin", {
+    origin,
+    quotaSize: usage + ROOM_LEFT_BYTES,
+  });
 }
 
-const refusals = (guest: Page) =>
-  guest.evaluate(() => (window as unknown as Probe).__videoRefusals ?? 0);
+/** The audio files of the take, on the device or removed from it since. */
+function deviceAudio(guest: Page, folder: readonly string[]) {
+  return guest.evaluate(async (names) => {
+    let dir = await navigator.storage.getDirectory();
+    for (const name of names) dir = await dir.getDirectoryHandle(name);
+    const files = new Map<string, AudioFile>(
+      (window as unknown as Probe).__audioRemoved?.map((file) => [
+        file.name,
+        file,
+      ]),
+    );
+    for await (const [name, handle] of dir.entries()) {
+      if (!/^\d+\.wav$/.test(name)) continue;
+      const file = await (handle as FileSystemFileHandle).getFile();
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        await file.arrayBuffer(),
+      );
+      files.set(name, {
+        name,
+        bytes: file.size,
+        sha256: Array.from(new Uint8Array(digest), (byte) =>
+          byte.toString(16).padStart(2, "0"),
+        ).join(""),
+      });
+    }
+    return [...files.values()];
+  }, folder);
+}
 
-async function savedDigests(projectPath: string): Promise<Set<string>> {
-  const root = path.join(path.dirname(projectPath), "media", "video_segments");
+/** The digests of the files under *root* that end in *ending*. */
+async function savedDigests(
+  root: string,
+  ending: string,
+): Promise<Set<string>> {
   const found = new Set<string>();
   for (const name of await readdir(root, { recursive: true })) {
-    if (!name.endsWith(".mp4")) continue;
+    if (!name.endsWith(ending)) continue;
     const bytes = await readFile(path.join(root, name));
     found.add(createHash("sha256").update(bytes).digest("hex"));
   }
@@ -331,6 +347,7 @@ for (const [way, relayed] of [
           .poll(() => reserveSizes(guest), { timeout: 30_000 })
           .toEqual([E2E_AUDIO_RESERVE_BYTES]);
         await startHostTake(host, roomDlg, projectPath);
+        const takeStarted = Date.now();
         await expect
           .poll(
             async () =>
@@ -345,7 +362,8 @@ for (const [way, relayed] of [
         const newestBefore = Math.max(
           ...Object.keys(await deviceParts(guest, folder)).map(Number),
         );
-        await nearlyFill(guest, folder);
+        const fillsBefore = await reserveFills(guest);
+        await cutQuota(guest);
 
         await expect
           .poll(async () => (await removals(guest)).length, {
@@ -362,9 +380,8 @@ for (const [way, relayed] of [
             { timeout: 120_000, intervals: [2_000] },
           )
           .toBeGreaterThanOrEqual(newestBefore + 6);
-        expect(await refusals(guest)).toBeGreaterThanOrEqual(3);
-        // Audio never needed the room kept for it.
-        expect(await reserveSizes(guest)).toEqual([E2E_AUDIO_RESERVE_BYTES]);
+        // Audio took the room kept for it, and it was written again.
+        expect(await reserveFills(guest)).toBeGreaterThan(fillsBefore);
         await expect(guest.getByText(VIDEO_STOPPED)).toHaveCount(0);
         await expect(guest.getByText(VIDEO_NOT_SAVED)).toHaveCount(0);
 
@@ -378,6 +395,10 @@ for (const [way, relayed] of [
         const order = inTake.map(({ segment }) => segment);
         expect(order).toEqual(order.map((_, index) => index));
 
+        await expect(guest.getByText(AUDIO_NOT_SAVED)).toHaveCount(0);
+        const rewritten = (await reserveFills(guest)) - fillsBefore;
+
+        const takeSeconds = (Date.now() - takeStarted) / 1000;
         await stopHostTake(host, roomDlg, projectPath);
         await waitForSegmentsAcked(host, projectPath, [guestId], {
           timeout: 120_000,
@@ -397,7 +418,19 @@ for (const [way, relayed] of [
 
         const rows = await hostRows(host, guest, room.guest.token);
         const parts = await deviceParts(guest, folder);
-        const saved = await savedDigests(projectPath);
+        const projectDir = path.dirname(projectPath);
+        const saved = await savedDigests(
+          path.join(projectDir, "media", "video_segments"),
+          ".mp4",
+        );
+        // The audio is all there: as long as the take, and on the host byte for byte.
+        const audio = await deviceAudio(guest, folder);
+        const audioSeconds =
+          audio.reduce((total, file) => total + file.bytes - 44, 0) /
+          ONE_SECOND_KEEPER_PCM_BYTES;
+        expect(audioSeconds).toBeGreaterThan(takeSeconds - 2);
+        const wavs = await savedDigests(projectDir, ".wav");
+        for (const file of audio) expect(wavs.has(file.sha256)).toBe(true);
         // Every part the device recorded is on the host, byte for byte.
         expect(
           rows.map((row) => row.segment_index).sort((a, b) => a - b),
@@ -407,7 +440,7 @@ for (const [way, relayed] of [
           expect(saved.has(row.file_sha256)).toBe(true);
         }
         console.log(
-          `${way}: ${String(rows.length)} parts landed, ${String(inTake.length)} freed in the take`,
+          `${way}: ${String(rows.length)} parts landed, ${String(inTake.length)} freed in the take, ${String(rewritten)} times the audio's room was written again, ${audioSeconds.toFixed(1)} s of audio for a ${takeSeconds.toFixed(1)} s take`,
         );
       });
     }, switchE2eProject);

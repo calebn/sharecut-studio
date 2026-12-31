@@ -590,7 +590,7 @@ Audio capture and audio upload are never delayed by video: they use a strict
 priority queue and a 700 MB storage reserve. No browser tells a page how much of
 the disk is free, so the reserve is a real file of that size, made before a
 guest's camera is recorded: audio takes its room when the disk is full, and video
-then stops
+then stops, unless video parts the host holds can be freed to keep that room again
 ([recording-session.md](recording-session.md#guest-video-files-room-for-audio)).
 Under load, video steps down a rung before it stops, and every step is visible to
 the guest and the host.

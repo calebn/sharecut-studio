@@ -46,6 +46,8 @@ let careful = false;
 let possible = true;
 /** This page holds its lock, and does so until it closes. */
 let locked = false;
+/** Audio took the room, and the file is being written again. */
+let rebuilding = false;
 /** Kept, because a page that closes gets no time to look the folder up. */
 let dir: FileSystemDirectoryHandle | null = null;
 let tail: Promise<unknown> = Promise.resolve();
@@ -195,9 +197,38 @@ export function audioReservePath(): string | undefined {
   return wantedBytes > 0 && possible && locked ? ownPath : undefined;
 }
 
+/** The file without which the worker writes no video. */
+export function videoNeedsPath(): string | undefined {
+  const path = audioReservePath();
+  // A file that is partly written again doesn't count, so no such file is named.
+  return path && rebuilding ? `${path}-rebuilding` : path;
+}
+
 /** Whether video may be written, for where the worker can't look itself. */
 export async function audioReserveHeld(): Promise<boolean> {
-  return audioReservePath() === undefined || (await sizeNow()) > 0;
+  if (audioReservePath() === undefined) return true;
+  return !rebuilding && (await sizeNow()) > 0;
+}
+
+/**
+ * Writes the file again after audio took its room, once other room was made.
+ * False without the whole file, and then nothing of it is left. Audio takes it
+ * as before, also while it is written: it is open one step at a time (`fill`).
+ */
+export function rebuildAudioReserve(): Promise<boolean> {
+  return inOrder(async () => {
+    if (wantedBytes === 0 || !possible || !locked) return false;
+    if ((await sizeNow()) === wantedBytes) return true;
+    rebuilding = true;
+    try {
+      // Audio may have taken it again since the last step.
+      if ((await fill()) && (await sizeNow()) === wantedBytes) return true;
+      await remove();
+      return false;
+    } finally {
+      rebuilding = false;
+    }
+  });
 }
 
 /**

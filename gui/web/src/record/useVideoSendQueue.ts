@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { raceTimeout } from "../utils/raceTimeout";
-import { audioReserveHeld } from "./keeper/audioReserve";
+import { audioReserveHeld, rebuildAudioReserve } from "./keeper/audioReserve";
 import {
   listDeviceVideo,
   type VideoCopiesSource,
@@ -43,6 +43,8 @@ import type { VideoSendView } from "./videoSendStatus";
 const RECHECK_MS = 60_000;
 /** A write waits for the host's answer, while the camera's next pictures wait in memory. */
 const ROOM_ASK_MS = 15_000;
+/** A part is far more than audio has written since, unless something else is filling the disk. */
+const REBUILD_FREES_AT_MOST = 3;
 const NO_ENTRIES: readonly SendEntry[] = [];
 
 export type TrackedSegments = {
@@ -180,8 +182,8 @@ export function useVideoSendQueue(params: {
 
   /**
    * For a video write that found no room: frees one copy that the host holds.
-   * Nothing is freed once audio took the room that was kept for it, as no video
-   * is written from then on.
+   * Where audio took the room that was kept for it, no video is written until
+   * that room is kept again, so copies are freed until it is.
    */
   const makeRoom = useCallback((): Promise<boolean> => {
     const { signal } = abortRef.current;
@@ -189,7 +191,6 @@ export function useVideoSendQueue(params: {
       const queue = queueRef.current;
       const { uploader, ready: canCheck } = latest.current;
       if (!queue || !uploader || !canCheck || signal.aborted) return false;
-      if (!(await audioReserveHeld())) return false;
       const rows = async () => {
         const answer = await raceTimeout(
           uploader.status(signal),
@@ -199,7 +200,13 @@ export function useVideoSendQueue(params: {
         if (!answer) throw new Error("The host did not answer in time");
         return answer.segments;
       };
-      return queue.freeOldest({ rows, signal });
+      const freeOne = () => queue.freeOldest({ rows, signal });
+      if (await audioReserveHeld()) return freeOne();
+      for (let freed = 0; freed < REBUILD_FREES_AT_MOST; freed += 1) {
+        if (!(await freeOne())) return false;
+        if (await rebuildAudioReserve()) return true;
+      }
+      return false;
     };
     const turn = reclaimRef.current.then(free).catch(() => false);
     reclaimRef.current = turn.then(() => undefined);

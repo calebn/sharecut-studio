@@ -4,7 +4,7 @@
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { audioReservePath } from "./audioReserve";
+import { videoNeedsPath } from "./audioReserve";
 import {
   createSyncWriterClient,
   type SyncWriterClient,
@@ -191,6 +191,6 @@ function spawnVideoSyncWorker(): SyncWriterWorker | null {
 let shared: VideoFiles | null = null;
 
 export function sharedVideoFiles(): VideoFiles {
-  shared ??= createVideoFiles(spawnVideoSyncWorker, {}, audioReservePath);
+  shared ??= createVideoFiles(spawnVideoSyncWorker, {}, videoNeedsPath);
   return shared;
 }

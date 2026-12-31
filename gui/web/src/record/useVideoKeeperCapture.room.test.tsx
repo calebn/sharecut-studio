@@ -20,7 +20,7 @@ import {
   useVideoKeeperCapture,
   type VideoPreflightBrowserAdapter,
 } from "./index";
-import { audioReserveHeld } from "./keeper/audioReserve";
+import { audioReserveHeld, rebuildAudioReserve } from "./keeper/audioReserve";
 import { videoSendSummary } from "./videoSendStatus";
 
 vi.mock("./keeper/audioReserve", { spy: true });
@@ -45,6 +45,7 @@ const adapter: VideoPreflightBrowserAdapter = {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.mocked(audioReserveHeld).mockReset();
+  vi.mocked(rebuildAudioReserve).mockReset();
 });
 
 const mp4 = (segment: number) => `${DIR}/video-${String(segment)}.mp4`;
@@ -254,11 +255,59 @@ describe("a video write with no room left", () => {
     expect(take.status).not.toHaveBeenCalled();
   });
 
-  it("keeps every part once audio took the room kept for it", async () => {
+  /** Audio has taken its room, and it can be kept again from the `after`th try. */
+  function audioTookItsRoom(after: number) {
+    let tries = 0;
+    let held = false;
+    vi.mocked(audioReserveHeld).mockImplementation(async () => held);
+    vi.mocked(rebuildAudioReserve).mockImplementation(async () => {
+      tries += 1;
+      held = tries >= after;
+      return held;
+    });
+  }
+
+  it("frees saved parts until audio's room is kept again, then writes", async () => {
     const fs = device();
     const take = await recordingOnFullDisk(fs, () => [0, 1, 2].map(saved));
-    vi.mocked(audioReserveHeld).mockResolvedValue(false);
+    audioTookItsRoom(1);
+    fs.setCapacity(fs.usedBytes() + PART_BYTES * 3);
+
+    // The fake disk has room; a real worker refuses the write, and its one
+    // plain second try, while audio's room is gone.
+    const refuse = () => {
+      throw new DOMException("no reserve", "QuotaExceededError");
+    };
+    fs.inject({ path: mp4(3), op: "write", run: refuse });
+    fs.inject({ path: mp4(3), op: "write", run: refuse });
+
+    expect(await take.write()).toBeNull();
+
+    expect(removals(fs)).toEqual([`removeEntry ${mp4(0)}`]);
+    expect(rebuildAudioReserve).toHaveBeenCalledTimes(1);
+    expect(fs.bytes(mp4(3))).toEqual(take.data);
+    expect(take.hook.result.current.status?.videoStopped).toBe(false);
+  });
+
+  it("stops the video when audio's room can't be kept again", async () => {
+    const fs = device({ parts: [0, 1, 2, 3] });
+    const take = await recordingOnFullDisk(fs, () => [0, 1, 2, 3].map(saved));
+    audioTookItsRoom(Number.POSITIVE_INFINITY);
+
+    expect(await take.write()).not.toBeNull();
+
+    expect(removals(fs)).toEqual(
+      [0, 1, 2].map((segment) => `removeEntry ${mp4(segment)}`),
+    );
+    expect(fs.bytes(mp4(3))).toEqual(part(3).data);
+  });
+
+  it("writes nothing again for audio when the host has saved no part", async () => {
+    const fs = device();
+    const take = await recordingOnFullDisk(fs, () => []);
+    audioTookItsRoom(1);
     await keepsEverything(fs, take);
+    expect(rebuildAudioReserve).not.toHaveBeenCalled();
   });
 
   it.each(["failed", "land_failed", "refused"])(
