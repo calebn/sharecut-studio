@@ -190,7 +190,7 @@ describe("ProjectCardList actions", () => {
       onRemove: vi.fn(),
     };
     const onOpen = vi.fn();
-    render(
+    const view = render(
       <ProjectCardList
         projects={projects}
         variant={variant}
@@ -202,7 +202,13 @@ describe("ProjectCardList actions", () => {
     const cards = projects.map((project) =>
       screen.getByRole("button", { name: new RegExp(`^${project.name}`) }),
     );
-    return { ...actions, onOpen, cards, user: userEvent.setup() };
+    return {
+      ...actions,
+      onOpen,
+      cards,
+      container: view.container,
+      user: userEvent.setup(),
+    };
   }
 
   it("opens the menu on right-click without opening the project", async () => {
@@ -224,6 +230,79 @@ describe("ProjectCardList actions", () => {
     first(cards).focus();
     fireEvent.contextMenu(first(cards));
     expect(await screen.findByRole("menu")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Shift+F10", { key: "F10", shiftKey: true }],
+    ["ContextMenu key", { key: "ContextMenu" }],
+  ])(
+    "opens the menu on %s keydown alone (macOS sends no contextmenu event)",
+    async (_label, keyInit) => {
+      const { cards, onOpen } = withActions();
+      const target = first(cards);
+      target.focus();
+      const notCancelled = fireEvent.keyDown(target, keyInit);
+      expect(notCancelled).toBe(false);
+      const menu = await screen.findByRole("menu", {
+        name: `${first(PROJECTS).name}: actions`,
+      });
+      expect(
+        within(menu)
+          .getAllByRole("menuitem")
+          .map((item) => item.textContent),
+      ).toEqual(["Open", "Reveal in folder", "Duplicate", "Remove from list"]);
+      expect(onOpen).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["bare F10 without Shift", { key: "F10" }],
+    ["Ctrl+Shift+F10", { key: "F10", shiftKey: true, ctrlKey: true }],
+    ["Alt+Shift+F10", { key: "F10", shiftKey: true, altKey: true }],
+    ["Meta+Shift+F10", { key: "F10", shiftKey: true, metaKey: true }],
+    ["Ctrl+ContextMenu", { key: "ContextMenu", ctrlKey: true }],
+    [
+      "IME composing Shift+F10",
+      { key: "F10", shiftKey: true, isComposing: true },
+    ],
+    ["IME keyCode 229 ContextMenu", { key: "ContextMenu", keyCode: 229 }],
+  ])("does not open the menu on %s", (_label, keyInit) => {
+    const { cards } = withActions();
+    const target = first(cards);
+    target.focus();
+    const notCancelled = fireEvent.keyDown(target, keyInit);
+    expect(notCancelled).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens only Remove from list on Shift+F10 for a card whose folder moved", async () => {
+    const { cards } = withActions([first(PROJECTS), MISSING]);
+    const target = indexAt(cards, 1);
+    target.focus();
+    fireEvent.keyDown(target, { key: "F10", shiftKey: true });
+    const menu = await screen.findByRole("menu", {
+      name: `${MISSING.name}: actions`,
+    });
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Remove from list"]);
+  });
+
+  it("keeps the menu open cleanly when Shift+F10 is followed by a browser contextmenu event", async () => {
+    const { cards, container } = withActions();
+    const target = first(cards);
+    target.focus();
+    fireEvent.keyDown(target, { key: "F10", shiftKey: true });
+    const menuNotCancelled = fireEvent.contextMenu(target);
+    expect(menuNotCancelled).toBe(false);
+    expect(
+      await screen.findByRole("menu", {
+        name: `${first(PROJECTS).name}: actions`,
+      }),
+    ).toBeInTheDocument();
+    await expectNoA11yViolations(container);
   });
 
   it("opens the keyboard context menu after a touch on the card", async () => {
@@ -581,6 +660,10 @@ describe("ProjectCardList actions", () => {
   it("has no menu on a list without actions", async () => {
     const { cards, user } = setup();
     await user.pointer({ keys: "[MouseRight]", target: cards[0] });
+    expect(screen.queryByRole("menu")).toBeNull();
+    first(cards).focus();
+    fireEvent.keyDown(first(cards), { key: "F10", shiftKey: true });
+    fireEvent.keyDown(first(cards), { key: "ContextMenu" });
     expect(screen.queryByRole("menu")).toBeNull();
   });
 

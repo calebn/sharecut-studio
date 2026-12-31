@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useLongPress } from "../hooks/useLongPress";
 import { Button, Menu, MenuItem } from "../ui";
+import { isImeKey } from "../utils/imeKey";
 import { isOff } from "../utils/isOff";
 import { OverviewStrip } from "./OverviewStrip";
 import { StatusPill } from "./StatusPill";
@@ -55,6 +56,20 @@ type ProjectCardProps = {
   onFocus?: () => void;
 };
 
+/** True for Shift+F10 or the Menu key without Alt/Ctrl/Meta or IME composition. */
+function isContextMenuKey(event: KeyboardEvent<HTMLElement>): boolean {
+  if (
+    event.defaultPrevented ||
+    isImeKey(event) ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey
+  ) {
+    return false;
+  }
+  return (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu";
+}
+
 /**
  * One recent project: a single button named by the project, with its meta and
  * stage chip as the description. Wrap in `li`; arrows live in the list.
@@ -83,6 +98,17 @@ function ProjectCard({
   );
   const longPress = useLongPress(() => setMenuOpen(true));
   const remove = actions?.onRemove;
+  const openMenuOnKey = (event: KeyboardEvent<HTMLButtonElement>): boolean => {
+    if (!actions || menuOpen || !isContextMenuKey(event)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    setMenuOpen(true);
+    return true;
+  };
+  const handleCardKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (openMenuOnKey(event)) return;
+    onKeyDown?.(event);
+  };
   const menu = (
     <>
       {missing ? null : (
@@ -138,7 +164,7 @@ function ProjectCard({
       data-project-open=""
       data-project-id={project.id}
       onClick={missing ? undefined : () => onOpen(project.id, project.stage)}
-      onKeyDown={onKeyDown}
+      onKeyDown={handleCardKeyDown}
       onFocus={onFocus}
     >
       <span className="sys-project-strip" aria-hidden="true">
@@ -163,7 +189,7 @@ function ProjectCard({
         data-project-remove=""
         tabIndex={tabIndex}
         onClick={() => remove(project.id)}
-        onKeyDown={onKeyDown}
+        onKeyDown={handleCardKeyDown}
         onFocus={onFocus}
         aria-label={`Remove from list, ${project.name}`}
       >
@@ -176,7 +202,7 @@ function ProjectCard({
         className="sys-project-find"
         tabIndex={tabIndex}
         onClick={() => onFind(project.id)}
-        onKeyDown={onKeyDown}
+        onKeyDown={handleCardKeyDown}
         onFocus={onFocus}
         aria-label={`Find ${project.name}`}
       >
@@ -224,6 +250,9 @@ function ProjectCard({
           tabIndex={swipe.revealed ? 0 : -1}
           aria-label={`Remove from list, ${project.name}`}
           onClick={() => remove?.(project.id)}
+          onKeyDown={(event) => {
+            openMenuOnKey(event);
+          }}
         >
           Remove from list
         </button>
