@@ -502,3 +502,23 @@ def test_triage_never_clears_a_pause_cut_that_approval_holds(tmp_path):
     assert row["bucket"] == "agent_triage"
     assert "approval holds this" in row["recommendation"]
     assert cut in _approve_all(episode)
+
+
+def test_a_stale_gain_change_never_suggests_an_audio_override(tmp_path):
+    episode = _review_episode(_held(tmp_path))
+    gain = _CASES["SetClipGain"](episode)
+    first = _hold(episode, "SetClipGain", gain)
+    stale = _hold(episode, "SetClipGain", {**gain, "gain_db": -4.0})
+
+    runner = CliRunner()
+    project = ["--project", str(episode)]
+    preview = runner.invoke(app, ["edit", "held", *project])
+    with acting_as(HOST_PERSON):
+        approval = runner.invoke(app, ["edit", "approve", *project, "--all"])
+
+    for result in (preview, approval):
+        assert result.exit_code == 0, result.output
+        assert stale in result.output
+        assert "--override-audio-checks" not in result.output
+    pending = {e.id for e in load_project(episode).edit_decisions}
+    assert pending & {first, stale} == {stale}
