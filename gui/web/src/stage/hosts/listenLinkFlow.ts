@@ -123,8 +123,6 @@ export async function performListenUpdate<S>({
     }
     const focusAfterUndo = () => {
       if (!isSameProject(scope)) return null;
-      // The caller's own target first: the toast stays usable only over the
-      // dialog that holds it, and Deliver's controls sit behind Invite.
       return (
         focusReturn?.() ?? findCopyListenButton() ?? findListenRailRow() ?? null
       );

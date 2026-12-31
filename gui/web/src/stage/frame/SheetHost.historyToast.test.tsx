@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { useDawStore } from "../../state/dawStore";
 import { minimalProject } from "../../test/fixtures";
+import { isInert } from "../../test/inert";
 import { closeOverlay, openOverlay } from "../../ui/modalGate";
 import { ShareFlowProvider } from "../hosts/shareFlow";
 import { SheetHost } from "./SheetHost";
@@ -42,12 +43,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-
-/** jsdom does not reflect `inert` as an attribute or block clicks on it. */
-function isInert(node: HTMLElement | null): boolean {
-  for (let el = node; el; el = el.parentElement) if (el.inert) return true;
-  return false;
-}
 
 const action = () =>
   screen.getByRole("button", { name: "Remove from word list" });

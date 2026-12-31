@@ -6,6 +6,7 @@ import { FEATURE_SHARE_UI_MENU } from "../../extensions/features";
 import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { useDawStore } from "../../state/dawStore";
 import { hostShareRow, minimalProject } from "../../test/fixtures";
+import { isInert } from "../../test/inert";
 import { ShareFlowProvider } from "../hosts/shareFlow";
 import { SheetHost } from "./SheetHost";
 
@@ -54,12 +55,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-
-/** jsdom does not reflect `inert` as an attribute or block clicks on it. */
-function isInert(node: HTMLElement | null): boolean {
-  for (let el = node; el; el = el.parentElement) if (el.inert) return true;
-  return false;
-}
 
 describe("the Undo toast of Update link in the Invite dialog", () => {
   it.each(["another stage", "Deliver"])(
