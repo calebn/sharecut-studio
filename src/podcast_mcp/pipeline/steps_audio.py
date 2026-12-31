@@ -121,7 +121,8 @@ def run_balance_tracks(
     eng = ffmpeg_fn()
     target = float(defaults.get("balance", {}).get("dialogue_lufs", -20.0))
     jobs = [t for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media]
-    staged: list[tuple[Track, float, float, bool, str]] = []
+    outcomes: dict[int, tuple[Track, float, float, bool, str]] = {}
+    pending: list[tuple[int, Track, str, Any, str]] = []
     skipped: list[str] = []
     wordless: list[str] = []
     skip_details: list[str] = []
@@ -129,9 +130,11 @@ def run_balance_tracks(
         "balance_tracks", "Balancing track levels", total=max(1, len(jobs)), prefer_parent=True
     ) as prog:
         prog.set_phase("measure", f"Measuring {len(jobs)} tracks after FX…")
-        for done, track in enumerate(jobs, start=1):
+        done = 0
+        for idx, track in enumerate(jobs):
             basis_digest = balance_basis_digest(project, track.id)
             if basis_digest is None:
+                done += 1
                 skip_details.append(f"{track.id}: media revision unavailable")
                 prog.advance(
                     1,
@@ -142,6 +145,7 @@ def run_balance_tracks(
             if all(
                 row.speech is None for row in spoken
             ):  # it says nothing, or every word of it was cut: nothing on the timeline to stage
+                done += 1
                 wordless.append(track.id)
                 prog.advance(1, message=f"Skipped {track.id}: no kept speech ({done}/{len(jobs)})")
                 continue
@@ -152,21 +156,31 @@ def run_balance_tracks(
                 and math.isfinite(basis.measured_lufs)
             ):
                 # Same digest, same measurement: only the target (not in the digest) can differ.
+                done += 1
                 prog.advance(1, message=f"Reused {track.id} measurement ({done}/{len(jobs)})")
-                staged.append(
-                    (
-                        track,
-                        round(target - basis.measured_lufs, 2),
-                        basis.measured_lufs,
-                        basis.speech_gated,
-                        basis_digest,
-                    )
+                outcomes[idx] = (
+                    track,
+                    round(target - basis.measured_lufs, 2),
+                    basis.measured_lufs,
+                    basis.speech_gated,
+                    basis_digest,
                 )
                 continue
             chain = next((c for c in project.processing_chains if c.track_id == track.id), None)
             # Envelope left out: its times are stem-clock mix automation, not level.
             af = eng.build_track_filter(chain, None)
-            measured = measure_speech(spoken, eng.measure_loudness_blocks, af)
+            pending.append((idx, track, basis_digest, spoken, af))
+
+        max_workers = defaults.get("performance", {}).get("max_workers")
+        measurements = run_parallel(
+            pending,
+            lambda item: measure_speech(item[3], eng.measure_loudness_blocks, item[4]),
+            max_workers=max_workers,
+        )
+        for (idx, track, basis_digest, _spoken, _af), measured in zip(
+            pending, measurements, strict=True
+        ):
+            done += 1
             if measured.lufs is None:
                 skipped.append(track.id)
                 prog.advance(
@@ -182,15 +196,15 @@ def run_balance_tracks(
                 )
                 continue
             prog.advance(1, message=f"Measured {track.id} ({done}/{len(jobs)})")
-            staged.append(
-                (
-                    track,
-                    round(target - measured.lufs, 2),
-                    measured.lufs,
-                    measured.speech_gated,
-                    basis_digest,
-                )
+            outcomes[idx] = (
+                track,
+                round(target - measured.lufs, 2),
+                measured.lufs,
+                measured.speech_gated,
+                basis_digest,
             )
+
+    staged = [outcomes[i] for i in range(len(jobs)) if i in outcomes]
     # Apply only once every track is measured: a cancel or error mid-loop changes no gain.
     silent = raised_in_silence(project, wordless)
     apply_and_archive_balance(project, staged, target_lufs=target, silent=silent)

@@ -132,7 +132,7 @@ class LoudnessMixin:
             str(path),
             "-vn",
             "-af",
-            "ebur128=framelog=verbose:peak=true,astats=metadata=1",
+            "ebur128=framelog=verbose:peak=true",
             "-f",
             "null",
             "-",
