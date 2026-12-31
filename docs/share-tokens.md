@@ -869,8 +869,13 @@ refused (`actor_not_permitted`) `cancel_export_tool`, `record_discard_take_tool`
 export formats that carry `extra_args` (FFmpeg arguments are the host's), and
 `publish_review_version_tool` unless `set_active=false` and existing links that follow the latest
 version would not play the new one, which takes an active version, or an episode with no versions yet.
-An episode's first version may be published with `set_active=false`; a link made later starts on it.
-These limits cover host MCP tools and, from a coding agent's terminal, the CLI twins of these tools.
+An episode's first version may be published with `set_active=false`. A link made later starts on it.
+The publish check runs before encoding. If another process clears the active version during
+encoding, links that follow the latest version can play the assistant's new mix.
+
+Guests see the assistant's own wording in a recording marker's free-text `body`.
+These assistant limits apply to host MCP tools and their CLI equivalents in a coding agent's
+terminal. They do not apply to Studio's host HTTP routes for sharing and recording.
 
 A `verify_only` storage call, and a review version,
 approval clear, track assignment or feed write that would change nothing, is answered at once. The
