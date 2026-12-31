@@ -16,6 +16,7 @@ from podcast_mcp.engines.ffmpeg.video_composite_args import compute_composite_ti
 from podcast_mcp.engines.video_encoder_tier import probe_video_encoder_tier
 from podcast_mcp.engines.video_export_presets import get_export_preset
 from podcast_mcp.engines.video_handoff import render_fcpxml, render_otio
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_reframe import fit_inside
 from podcast_mcp.models import (
     EpisodeProject,
@@ -82,6 +83,13 @@ def _show(root: Path, shots: list[Shot]) -> ProjectWorkspace:
     assert upright is not None and upright.video is not None
     upright.video.width, upright.video.height = _TALL
     return ws
+
+
+def _film(engine: FFmpegEngine, project: EpisodeProject, path: Path, size: tuple[int, int]) -> None:
+    _write(engine, path, size)
+    source = project.source_by_id(path.stem)
+    assert source is not None and source.storage is not None
+    source.storage.quick_fp = compute_quick_fp(path).digest
 
 
 def _add_picture(project: EpisodeProject, name: str, size: tuple[int, int]) -> None:
@@ -162,7 +170,7 @@ def test_an_export_shows_all_of_every_picture_that_asks_for_it(
     for camera in project.timeline.cameras:
         camera.framing = dict(_ALL)
     for name, size in (("a0.mp4", _WIDE), ("b0.mp4", _TALL)):
-        _write(engine, raw / name, size)
+        _film(engine, project, raw / name, size)
     for name, size in (("slide.png", _WIDE), ("photo.png", _TALL), ("phone.mp4", _TALL)):
         _add_picture(project, name, size)
         _write(engine, raw / name, size)
@@ -199,7 +207,7 @@ def test_an_export_shows_all_of_every_picture_that_asks_for_it(
 def test_a_clip_shows_all_of_the_picture_too(tmp_path: Path, engine: FFmpegEngine) -> None:
     ws = _show(tmp_path / "ep", [Shot(id="s1", start=0.0, end=6.0, cam="a")])
     ws.project.timeline.cameras[0].framing = {"9:16": _ALL["9:16"]}
-    _write(engine, tmp_path / "ep" / "raw" / "a0.mp4", _WIDE)
+    _film(engine, ws.project, tmp_path / "ep" / "raw" / "a0.mp4", _WIDE)
     ws = ProjectWorkspace.open(save_project(ws.project))
     options = svc.SocialClipRenderOptions(require_master_audio=False, write_sidecar=False)
     made = svc.render_project_social_clip(

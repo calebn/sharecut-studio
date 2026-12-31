@@ -8,6 +8,7 @@ from pathlib import Path
 from podcast_mcp.engines.video_cache import (
     ensure_cache_entry,
     is_entry,
+    read_entry_timestamps,
     resolve_video_cache_location,
     validate_quick_fp,
 )
@@ -51,13 +52,24 @@ def _keep_verified(workspace: Path, quick_fp: str, stamp: FileStamp) -> None:
         write_json_atomic(entry / "verified.json", {"stamp": stamp})
 
 
+def _changed_since_cached(workspace: Path, quick_fp: str, stamp: FileStamp) -> bool:
+    with suppress(OSError, ValueError):
+        validate_quick_fp(quick_fp)
+        entry = resolve_video_cache_location(workspace).cache_root / quick_fp
+        if is_entry(entry):
+            made_ns = read_entry_timestamps(entry)[1] * 1_000_000
+            return max(stamp.mtime_ns, stamp.ctime_ns) > made_ns
+    return False
+
+
 def looks_changed(
     path: Path, quick_fp: str | None, size_bytes: int | None, workspace: Path | None = None
 ) -> bool:
     """Whether *path* is another file than the imported one, as far as can be told unread.
 
     Reading a file can download it from a cloud drive, so a look at a list reads one only when
-    its stamp is not the one that last matched in *workspace*.
+    its stamp is not the one that last matched in *workspace*, or, where none is kept, when it
+    changed after its preview cache entry was made.
     """
     info = path.stat()
     if size_bytes is not None and info.st_size != size_bytes:
@@ -68,7 +80,11 @@ def looks_changed(
     known = _QUICK_FP.get((str(path), stamp))
     if workspace is not None:
         verified = _verified_stamp(workspace, quick_fp)
-        if stamp != verified and (known is not None or verified is not None):
+        if verified is None:
+            suspect = known is not None or _changed_since_cached(workspace, quick_fp, stamp)
+        else:
+            suspect = stamp != verified
+        if suspect:
             return is_another_file(path, quick_fp, workspace)
     return known is not None and known != quick_fp
 

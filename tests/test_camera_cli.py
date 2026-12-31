@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -74,14 +75,21 @@ def test_a_camera_comes_in_lined_up_and_goes_again(ws: ProjectWorkspace, tmp_pat
     assert ann.exists()
 
 
+@pytest.mark.parametrize("record", ["kept", "none"])
 @pytest.mark.parametrize("storage", ["reference", "copy"])
 def test_another_file_of_the_same_size_shows_as_changed_and_does_not_export(
-    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, storage: str
+    ws: ProjectWorkspace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    storage: str,
+    record: str,
 ) -> None:
     ann = _camera(tmp_path / "ann.mov", heard(lead_part(10.0, 60.0)))
     _cli(ws, "import", ann, "--track", "host", "--storage", storage)
     source = next(s for s in load_project(ws.path).sources if s.video is not None)
     kept = ws.path.parent / source.path
+    if record == "none":
+        next(ws.path.parent.glob("artifacts/video/*/verified.json")).unlink()
     _video_file_check._QUICK_FP.clear()
 
     def downloads_it(_path: Path) -> None:
@@ -96,12 +104,34 @@ def test_another_file_of_the_same_size_shows_as_changed_and_does_not_export(
     swapped[-1] ^= 1
     other = tmp_path / "other.mov"
     other.write_bytes(swapped)
+    time.sleep(0.05)
     os.replace(other, kept)
 
+    _video_file_check._QUICK_FP.clear()
+    assert _tool(ws)["cameras"][0]["files"][0]["state"] == "changed"
     with pytest.raises(CodedValueError, match="changed since it was imported"):
         camera_source_path(ws.path.parent, source, "cam1")
     _video_file_check._QUICK_FP.clear()
     assert _tool(ws)["cameras"][0]["files"][0]["state"] == "changed"
+
+
+def test_a_touched_camera_file_without_a_record_is_read_once(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ann = _camera(tmp_path / "ann.mov", heard(lead_part(10.0, 60.0)))
+    _cli(ws, "import", ann, "--track", "host", "--storage", "reference")
+    next(ws.path.parent.glob("artifacts/video/*/verified.json")).unlink()
+    time.sleep(0.05)
+    ann.touch()
+    _video_file_check._QUICK_FP.clear()
+    assert _tool(ws)["cameras"][0]["files"][0]["state"] == "present"
+    _video_file_check._QUICK_FP.clear()
+
+    def downloads_it(_path: Path) -> None:
+        raise AssertionError("a cloud drive would download the file now")
+
+    monkeypatch.setattr(_video_file_check, "compute_quick_fp", downloads_it)
+    assert _tool(ws)["cameras"][0]["files"][0]["state"] == "present"
 
 
 def test_one_offset_needs_one_file(ws: ProjectWorkspace, tmp_path: Path) -> None:
