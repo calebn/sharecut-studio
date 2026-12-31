@@ -59,6 +59,7 @@ from podcast_mcp.services.document_sync.own_items import authorize_own_targets
 from podcast_mcp.services.document_sync.policy import Gate
 from podcast_mcp.services.document_sync.reply_facts import (
     build_applied_reply,
+    build_dry_run_reply,
     build_retry_reply,
 )
 from podcast_mcp.services.document_sync.service_journal import (
@@ -66,6 +67,7 @@ from podcast_mcp.services.document_sync.service_journal import (
     _empty_journal_snapshot,
     _journal_server_seq,
     _journal_snapshot,
+    existing_document_command,
 )
 from podcast_mcp.services.session_sync import (
     CommandAudit,
@@ -177,6 +179,31 @@ def validate_submit_payload(command: DocumentCommand) -> None:
     from podcast_mcp.services.document_sync.payloads import validate_payload
 
     command.payload = dict(validate_payload(command.type, command.payload))
+
+
+def plan_dry_run(
+    command: DocumentCommand,
+    held: DocumentCommand,
+    existing_store: SyncStore | None,
+    *,
+    audience: str,
+    dry_run_fn: Callable[[DocumentCommand], Mapping[str, Any] | None],
+) -> sr.DocumentDryRunReply | sr.GuestDocumentSubmitReply | None:
+    """The reply to a submit that only previews, or None when it goes on to apply."""
+    from podcast_mcp.services.document_sync.registry import COMMANDS
+
+    is_retry = (
+        (spec := COMMANDS.get(command.type)) is not None
+        and spec.preview is not None
+        and not command.payload.get("dry_run")
+        and existing_store is not None
+        and existing_document_command(existing_store, held) is not None
+    )
+    planned = None if is_retry else dry_run_fn(command)
+    if planned is None:
+        return None
+    seq = _journal_server_seq(existing_store) if existing_store is not None else 0
+    return build_dry_run_reply(command, planned, server_seq=seq, audience=audience)
 
 
 def build_command_audit(

@@ -65,7 +65,6 @@ from podcast_mcp.services.document_sync.reply_facts import (
 from podcast_mcp.services.document_sync.reply_facts import (
     _stored_asks as _stored_asks,
 )
-from podcast_mcp.services.document_sync.reply_facts import build_dry_run_reply
 from podcast_mcp.services.document_sync.service_apply import (
     STALE_TARGET_ERRORS as STALE_TARGET_ERRORS,
 )
@@ -77,6 +76,7 @@ from podcast_mcp.services.document_sync.service_apply import (
     await_room_tone_pool_if_needed,
     execute_apply_command,
     execute_submit_under_lock,
+    plan_dry_run,
     prepare_guest_submit,
     run_saving_command,
     validate_submit_payload,
@@ -566,27 +566,6 @@ class DocumentSyncService:
             return {"server_seq": server_seq, "resync": True}
         return self._snapshot_or_resync("shell", server_seq, file_before)
 
-    def _plan_dry_run(
-        self,
-        command: DocumentCommand,
-        held: DocumentCommand,
-        existing_store: SyncStore | None,
-        *,
-        audience: str,
-    ) -> sr.DocumentDryRunReply | sr.GuestDocumentSubmitReply | None:
-        is_retry = (
-            (spec := COMMANDS.get(command.type)) is not None
-            and spec.preview is not None
-            and not command.payload.get("dry_run")
-            and existing_store is not None
-            and existing_document_command(existing_store, held) is not None
-        )
-        planned = None if is_retry else dry_run_result(self.ws, command)
-        if planned is None:
-            return None
-        seq = _journal_server_seq(existing_store) if existing_store is not None else 0
-        return build_dry_run_reply(command, planned, server_seq=seq, audience=audience)
-
     def _submit_under_lock(
         self,
         command: DocumentCommand,
@@ -646,9 +625,14 @@ class DocumentSyncService:
         )
         validate_submit_payload(command)
         existing_store = self._existing_store()
-        if (
-            dry_run := self._plan_dry_run(command, held, existing_store, audience=audience)
-        ) is not None:
+        dry_run = plan_dry_run(
+            command,
+            held,
+            existing_store,
+            audience=audience,
+            dry_run_fn=partial(dry_run_result, self.ws),
+        )
+        if dry_run is not None:
             return dry_run
         command, gate = held, held_gate
         snap_proj = projection_for_command(command.type).value
