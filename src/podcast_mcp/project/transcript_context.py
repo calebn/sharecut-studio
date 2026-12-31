@@ -696,7 +696,8 @@ def store_context(
     """Keep in ``project`` each setting of ``ctx`` that differs from what it reads now.
 
     Replaces ``project.setup``; the caller saves it. False, with ``setup`` left as it was,
-    when nothing differs.
+    when nothing differs or storing would change nothing it reads, such as removing a rule
+    a lower file gives.
     """
     before = _settings(context_to_dict(load_transcript_context(project, defaults=defaults)))
     after = _settings(context_to_dict(ctx))
@@ -713,7 +714,11 @@ def store_context(
         if key == "replacements":
             value = _own_replacements(value, _lower_layers(workspace, defaults))
         leaves[key] = ContextLeaf(value=value, over=_leaf_digest(_file_leaf(episode, key)))
-    project.setup = project.setup.model_copy(update={"context": leaves})
+    held = project.setup
+    project.setup = held.model_copy(update={"context": leaves})
+    if _settings(context_to_dict(load_transcript_context(project, defaults=defaults))) == before:
+        project.setup = held
+        return False
     return True
 
 
