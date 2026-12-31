@@ -121,7 +121,7 @@ class CommandSpec:
     ``preview`` is an optional read-only hook returning a preview result without mutating or
     journaling, or ``None`` when the command should run as a real edit. ``agent`` is the rule for
     the host's MCP agent and has no default, so a new command cannot reach agents unchosen.
-    ``agent_off`` is the rule once the host lets agents apply directly; ``None`` derives it
+    ``agent_off`` is the rule at agent review `off`; ``None`` derives it
     (Hold, HoldIf and Propose become Allow, the rest stay).
     ``loses`` names what Undo cannot bring back, so the agent is held at both settings;
     ``None`` says Undo reverses the command or nothing is lost.

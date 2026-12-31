@@ -139,7 +139,7 @@ def record_video_add_tool(
     take_index: int | None = None,
     segment_index: int | None = None,
 ) -> str:
-    """Put held camera video (a guest's or the host's own) on the timeline: segments record_video_tool lists under unused with kind not_added. Without take_index, all of them. Each result is added, waiting (not on the timeline yet; Studio finishes it while the project is open) or failed, which leaves the video listed; failed with reason waiting_audio means the person's audio is not on the timeline, so add it first. Refusal codes: unused_video_changed, unused_video_not_addable (discarded take, or a damaged or unreadable file), unused_video_not_confirmed, record_take_open (stop the take first), video_disabled. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`)."""
+    """Put held camera video (a guest's or the host's own) on the timeline: segments record_video_tool lists under unused with kind not_added. Without take_index, all of them. Each result is added, waiting (not on the timeline yet; Studio finishes it while the project is open) or failed, which leaves the video listed; failed with reason waiting_audio means the person's audio is not on the timeline, so add it first. Refusal codes: unused_video_changed, unused_video_not_addable (discarded take, or a damaged or unreadable file), unused_video_not_confirmed, record_take_open (stop the take first), video_disabled. At agent review `required` an assistant is refused (`actor_not_permitted`)."""
     ws = ProjectWorkspace.open(project_path)
     if agent_is_held(ws.project):
         refuse_host_agent(
@@ -184,7 +184,7 @@ def record_video_delete_tool(
 
 
 def record_assign_track_tool(project_path: str, participant_id: str, track: str) -> str:
-    """Correct a person's track: put their recordings on an existing track id, or pass track="new" for a new one. At agent review `required` (the default) an assistant's call waits for the host: the reply is `pending_host_approval` and nothing changes until the host approves, so stop and do not retry. Allowed until the session is accepted; one undo step when takes are already staged; a replace follows the person and returns to their old track once no staged take or bed of theirs is left, unless a staged take or bed sits on either track or another person holds it by choice or by an acknowledged, non-tombstoned take (the moved person's own pin or take does not block). Refusal codes: unknown_participant, unknown_track, track_taken, replace_target_track, person_removed, session_already_accepted, session_skipped."""
+    """Correct a person's track: put their recordings on an existing track id, or pass track="new" for a new one. At agent review `required` an assistant's call waits for the host: the reply is `pending_host_approval` and nothing changes until the host approves, so stop and do not retry. Allowed until the session is accepted; one undo step when takes are already staged; a replace follows the person and returns to their old track once no staged take or bed of theirs is left, unless a staged take or bed sits on either track or another person holds it by choice or by an acknowledged, non-tombstoned take (the moved person's own pin or take does not block). Refusal codes: unknown_participant, unknown_track, track_taken, replace_target_track, person_removed, session_already_accepted, session_skipped."""
     from dataclasses import asdict
 
     from podcast_mcp.services.document_sync import submit_host_command_result

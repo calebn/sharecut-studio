@@ -150,7 +150,7 @@ def set_transcript_vocabulary_tool(
     Pass null only when that read returned a null revision. A stale revision rejects
     the write; the existing show title and other transcript context stay unchanged.
     This changes future transcription prompts, not existing words, as one History step. While
-    agent review is `required` (the default) an agent's call is held: the reply is
+    agent review is `required` an agent's call is held: the reply is
     pending_host_approval and nothing is saved until the host approves (stop, do not retry; read
     the vocabulary again after). At `off` it applies at once.
     """
@@ -181,7 +181,7 @@ def add_glossary_entry_tool(project_path: str, heard: str, corrected: str) -> st
     true when the rule exists (nothing written). Errors: glossary_not_learnable,
     glossary_conflict, glossary_full, project_busy. One History step, which Undo takes back.
 
-    While agent review is `required` (the default) an agent's call is held: the reply is
+    While agent review is `required` an agent's call is held: the reply is
     pending_host_approval with no entry, so stop, do not retry, and after the host approves read
     the entry id with list_glossary_entries_tool. At `off` it applies at once.
     """
@@ -207,8 +207,7 @@ def apply_glossary_entries_tool(
     entry (apply_word_list); nothing is recorded when there is nothing to change. A finished
     transcript refine needs a new pass (refine_stale is true also if it already did). A
     suppressed bleed copy of a changed word on another mic gets the same spelling so the pair
-    stays matched (bleed_copies); it is not counted in changed. By default (agent review
-    `required`) an agent's dry_run=false is held for the host to approve: the reply has status
+    stays matched (bleed_copies); it is not counted in changed. At agent review `required` an agent's dry_run=false is held for the host to approve: the reply has status
     pending_host_approval and proposal_ids, not changed; at `off` it applies at once; the
     preview is never held. Errors: job_running while a run or export is going,
     word_list_plan_stale, project_busy.
@@ -222,7 +221,7 @@ def apply_glossary_entries_tool(
 def remove_glossary_entry_tool(project_path: str, entry_id: str) -> str:
     """Remove a learned word-list entry by the id the list returned; removed=false when gone.
 
-    One History step. While agent review is `required` (the default) an agent's call is held
+    One History step. While agent review is `required` an agent's call is held
     (pending_host_approval; stop, do not retry); at `off` it applies at once.
     """
     ws = ProjectWorkspace.open(project_path)
@@ -286,7 +285,7 @@ def transcript_refine_done_tool(
     """Mark transcript refinement done, with optional notes.
 
     Pass the status ``fingerprint`` you reviewed as ``expected_fingerprint`` to refuse if the transcript
-    changed since. An agent's call is held for the host while agent review is required (the default): the
+    changed since. An agent's call is held for the host while agent review is required: the
     gate stays closed until the host approves, so stop and wait, do not retry. At `off` it is a History step.
     """
     return _stamp_refine(project_path, "done", notes, expected_fingerprint)
@@ -295,7 +294,7 @@ def transcript_refine_done_tool(
 def transcript_refine_waive_tool(project_path: str, reason: str) -> str:
     """Waive transcript refinement with a recorded reason.
 
-    An agent's call is held for the host while agent review is required (the default): the gate stays closed
+    An agent's call is held for the host while agent review is required: the gate stays closed
     until the host approves, so stop and wait, do not retry. At `off` it applies as one History step.
     """
     return _stamp_refine(project_path, "waived", reason, None)

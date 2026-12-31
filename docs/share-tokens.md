@@ -749,7 +749,7 @@ leaks no share credential. The id belongs to one share, not its slug: revoking a
 recreating a link, or a coolname recycled after cooldown, gets a new id, and the
 old suggestions belong to no guest. Host edits, and edits saved before
 authorship, have no author and belong to no guest. An agent's edit carries `agent:<slug>` and
-is held for the host by default (`agent_review` `required`; at `off` it applies as the agent's own step); a guest never receives agent-authored held rows. A Commenter retimes only
+is held for the host at `agent_review` `required` ( at `off` it applies as the agent's own step); a guest never receives agent-authored held rows. A Commenter retimes only
 edits whose author is its own share, and coalescing never merges pending edits
 with different authors (`transcript_cuts.coalesce_edits`). Every pending-edit row
 in the projection carries its `author`, the same row for every guest, and the guest
@@ -1292,7 +1292,7 @@ The decision above replaced that for `edit` guests on 2026-10-06. Agents
 still propose, and export stays host-only
 ([daw-editing.md § Exact selected ranges](daw-editing.md#exact-selected-ranges)).
 
-### Decision: Host agent edits wait for the host by default
+### Decision: Host agent edits wait for the host while review is on
 
 <!-- decision
 id: D-host-agent-edits-wait-for-the-host
@@ -1354,8 +1354,8 @@ enforced-by:
 - tests/test_cli_studio_handoff.py::test_waiting_command_from_an_agent_never_reaches_an_older_studio
 -->
 
-By default (`agent_review` is `required`) a host MCP agent's document commands never change
-the saved episode directly; the host can let its assistants apply them (the next decision). Each command has one agent outcome in the policy table: held (a pending item
+At `agent_review` `required` a host MCP agent's document commands never change
+the saved episode directly; review is off unless the host turns it on ([D-agent-edits-apply-at-once](#decision-assistant-edits-apply-at-once-and-review-is-opt-in)). Each command has one agent outcome in the policy table: held (a pending item
 credited `agent:<slug>`, answered `pending_host_approval`), proposed (a native
 pending item with the same credit), refused (`actor_not_permitted`), allowed
 (notes and proposals that change no audio), or allowed on the agent's own item
@@ -1370,8 +1370,7 @@ episode's permanent ID and number), `set_active_review_version_tool`,
 `clear_review_approval_tool`, opening Studio on a network interface without an active scoped
 host approval (below).
 
-When the host switches `agent_review` to `off` (the next decision: the Settings switch "Let AI assistants apply edits without asking", or `podcast episode
-set-agent-review --mode off`), the gate reads the table's second column. Held and proposed commands that
+At `agent_review` `off`, the default, the gate reads the table's second column. Held and proposed commands that
 Undo reverses, or that lose nothing, apply as the agent's own credited history step, apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
 the agent sends `review_required: true`, and an agent may approve, update, restore, undo or redo only its
 own plain pending item or head step, and rename or delete only its own snapshots. Refused commands still refuse. An item queued at `required` stays pending, an
@@ -1484,7 +1483,7 @@ the mix is encoded, so if the host clears the active version during the encode, 
 the new version. These limits cover host MCP tools and, from a coding agent's terminal, the CLI
 twins of these tools. Studio's HTTP share and record routes are not limited.
 
-`pipeline_run` submits `RunPipeline`, held for an agent by default. The held call runs nothing,
+`pipeline_run` submits `RunPipeline`, held for an agent at agent review `required`. The held call runs nothing,
 downloads no freed original and leaves the working set as it was; the reply is
 `pending_host_approval`. The item carries the run it asks for: the selection, the resolved step
 list and every setting that differs from the defaults, whoever staged it. The defaults are the
@@ -1524,7 +1523,7 @@ step, unattended. When such a run fails or is stopped, Studio replaces its runni
 plain line in the host's words: what failed and what the host can do, or that it stopped. It never
 repeats the server's advice to whoever ran the pipeline.
 
-`transcribe_track` submits the same `RunPipeline`, held for an agent by default: the transcribe
+`transcribe_track` submits the same `RunPipeline`, held for an agent at agent review `required`: the transcribe
 step alone, with `transcribe.overwrite`, `transcribe.reuse_asr_cache` (unchanged audio and
 transcription settings run no Whisper) and, for a named track of any role, `transcribe.track_ids`. The card says
 which track, or all dialogue tracks, is transcribed, states that it replaces the transcript, and
@@ -1577,7 +1576,7 @@ are transcribed once the host approves. At `off` a `pipeline_run` or `transcribe
 transcripts as the host's does, but `pipeline_set_config_tool` still cannot turn on
 `transcribe.overwrite_edited`.
 
-`precorrect_transcript_tool` is held for an agent by default (not at `agent_review: off`) and only with `dry_run=false`: it submits the
+`precorrect_transcript_tool` is held for an agent at agent review `required` (not at `agent_review: off`) and only with `dry_run=false`: it submits the
 `PrecorrectTranscript` command. The default dry run writes
 `artifacts/transcript_precorrect_report.json` at once (derived). `transcript_refine_done_tool`,
 `transcript_refine_waive_tool`, `align_done_tool` and `align_waive_tool` submit
@@ -1590,9 +1589,9 @@ step. The vocabulary command pins the
 `base_revision` the agent read and the lists saved when it was held, a held glossary add has no `entry.id` until the host approves
 (list the entries afterwards), and an agent's speaker count is recorded with the source
 `agent`, so `speaker_split_tool` does not trust it and the split must pass `speaker_count`.
-`debleed_tracks_tool` and `set_track_debleed_tool` submit `DebleedTracks` and `SetTrackDebleed`, held for an agent by default (the host's approval in Studio starts a de-bleed job and the item stays until it lands as one History step, and `set_track_debleed_tool` pins the track id the agent named). `speaker_gate_track_tool` and `speaker_attribute_tool` submit `ApplySpeakerPlan` and `speaker_move_lane_span_tool` submits `MoveLaneSpan`, held for an agent by default. The two plan tools compute the words they would change outside every lock, on a copy of the project, and store that plan under `artifacts/held_plans/` named by its sha256 (an artifact, not part of the project file). The held item carries only the plan's digest and its counts by track name, so the host approves the words the agent saw; the approval checks the digest (`speaker_plan_mismatch`), that the transcripts, recordings and voiceprints are the ones the plan was computed from (`speaker_plan_stale`; the inputs are read before the plan is computed, a plan whose recordings or voiceprints changed during the run is computed once more, and a tool refuses a stale plan before holding it) and applies the words in one credited History step; the plan stays for a day after that, so an undone approval can be approved again. A dry run that would change a word returns `plan_token`, the same digest (null when the project folder cannot be written): pass it back with `dry_run=false` to apply exactly that plan. A plan that changes no word is answered without holding. A re-enrolled voiceprint with the same embeddings does not make a plan stale; a different one does. A plan no pending item names is dropped by the first plan tool call a day or more after it was written or last applied. `speaker_move_lane_span_tool` is cheap, so the move is worked out again when the host approves; the tool refuses a move that cannot run (same lane, lanes of different splits, an empty span) before holding. `speaker_split_tool` submits `SplitSpeakers`, held for an agent by default. It runs the split's checks and hears the speakers before holding, outside every lock, and stores the turns under `artifacts/held_plans/` like the plan tools; the item carries the plan's digest, the lane names, the speaker and turn counts and the crosstalk settings, so the host approves the voices the agent heard. The approval checks the digest and the names (`speaker_plan_mismatch`) and that the recording file is the one that was heard (`speaker_plan_stale`, also the answer, before holding, for a recording that is not a file inside the project folder), splits in one credited History step; the plan stays for a day after that, so an undone approval can be approved again. A dry run returns `plan_token` (null when the project folder cannot be written). `speaker_enroll_tool` writes only a voiceprint cache (derived), so it stays open to an
+`debleed_tracks_tool` and `set_track_debleed_tool` submit `DebleedTracks` and `SetTrackDebleed`, held for an agent at agent review `required` (the host's approval in Studio starts a de-bleed job and the item stays until it lands as one History step, and `set_track_debleed_tool` pins the track id the agent named). `speaker_gate_track_tool` and `speaker_attribute_tool` submit `ApplySpeakerPlan` and `speaker_move_lane_span_tool` submits `MoveLaneSpan`, held for an agent at agent review `required`. The two plan tools compute the words they would change outside every lock, on a copy of the project, and store that plan under `artifacts/held_plans/` named by its sha256 (an artifact, not part of the project file). The held item carries only the plan's digest and its counts by track name, so the host approves the words the agent saw; the approval checks the digest (`speaker_plan_mismatch`), that the transcripts, recordings and voiceprints are the ones the plan was computed from (`speaker_plan_stale`; the inputs are read before the plan is computed, a plan whose recordings or voiceprints changed during the run is computed once more, and a tool refuses a stale plan before holding it) and applies the words in one credited History step; the plan stays for a day after that, so an undone approval can be approved again. A dry run that would change a word returns `plan_token`, the same digest (null when the project folder cannot be written): pass it back with `dry_run=false` to apply exactly that plan. A plan that changes no word is answered without holding. A re-enrolled voiceprint with the same embeddings does not make a plan stale; a different one does. A plan no pending item names is dropped by the first plan tool call a day or more after it was written or last applied. `speaker_move_lane_span_tool` is cheap, so the move is worked out again when the host approves; the tool refuses a move that cannot run (same lane, lanes of different splits, an empty span) before holding. `speaker_split_tool` submits `SplitSpeakers`, held for an agent at agent review `required`. It runs the split's checks and hears the speakers before holding, outside every lock, and stores the turns under `artifacts/held_plans/` like the plan tools; the item carries the plan's digest, the lane names, the speaker and turn counts and the crosstalk settings, so the host approves the voices the agent heard. The approval checks the digest and the names (`speaker_plan_mismatch`) and that the recording file is the one that was heard (`speaker_plan_stale`, also the answer, before holding, for a recording that is not a file inside the project folder), splits in one credited History step; the plan stays for a day after that, so an undone approval can be approved again. A dry run returns `plan_token` (null when the project folder cannot be written). `speaker_enroll_tool` writes only a voiceprint cache (derived), so it stays open to an
 agent except where it would replace a voiceprint made from a chosen range, and `propose_grounded_copy_tool` already writes only pending proposals the host decides,
-so it is not held a second time; its `replace_pending` drops only agent-authored pending rows (all assistants share that author) and never a row the host wrote; an identical agent proposal leaves the host's row as it is. `set_active_review_version_tool` and `clear_review_approval_tool` submit `SetActiveReviewVersion` and `ClearReviewApproval`, held for an agent at either setting. The version item pins the active choice and what links that follow the latest version play before and after; if one of those differs at approval, the item stays pending (`review_version_changed`). The approval item names each reviewer and pins when each approved: if one was cleared or approved again, none is cleared (`review_approval_changed`), and an approval given after the hold stays. `record_assign_track_tool` submits `AssignRecordTrack`, held for an agent by default. The item pins the open room, the person, both tracks, whether takes are staged and whether a replace follows: another open room keeps the item pending (`record_room_changed`), and so does a plan that differs otherwise (`track_assignment_changed`, or the move's own refusal). A call to these three tools that would change nothing is answered at once. A guest reads the applied-edit record of an approved one as "Edited by host".
+so it is not held a second time; its `replace_pending` drops only agent-authored pending rows (all assistants share that author) and never a row the host wrote; an identical agent proposal leaves the host's row as it is. `set_active_review_version_tool` and `clear_review_approval_tool` submit `SetActiveReviewVersion` and `ClearReviewApproval`, held for an agent at either setting. The version item pins the active choice and what links that follow the latest version play before and after; if one of those differs at approval, the item stays pending (`review_version_changed`). The approval item names each reviewer and pins when each approved: if one was cleared or approved again, none is cleared (`review_approval_changed`), and an approval given after the hold stays. `record_assign_track_tool` submits `AssignRecordTrack`, held for an agent at agent review `required`. The item pins the open room, the person, both tracks, whether takes are staged and whether a replace follows: another open room keeps the item pending (`record_room_changed`), and so does a plan that differs otherwise (`track_assignment_changed`, or the move's own refusal). A call to these three tools that would change nothing is answered at once. A guest reads the applied-edit record of an approved one as "Edited by host".
 
 `feed_write` submits `WriteFeed`, held for an agent at either setting, also for a feed file that does not exist yet. A call that would change nothing is answered at once, and a blocker refuses (`feed_blocked`) before anything waits. The item pins the show: approval writes the episode as it is then, and stays pending if the episode now belongs to another show (`feed_show_changed`), a blocker appeared or the file could not be written. It runs in the approval itself, needs no Studio job and takes no History step. An audio export an agent runs at once (`export_audio_tool` for the episode, or `render_final`) writes no feed file, gives the episode no ID and takes no episode number; the reply says to call `feed_write`. One the host approves writes the feed as the host's export does.
 
@@ -1660,7 +1659,7 @@ Document commands and comments are judged by the gate as the assistant's own cal
 after the link's role. What the assistant's call would hold or refuse is refused, what it would
 only propose becomes a suggestion, and what it may do only to its own items is limited to the
 link's own. The link never overrides the audio checks. The host's
-[agent review setting](#decision-the-host-chooses-whether-assistants-wait-for-review) applies.
+[agent review setting](#decision-assistant-edits-apply-at-once-and-review-is-opt-in) applies.
 A staged cut, edit plan, chapter, envelope or ducking sent through the link always waits as a
 suggestion, also at `off`, where the assistant's own would apply.
 
@@ -1705,17 +1704,21 @@ Limits of this:
 - This is not a security boundary against an assistant with a shell, which can read the
   registry file or call Studio's local HTTP API.
 
-### Decision: The host chooses whether assistants wait for review
+### Decision: Assistant edits apply at once and review is opt-in
 
 <!-- decision
-id: D-host-chooses-agent-review
+id: D-agent-edits-apply-at-once
 status: accepted
-date: 2026-12-20
+date: 2026-12-28
 decided-by: calebn
 evidence:
-- owner, #3125 item 4: the host can do everything; one host switch lets the host's own agents apply edits without waiting, and the default stays waiting
+- owner, 2026-12-28: "Edits apply at once, credited and undoable. It asks only before things Undo can't reverse, like replacing an export. Review becomes opt-in."
 - #3125 design ruling 13 + #6321: at `required`, `ProposeTighten` (`propose_tighten_replaces` via `_keep_on_reproposal`) and `ProposeSocialClips` (`propose_social_clips_replaces` via `_keep_on_reproposal`) apply when a run replaces nothing and stay held otherwise (`HoldIf`); at `off` both apply unconditionally
+supersedes: D-host-chooses-agent-review
 enforced-by:
+- tests/test_agent_never_set.py::test_a_never_set_episode_applies_an_assistants_cut_the_host_can_undo
+- tests/test_project_format.py::test_agent_review_defaults_to_off_and_is_left_out_of_the_file
+- tests/test_agent_review_choice.py::test_every_route_keeps_what_the_host_chose
 - tests/test_agent_review_setting.py::test_the_host_person_sets_off_with_a_journal_row_and_no_history_step
 - tests/test_agent_review_setting.py::test_an_agent_is_refused_at_both_settings_and_nothing_changes
 - tests/test_agent_review_setting.py::test_a_guest_is_refused_whatever_the_role
@@ -1729,9 +1732,10 @@ enforced-by:
 - tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
 -->
 
-`ProjectMeta.agent_review` is `required` (the default) or `off`. Only the host person
+
+`ProjectMeta.agent_review` is `off` (the default, left out of the project file) or `required`. Only the host person
 changes it, with the `SetAgentReview` command (the Settings sheet's AI assistants switch, or `podcast episode set-agent-review --mode
-required|off`, which prints the previous and the new value). The Settings switch shows how many assistant edits wait and where the last change came from, and the Review Queue shows a chip while the value is `off`. The command takes no history step
+required|off`, which prints the previous and the new value). The Settings switch shows how many assistant edits wait and where the last change came from, and the Review Queue shows the line "Assistant edits wait for your review" while the value is `required`. The command takes no history step
 (the typed journal row, with the actor kind `host_person`, is its record), so Undo, Redo and
 `RestoreHistory` never move it, and setting the value it already has leaves the project file as it is (the call still adds a journal row, and the CLI prints `unchanged: true`). An agent
 is refused `actor_not_permitted` at both settings, a guest is refused
@@ -1740,13 +1744,13 @@ refuses it. A guest sees the event as `ExternalMutate`, and the value is never i
 view of the project. `podcast info` and the MCP session state show the value to the host's
 own callers.
 
-`off` frees what the second column of the policy table says (see
-[Host agent edits wait for the host by default](#decision-host-agent-edits-wait-for-the-host-by-default)):
+At `off` an assistant's edit applies at once, credited to it, and the host can undo it. `off` frees what the second column of the policy table says (see
+[Host agent edits wait for the host while review is on](#decision-host-agent-edits-wait-for-the-host-while-review-is-on)):
 held and proposed commands that Undo reverses, or that lose nothing, apply as the agent's own credited history step, and an
 agent may approve, update, undo or redo only its own plain pending item or head step. It does not
 free `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
 or the host staged, or an `override_audio_checks` flag. Items already waiting when the host
-turns it `off` stay pending until the host decides them. The gate judges an agent's command on the value it read, checks that value again under the
+turns review off stay pending until the host decides them. The gate judges an agent's command on the value it read, checks that value again under the
 project lock, and reruns the command once if it changed (`agent_review_changed` if it changes again), so a change from another process is never judged under a stale read.
 
 `ProposeTighten` and `ProposeSocialClips` carry a conditional `HoldIf` rule in the actor
@@ -1761,7 +1765,35 @@ host-retitled candidates). The gate checks the project condition again alongside
 under the project lock so an item added concurrently never gets silently dropped. At `off`,
 both apply unconditionally ([#6321](https://github.com/calebn/sharecut-studio/issues/6321)).
 
-Known limits, accepted: no MCP tool changes the value, and the CLI refuses to change it from a coding agent's terminal, but detection is cooperative: an agent that removes the marker (`env -u`), sets `PODCAST_ACTOR=host`, or runs where no marker is set is the host person and can run `podcast episode set-agent-review`; the skills tell agents never to run it. The CLI's refusals read the setting before the command runs, so a switch to `required` in that moment does not stop that command. An HTTP client holding the owner credential is the host person unless it sends role `agent`, and the role defaults to `viewer`. Any process that can write the project file, an agent's shell or a script included, can change `meta.agent_review` directly; that change writes no journal row and no audit, and the gate adopts it. Studio's notice reads the host view's `agent_review_changed` (`{at, actor_kind, surface}`, host only). It reports the last `SetAgentReview` journal row while the current value is the value that row set, and `{at: null, actor_kind: unknown, surface: file}` for any other value (`surface: unknown` when the journal cannot be read, except at the default), so the Settings line says "Last changed outside ShareCut" and an open Studio shows a toast. The surface is the role the client sent: on a trusted loopback any local process can send `viewer` and read as Studio, or `cli` and read as the command line, so the line says where a change came from as the client reported it, not who made it. The notice compares only the current value with that row, so a file write that is reverted before the host looks (`off`, agent edits applied directly, then `required` again) leaves no notice, though the agent's edits stay in History under its credit; a file write that restores the row's value reads as that row. The journal in `document.db` is as writable as the project file. Recording the value each agent command was judged under is a #3125 follow-up.
+Turning review off also lets an assistant run the two actions an assistant-made link holds
+back at `required`, speaker split and moving a lane span.
+
+**Files from before 2.45.** Project format 2.45 changed the default. Builds from 2.24 left a
+chosen `required` out of the file, so opening a 2.24 to 2.44 episode recovers it from the
+command journal (`artifacts/session/document.db`, the sync state's last command, or a
+damaged journal set aside beside it) and writes `required` into the file
+(`models/agent_review_choice.py`). A journal that cannot be read counts as `required`.
+Accepted limit: with no evidence the episode opens at `off`. That is an episode copied
+without its `artifacts` folder, a project file restored on its own, or a copy duplicated or
+downloaded by a build from before 2.45. The host turns review on again there.
+
+Known limits, accepted: no MCP tool changes the value, and the CLI refuses to change it from a coding agent's terminal, but detection is cooperative: an agent that removes the marker (`env -u`), sets `PODCAST_ACTOR=host`, or runs where no marker is set is the host person and can run `podcast episode set-agent-review`; the skills tell agents never to run it. The CLI's refusals read the setting before the command runs, so a switch to `required` in that moment does not stop that command. An HTTP client holding the owner credential is the host person unless it sends role `agent`, and the role defaults to `viewer`. Any process that can write the project file, an agent's shell or a script included, can change `meta.agent_review` directly; that change writes no journal row and no audit, and the gate adopts it. Studio's notice reads the host view's `agent_review_changed` (`{at, actor_kind, surface}`, host only). With no `SetAgentReview` row and the value at the default there is no notice. It reports the last such row while the current value is the value that row set, and `{at: null, actor_kind: unknown, surface: file}` for any other value (`surface: unknown` when the journal cannot be read, except at the default), so the Settings line says "Last changed outside ShareCut" and an open Studio shows a toast. The surface is the role the client sent: on a trusted loopback any local process can send `viewer` and read as Studio, or `cli` and read as the command line, so the line says where a change came from as the client reported it, not who made it. The notice compares only the current value with that row, so a file write that is reverted before the host looks (review turned off in the file, agent edits applied directly, then `required` again) leaves no notice, though the agent's edits stay in History under its credit; a file write that restores the row's value reads as that row. The journal in `document.db` is as writable as the project file. Recording the value each agent command was judged under is a #3125 follow-up.
+
+### Superseded decision: The host chooses whether assistants wait for review
+
+<!-- decision
+id: D-host-chooses-agent-review
+status: superseded
+date: 2026-12-20
+decided-by: calebn
+evidence:
+- owner, #3125 item 4: the host can do everything; one host switch lets the host's own agents apply edits without waiting, and the default stays waiting
+- #3125 design ruling 13 + #6321: at `required`, `ProposeTighten` (`propose_tighten_replaces` via `_keep_on_reproposal`) and `ProposeSocialClips` (`propose_social_clips_replaces` via `_keep_on_reproposal`) apply when a run replaces nothing and stay held otherwise (`HoldIf`); at `off` both apply unconditionally
+superseded-by: D-agent-edits-apply-at-once
+-->
+
+Review was on for every episode and one host switch turned it off. The decision above
+replaced that default on 2026-12-28; the switch stays, and now turns review on.
 
 ### Login policy
 

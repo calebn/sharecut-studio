@@ -85,7 +85,7 @@ def debleed_tracks_tool(
     Produces per-track de-bled source WAVs under ``artifacts/debleed/`` using lag-compensated
     expander + spectral postfilter de-bleed before compression and mastering. Tracks with
     ``debleed_disabled=true`` are bypassed. One History Undo by the host reverses the change. An
-    agent's call is held for the host by default (the reply is pending_host_approval and no
+    agent's call is held for the host at agent review `required` (the reply is pending_host_approval and no
     audio changes until the host approves; stop and wait, do not retry; after approval the item
     stays listed while the de-bleed runs); the counts come back
     only at agent review `off`, where the audio is prepared first and then applies at once.
@@ -102,7 +102,7 @@ def set_track_debleed_tool(
     """Enable or bypass pre-compression acoustic de-bleed on one dialogue track.
 
     A speaker name is resolved to its track id now, so a later rename cannot change what the
-    host approves. An agent's call is held for the host by default (pending_host_approval; the
+    host approves. An agent's call is held for the host at agent review `required` (pending_host_approval; the
     track keeps its audio until the host approves; stop and wait, do not retry; after approval
     the item stays listed while the job runs); at agent review `off` it applies at once.
     """

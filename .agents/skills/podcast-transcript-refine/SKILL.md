@@ -27,7 +27,7 @@ Interactive / MCP sessions **must** clear the gate before narrative edits:
 | `transcript refine-done` / `transcript_refine_done_tool` | Mark complete after refine (notes up to 2000 characters). Pass the `fingerprint` you reviewed, from `refine-status` (`--expected-fingerprint` / `expected_fingerprint`) to refuse with `transcript_changed` if the transcript changed since |
 | `transcript refine-waive --reason …` / `transcript_refine_waive_tool` | Explicit skip (user/agent); the reason may be up to 2000 characters |
 
-An agent's `transcript_refine_done_tool` or `transcript_refine_waive_tool` returns `pending_host_approval` while agent review is `required` (the default); at `off` it applies as one History step the host can undo. While it waits the gate stays closed, and focus, tighten and NL edits keep answering `transcript_refine_required` until the host approves. Never clear a gate another way. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. From your terminal, the CLI `refine-done`, `refine-waive`, `align done` and `align waive` wait for the host the same way (`Held for host review:` at `required`; at `off` they apply); at `required`, `pipeline_run` and `pipeline_set_config_tool` refuse `unattended`. Stop, do not retry, and read `transcript_refine_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it.
+An agent's `transcript_refine_done_tool` or `transcript_refine_waive_tool` returns `pending_host_approval` while agent review is `required`; at `off` it applies as one History step the host can undo. While it waits the gate stays closed, and focus, tighten and NL edits keep answering `transcript_refine_required` until the host approves. Never clear a gate another way. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. From your terminal, the CLI `refine-done`, `refine-waive`, `align done` and `align waive` wait for the host the same way (`Held for host review:` at `required`; at `off` they apply); at `required`, `pipeline_run` and `pipeline_set_config_tool` refuse `unattended`. Stop, do not retry, and read `transcript_refine_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it.
 
 Precorrect `--apply` resets status to **pending**. After that, a done or waived status goes stale only when word text changes (a correction or re-transcription). Approved cuts, apply-all, and premix renders never stale it. See [docs/transcript-workflow.md § What stales a refine decision](../../../docs/transcript-workflow.md#what-stales-a-refine-decision). Unattended pipelines (`PODCAST_BATCH=1` or `podcast pipeline run --unattended`) auto-waive when `analysis.transcript_refine.mode` is `waive_unattended` (default); an agent's `pipeline_run` never waives while the host reviews agent edits. Agents must **not** set unattended flags — do the episode pass, then `refine-done`.
 
@@ -35,7 +35,7 @@ Precorrect `--apply` resets status to **pending**. After that, a done or waived 
 
 | Apply path | Undo steps |
 |------------|------------|
-| `apply_transcript_cleanup_tool` | **1 per batch** (preferred); a held call replies `status: pending_host_approval` and applies when the host approves in Studio Review; otherwise it applied at once, as when the host lets assistants apply directly (agent review `off`) |
+| `apply_transcript_cleanup_tool` | **1 per batch** (preferred); a held call replies `status: pending_host_approval` and applies when the host approves in Studio Review; otherwise it applied at once, as at agent review `off` (the default) |
 | `verify_transcript_tool` | 1 per batch (words only) |
 | `correct_transcript_phrase_tool` | 1 per phrase |
 | `correct_transcript_tool` | 1 per word (avoid many) |
@@ -54,7 +54,7 @@ Never call `correct_word` / `correct_phrase` outside `ProjectWorkspace.mutate`.
 | `search_transcript_tool` | Find garbled patterns before fixing |
 | `apply_transcript_cleanup_tool` | Batch words + phrases (one undo step) |
 | `play_audio_tool` / `play_transcript_query_tool` | Audition before proposing |
-| host undo (Studio or CLI) | Revert last batch; an agent cannot call `history_undo` by default (at agent review `off` it may undo only its own head step) |
+| host undo (Studio or CLI) | Revert last batch; an agent cannot call `history_undo` at agent review `required` (at agent review `off` it may undo only its own head step) |
 | `transcript_refine_done_tool` | Clear the hard gate |
 
 Bleed triage belongs in **reconcile**, not here. Do not reopen ownership of suppressed bleed words.

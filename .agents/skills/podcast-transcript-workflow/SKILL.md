@@ -40,7 +40,7 @@ Do **not** run focus, tighten, or narrative cuts until refine status is **done**
 - **Does not:** Fix ASR text on audible words — use precorrect + refine.
 - **Audio follow-up:** After transcript is clean, **podcast-mute-bleed** gates stems from non-suppressed intervals.
 
-While the host reviews agent edits (`agent_review` `required`, the default), an agent cannot
+While the host reviews agent edits (`agent_review` `required`), an agent cannot
 replace a hand-edited transcript through `transcribe_track` or `pipeline_run`
 (`actor_not_permitted`); only the host confirms that, in Studio (Prepare, Advanced, **More** on
 **Transcribe each track**, **Run again from here**). An agent's

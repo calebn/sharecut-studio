@@ -1127,7 +1127,7 @@ export interface ProposeChapterPayload {
   title: string;
   end?: number | null;
   url?: string | null;
-  /** False applies the edit now when the host lets assistants apply directly. */
+  /** False applies the edit now at agent review off (the default). */
   review_required?: boolean;
   reason?: string;
 }
@@ -1163,7 +1163,7 @@ export interface ProposeDuckingPayload {
   expected_plan_token?: string | null;
   /** Optional baseline volume points as [{id, time, value}] checked against target tracks. */
   expected_points?: Array<ExpectedEnvelopePoint> | null;
-  /** False applies the edit now when the host lets assistants apply directly. */
+  /** False applies the edit now at agent review off (the default). */
   review_required?: boolean;
   reason?: string;
 }
@@ -1174,7 +1174,7 @@ export interface ProposeEnvelopePayload {
   points?: Array<EnvelopePoint>;
   /** Optional track baseline volume points as [{id, time, value}]. */
   expected_points?: Array<ExpectedEnvelopePoint> | null;
-  /** False applies the edit now when the host lets assistants apply directly. */
+  /** False applies the edit now at agent review off (the default). */
   review_required?: boolean;
   reason?: string;
 }

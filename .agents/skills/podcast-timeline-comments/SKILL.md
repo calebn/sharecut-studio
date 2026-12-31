@@ -73,7 +73,7 @@ When the user asks you to note something for later (or for a human):
 2. `add_comment_tool(project_path, body=…, author="agent", timeline_start=…, timeline_end=…, track_ids=["host"], action_texts=["Cut this"])`
 3. Confirm in the DAW Comments tab / markers after project reload
 
-A comment changes no audio, so an agent's comment is saved at once; any edit an agent makes from a comment's action waits for host approval by default and applies at once when the host lets assistants apply directly (agent review `off`).
+A comment changes no audio, so an agent's comment is saved at once; any edit an agent makes from a comment's action waits for host approval at agent review `required` and applies at once at agent review `off` (the default).
 
 ### Comments from Align tracks
 

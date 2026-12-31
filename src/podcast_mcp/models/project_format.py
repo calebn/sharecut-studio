@@ -242,12 +242,7 @@ def _run_steps(data: dict[str, Any], version: object, original: object) -> None:
 
 
 def migrate_document(data: dict[str, Any], workspace: Path) -> str:
-    """Move a known older *data* document to the supported version in place.
-
-    Returns the version it had. A document already at the supported version is unchanged.
-    A newer or unknown version raises a coded refusal that says what to do. *workspace* is the
-    folder the document came from, whose journal can say what an older file left out.
-    """
+    """Move an older *data* document from folder *workspace* up; return the version it had."""
     original = data.get("version")
     keep_chosen_review(data, workspace)
     _run_steps(data, original, original)

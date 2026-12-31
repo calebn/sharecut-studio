@@ -44,11 +44,11 @@ An agent uses `align_done_tool` / `align_waive_tool`; the `done` and `waive` com
 | `podcast align done` / `align_done_tool` | Clear gate after listen |
 | `podcast align waive --reason …` / `align_waive_tool` | Explicit skip; the reason may be up to 2000 characters |
 
-An agent's `align_done_tool` or `align_waive_tool` returns `pending_host_approval` while agent review is `required` (the default); at `off` it applies as one History step the host can undo. While it waits the gate stays closed and the pipeline gate keeps stopping until the host approves. Never clear a gate another way. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. From your terminal, the CLI `refine-done`, `refine-waive`, `align done` and `align waive` wait for the host the same way (`Held for host review:` at `required`; at `off` they apply); at `required`, `pipeline_run` and `pipeline_set_config_tool` refuse `unattended`. Stop, do not retry, and read `align_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it.
+An agent's `align_done_tool` or `align_waive_tool` returns `pending_host_approval` while agent review is `required`; at `off` it applies as one History step the host can undo. While it waits the gate stays closed and the pipeline gate keeps stopping until the host approves. Never clear a gate another way. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. From your terminal, the CLI `refine-done`, `refine-waive`, `align done` and `align waive` wait for the host the same way (`Held for host review:` at `required`; at `off` they apply); at `required`, `pipeline_run` and `pipeline_set_config_tool` refuse `unattended`. Stop, do not retry, and read `align_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it.
 
 1. If pipeline stopped on the gate, read **`align brief`**.
 2. **`play --compare --start 0 --end 90`** (and opening windows).
-3. Nudge clips in Sharecut Studio (select-tool body drag, or `move_clips_tool` / `podcast edit move-clips`) if the rough clock is wrong. A host agent's nudge is held for host approval by default (it applies at once when the host lets assistants apply directly, agent review `off`); the align is done only after the nudge has applied or the host has approved it, and the result is verified. Do **not** use `move_segment_tool` for that — it shuffles a time range on every dialogue track.
+3. Nudge clips in Sharecut Studio (select-tool body drag, or `move_clips_tool` / `podcast edit move-clips`) if the rough clock is wrong. A host agent's nudge is held for host approval at agent review `required` (it applies at once at agent review `off` (the default); the align is done only after the nudge has applied or the host has approved it, and the result is verified. Do **not** use `move_segment_tool` for that — it shuffles a time range on every dialogue track.
 4. **`align done`** (or waive with reason). Re-running `align_tracks` resets pending.
 
 Reading the brief: `hold` / `manual` stems are locked (equal length or manifest-pinned) and keep their established placement. Only a first-time identity hold without an established placement rebases onto the reference lead-in. Set `align.realign` to re-score: CLI `podcast pipeline run --realign`; MCP `pipeline_run(..., config={"align": {"realign": true}})` or `pipeline_set_config_tool(config=...)` (GUI: Pipeline pane "Re-align locked stems"). `unconfirmed_hold` rows keep the scorer's `candidate_offset_sec` at offset 0 because waveform xcorr did not confirm it; `align brief` lists `large_moves`. Listen, nudge with `move_clips_tool` if the candidate is real, then `align done`. Export QC flags an unaccepted `unconfirmed_hold` candidate until `align done`.
@@ -108,7 +108,7 @@ podcast ingest suggest \
 | `ingest_verify_alignment_tool` | Post-consolidate VAD audit + `play_commands` |
 | `play_compare_tool` | Sequential dialogue + premix audition |
 | `play_audio_tool` (`compare=true`) | Same compare via play tool |
-| `move_clips_tool` | Nudge clip `timeline_start` / `track_id` without a range shuffle (an agent's call is held for the host by default; applied at once at agent review `off`) |
+| `move_clips_tool` | Nudge clip `timeline_start` / `track_id` without a range shuffle (an agent's call is held for the host at agent review `required`; applied at once at agent review `off`) |
 
 ## Related
 
