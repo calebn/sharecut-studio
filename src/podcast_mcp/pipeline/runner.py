@@ -107,7 +107,7 @@ def _run_step_published(
             catch_up()
         with project_state_lock(project):
             inputs_before = combined_inputs_key(project)
-            publish_step(project, base, work, moves)
+            publish_step(project, base, work, moves, step_name=name)
             rebuild_combined_if_inputs_moved(project, inputs_before, defaults=step_defaults)
 
     def persist_step() -> None:

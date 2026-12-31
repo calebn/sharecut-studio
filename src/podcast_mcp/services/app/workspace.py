@@ -4,7 +4,7 @@ import errno
 import logging
 import os
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, TypeVar
@@ -21,6 +21,7 @@ from podcast_mcp.models.episode import (
 )
 from podcast_mcp.models.history import HISTORY_ROOT_ID, MERGED_HISTORY_LABEL, ProjectHistory
 from podcast_mcp.models.irreversible import Effect
+from podcast_mcp.pipeline.run_dependencies import DependencyFacet, changed_project_facets
 from podcast_mcp.project.history import HistoryManager, HistoryStatus, run_mutation
 from podcast_mcp.project.history.author import (
     SYSTEM_AUTHOR,
@@ -47,6 +48,8 @@ from podcast_mcp.project.merge import (
     ConflictAdvice,
     ProjectMergeConflict,
     adopt_project_state,
+    descends_from_base,
+    history_moved_by_undo_or_redo,
     merged_project,
     project_merge_data,
 )
@@ -370,6 +373,7 @@ class ProjectWorkspace:
         *,
         advice: ConflictAdvice = RERUN_ADVICE,
         last_command: SavedDocumentCommand | None = None,
+        required_facets: Collection[DependencyFacet] | None = None,
     ) -> FileRevision | None:
         """Commit this workspace's changes since ``checkpoint`` on top of the saved file.
 
@@ -431,7 +435,9 @@ class ProjectWorkspace:
                         checkpoint,
                         on_failure=adopt_if_landed,
                     ):
-                        to_save = self._merged_with(saved, history_label, advice)
+                        to_save = self._merged_with(
+                            saved, history_label, advice, required_facets=required_facets
+                        )
                         if last_command is not None:
                             to_save.document_sync.last_command = last_command
                         checkpoint.start_commit(to_save)
@@ -449,6 +455,8 @@ class ProjectWorkspace:
         saved: dict[str, Any],
         history_label: str | None,
         advice: ConflictAdvice,
+        *,
+        required_facets: Collection[DependencyFacet] | None = None,
     ) -> EpisodeProject:
         """The project to commit: ``self.project`` or, when the file moved, a merged copy.
 
@@ -461,7 +469,35 @@ class ProjectWorkspace:
         base_id = base.head_id()
         if base_id != HISTORY_ROOT_ID and base_id not in {entry.id for entry in theirs.entries}:
             raise ProjectMergeConflict([HISTORY_LINEAGE_CONFLICT], advice=advice)
+        if saved != self._merge_base:
+            theirs_undid_or_redid = history_moved_by_undo_or_redo(
+                self._merge_base["history"], saved["history"]
+            )
+            if (
+                theirs_undid_or_redid
+                and required_facets
+                and (changed_project_facets(self._merge_base, saved) & set(required_facets))
+            ):
+                raise ProjectMergeConflict([HISTORY_LINEAGE_CONFLICT], advice=advice)
         mgr = self.history()
+        if saved != self._merge_base and (
+            not descends_from_base(self._merge_base["history"], saved["history"])
+            or history_moved_by_undo_or_redo(self._merge_base["history"], saved["history"])
+        ):
+            unrecorded = take_for_history(self.project)
+            adopted = merged_project(
+                self._merge_base, project_merge_data(self.project), saved, advice=advice
+            )
+            keep_for_history(
+                adopted,
+                joined_moves(adopted.history, base_id, self.project.history, theirs, unrecorded),
+            )
+            if history_label is not None:
+                mgr.record(adopted, history_label)
+            else:
+                with history_author(SYSTEM_AUTHOR):
+                    mgr.record(adopted, MERGED_HISTORY_LABEL)
+            return adopted
         if history_label is not None:
             mgr.record(self.project, history_label)
         if saved == self._merge_base:

@@ -441,7 +441,27 @@ def test_save_merged_adopts_the_file_when_only_the_pruning_failed(minimal_projec
     _index_matches_file(minimal_project)
 
 
-def test_save_merged_conflicts_when_another_writer_undid_during_the_job(minimal_project):
+def test_save_merged_merges_cleanly_when_another_writer_undid_unrelated_edit(minimal_project):
+    ws = _two_tracks(minimal_project)
+    _other_sets_volume(minimal_project)
+    ws.checkpoint()
+    other = ProjectWorkspace.open(minimal_project)
+    other.undo()
+    ws.project.track_by_id("guest").gain_db = 1.0
+    ws.save_merged(history_label="after step", required_facets=frozenset({"audio"}))
+    saved = load_project(minimal_project)
+    assert saved.track_by_id("host").fader_db == 0.0
+    assert saved.track_by_id("guest").gain_db == 1.0
+    # Undoing the merged step returns to the undone state and never resurrects fader_db=-6.0.
+    after_undo = ProjectWorkspace.open(minimal_project)
+    after_undo.undo()
+    reverted = load_project(minimal_project)
+    assert reverted.track_by_id("host").fader_db == 0.0
+    assert reverted.track_by_id("guest").gain_db == 0.0
+    _index_matches_file(minimal_project)
+
+
+def test_save_merged_conflicts_when_another_writer_undid_a_dependent_facet(minimal_project):
     ws = _two_tracks(minimal_project)
     _other_sets_volume(minimal_project)
     ws.checkpoint()
@@ -449,7 +469,7 @@ def test_save_merged_conflicts_when_another_writer_undid_during_the_job(minimal_
     other.undo()
     ws.project.track_by_id("guest").gain_db = 1.0
     with pytest.raises(ProjectMergeConflict) as exc:
-        ws.save_merged(history_label="after step")
+        ws.save_merged(history_label="after step", required_facets=frozenset({"mix_levels"}))
     assert exc.value.paths == ["history.lineage"]
     _index_matches_file(minimal_project)
 
@@ -574,16 +594,20 @@ def test_save_merged_invalid_merge_rolls_back_history(minimal_project, monkeypat
     assert _snapshots(ws) == snaps_before
 
 
-def test_pipeline_run_reports_an_undo_before_the_first_step(minimal_project, monkeypatch):
+def test_pipeline_run_reports_a_dependent_undo_before_the_first_step(minimal_project, monkeypatch):
     ws = _two_tracks(minimal_project)
-    _other_sets_volume(minimal_project)
+    other = ProjectWorkspace.open(minimal_project)
+    other.mutate(
+        "before rename",
+        "after rename",
+        lambda p: setattr(p.track_by_id("host"), "label", "Host Renamed"),
+    )
     real_checkpoint = ws.checkpoint
 
     def checkpoint_then_undo():
         project = real_checkpoint()
         project.track_by_id("guest").gain_db = 1.0  # the run's own unsaved change
-        other = ProjectWorkspace.open(minimal_project)
-        other.undo()
+        ProjectWorkspace.open(minimal_project).undo()
         return project
 
     ran: list[str] = []

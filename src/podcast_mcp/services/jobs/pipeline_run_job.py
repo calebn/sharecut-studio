@@ -67,6 +67,7 @@ def run_pipeline_job(job: Job, reporter: JobProgressReporter) -> tuple[str, dict
             cancel_check=cancel_check,
             on_model_wait=capture_retry,
             on_step_reuse=reporter.record_step_reuse,
+            job_id=job.id,
         )
     else:
         run_result = svc.run(
@@ -79,6 +80,7 @@ def run_pipeline_job(job: Job, reporter: JobProgressReporter) -> tuple[str, dict
             cancel_check=cancel_check,
             on_model_wait=capture_retry,
             on_step_reuse=reporter.record_step_reuse,
+            job_id=job.id,
         )
     job.result_step, job.result_steps = run_result.last_step, list(run_result.steps)
     job_result = run_result.job_result()

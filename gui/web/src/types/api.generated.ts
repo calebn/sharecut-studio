@@ -698,6 +698,7 @@ export interface DocumentCommandResponse {
   guest_step?: boolean | null;
   outcome?: "held" | null;
   proposal_ids?: Array<string> | null;
+  invalidated_run?: Record<string, unknown> | null;
 }
 
 /** Wire payload for ``GET /api/document/comments`` when materialized. */

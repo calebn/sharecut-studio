@@ -401,6 +401,7 @@ class Job:
     config: dict[str, Any] | None = None
     cancel_requested: bool = False
     stopped_by_person: bool = False
+    invalidated_reason: str | None = None
     download: dict[str, Any] | None = None
     failure: dict[str, Any] | None = None
     error_code: str | None = None
@@ -530,6 +531,8 @@ class Job:
         return self.kind == "storage_sync" and not (self.config or {}).get("verify_only")
 
     def cancelled_message(self) -> str:
+        if self.invalidated_reason is not None:
+            return self.invalidated_reason
         if self.kind == "storage_sync" and (self.config or {}).get("verify_only"):
             return "Stopped checking."
         return cancelled_copy(self.kind)

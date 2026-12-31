@@ -5,7 +5,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal, NotRequired, TypeVar
+from typing import Any, Literal, NotRequired, TypeVar, cast
 
 from typing_extensions import TypedDict
 
@@ -21,6 +21,8 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.actor import agent_slug_of, is_guest_author
 from podcast_mcp.models.timeline import TimelineSection
+from podcast_mcp.pipeline.run_dependencies import changed_project_facets, run_input_facets
+from podcast_mcp.pipeline.runner import select_pipeline_steps
 from podcast_mcp.project.history.diff import diff_snapshots
 from podcast_mcp.project.history.manager import (
     START_TITLE,
@@ -30,7 +32,7 @@ from podcast_mcp.project.history.manager import (
 )
 from podcast_mcp.project.history.moves import moves_between
 from podcast_mcp.project.history.summary import format_history_group_title, summarize_diff
-from podcast_mcp.project.merge import ConflictAdvice, ProjectMergeConflict
+from podcast_mcp.project.merge import ConflictAdvice, ProjectMergeConflict, project_merge_data
 from podcast_mcp.project.object_store import ObjectUnavailableError
 from podcast_mcp.project.store import snapshot_from_project, snapshot_matches_live
 from podcast_mcp.services.app import ProjectWorkspace
@@ -45,6 +47,7 @@ from podcast_mcp.services.document.history_results import (
     HistoryPreviewResult,
     HistoryRestoreResult,
     HistoryStatusResult,
+    InvalidatedRunNotice,
     MutationHistoryGroup,
     PopulatedHistoryDiffResult,
     SavedSnapshotResult,
@@ -52,7 +55,12 @@ from podcast_mcp.services.document.history_results import (
 )
 from podcast_mcp.services.pipeline import render_preview_result, rerender_preview
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
-from podcast_mcp.util.export_marker import merge_base_in_progress, merge_base_marker
+from podcast_mcp.util.export_marker import (
+    ActiveRunScope,
+    active_merge_runs,
+    merge_base_in_progress,
+    merge_base_marker,
+)
 
 log = logging.getLogger(__name__)
 
@@ -191,6 +199,19 @@ HISTORY_RERENDER_ERRORS: tuple[type[CodedError], ...] = (
 )
 
 
+_MOVE_VERB: dict[Literal["undo", "redo", "goto"], str] = {
+    "undo": "Undid",
+    "redo": "Redid",
+    "goto": "Changed",
+}
+_RUN_NOUN: dict[str, str] = {
+    "pipeline": "processing",
+    "render_preview": "preview render",
+    "export": "export",
+    "render_final": "export",
+}
+
+
 class HistoryService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
@@ -255,23 +276,129 @@ class HistoryService:
         its cursor is the ``after merging concurrent edits`` entry, not the move's target.
         """
 
-        def moved(project: EpisodeProject) -> bool:
+        def has_active_run(project: EpisodeProject) -> bool:
+            from podcast_mcp.services.jobs import studio_job_manager
+
+            jobs = studio_job_manager()
+            if jobs is not None and jobs.active_run_for_project(self.ws.path) is not None:
+                return True
+            return bool(active_merge_runs(project.workspace_path()))
+
+        def moved(
+            project: EpisodeProject,
+        ) -> tuple[bool, dict[str, Any] | None, dict[str, Any] | None]:
             before = AudioStateBefore.capture(project, defaults=self.ws.effective_config())
+            before_data = project_merge_data(project) if has_active_run(project) else None
             entry = self._mgr.entry_moved(project, action)
             move(project)
             mark_history_move_stale(project, before, defaults=self.ws.effective_config())
-            return entry is not None and is_guest_author(entry.author)
+            after_data = project_merge_data(project) if before_data is not None else None
+            return entry is not None and is_guest_author(entry.author), before_data, after_data
 
-        guest_step = self._saved(moved)
+        guest_step, before_data, after_data = self._saved(moved)
+        invalidated_run = (
+            self._invalidate_dependent_run(action, before_data, after_data)
+            if before_data is not None and after_data is not None
+            else None
+        )
         if not rerender:
-            return HistoryMoveResult(**self.status().model_dump(), guest_step=guest_step)
+            return HistoryMoveResult(
+                **self.status().model_dump(),
+                guest_step=guest_step,
+                invalidated_run=invalidated_run,
+            )
         # save() recorded the revision it wrote, so checkpoint() keeps this copy (equal to the
         # saved file) and uses that file, stale marks included, as the merge base.
-        with merge_base_marker(self.ws.project):
-            return self._rerendered(action, guest_step)
+        with merge_base_marker(self.ws.project, scope=ActiveRunScope(kind="render_preview")):
+            return self._rerendered(action, guest_step, invalidated_run)
+
+    def _invalidate_dependent_run(
+        self,
+        action: Literal["undo", "redo", "goto"],
+        before_data: dict[str, Any],
+        after_data: dict[str, Any],
+    ) -> InvalidatedRunNotice | None:
+        from podcast_mcp.services.jobs import studio_job_manager
+
+        changed_facets = changed_project_facets(before_data, after_data)
+        if not changed_facets:
+            return None
+        jobs = studio_job_manager()
+        job = jobs.active_run_for_project(self.ws.path) if jobs is not None else None
+        checked_job_id: str | None = None
+        if job is not None and jobs is not None:
+            checked_job_id = job.id
+            remaining_steps: list[str] | None = None
+            if job.kind == "pipeline":
+                try:
+                    selected = [
+                        name
+                        for name, _ in select_pipeline_steps(
+                            job.from_step, job.only_step, set(job.skip_steps)
+                        )
+                    ]
+                except CodedValueError:
+                    selected = None
+                with job._lock:
+                    completed = sum(1 for step in job.steps if step.status == "ok")
+                remaining_steps = selected[completed:] if selected is not None else None
+            if changed_facets & run_input_facets(job.kind, remaining_steps):
+                noun = _RUN_NOUN.get(job.kind, "processing")
+                message = (
+                    f"{_MOVE_VERB[action]} a change the running {noun} used, "
+                    "so it stopped. Run again to update it."
+                )
+                jobs.cancel_for_dependency(job.id, message)
+                notice_kind = cast(Literal["pipeline", "render_preview", "export"], job.kind)
+                return InvalidatedRunNotice(
+                    kind=notice_kind,
+                    job_id=job.id,
+                    from_step=job.from_step,
+                    only_step=job.only_step,
+                    skip_steps=list(job.skip_steps),
+                    unattended=job.unattended,
+                    can_rerun=True,
+                    message=message,
+                )
+        for run in active_merge_runs(self.ws.project.workspace_path()):
+            run_job_id = run.get("job_id")
+            if checked_job_id is not None and run_job_id == checked_job_id:
+                continue
+            raw_kind = str(run.get("kind") or "pipeline")
+            ext_remaining: list[str] | None = None
+            if raw_kind == "pipeline":
+                raw_steps = run.get("steps")
+                completed = int(run.get("completed_steps") or 0)
+                if isinstance(raw_steps, list):
+                    ext_remaining = [str(s) for s in raw_steps[completed:]]
+            if not (changed_facets & run_input_facets(raw_kind, ext_remaining)):
+                continue
+            ext_kind: Literal["pipeline", "render_preview", "export"] = (
+                "render_preview"
+                if raw_kind == "render_preview"
+                else "export"
+                if raw_kind in ("export", "render_final")
+                else "pipeline"
+            )
+            noun = _RUN_NOUN.get(raw_kind, "processing")
+            message = f"The running {noun} used this change and needs to be run again."
+            return InvalidatedRunNotice(
+                kind=ext_kind,
+                job_id=run_job_id if isinstance(run_job_id, str) else None,
+                from_step=run["from_step"] if isinstance(run.get("from_step"), str) else None,
+                only_step=run["only_step"] if isinstance(run.get("only_step"), str) else None,
+                skip_steps=[str(s) for s in (run.get("skip_steps") or []) if isinstance(s, str)],
+                unattended=bool(run.get("unattended", True)),
+                can_rerun=True,
+                message=message,
+            )
+        return None
 
     def _rerendered(
-        self, action: Literal["undo", "redo", "goto"], guest_step: bool
+        self,
+        action: Literal["undo", "redo", "goto"],
+        guest_step: bool,
+        invalidated_run: InvalidatedRunNotice | None = None,
     ) -> HistoryMoveRerenderedResult:
         try:
             project = self.ws.checkpoint()
@@ -299,7 +426,10 @@ class HistoryService:
             )
         )
         return HistoryMoveRerenderedResult(
-            **self.status().model_dump(), preview=preview, guest_step=guest_step
+            **self.status().model_dump(),
+            preview=preview,
+            guest_step=guest_step,
+            invalidated_run=invalidated_run,
         )
 
     def _saved(self, change: Callable[[EpisodeProject], T]) -> T:

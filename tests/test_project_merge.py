@@ -269,13 +269,15 @@ def _assert_lineage_conflict(base, ours, theirs):
     assert "history.lineage" in exc.value.paths
 
 
-def test_history_conflicts_when_theirs_undid_and_ours_recorded(tmp_path):
+def test_history_truncates_undone_tail_when_theirs_undid_and_ours_recorded(tmp_path):
     base = _two_entry_history(_base(tmp_path), 1)
     ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
     theirs["history"]["cursor"] = 0
     ours["history"]["entries"].append(_entry("s1", "2026-01-01T00:00:02"))
     ours["history"]["cursor"] = 2
-    _assert_lineage_conflict(base, ours, theirs)
+    history = merge_project_data(base, ours, theirs)["history"]
+    assert [e["id"] for e in history["entries"]] == ["e0", "s1"]
+    assert history["cursor"] == 1
 
 
 def test_history_conflicts_when_theirs_undid_then_recorded(tmp_path):
@@ -290,13 +292,15 @@ def test_history_conflicts_when_theirs_undid_then_recorded(tmp_path):
     _assert_lineage_conflict(base, ours, theirs)
 
 
-def test_history_conflicts_when_ours_undid_and_theirs_recorded(tmp_path):
+def test_history_truncates_undone_tail_when_ours_undid_and_theirs_recorded(tmp_path):
     base = _two_entry_history(_base(tmp_path), 1)
     ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
     ours["history"]["cursor"] = 0
     theirs["history"]["entries"].append(_entry("s1", "2026-01-01T00:00:02"))
     theirs["history"]["cursor"] = 2
-    _assert_lineage_conflict(base, ours, theirs)
+    history = merge_project_data(base, ours, theirs)["history"]
+    assert [e["id"] for e in history["entries"]] == ["e0", "s1"]
+    assert history["cursor"] == 1
 
 
 def test_history_redo_tail_truncated_by_ours_merges_as_deletion(tmp_path):

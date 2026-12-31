@@ -71,9 +71,13 @@ def run_export(
         )
         return "Export complete", part.job_result()
     if variant_target is not None:
-        v = svc.export_variant(variant_target, cfg.get("formats"), cancel_check=cancel_check)
+        v = svc.export_variant(
+            variant_target, cfg.get("formats"), cancel_check=cancel_check, job_id=job.id
+        )
         return "Export complete", dict(v.job_result())
-    canonical_export = svc.export_audio(cfg.get("formats"), cancel_check=cancel_check)
+    canonical_export = svc.export_audio(
+        cfg.get("formats"), cancel_check=cancel_check, job_id=job.id
+    )
     return "Export complete", dict(canonical_export.job_result())
 
 

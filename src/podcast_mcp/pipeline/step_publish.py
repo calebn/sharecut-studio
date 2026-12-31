@@ -32,14 +32,15 @@ from podcast_mcp.engines.clips_ops import update_timeline_duration
 from podcast_mcp.engines.transcript_sync import archive_unplayed_words
 from podcast_mcp.models import EpisodeProject, Transcript
 from podcast_mcp.models.transcript import TranscriptKey
+from podcast_mcp.pipeline.run_dependencies import changed_project_facets, step_input_facets
 from podcast_mcp.project.merge import (
     HISTORY_LINEAGE_CONFLICT,
     ProjectMergeConflict,
     adopt_project_state,
-    descends_from_base,
+    history_has_base_id,
+    history_moved_by_undo_or_redo,
     merged_project,
     project_merge_data,
-    publish_project_changes,
 )
 from podcast_mcp.util.tracks import dialogue_track_ids
 
@@ -48,26 +49,50 @@ from podcast_mcp.util.tracks import dialogue_track_ids
 _PLACED = ("timeline_start", "source_start", "source_end", "source_id", "timing")
 
 
+def _check_history_dependency(
+    base: dict[str, Any],
+    theirs: dict[str, Any],
+    step_name: str | None,
+) -> None:
+    base_history = base.get("history") or {}
+    their_history = theirs.get("history") or {}
+    if not history_has_base_id(base_history, their_history):
+        raise ProjectMergeConflict([HISTORY_LINEAGE_CONFLICT])
+    if (
+        step_name is not None
+        and history_moved_by_undo_or_redo(base_history, their_history)
+        and (changed_project_facets(base, theirs) & step_input_facets(step_name))
+    ):
+        raise ProjectMergeConflict([HISTORY_LINEAGE_CONFLICT])
+
+
 def publish_step(
     project: EpisodeProject,
     base: dict[str, Any],
     work: EpisodeProject,
     moves: Sequence[TimelineMove],
+    *,
+    step_name: str | None = None,
 ) -> None:
     """Put a step's changes since ``base`` into ``project``; the caller holds its state lock.
 
     ``moves`` are the step's cuts. Raises ``ProjectMergeConflict``, with ``project`` as it was,
-    for what the two changed differently and for what can't be moved.
+    for what the two changed differently, for what can't be moved, and for a concurrent
+    undo/redo that changed an input facet of ``step_name`` or lost the base history entry.
     """
+    theirs = project_merge_data(project)
+    if theirs != base:
+        _check_history_dependency(base, theirs, step_name)
     if not moves:
-        publish_project_changes(project, base, work)
+        if theirs == base:
+            adopt_project_state(project, work)
+        else:
+            adopted = merged_project(base, project_merge_data(work), theirs)
+            adopt_project_state(project, adopted, keeps_source=False)
         return
     sounds = OverlaySounds.of(project)
-    theirs = project_merge_data(project)
     if theirs == base:
         adopt_project_state(project, work)
-    elif not descends_from_base(base["history"], theirs["history"]):
-        raise ProjectMergeConflict([HISTORY_LINEAGE_CONFLICT])
     else:
         combined = _combined(project, base, theirs, work, moves)
         adopt_project_state(project, combined, keeps_source=False)

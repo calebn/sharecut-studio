@@ -37,6 +37,12 @@ from podcast_mcp.pipeline import PipelineRunner, SavedProject
 from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.pipeline.helpers import ffmpeg
 from podcast_mcp.pipeline.results import StepReuseReporter
+from podcast_mcp.pipeline.run_dependencies import (
+    DependencyFacet,
+    run_input_facets,
+    step_input_facets,
+)
+from podcast_mcp.pipeline.runner import select_pipeline_steps
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import restore_freed
 from podcast_mcp.services.pipeline.export_config import (
@@ -71,7 +77,12 @@ from podcast_mcp.util.coded_error import (
     CodedPermissionError,
     CodedValueError,
 )
-from podcast_mcp.util.export_marker import export_marker, merge_base_marker
+from podcast_mcp.util.export_marker import (
+    ActiveRunHandle,
+    ActiveRunScope,
+    export_marker,
+    merge_base_marker,
+)
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.owned_stage import owned_stage_supported
 from podcast_mcp.util.progress import (
@@ -145,6 +156,78 @@ class AudioExportResult:
         return result
 
 
+def _selected_step_names(
+    from_step: str | None,
+    only_step: str | None,
+    skip_steps: list[str] | None,
+) -> list[str] | None:
+    try:
+        return [
+            name for name, _ in select_pipeline_steps(from_step, only_step, set(skip_steps or []))
+        ]
+    except CodedValueError:
+        return None
+
+
+def _ensure_run_models(defaults: dict[str, Any], scope: ActiveRunScope) -> None:
+    from podcast_mcp.services.pipeline.config import (
+        ensure_whisper_cached_for_run,
+        ensure_word_aligner_for_run,
+        ensure_word_aligner_override_supported_for_run,
+    )
+
+    skip = list(scope.skip_steps) or None
+    ensure_word_aligner_override_supported_for_run(
+        defaults,
+        resolved=True,
+        from_step=scope.from_step,
+        only_step=scope.only_step,
+        skip_steps=skip,
+    )
+    ensure_whisper_cached_for_run(
+        config=defaults,
+        resolved=True,
+        from_step=scope.from_step,
+        only_step=scope.only_step,
+        skip_steps=skip,
+    )
+    ensure_word_aligner_for_run(
+        defaults,
+        from_step=scope.from_step,
+        only_step=scope.only_step,
+        skip_steps=skip,
+        resolved=True,
+    )
+
+
+def _model_wait_state(
+    project_path: Path,
+    defaults: dict[str, Any],
+    scope: ActiveRunScope,
+    *,
+    targets_unchanged: bool,
+    revision: FileRevision | None,
+) -> PipelineRunIntent | PipelineRetryUnavailable:
+    if not targets_unchanged:
+        return PipelineRetryUnavailable("changed_targets")
+    if revision is None:
+        return PipelineRetryUnavailable("unknown_revision")
+    return PipelineRunIntent(
+        project_path=project_path.resolve(),
+        config=copy.deepcopy(defaults),
+        from_step=scope.from_step,
+        only_step=scope.only_step,
+        skip_steps=tuple(scope.skip_steps),
+        unattended=scope.unattended,
+        saved_revision=revision,
+    )
+
+
+def _transcript_target_hash(project: EpisodeProject) -> str:
+    data = project.transcript_data.model_dump(mode="json")
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
 class PipelineService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
@@ -167,6 +250,7 @@ class PipelineService:
         cancel_check: Callable[[], bool] | None = None,
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
         on_step_reuse: StepReuseReporter | None = None,
+        job_id: str | None = None,
     ) -> PipelineRunResult:
         from podcast_mcp.services.pipeline.config import merge_project_config
 
@@ -179,17 +263,25 @@ class PipelineService:
             skip_steps=skip_steps,
         )
         restore_freed(self.ws, cancel_check=cancel_check)
-        with merge_base_marker(self.ws.project):
+        scope = ActiveRunScope(
+            kind="pipeline",
+            steps=_selected_step_names(from_step, only_step, skip_steps),
+            completed_steps=0,
+            job_id=job_id,
+            from_step=from_step,
+            only_step=only_step,
+            skip_steps=list(skip_steps or []),
+            unattended=unattended,
+        )
+        with merge_base_marker(self.ws.project, scope=scope) as run_handle:
             return self._run_effective(
                 defaults=copy.deepcopy(defaults),
-                from_step=from_step,
-                only_step=only_step,
-                skip_steps=skip_steps,
+                scope=scope,
                 progress=progress,
-                unattended=unattended,
                 cancel_check=cancel_check,
                 on_model_wait=on_model_wait,
                 on_step_reuse=on_step_reuse,
+                run_handle=run_handle,
             )
 
     def retry(
@@ -200,42 +292,44 @@ class PipelineService:
         cancel_check: Callable[[], bool] | None = None,
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
         on_step_reuse: StepReuseReporter | None = None,
+        job_id: str | None = None,
     ) -> PipelineRunResult:
         restore_freed(self.ws, cancel_check=cancel_check)
-        with merge_base_marker(self.ws.project):
+        skip_list = list(intent.skip_steps) or None
+        scope = ActiveRunScope(
+            kind="pipeline",
+            steps=_selected_step_names(intent.from_step, intent.only_step, skip_list),
+            completed_steps=0,
+            job_id=job_id,
+            from_step=intent.from_step,
+            only_step=intent.only_step,
+            skip_steps=list(intent.skip_steps),
+            unattended=intent.unattended,
+        )
+        with merge_base_marker(self.ws.project, scope=scope) as run_handle:
             return self._run_effective(
                 defaults=copy.deepcopy(intent.config),
-                from_step=intent.from_step,
-                only_step=intent.only_step,
-                skip_steps=list(intent.skip_steps) or None,
+                scope=scope,
                 progress=progress,
-                unattended=intent.unattended,
                 cancel_check=cancel_check,
                 on_model_wait=on_model_wait,
                 on_step_reuse=on_step_reuse,
                 intent=intent,
+                run_handle=run_handle,
             )
 
     def _run_effective(
         self,
         *,
         defaults: dict[str, Any],
-        from_step: str | None,
-        only_step: str | None,
-        skip_steps: list[str] | None,
+        scope: ActiveRunScope,
         progress: ProgressReporter | None,
-        unattended: bool,
         cancel_check: Callable[[], bool] | None,
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None,
         on_step_reuse: StepReuseReporter | None,
         intent: PipelineRunIntent | None = None,
+        run_handle: ActiveRunHandle | None = None,
     ) -> PipelineRunResult:
-        from podcast_mcp.services.pipeline.config import (
-            ensure_whisper_cached_for_run,
-            ensure_word_aligner_for_run,
-            ensure_word_aligner_override_supported_for_run,
-        )
-
         revision = intent.saved_revision if intent is not None else self.ws.loaded_file_revision
         targets_unchanged = True
         transcribe = defaults.get("transcribe", {})
@@ -243,51 +337,36 @@ class PipelineService:
             transcribe.get("overwrite_edited")
             and (transcribe.get("overwrite") or transcribe.get("retime_words"))
         )
+        initial_target = _transcript_target_hash(self.ws.project) if destructive else None
 
-        def transcript_target() -> str:
-            data = self.ws.project.transcript_data.model_dump(mode="json")
-            return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-
-        initial_target = transcript_target() if destructive else None
-
-        def save_progress(history_label: str | None = None) -> None:
+        def save_progress(
+            history_label: str | None = None,
+            *,
+            required_facets: frozenset[DependencyFacet] | None = None,
+        ) -> None:
             nonlocal revision, targets_unchanged
-            before = transcript_target() if destructive else None
+            before = _transcript_target_hash(self.ws.project) if destructive else None
             revision = None
             revision = submit_pipeline_save_merged(
                 self.ws,
                 history_label or "pipeline step",
                 history_label=history_label,
+                required_facets=required_facets,
             )
-            if before is not None and before != transcript_target():
+            if before is not None and before != _transcript_target_hash(self.ws.project):
                 targets_unchanged = False
+
+        def on_step_complete(step: str) -> None:
+            save_progress(f"after {step}", required_facets=step_input_facets(step))
+            if run_handle is not None:
+                run_handle.mark_step_completed()
 
         def catch_up() -> None:
             if project_file_revision(self.ws.project) != revision:
                 save_progress()
 
         try:
-            ensure_word_aligner_override_supported_for_run(
-                defaults,
-                resolved=True,
-                from_step=from_step,
-                only_step=only_step,
-                skip_steps=skip_steps,
-            )
-            ensure_whisper_cached_for_run(
-                config=defaults,
-                resolved=True,
-                from_step=from_step,
-                only_step=only_step,
-                skip_steps=skip_steps,
-            )
-            ensure_word_aligner_for_run(
-                defaults,
-                from_step=from_step,
-                only_step=only_step,
-                skip_steps=skip_steps,
-                resolved=True,
-            )
+            _ensure_run_models(defaults, scope)
             with self.ws.transaction() if intent is not None else nullcontext():
                 if intent is not None and (
                     self.ws.path.resolve() != intent.project_path
@@ -298,41 +377,39 @@ class PipelineService:
                         code="pipeline_retry_stale",
                     )
                 self.ws.checkpoint()
-                if initial_target is not None and initial_target != transcript_target():
+                if initial_target is not None and initial_target != _transcript_target_hash(
+                    self.ws.project
+                ):
                     targets_unchanged = False
-                save_progress("before pipeline run")
+                save_progress(
+                    "before pipeline run",
+                    required_facets=run_input_facets("pipeline", scope.steps),
+                )
             runner = PipelineRunner(defaults=copy.deepcopy(defaults))
             pipeline_run = runner.run(
                 self.ws.project,
-                from_step=from_step,
-                only_step=only_step,
-                skip_steps=skip_steps,
-                on_step_complete=lambda step: save_progress(f"after {step}"),
+                from_step=scope.from_step,
+                only_step=scope.only_step,
+                skip_steps=list(scope.skip_steps) or None,
+                on_step_complete=on_step_complete,
                 on_step_reuse=on_step_reuse,
                 saved=SavedProject(save_progress, catch_up),
                 progress=progress,
-                unattended=unattended,
+                unattended=scope.unattended,
                 cancel_check=cancel_check,
             )
             save_progress("after pipeline run")
         except ModelMissing:
             if on_model_wait is not None:
-                state: PipelineRunIntent | PipelineRetryUnavailable
-                if not targets_unchanged:
-                    state = PipelineRetryUnavailable("changed_targets")
-                elif revision is None:
-                    state = PipelineRetryUnavailable("unknown_revision")
-                else:
-                    state = PipelineRunIntent(
-                        project_path=self.ws.path.resolve(),
-                        config=copy.deepcopy(defaults),
-                        from_step=from_step,
-                        only_step=only_step,
-                        skip_steps=tuple(skip_steps or []),
-                        unattended=unattended,
-                        saved_revision=revision,
+                on_model_wait(
+                    _model_wait_state(
+                        self.ws.path,
+                        defaults,
+                        scope,
+                        targets_unchanged=targets_unchanged,
+                        revision=revision,
                     )
-                on_model_wait(state)
+                )
             raise
         return run_result(self.ws.project, pipeline_run)
 
@@ -361,8 +438,10 @@ class PipelineService:
             operation=operation,
         )
 
-    def _save_merged_callback(self, label: str) -> Callable[[], object]:
-        return lambda: submit_pipeline_save_merged(self.ws, label)
+    def _save_merged_callback(
+        self, label: str, *, required_facets: frozenset[DependencyFacet] | None = None
+    ) -> Callable[[], object]:
+        return lambda: submit_pipeline_save_merged(self.ws, label, required_facets=required_facets)
 
     def _mutate_render_preview(
         self,
@@ -495,8 +574,13 @@ class PipelineService:
         # Lock, then checkpoint: the wait can last minutes and the render must see the
         # project as saved when it ends (#482). The steps' own render_lock re-enters this hold.
         restore_freed(self.ws)
-        persist = self._save_merged_callback("render final")
-        with merge_base_marker(self.ws.project), render_lock(self.ws.project):
+        persist = self._save_merged_callback(
+            "render final", required_facets=run_input_facets("render_final")
+        )
+        with (
+            merge_base_marker(self.ws.project, scope=ActiveRunScope(kind="render_final")),
+            render_lock(self.ws.project),
+        ):
             self.ws.checkpoint()
             self.check_export_replaces(self._run_defaults(), replaceable)
             PipelineRunner(defaults=self._run_defaults()).run(
@@ -515,13 +599,16 @@ class PipelineService:
         cancel_check: Callable[[], bool] | None = None,
         replaceable: Collection[str] | None = None,
         run_defaults: EffectiveConfig | None = None,
+        job_id: str | None = None,
     ) -> AudioExportResult:
         """Export the episode. ``replaceable`` and ``run_defaults`` as in ``export_part``."""
         defaults = canonical_export_defaults(run_defaults or self._run_defaults(), formats)
         self.check_export_replaces(defaults, replaceable)
         restore_freed(self.ws, cancel_check=cancel_check)
         captured: list[tuple[ExportFormatSpec, ...]] = []
-        persist = self._save_merged_callback("export audio")
+        persist = self._save_merged_callback(
+            "export audio", required_facets=run_input_facets("export")
+        )
         from podcast_mcp.export.episode import export_episode_deliverables
         from podcast_mcp.util.progress import raise_if_cancel_requested, resolve_progress_task
 
@@ -532,7 +619,7 @@ class PipelineService:
                 total=2,
                 prefer_parent=True,
             ) as prog,
-            merge_base_marker(self.ws.project),
+            merge_base_marker(self.ws.project, scope=ActiveRunScope(kind="export", job_id=job_id)),
             export_marker(self.ws.project),
         ):
             with render_lock(self.ws.project, cancel_check=cancel_check):
@@ -658,6 +745,7 @@ class PipelineService:
         formats: list[dict[str, Any]] | None = None,
         *,
         cancel_check: Callable[[], bool] | None = None,
+        job_id: str | None = None,
     ) -> VariantExportResult:
         """Export a named loudness variant from a positively verified current premix."""
         from podcast_mcp.util.progress import resolve_progress_task
@@ -676,7 +764,7 @@ class PipelineService:
                 total=1,
                 prefer_parent=True,
             ) as _progress,
-            merge_base_marker(self.ws.project),
+            merge_base_marker(self.ws.project, scope=ActiveRunScope(kind="export", job_id=job_id)),
             render_lock(self.ws.project, cancel_check=cancel_check),
         ):
             self.ws.checkpoint()
