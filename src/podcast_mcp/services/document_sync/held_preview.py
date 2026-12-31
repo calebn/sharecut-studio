@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 
 NOT_CHECKED = "not_checked"
 DROPPED = "dropped"
+STOPPED_REASON = "approval stops at an earlier refused cut before it reaches this"
 
 REPLAYABLE = frozenset(
     {
@@ -191,20 +192,22 @@ def preview_held_approval(
     ws: ProjectWorkspace,
     ids: list[str],
     check_edits: Callable[
-        [ProjectWorkspace, EpisodeProject, list[str], list[HeldEdit], list[AskedEdits]], None
+        [ProjectWorkspace, EpisodeProject, list[str], list[HeldEdit], list[AskedEdits]], bool
     ],
     unchecked_out: list[HeldEdit] | None = None,
 ) -> tuple[list[HeldEdit], list[AskedEdits]]:
     """Approve ``ids`` on an in-memory copy, in the order approval takes them.
 
     ``unchecked_out`` gets what is neither held nor applied: ``DROPPED`` items that an earlier
-    one takes off the list, and ``NOT_CHECKED`` ones from the first command not replayed here.
+    one takes off the list, and ``NOT_CHECKED`` ones from the first command not replayed here
+    or after a run of pending cuts that approval refuses, where it stops.
     """
     scratch = _MemoryWorkspace(ws)
     held: list[HeldEdit] = []
     asked: list[AskedEdits] = []
     skipped: list[HeldEdit] = []
     barrier: str | None = None
+    stopped = False
     wanted = set(ids)
     for requested in approval_runs([e for e in scratch.project.edit_decisions if e.id in wanted]):
         present = {e.id for e in scratch.project.edit_decisions}
@@ -223,7 +226,11 @@ def preview_held_approval(
         if not run:
             continue
         item = run[0]
-        if barrier is not None:
+        if stopped:
+            skipped.extend(
+                HeldEdit(e.id, _label(scratch.project, e), STOPPED_REASON, NOT_CHECKED) for e in run
+            )
+        elif barrier is not None:
             skipped.extend(
                 HeldEdit(
                     e.id,
@@ -236,10 +243,10 @@ def preview_held_approval(
         elif item.command_proposal is None:
             run_ids = [e.id for e in run]
 
-            def check(p: EpisodeProject, ids: list[str] = run_ids) -> None:
-                check_edits(scratch, p, ids, held, asked)
+            def check(p: EpisodeProject, ids: list[str] = run_ids) -> bool:
+                return check_edits(scratch, p, ids, held, asked)
 
-            scratch.mutate(
+            stopped = scratch.mutate(
                 "before approve edits", "after approve edits", check, operation="approve_edits"
             )
         else:

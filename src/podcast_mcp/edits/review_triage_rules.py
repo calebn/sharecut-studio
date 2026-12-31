@@ -99,6 +99,9 @@ def classify_edit_item(
     bucket, recommendation = _classify_edit(
         edit, unsure_words=unsure_words, held_reason=held_reason, acoustic=acoustic, model=model
     )
+    if held_reason is not None and bucket == "auto_clearable":
+        bucket = "agent_triage"
+        recommendation = f"Agent triage: approval holds this ({held_reason})."
     if unvouched is None:
         return bucket, recommendation
     if bucket == "auto_clearable":

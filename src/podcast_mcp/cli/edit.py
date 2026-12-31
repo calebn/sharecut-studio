@@ -408,7 +408,11 @@ def edit_held_cmd(
     ws = ProjectWorkspace.open(project)
     id_list = [x.strip() for x in ids.split(",") if x.strip()] if ids else None
     unchecked: list[HeldEdit] = []
-    held, asked = EditService(ws).held_by_checks(id_list, unchecked_out=unchecked)
+    held, asked = EditService(ws).held_by_checks(
+        id_list,
+        unchecked_out=unchecked,
+        skip_unsure=id_list is None or len(set(id_list)) > 1,
+    )
     rows = [{"id": h.edit_id, "label": h.label, "reason": h.reason, "status": "held"} for h in held]
     rows += [
         {
@@ -428,15 +432,31 @@ def edit_held_cmd(
         return
     for row in rows:
         typer.echo(f"{row['id']}: {row['label']} ({row['reason']})")
-    if rows:
+    unsure = any(h.reason == UNSURE_WORD_REASON for h in held)
+    overridable = len(asked) > 0 or any(
+        h.reason not in (STALE_REASON, UNSURE_WORD_REASON)
+        and h.code != "transcript_refine_required"
+        for h in held
+    )
+    if overridable:
         typer.echo(
             f"{len(rows)} held. Apply them as they are with: "
             "edit approve --ids <id,...> --override-audio-checks"
         )
+    elif rows:
+        typer.echo(f"{len(rows)} held.")
+    if unsure:
+        typer.echo(
+            "Edits over an unsure word stay pending. Check the words (`podcast transcript review`), "
+            "then approve one by name: --ids <id>."
+        )
     for row in skipped:
         verb = "Dropped" if row["status"] == document_sync.DROPPED else "Not checked"
         typer.echo(f"{verb} {row['id']}: {row['label']} ({row['reason']})")
-    if any(row["status"] != document_sync.DROPPED for row in skipped):
+    if any(
+        row["status"] != document_sync.DROPPED and row["reason"] != document_sync.STOPPED_REASON
+        for row in skipped
+    ):
         typer.echo(
             "Approving still runs what was not checked, and one that cannot apply stays pending."
         )

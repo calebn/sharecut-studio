@@ -15,16 +15,16 @@ from join_placement_helpers import force_placement
 from pause_policy_public_helpers import configure, defaults
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.models import EditMode, load_project
+from podcast_mcp.models import EditMode, load_project, save_project
 from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import EpisodeService, PlayService
+from podcast_mcp.services.document import UNSURE_WORD_REASON, EpisodeService, PlayService
 from podcast_mcp.services.document.boundary import TrimBoundaryTarget, boundary_context
 from podcast_mcp.services.document.review_triage import ReviewTriageService
 from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
 from podcast_mcp.services.document_sync.held_preview import REPLAYABLE
 from podcast_mcp.util.coded_error import CodedValueError
-from test_cut_range_wire import _applied, _held
+from test_cut_range_wire import _applied, _build, _held
 
 pytestmark = pytest.mark.refine_gate
 
@@ -368,6 +368,10 @@ def _pause_cut(path, start, end):
     return new
 
 
+def _long_pause(tmp_path):
+    return Path(_build(tmp_path, ([(0, 0.2), (5, 5.2)], [(0, 0.2), (5, 5.2)]), "quiet"))
+
+
 def _triage(path, **kw):
     ws = ProjectWorkspace.open(path)
     bundle, _ = ReviewTriageService(ws).triage(**kw)
@@ -378,22 +382,107 @@ def _triage(path, **kw):
     ("command_type", "payload", "says"),
     [
         ("AddEffect", {"track_id": "host", "preset": "dialogue_clean"}, "Not checked"),
-        ("CutRange", {"start": 2.0, "end": 2.95, "mode": "ripple"}, "Dropped"),
+        ("CutRange", {"start": 0.9, "end": 3.6, "mode": "ripple"}, "Dropped"),
     ],
 )
 def test_triage_never_clears_an_item_the_preview_could_not_vouch_for(
     tmp_path, command_type, payload, says
 ):
-    episode = Path(_applied(tmp_path))
-    alone = _pause_cut(episode, 2.2, 2.6)
+    episode = _long_pause(tmp_path)
+    alone = _pause_cut(episode, 1.0, 3.5)
     assert _triage(episode)[alone]["bucket"] == "auto_clearable"
     _person(episode, "RejectEdits", {"ids": [alone]})
     _hold(episode, command_type, payload)
-    cut = _pause_cut(episode, 2.2, 2.6)
+    cut = _pause_cut(episode, 1.0, 3.5)
 
     row = _triage(episode)[cut]
 
     assert row["bucket"] == "agent_triage"
     assert says in row["recommendation"]
     assert "no safety holds" not in row["recommendation"]
-    assert cut not in _triage(episode, buckets=["auto_clearable"])
+    assert cut not in _triage(episode, buckets=["auto_clearable"], limit=1)
+
+
+def test_a_pending_cut_approval_refuses_is_held_and_nothing_after_it_is_checked(tmp_path):
+    episode = _long_pause(tmp_path)
+    removal = _hold(episode, "RemoveTrack", {"track_id": "guest"})
+    cut = _pause_cut(episode, 1.0, 3.5)
+    rename = _hold(episode, "RenameProject", {"name": "Renamed"})
+
+    with _writes_nothing(episode):
+        rows = _held_json(episode)
+        text = CliRunner().invoke(app, ["edit", "held", "--project", str(episode)]).output
+        play = PlayService(ProjectWorkspace.open(episode))
+        single = play.audition_context(0.0, 6.0, include_dsp=False)
+        batch = play.audition_context_batch(windows=[(0.0, 6.0)], include_dsp=False)
+        row = _triage(episode)[cut]
+
+    assert [(r["id"], r["status"]) for r in rows] == [(cut, "held"), (rename, "not_checked")]
+    assert "Transcript refine is required" in rows[0]["reason"]
+    assert "approval stops" in rows[1]["reason"]
+    assert "--override-audio-checks" not in text
+    assert "still runs what was not checked" not in text
+    assert "Nothing is held" not in text
+    for ctx in (single, batch["windows"][0]):
+        checks = {r["id"]: r.get("audio_check") for r in ctx["edits"]["pending"]}
+        assert checks[cut] == {"status": "held", "reason": rows[0]["reason"]}
+        assert checks.get(rename) is None
+    assert row["bucket"] != "auto_clearable"
+    assert "Transcript refine is required" in row["recommendation"]
+    assert removal not in _approve_all(episode)
+    assert {cut, rename} <= {e.id for e in load_project(episode).edit_decisions}
+
+
+def test_a_pending_cut_on_a_stale_refine_is_held_without_any_held_command(tmp_path):
+    episode = Path(_applied(tmp_path))
+    cut = _pause_cut(episode, 2.2, 2.6)
+    _person(episode, "RemoveTrack", {"track_id": "guest"})
+
+    rows = _held_json(episode)
+
+    assert [(r["id"], r["status"]) for r in rows] == [(cut, "held")]
+    assert "Transcript refine is required" in rows[0]["reason"]
+    assert cut in _approve_all(episode)
+
+
+def test_edit_held_lists_a_cut_bulk_approval_leaves_for_an_unsure_word(tmp_path):
+    episode = Path(_applied(tmp_path))
+    project = load_project(episode)
+    for transcript in project.transcripts:
+        if transcript.track_id == "host":
+            for word in transcript.words:
+                word.confidence = 0.01
+    save_project(project)
+    command = _hold(episode, "RenameProject", {"name": "Renamed"})
+    unsure = _pending_cut(episode, 0.95, 1.25)
+    clear = _pending_cut(episode, 2.2, 2.6)
+
+    rows = _held_json(episode)
+
+    assert [(r["id"], r["reason"]) for r in rows] == [(unsure, UNSURE_WORD_REASON)]
+    assert _approve_all(episode) & {command, unsure, clear} == {unsure}
+
+
+def test_edit_held_keeps_a_command_that_overrides_the_audio_checks(tmp_path):
+    episode = Path(_held(tmp_path))
+    cut = _hold(
+        episode,
+        "CutRange",
+        {"start": 0.2, "end": 0.65, "mode": "ripple", "override_audio_checks": True},
+    )
+
+    assert _held_json(episode) == []
+    assert cut not in _approve_all(episode)
+
+
+def test_triage_never_clears_a_pause_cut_that_approval_holds(tmp_path):
+    episode = Path(_applied(tmp_path))
+    cut = _pause_cut(episode, 2.2, 2.6)
+
+    (held,) = _held_json(episode)
+    row = _triage(episode)[cut]
+
+    assert held["id"] == cut
+    assert row["bucket"] == "agent_triage"
+    assert "approval holds this" in row["recommendation"]
+    assert cut in _approve_all(episode)

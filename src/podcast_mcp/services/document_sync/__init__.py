@@ -72,6 +72,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.held import HeldForHost, held_cause
     from podcast_mcp.services.document_sync.held_preview import (
         DROPPED,
+        STOPPED_REASON,
         is_unchecked_command,
         preview_held_approval,
     )
@@ -240,6 +241,7 @@ __all__ = [
     "DROPPED",
     "INTERACTIVE_COMMAND",
     "PROGRAMMATIC_COMMAND",
+    "STOPPED_REASON",
     "SYSTEM_MUTATION",
     "VIEW_PROJECTION_QUERY_DESCRIPTION",
     "ApplyAutoEditsResult",
@@ -417,6 +419,7 @@ __all__ = [
 
 _MODULE_BY_NAME = {
     "DROPPED": "held_preview",
+    "STOPPED_REASON": "held_preview",
     "held_as_shown": "held_shown",
     "with_held_shown": "held_shown",
     "is_unchecked_command": "held_preview",
