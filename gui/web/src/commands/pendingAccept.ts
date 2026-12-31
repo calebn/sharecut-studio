@@ -21,7 +21,6 @@ export async function acceptPending(
     const capture = capturePendingReview("approve", projectPath, edit);
     const outcome = await approveEdits(projectPath, [edit.id], false, true);
     finishPendingReview(capture, outcome);
-    // One that waits for room tone reports itself; only an unsent one is left to the caller.
     return { queued: outcome.queued && !(outcome.queued && outcome.landing) };
   }
   const { projectEpoch, selection } = useDawStore.getState();

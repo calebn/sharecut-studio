@@ -218,7 +218,6 @@ export function finishPendingReview(
 ): void {
   if (outcome.queued && outcome.landing) {
     finishWhenLanded(capture.projectPath, outcome.landing, (landed) => {
-      // Moved on since: still report it, but leave the new selection alone.
       const stayed =
         useDawStore.getState().selection === capture.selected?.selection;
       finishPendingReview(

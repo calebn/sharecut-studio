@@ -422,7 +422,6 @@ async function submitThroughQueue(
       // Nothing in this call will send it, so make sure a drain does.
       side.requestDrain();
       opts.onDispatched?.();
-      // Queued behind a waiting approval: this one waits for room tone too.
       return (await isWaiting())
         ? waitForRoomTone(null)
         : queuedResult(command_id, client_seq);
@@ -457,7 +456,6 @@ async function submitThroughQueue(
     // The request never reached the server, or its reply did not arrive in
     // time.
     const cmd = queued();
-    // A waiting approval is only still waiting: nothing to report.
     await settleCommandOutcome(
       ns,
       cmd,
@@ -486,7 +484,6 @@ async function submitThroughQueue(
   if (!reply.ok) {
     const { failure, status } = reply;
     const held = ns.isShare && isEditHeld(failure) && admitted.persisted;
-    // A held or retry-later command stays queued, so it can still land.
     if (!held && !isRetryLater(failure) && status < 500)
       settleRoomToneLanding(projectPath, command_id, null);
     const cmd = queued();
