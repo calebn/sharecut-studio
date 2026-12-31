@@ -1030,7 +1030,7 @@ read pipeline settings.
 | `PODCAST_NO_STUDIO_HANDOFF` |  | Run CLI commands and stdio MCP tool calls directly instead of through the Studio serving the project. |
 | `PODCAST_PACKAGED_CLI` |  | Set to 1 by the installed app's CLI shim. |
 | `PODCAST_GUEST_RENDER` |  | Allow guest render previews (1, true, yes, on). |
-| `PODCAST_SHARE_ACCOUNTS` |  | Enable restricted shares with sign-in (1, true, yes, on). |
+| `PODCAST_SHARE_ACCOUNTS` |  | Enable restricted shares with sign-in, for local testing from source only (1, true, yes, on). |
 | `PODCAST_VIDEO` |  | Turn on video editing, which is still being built (1, true, yes, on). |
 | `PODCAST_WINDOWS_N` |  | Treat this Windows host as Windows N without Media Foundation (1, true, yes, on). |
 | `PODCAST_VERDICT_CACHE` | `1` | Reuse the apply-time check of a cut whose neighbourhood was already checked; 0, false, no or off disables. |
