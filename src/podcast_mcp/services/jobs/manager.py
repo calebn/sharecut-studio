@@ -479,7 +479,6 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
             return self._cancel_slot(job, job_id)
 
     def close(self) -> None:
-        """Cancel this manager's jobs and wait for their threads to end."""
         for job in self.slot_jobs():
             self.interrupt(job.id)
         self._job_threads.join()

@@ -182,13 +182,14 @@ def _stop_background_work_before_drain(server: Any, app: Any) -> None:
     """Stop work that holds a connection to this server when it starts shutting down.
 
     uvicorn runs the app's shutdown only after every open connection has closed. A handed-off
-    CLI command's stream and a guest stream the host tunnel proxies back to this server are such
-    connections, so the lifespan hook alone would wait for them to finish.
+    CLI command's stream, a job's event stream and a guest stream the host tunnel proxies back to
+    this server are such connections, so the lifespan hook alone would wait for them to finish.
     """
     state = getattr(app, "state", None)
     studio_host = getattr(state, "studio_host", None)
     tunnel = getattr(state, "tunnel", None)
-    if studio_host is None and tunnel is None:
+    jobs = getattr(state, "jobs", None)
+    if studio_host is None and tunnel is None and jobs is None:
         return
     original = server.shutdown
 
@@ -200,6 +201,8 @@ def _stop_background_work_before_drain(server: Any, app: Any) -> None:
             from podcast_mcp.gui.routes import handoff
 
             await asyncio.to_thread(handoff.stopped, app)
+        if jobs is not None:
+            await asyncio.to_thread(jobs.close)
         await original(sockets=sockets)
 
     server.shutdown = shutdown
