@@ -433,6 +433,13 @@
   outline-offset: var(--focus-ring-offset);
 }
 
+/* A checked track is the accent colour, so a ring drawn inside it can't be seen. */
+:is(.command-palette-body, .bottom-sheet) input.sys-adv-switch:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: none;
+}
+
 .sys-adv-fields {
   display: flex;
   flex-direction: column;
