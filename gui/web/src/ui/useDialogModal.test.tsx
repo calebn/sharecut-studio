@@ -536,6 +536,244 @@ describe("useDialogModal stacking", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Inspector" })).toBeNull();
   });
+
+  it("keeps chrome inert, marks covered outer modal inert, and un-inerts it before restoring focus", async () => {
+    const user = userEvent.setup();
+    function StackedModals() {
+      const [openA, setOpenA] = useState(false);
+      const [openB, setOpenB] = useState(false);
+      const panelARef = useRef<HTMLDivElement>(null);
+      const panelBRef = useRef<HTMLDivElement>(null);
+      const openBRef = useRef<HTMLButtonElement>(null);
+      const closeBRef = useRef<HTMLButtonElement>(null);
+      useDialogModal({
+        open: openA,
+        onClose: () => setOpenA(false),
+        panelRef: panelARef,
+        initialFocusRef: openBRef,
+      });
+      useDialogModal({
+        open: openB,
+        onClose: () => setOpenB(false),
+        panelRef: panelBRef,
+        initialFocusRef: closeBRef,
+      });
+      return (
+        <>
+          <div data-daw-app-chrome data-testid="chrome">
+            <button type="button" onClick={() => setOpenA(true)}>
+              Open outer
+            </button>
+          </div>
+          {openA ? (
+            <div role="dialog" aria-modal="true" aria-label="Outer modal">
+              <div ref={panelARef} data-testid="panel-a">
+                <button
+                  ref={openBRef}
+                  type="button"
+                  onClick={() => setOpenB(true)}
+                >
+                  Open inner
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {openB ? (
+            <div role="dialog" aria-modal="true" aria-label="Inner modal">
+              <div ref={panelBRef} data-testid="panel-b">
+                <button
+                  ref={closeBRef}
+                  type="button"
+                  onClick={() => setOpenB(false)}
+                >
+                  Close inner
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </>
+      );
+    }
+
+    render(<StackedModals />);
+    const chrome = screen.getByTestId("chrome");
+    const openOuter = screen.getByRole("button", { name: "Open outer" });
+    await user.click(openOuter);
+    const panelA = screen.getByTestId("panel-a");
+    const openInner = screen.getByRole("button", { name: "Open inner" });
+    await waitFor(() => expect(openInner).toHaveFocus());
+    expect(chrome.inert).toBe(true);
+    expect(panelA.inert).not.toBe(true);
+
+    // Open inner modal and close via Escape.
+    await user.click(openInner);
+    const panelB = screen.getByTestId("panel-b");
+    const closeInner = screen.getByRole("button", { name: "Close inner" });
+    await waitFor(() => expect(closeInner).toHaveFocus());
+    expect(chrome.inert).toBe(true);
+    expect(panelA.inert).toBe(true);
+    expect(panelB.inert).not.toBe(true);
+
+    let panelAInertAtEscapeRestore: boolean | undefined;
+    const focusSpy = vi.spyOn(openInner, "focus").mockImplementation(function (
+      this: HTMLElement,
+      options,
+    ) {
+      panelAInertAtEscapeRestore = panelA.inert;
+      return HTMLElement.prototype.focus.call(this, options);
+    });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Inner modal" })).toBeNull();
+    expect(chrome.inert).toBe(true);
+    expect(panelA.inert).toBe(false);
+    expect(panelAInertAtEscapeRestore).toBe(false);
+    expect(openInner).toHaveFocus();
+    focusSpy.mockRestore();
+
+    // Open inner modal again and close via its close button (state change).
+    await user.click(openInner);
+    const closeInnerAgain = screen.getByRole("button", { name: "Close inner" });
+    await waitFor(() => expect(closeInnerAgain).toHaveFocus());
+    expect(chrome.inert).toBe(true);
+    expect(panelA.inert).toBe(true);
+
+    let panelAInertAtStateRestore: boolean | undefined;
+    const stateFocusSpy = vi
+      .spyOn(openInner, "focus")
+      .mockImplementation(function (this: HTMLElement, options) {
+        panelAInertAtStateRestore = panelA.inert;
+        return HTMLElement.prototype.focus.call(this, options);
+      });
+    await user.click(closeInnerAgain);
+    expect(screen.queryByRole("dialog", { name: "Inner modal" })).toBeNull();
+    expect(chrome.inert).toBe(true);
+    expect(panelA.inert).toBe(false);
+    expect(panelAInertAtStateRestore).toBe(false);
+    expect(openInner).toHaveFocus();
+    stateFocusSpy.mockRestore();
+
+    // Closing the outer modal restores chrome inertness and focus.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Outer modal" })).toBeNull();
+    expect(chrome.inert).toBe(false);
+    expect(openOuter).toHaveFocus();
+  });
+
+  it("keeps chrome inert and cleans up outer panel inertness on out-of-order close", async () => {
+    let api = {
+      closeA: () => undefined as void,
+      closeB: () => undefined as void,
+    };
+    function OutOfOrderModals() {
+      const [openA, setOpenA] = useState(true);
+      const [openB, setOpenB] = useState(true);
+      const panelARef = useRef<HTMLDivElement>(null);
+      const panelBRef = useRef<HTMLDivElement>(null);
+      useLayoutEffect(() => {
+        api = {
+          closeA: () => setOpenA(false),
+          closeB: () => setOpenB(false),
+        };
+      });
+      useDialogModal({
+        open: openA,
+        onClose: () => setOpenA(false),
+        panelRef: panelARef,
+      });
+      useDialogModal({
+        open: openB,
+        onClose: () => setOpenB(false),
+        panelRef: panelBRef,
+      });
+      return (
+        <>
+          <div data-daw-app-chrome data-testid="chrome">
+            <button type="button">Chrome control</button>
+          </div>
+          {openA ? (
+            <div ref={panelARef} data-testid="panel-a">
+              <button type="button">Outer button</button>
+            </div>
+          ) : null}
+          {openB ? (
+            <div ref={panelBRef} data-testid="panel-b">
+              <button type="button">Inner button</button>
+            </div>
+          ) : null}
+        </>
+      );
+    }
+
+    render(<OutOfOrderModals />);
+    const chrome = screen.getByTestId("chrome");
+    const panelA = screen.getByTestId("panel-a");
+    const panelB = screen.getByTestId("panel-b");
+    expect(chrome.inert).toBe(true);
+    expect(panelA.inert).toBe(true);
+    expect(panelB.inert).not.toBe(true);
+
+    act(() => api.closeA());
+    expect(chrome.inert).toBe(true);
+    expect(panelA.inert).toBe(false);
+    expect(panelB.inert).not.toBe(true);
+
+    act(() => api.closeB());
+    expect(chrome.inert).toBe(false);
+  });
+
+  it("does not mark an outer modal inert when the inner modal panel is nested inside it", async () => {
+    const user = userEvent.setup();
+    function NestedDomModals() {
+      const [openA, setOpenA] = useState(true);
+      const [openB, setOpenB] = useState(true);
+      const panelARef = useRef<HTMLDivElement>(null);
+      const panelBRef = useRef<HTMLDivElement>(null);
+      useDialogModal({
+        open: openA,
+        onClose: () => setOpenA(false),
+        panelRef: panelARef,
+      });
+      useDialogModal({
+        open: openB,
+        onClose: () => setOpenB(false),
+        panelRef: panelBRef,
+      });
+      return (
+        <>
+          <div data-daw-app-chrome data-testid="chrome">
+            <button type="button">Chrome control</button>
+          </div>
+          {openA ? (
+            <div ref={panelARef} data-testid="panel-a">
+              <button type="button">Outer button</button>
+              {openB ? (
+                <div ref={panelBRef} data-testid="panel-b">
+                  <button type="button" onClick={() => setOpenB(false)}>
+                    Close nested
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      );
+    }
+
+    render(<NestedDomModals />);
+    const chrome = screen.getByTestId("chrome");
+    const panelA = screen.getByTestId("panel-a");
+    const panelB = screen.getByTestId("panel-b");
+    expect(chrome.inert).toBe(true);
+    expect(panelA.inert).not.toBe(true);
+    expect(panelB.inert).not.toBe(true);
+
+    await user.keyboard("{Escape}");
+    expect(chrome.inert).toBe(true);
+    expect(panelA.inert).not.toBe(true);
+
+    await user.keyboard("{Escape}");
+    expect(chrome.inert).toBe(false);
+  });
 });
 
 describe("useDialogModal fallback focus", () => {

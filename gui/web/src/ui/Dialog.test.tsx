@@ -513,3 +513,71 @@ it("a dismissing scrim is out of the accessibility tree and the tab order, and a
   fireEvent.click(scrim);
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it("keeps chrome inert and toggles the outer dialog panel inert across stacked modal Dialogs", async () => {
+  function StackedDialogs() {
+    const [outerOpen, setOuterOpen] = useState(false);
+    const [innerOpen, setInnerOpen] = useState(false);
+    return (
+      <main data-daw-app-chrome>
+        <button type="button" onClick={() => setOuterOpen(true)}>
+          Open outer
+        </button>
+        <Dialog
+          open={outerOpen}
+          onClose={() => setOuterOpen(false)}
+          title="Outer dialog"
+        >
+          <button type="button" onClick={() => setInnerOpen(true)}>
+            Open inner
+          </button>
+        </Dialog>
+        <Dialog
+          open={innerOpen}
+          onClose={() => setInnerOpen(false)}
+          title="Inner dialog"
+        >
+          <button type="button" onClick={() => setInnerOpen(false)}>
+            Inner action
+          </button>
+        </Dialog>
+      </main>
+    );
+  }
+
+  const user = userEvent.setup();
+  const { container } = render(<StackedDialogs />);
+  const chrome = container.querySelector<HTMLElement>("main");
+  const openOuter = screen.getByRole("button", { name: "Open outer" });
+
+  await user.click(openOuter);
+  const outerDialog = screen.getByRole("dialog", { name: "Outer dialog" });
+  const outerPanel = outerDialog.querySelector<HTMLElement>(
+    ".command-palette-panel",
+  );
+  expect(chrome?.inert).toBe(true);
+  expect(outerPanel?.inert).not.toBe(true);
+
+  const openInner = within(outerDialog).getByRole("button", {
+    name: "Open inner",
+  });
+  await user.click(openInner);
+  const innerDialog = screen.getByRole("dialog", { name: "Inner dialog" });
+  const innerPanel = innerDialog.querySelector<HTMLElement>(
+    ".command-palette-panel",
+  );
+  expect(chrome?.inert).toBe(true);
+  expect(outerPanel?.inert).toBe(true);
+  expect(innerPanel?.inert).not.toBe(true);
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Inner dialog" })).toBeNull();
+  expect(chrome?.inert).toBe(true);
+  expect(outerPanel?.inert).toBe(false);
+  expect(openInner).toHaveFocus();
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Outer dialog" })).toBeNull();
+  expect(chrome?.inert).toBe(false);
+  expect(openOuter).toHaveFocus();
+});

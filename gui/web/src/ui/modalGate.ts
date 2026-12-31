@@ -28,6 +28,58 @@ const modalListeners = new Set<() => void>();
 const rankByStackKey = new Map<string, number>();
 let nextRank = 1;
 
+type InertEntry = {
+  readonly owners: Set<symbol>;
+  readonly initialInert: boolean;
+};
+
+const inertEntries = new WeakMap<HTMLElement, InertEntry>();
+const COVER_TOKEN = Symbol("modal-gate-cover");
+
+/**
+ * Ref-counted `inert` lock on `el`. Captures the element's initial `inert`
+ * state when the first owner acquires it and restores that state only when the
+ * last owner releases it.
+ */
+export function acquireInert(el: HTMLElement, token: symbol): void {
+  let entry = inertEntries.get(el);
+  if (!entry) {
+    entry = { owners: new Set(), initialInert: Boolean(el.inert) };
+    inertEntries.set(el, entry);
+  }
+  entry.owners.add(token);
+  el.inert = true;
+}
+
+export function releaseInert(el: HTMLElement, token: symbol): void {
+  const entry = inertEntries.get(el);
+  if (!entry || !entry.owners.delete(token)) {
+    return;
+  }
+  if (entry.owners.size === 0) {
+    inertEntries.delete(el);
+    el.inert = entry.initialInert;
+  }
+}
+
+function syncCoveredModals(): void {
+  const topModal = layers.findLast((layer) => layer.modal);
+  for (const layer of layers) {
+    if (!layer.modal || !layer.panel) {
+      continue;
+    }
+    const covered =
+      layer !== topModal &&
+      topModal != null &&
+      (!topModal.panel || !layer.panel.contains(topModal.panel));
+    if (covered) {
+      acquireInert(layer.panel, COVER_TOKEN);
+    } else {
+      releaseInert(layer.panel, COVER_TOKEN);
+    }
+  }
+}
+
 function stackRankFor(modal: boolean, stackKey: string | undefined): number {
   if (modal) {
     return Number.POSITIVE_INFINITY;
@@ -68,6 +120,7 @@ export function openOverlay(
   };
   if (modal) {
     layers.push(layer);
+    syncCoveredModals();
     notifyModalListeners();
     return layer;
   }
@@ -79,7 +132,13 @@ export function openOverlay(
 export function closeOverlay(layer: Layer): void {
   const index = layers.lastIndexOf(layer);
   if (index >= 0) layers.splice(index, 1);
-  if (layer.modal) notifyModalListeners();
+  if (layer.modal) {
+    if (layer.panel) {
+      releaseInert(layer.panel, COVER_TOKEN);
+    }
+    syncCoveredModals();
+    notifyModalListeners();
+  }
   const { stackKey } = layer;
   if (layer.modal || !stackKey) return;
   // A remount opens it again before this runs. A sheet that is really closed is
