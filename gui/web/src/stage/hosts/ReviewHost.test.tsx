@@ -164,6 +164,7 @@ const fresh = () => ({
   lowered: 0,
   lowerHeld: [] as string[],
   down: false,
+  measuring: false,
 });
 const server = fresh();
 const order: string[] = [];
@@ -288,6 +289,19 @@ function reply(
 function answer(body: { type: string; payload: Record<string, unknown> }) {
   order.push(body.type);
   const ids = (body.payload.ids as string[] | undefined) ?? [];
+  if (server.measuring)
+    return {
+      ok: false,
+      status: 503,
+      failure: new ApiError(
+        "Measuring room tone…",
+        "room_tone_measuring",
+        503,
+        null,
+        null,
+        2,
+      ),
+    };
   if (server.down)
     return { ok: false, status: 503, failure: new ApiError("busy", null, 503) };
   if (body.type === "UndoHistory" && server.undoRefused)
@@ -823,6 +837,29 @@ describe("Review host decisions", () => {
     await waitFor(() => expect(toast()).toBe(PENDING_REVIEW_QUEUED_MESSAGE));
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(decided()).toMatch(/Decided\s*1/);
+  });
+
+  it("keeps the row open and marked while room tone is measured, then lands it once", async () => {
+    server.measuring = true;
+    mount();
+    press("Enter");
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Review queue" })).toHaveTextContent(
+        "Measuring room tone",
+      ),
+    );
+    expect(decided()).not.toMatch(/Decided\s*1/);
+    expect(heading()).toBe("filler f1");
+    expect(toast()).toMatch(/^Measuring room tone/);
+    server.measuring = false;
+    await waitFor(() => expect(order).toEqual(["ApproveEdits", "ApproveEdits"]), {
+      timeout: 6_000,
+    });
+    await waitFor(() =>
+      expect(screen.queryByText("Measuring room tone")).toBeNull(),
+    );
+    const ids = wire.post.mock.calls.map((c) => c[1].command_id);
+    expect(new Set(ids).size).toBe(1);
   });
 
   it("shows no toast for a reply that arrives after a project switch", async () => {
