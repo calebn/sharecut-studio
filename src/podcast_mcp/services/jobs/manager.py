@@ -634,7 +634,6 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
                     retry_of=retry_of,
                 )
                 self._catalog.set_slot_job_locked(kind, job)
-
                 try:
                     with lease_worker(workspace, self._run_job) as run:
                         self._job_threads.start(run, job)
