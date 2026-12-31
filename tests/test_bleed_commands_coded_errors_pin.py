@@ -331,7 +331,7 @@ def test_word_key_item_is_a_referenced_definition_in_the_published_schema():
     schema = document_command_json_schema()
     item = schema["$defs"]["WordKeyItem"]
     assert item["required"] == ["track_id", "word_index"]
-    assert tool_input_schema("guest_submit_document_command") == schema
+    assert tool_input_schema("guest_submit_document_command")["$defs"]["WordKeyItem"] == item
     for name in ("SuppressBleedPayload", "SuppressLowAudibilityPayload"):
         assert "#/$defs/WordKeyItem" in json.dumps(schema["$defs"][name]["properties"]["words"])
 

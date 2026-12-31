@@ -163,6 +163,9 @@ ISOLATED: dict[str, str] = {
 }
 
 SHARED: dict[str, str] = {
+    "podcast_mcp.services.remote_mcp.tools:_document_command_tool_schema": (
+        "Takes no input; built from the command models."
+    ),
     "podcast_mcp.services.app.workspace:_READING": (
         "Keyed by the project file, its folder's generation and its stamp; nobody changes a value."
     ),
