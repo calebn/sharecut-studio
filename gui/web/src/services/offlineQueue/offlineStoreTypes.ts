@@ -12,18 +12,18 @@ export interface QueuedCommand {
   waiting_room_tone?: true;
 }
 
-/** The edit ids of the queue's approvals that wait for room tone. */
-export function roomToneWaitingIds(queue: readonly QueuedCommand[]): string[] {
+export function roomToneWaitingIds(queue: readonly QueuedCommand[]) {
   const from = queue.findIndex((row) => row.waiting_room_tone);
-  if (from < 0) return [];
-  return queue
-    .slice(from)
-    .filter((row) => appliesCuts(row.type))
-    .flatMap((row) =>
+  const waiting =
+    from < 0 ? [] : queue.slice(from).filter((row) => appliesCuts(row.type));
+  return {
+    waitingCommandIds: waiting.map((row) => row.command_id),
+    waitingEditIds: waiting.flatMap((row) =>
       Array.isArray(row.payload.ids)
         ? row.payload.ids.filter((id): id is string => typeof id === "string")
         : [],
-    );
+    ),
+  };
 }
 
 /** The commands the server makes wait for room tone. */
@@ -69,6 +69,7 @@ export type OfflineAttentionData = {
   queuedCommandIds?: readonly string[];
   /** Read with the queue: see `roomToneWaitingIds`. */
   waitingEditIds?: readonly string[];
+  waitingCommandIds?: readonly string[];
 };
 
 export type DismissalResult = OfflineAttentionData;

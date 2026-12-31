@@ -100,6 +100,7 @@ export type Reply = {
   held?: readonly HeldCut[];
   loweredToLeave?: number;
   droppedChapterTitles?: readonly string[];
+  whenMeasuring?: Promise<boolean>;
   landing?: Promise<Reply | null>;
 };
 

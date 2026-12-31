@@ -36,6 +36,7 @@ import {
   retryRoomToneWait,
   roomToneLanding,
   settleRoomToneLanding,
+  watchQueuedApproval,
 } from "../state/roomToneWait";
 import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
 import {
@@ -366,12 +367,15 @@ async function submitCommand(
     ? null
     : beginDocumentSend(projectPath, command_id);
   try {
-    return await submitThroughQueue(
+    const result = await submitThroughQueue(
       projectPath,
       { scope, command_id, client_seq, type, payload, bodyBase },
       opts,
       send,
     );
+    if (send && appliesCuts(type) && result.queued && !result.landing)
+      return { ...result, ...watchQueuedApproval(projectPath, command_id) };
+    return result;
   } finally {
     send?.finish();
   }

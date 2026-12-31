@@ -340,7 +340,7 @@ export function PendingEditBody({
               .announceStatus(errorMessage(error), { tone: "error" });
           throw error;
         }
-        if (outcome.queued && outcome.landing)
+        if (outcome.queued && outcome.landing && !outcome.whenMeasuring)
           return finishPendingReview(capture, outcome);
         const current = useDawStore.getState();
         if (
@@ -353,7 +353,8 @@ export function PendingEditBody({
         if (outcome.queued) {
           // Saved but not sent yet: keep the edit selected and say so.
           setQueued(true);
-          if (fromBar) finishPendingReview(capture, outcome);
+          if (fromBar || outcome.whenMeasuring)
+            finishPendingReview(capture, outcome);
           return;
         }
         finishPendingReview(capture, outcome);

@@ -133,6 +133,7 @@ export interface SuggestedActionsOutcome {
   /** Ids the server could not apply; they stay pending. */
   held?: string[];
   droppedChapterTitles?: readonly string[];
+  whenMeasuring?: Promise<boolean>;
   landing?: Promise<SuggestedActionsOutcome | null>;
 }
 
@@ -162,12 +163,11 @@ function suggestedActionsOutcome(
   result: Record<string, unknown>,
 ): SuggestedActionsOutcome {
   if (result.queued === true) {
-    const landing = landingOutcome(result, suggestedActionsOutcome);
     return {
       queued: true,
       summary: null,
       historyHead: null,
-      ...(landing ? { landing } : {}),
+      ...landingOutcome(result, suggestedActionsOutcome),
     };
   }
   const command = result.command;

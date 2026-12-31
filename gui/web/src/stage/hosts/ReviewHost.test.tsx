@@ -48,7 +48,7 @@ vi.mock("../../services/offlineQueue/offlineStore", async (importOriginal) => ({
   loadHostAttention: async () => ({
     pending: wire.rows.length,
     conflicts: [],
-    waitingEditIds: (
+    ...(
       await import("../../services/offlineQueue/offlineStoreTypes")
     ).roomToneWaitingIds(wire.rows as QueuedCommand[]),
   }),
@@ -849,6 +849,38 @@ describe("Review host decisions", () => {
     await waitFor(() => expect(toast()).toBe(PENDING_REVIEW_QUEUED_MESSAGE));
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(decided()).toMatch(/Decided\s*1/);
+    const { requestHostDrain } = await import(
+      "../../services/offlineQueue/drainOfflineQueue"
+    );
+    server.down = false;
+    await act(async () => requestHostDrain(PATH));
+    expect(wire.rows).toHaveLength(0);
+    expect(toast()).not.toMatch(/Measuring room tone|^Cut/);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("reopens an offline decision when its replay waits for room tone and offers Undo on landing", async () => {
+    const { requestHostDrain } = await import(
+      "../../services/offlineQueue/drainOfflineQueue"
+    );
+    server.down = true;
+    mount();
+    press("Enter");
+    await waitFor(() => expect(toast()).toBe(PENDING_REVIEW_QUEUED_MESSAGE));
+    expect(decided()).toMatch(/Decided\s*1/);
+    server.down = false;
+    server.measuring = true;
+    await act(async () => requestHostDrain(PATH));
+    await waitFor(() => expect(decided()).not.toMatch(/Decided\s*1/));
+    expect(
+      screen.getByRole("region", { name: "Review queue" }),
+    ).toHaveTextContent("Measuring room tone");
+    server.measuring = false;
+    await waitFor(() => expect(decided()).toMatch(/Decided\s*1/), {
+      timeout: 6_000,
+    });
+    expect(toast()).toMatch(/^Cut/);
+    await undoButton();
   });
 
   it("keeps the row open and marked while room tone is measured, then lands it once", async () => {

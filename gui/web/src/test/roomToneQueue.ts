@@ -42,7 +42,7 @@ const attention = async () => ({
   pending: rows.length,
   conflicts: [...filed],
   queuedCommandIds: rows.map((row) => row.command_id),
-  waitingEditIds: roomToneWaitingIds(rows),
+  ...roomToneWaitingIds(rows),
 });
 const remove = async (_key: string, ids: string[]) => drop(ids);
 

@@ -21,7 +21,9 @@ export async function acceptPending(
     const capture = capturePendingReview("approve", projectPath, edit);
     const outcome = await approveEdits(projectPath, [edit.id], false, true);
     finishPendingReview(capture, outcome);
-    return { queued: outcome.queued && !(outcome.queued && outcome.landing) };
+    return {
+      queued: outcome.queued && (!outcome.landing || !!outcome.whenMeasuring),
+    };
   }
   const { projectEpoch, selection } = useDawStore.getState();
   const outcome = await applySuggestedActions(projectPath, [edit.id]);
@@ -29,10 +31,13 @@ export async function acceptPending(
   if (live.projectPath !== projectPath || live.projectEpoch !== projectEpoch)
     return { queued: outcome.queued };
   if (outcome.queued && outcome.landing) {
-    finishWhenLanded(projectPath, outcome.landing, (landed) =>
-      reportApplied(edit.id, selection, landed),
+    finishWhenLanded(
+      projectPath,
+      outcome.landing,
+      (landed) => reportApplied(edit.id, selection, landed),
+      outcome.whenMeasuring,
     );
-    return { queued: false };
+    if (!outcome.whenMeasuring) return { queued: false };
   }
   if (outcome.queued) {
     live.announceStatus(toastCopy("pending.savedOffline"));

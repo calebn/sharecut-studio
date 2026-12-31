@@ -5,6 +5,7 @@
 type Landing = {
   path: string;
   commandId: string;
+  start?: (waiting: boolean) => void;
   promise: Promise<Record<string, unknown> | null>;
   settle: (data: Record<string, unknown> | null) => void;
 };
@@ -39,11 +40,7 @@ export function cancelRoomToneRetry(path: string): void {
   timers.delete(path);
 }
 
-/** Resolves when the command applies (its reply), or with null when it left the queue otherwise. */
-export function roomToneLanding(
-  path: string,
-  commandId: string,
-): Landing["promise"] {
+function trackLanding(path: string, commandId: string): Landing {
   const key = landingKey(path, commandId);
   let landing = landings.get(key);
   if (!landing) {
@@ -54,7 +51,28 @@ export function roomToneLanding(
     landing = { path, commandId, promise, settle };
     landings.set(key, landing);
   }
-  return landing.promise;
+  return landing;
+}
+
+export function watchQueuedApproval(path: string, commandId: string) {
+  const pending = trackLanding(path, commandId);
+  const whenMeasuring = new Promise<boolean>((resolve) => {
+    pending.start = resolve;
+  });
+  return { whenMeasuring, landing: pending.promise };
+}
+
+export function noteRoomToneWait(path: string, commandId: string) {
+  const pending = landings.get(landingKey(path, commandId));
+  if (!pending?.start) return;
+  pending.start(true);
+  delete pending.start;
+}
+
+export function roomToneLanding(path: string, commandId: string) {
+  const pending = trackLanding(path, commandId);
+  noteRoomToneWait(path, commandId);
+  return pending.promise;
 }
 
 export function settleRoomToneLanding(
@@ -63,7 +81,9 @@ export function settleRoomToneLanding(
   data: Record<string, unknown> | null,
 ): void {
   const key = landingKey(path, commandId);
-  landings.get(key)?.settle(data);
+  const pending = landings.get(key);
+  pending?.start?.(false);
+  pending?.settle(pending.start || data?.idempotent === true ? null : data);
   landings.delete(key);
 }
 
