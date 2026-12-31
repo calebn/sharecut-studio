@@ -381,6 +381,38 @@ async def test_proxy_roundtrip_paths(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_the_relay_forwards_only_the_request_headers_a_host_needs(monkeypatch):
+    monkeypatch.setenv("PODCAST_RELAY_HOST_TOKENS", "secret")
+    app = create_relay_app()
+    state = app.state.relay
+    ws = _AutoAnswerWs()
+    session = TunnelSession(host_id="h1", websocket=ws, host_token="secret")  # type: ignore[arg-type]
+    ws._session = session
+    await state.register_tunnel(session)
+    await state.update_shares(
+        "h1",
+        attach_share_claims(
+            [{"token": "full", "capabilities": ["play", "mcp"]}], host_id="h1", secret="secret"
+        ),
+    )
+    unused = {"Cookie": "a=1", "Proxy-Authorization": "Basic eDp5"}
+    needed = {
+        "Authorization": "Bearer abc",
+        "Content-Type": "application/json",
+        "Mcp-Session-Id": "s1",
+        "Range": "bytes=0-1",
+    }
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as http:
+        for path in ("/r/full", "/api/review/full/project", "/api/rec/full", "/mcp/full"):
+            r = await http.post(f"{path}/x", headers={**unused, **needed}, content=b"{}")
+            assert r.status_code == 200, path
+            sent = ws.sent[-1]["headers"]
+            assert not {name.lower() for name in unused} & set(sent), path
+            assert {name.lower(): value for name, value in needed.items()}.items() <= sent.items()
+
+
+@pytest.mark.asyncio
 async def test_proxy_stream_keeps_first_headers_and_all_chunks(monkeypatch):
     from podcast_relay.routes.tunnel import _ingest_http_response
 
