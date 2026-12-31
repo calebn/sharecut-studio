@@ -168,6 +168,46 @@ it("a detail with a drifted token waits for its shell recovery instead of failin
   expect(result.current.kind).toBe("ready");
 });
 
+it("a detail newer than the page is recovered, not asked for again", async () => {
+  const project = viewerShell();
+  useDawStore
+    .getState()
+    .hydrate("share:tok", project, "view", ["play", "view"], null, true);
+  resetDocumentAuthority("share:tok");
+  documentAuthority.project = project;
+  documentAuthority.token = "a".repeat(64);
+  documentAuthority.phase = { kind: "ready" };
+  const newer = {
+    server_seq: 1,
+    state_token: "b".repeat(64),
+    project: minimalProject({
+      meta: {
+        name: "Test Episode",
+        workspace_dir: "/tmp/test",
+        hydration: { transcript_words: true },
+      },
+    }),
+  };
+  const detail = deferred<DocumentSnapshot>();
+  const full = deferred<DocumentSnapshot>();
+  loadDetail.mockReset();
+  loadDetail
+    .mockReturnValueOnce(detail.promise)
+    .mockReturnValueOnce(full.promise)
+    .mockReturnValue(new Promise(() => undefined));
+  const { result } = renderHook(useTranscriptDetail);
+  act(() => scheduleTranscriptDetailHydrate(project));
+
+  await act(async () => detail.resolve(newer));
+  await act(async () => full.resolve(newer));
+
+  expect(loadDetail.mock.calls.map((call) => call[1])).toEqual([
+    "detail",
+    "full",
+  ]);
+  expect(result.current.kind).toBe("ready");
+});
+
 it("reads the detail again when a recovery refused the answer and its shell changed nothing", async () => {
   const project = viewerShell();
   useDawStore
