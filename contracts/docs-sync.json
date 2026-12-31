@@ -109,7 +109,7 @@
     {
       "id": "prosody-profile",
       "when": "Prosody profile (`analyze_prosody` step, cache, engine, `audition_context` fields)",
-      "update": "`docs/pipeline.md` § Prosody profile, `docs/persistence.md`, `docs/architecture.md`, `docs/setup.md` (extras), `docs/testing.md` (CI extras), `docs/nl-editing.md` § Reading audition evidence, `.agents/defaults/pipeline.yaml`, skills `podcast-play-audition`, `podcast-pipeline-run`, `podcast-pipeline-tune`, `podcast-setup`",
+      "update": "`docs/pipeline.md` § Prosody profile, `docs/persistence.md`, `docs/architecture.md`, `docs/setup.md` (extras), `docs/testing.md` (CI extras), `.agents/defaults/pipeline.yaml`, skills `podcast-play-audition`, `podcast-pipeline-run`, `podcast-pipeline-tune`, `podcast-setup`",
       "docs": [
         "docs/pipeline.md",
         "docs/persistence.md",
@@ -117,7 +117,6 @@
         "docs/setup.md",
         "docs/testing.md",
         "docs/testing-ci.md",
-        "docs/nl-editing.md",
         ".agents/defaults/pipeline.yaml"
       ],
       "gate": {
@@ -314,7 +313,6 @@
       "docs": [
         "docs/filler-cut-quality.md",
         "docs/pipeline.md",
-        "docs/nl-editing.md",
         ".agents/defaults/pipeline.yaml",
         ".agents/skills/podcast-tighten-dialogue/"
       ],

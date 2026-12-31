@@ -9,19 +9,19 @@ The server publishes each tool's description and argument schema (`tools/list`; 
 | To | Start with |
 |----|------------|
 | Find what was said | `build_edit_context`, `get_transcript`, `search_transcript_tool` |
-| Cut by words or time (staged for approval) | `cut_text_match_tool`, `cut_utterance_tool`, `cut_words_tool`, `cut_time_range_tool`, `apply_edit_plan_tool` |
+| Cut by words or time (approval by default; transcript refine done or waived first) | `cut_text_match_tool`, `cut_utterance_tool`, `cut_words_tool`, `cut_time_range_tool`, `apply_edit_plan_tool` |
 | Remove time from every dialogue track | `ripple_delete_tool`, `ripple_delete_text_tool`; `suggest_handoff_cut_tool` first at a narrative transition |
 | Tighten fillers and pauses | `propose_edits`, then `apply_edits`; `shorten_gaps_tool` for pauses alone. Listen first; don't bulk-apply |
 | Rearrange | `move_segment_tool`, `move_by_text_tool` (every dialogue track); `move_clips_tool` (only the named clips); `copy_segment_tool`, `paste_segment_tool` |
 | Review what is pending | `list_edit_decisions_tool`, `triage_review_queue_tool`, `play_pending_preview_tool` |
 | Check a cut you can't hear | `audition_context_tool`, `join_quality_tool`, `join_qa_sweep_tool` (join scores are advisory) |
 | Correct the transcript | `correct_transcript_tool`, `correct_transcript_phrase_tool`; `apply_transcript_cleanup_tool` for a batch in one undo step; [transcript workflow](transcript-workflow.md) |
-| Undo | `history_status_tool`, `history_undo`, `revert_applied_edit_tool` ([restore](#restore-an-applied-edit)) |
+| Undo | `history_status_tool`, `history_undo` (host by default), `revert_applied_edit_tool` ([restore](#restore-an-applied-edit)), `reject_edits_tool` (your pending edits) |
 | Reach a document command with no tool of its own | `document_command_schema_tool`, then `submit_document_command_tool`; prefer the named tool, which adds its own checks |
 
 Agents compose NL requests: **search transcript → read timestamps → call primitive tool**.
 
-A host agent's edits wait for the host's approval by default (`agent_review` `required`): a reply of `pending_host_approval` means stop and wait, not retry. The host approves in Studio or with `podcast edit approve`; a held pipeline run, export or storage transfer only in Studio. The host can switch review off (**Let AI assistants apply edits without asking** in Studio's Settings, or `podcast episode set-agent-review --mode off|required`), and an agent must never run that command itself. Which calls are held, proposed or refused is the decisions "Host agent edits wait for the host by default" and "The host chooses whether assistants wait for review" in [share tokens](share-tokens.md); `document_command_schema_tool` lists each command's outcome. An agent's CLI document commands are held the same way ([setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal)).
+A host agent's edits wait for the host's approval by default (`agent_review` `required`): a reply of `pending_host_approval` means stop and wait, not retry. The host approves in Studio or with `podcast edit approve`; a held pipeline run, audio or video export, or storage transfer needs Studio running. The host can switch review off (**Let AI assistants apply edits without asking** in Studio's Settings, or `podcast episode set-agent-review --mode off|required`), and an agent must never run that command itself. Which calls are held, proposed or refused is the decisions "Host agent edits wait for the host by default" and "The host chooses whether assistants wait for review" in [share tokens](share-tokens.md); `document_command_schema_tool` lists each command's outcome. An agent's CLI document commands are held the same way ([setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal)).
 
 ## Reading audition evidence
 
@@ -40,7 +40,7 @@ A host MCP call is cancelled by `notifications/cancelled`, or by the client drop
 - `export_audio_tool` and `bounce_audio_tool` stop the running encode.
 - `render_preview`: stops a wait for the render lock, and the render between steps and at some points inside the mix and reconcile. A running ffmpeg render finishes.
 - `pipeline_run` without Studio running in the same process: checked before each step and inside steps that poll it, such as transcribe, prosody and conversation alignment. With Studio's job manager the run is a Studio job with its own **Cancel**; the request's cancel does not reach it.
-- Other host tools stop at a lock wait. A pipeline run nested in the call, such as `render_final`, checks between steps, and some long work (transcription, video and clip export, reconcile, fetching freed originals) checks between items. Anything else runs to its end.
+- Other host tools stop at a lock wait. A pipeline run nested in the call, such as `render_final`, checks between steps, and some long work (transcription, video and clip export, reconcile, fetching freed originals) checks between items.
 
 A cancelled request may get no reply, so check the files or make the next call.
 
@@ -66,7 +66,7 @@ An anticipated refusal returns `structured_content {ok: false, error, error_code
 
 ## Edits by text
 
-`ripple_delete_text_tool`, `cut_text_match_tool` and `move_by_text_tool` take the words of the phrase and nothing else. Case, the punctuation around a word and the kind of apostrophe do not count, in `search_transcript_tool` either. In these edits, when nobody says the phrase as whole words, its last word may go on: "coffee" finds "coffees", and "art" never finds "start". Chinese, Japanese, Thai, Lao, Khmer and Burmese are written without spaces, so there a phrase is found inside a word as well, and the edit takes the whole word. A pause of more than 2 seconds in the show ends a phrase. A phrase said more than once is the first one that the show plays. For a later one, use `match_all` on `cut_text_match_tool`, or `at` on `RippleDeleteText` and `source_at`/`destination_at` on `MoveByText` through `submit_document_command_tool`, or cut by time.
+`ripple_delete_text_tool`, `cut_text_match_tool` and `move_by_text_tool` take the words of the phrase and nothing else. Case, the punctuation around a word and the kind of apostrophe do not count, in `search_transcript_tool` either. In these edits, when nobody says the phrase as whole words, its last word may go on: "coffee" finds "coffees", and "art" never finds "start". Chinese, Japanese, Thai, Lao, Khmer and Burmese are written without spaces, so there a phrase is found inside a word as well, and the edit takes the whole word. A pause of more than 2 seconds in the show ends a phrase. A phrase said more than once is the first one that the show plays. `match_all` on `cut_text_match_tool` cuts every one. To name one later occurrence, use `at` on `RippleDeleteText`, or `source_at`/`destination_at` on `MoveByText`, through `submit_document_command_tool`, or cut by time.
 
 ## Which clock does a tool use?
 
@@ -74,7 +74,7 @@ Stored transcript and edit times are **source-media seconds**; rendered audio (s
 
 ## Editing CLI
 
-`podcast edit` mirrors the editing tools (`podcast edit --help`); playback, comments and transcript fixes are under `podcast play`, `podcast comment` and `podcast transcript`.
+`podcast edit --help` lists the editing commands; playback, comments and transcript fixes are under `podcast play`, `podcast comment` and `podcast transcript`.
 
 ## Audio checks and the owner override
 
@@ -82,7 +82,7 @@ The automatic audio-quality and cut-position checks hold cuts from the CLI, host
 
 The ripple-delete and pending-edit tools keep the bounds exactly as given under the override (no snapping). The override does not skip project-integrity holds (source geometry, recording identity, pad placement), and each use is recorded in History and the edit log with who overrode and through which surface.
 
-The CLI's bulk `approve` and `apply-suggested`, Studio's **Cut all** and a guest's multi-edit approve leave pending any cut that covers a word the transcript is unsure about; check the word with `low_confidence_words_tool`, then approve that one cut by its id.
+The CLI's bulk `approve` and `apply-suggested`, the Review Queue's **Cut all** and a guest's multi-edit approve leave pending any cut that covers a word the transcript is unsure about; check the word with `low_confidence_words_tool`, then approve that one cut by its id.
 
 Cut boundary optimization is on by default: [inaudible-cuts.md](inaudible-cuts.md). For punchline→pivot or “leave a beat” transitions use `suggest_handoff_cut_tool`, not word→word absorb; see [inaudible-cuts.md § Narrative handoffs](inaudible-cuts.md#narrative-handoffs).
 
@@ -104,8 +104,8 @@ On a long raw session, cut content before tightening:
 - `nl:` — natural language or manual cuts (approve before render).
 - `agent:` — bulk plan from an agent.
 
-To trim one track on purpose without rippling the others, use `strip_silence_tool`.
+To take the silences out of one whole track and close it up without moving the others, use `strip_silence_tool`.
 
 ## Restore an applied edit
 
-Read each record's `restore.state` from `list_applied_edits_tool` (`podcast edit applied`) first, then call `revert_applied_edit_tool` (`podcast edit restore-edit`). `ready` can be restored. `blocked` names the reason; where a later cut touched the record, restore that one first. `history_only` (trims, moves, clip deletes and other edits with no saved inverse) needs the host's `history_undo`, which also undoes the rest of that History step and may need later steps undone first.
+Read each record's `restore.state` from `list_applied_edits_tool` (`podcast edit applied`) first, then call `revert_applied_edit_tool` (`podcast edit restore-edit`). `ready` can be restored. `blocked` names the reason; where a later cut touched the record, restore that one first. `history_only` (trims, moves, clip deletes and other edits with no saved inverse) needs `history_undo`, which also undoes the rest of that History step and may need later steps undone first.

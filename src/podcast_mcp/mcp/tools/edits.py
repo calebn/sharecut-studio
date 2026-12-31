@@ -144,7 +144,7 @@ def cut_text_match_tool(
 ) -> str:
     """Stage a cut for the first text match, or every match with match_all=True.
 
-    Only the words of the phrase are cut, not the rest of the turn that they are said in.
+    Only the words of the phrase are cut (a project with turns but no words cuts the whole turn).
     Replies ``{edits, status, edit_ids}``: ``edits`` are the cuts this call staged (every match
     with ``match_all``), each with ``applied``. ``status`` is ``pending_host_approval`` while any
     of them waits, and ``applied`` when the host lets assistants apply directly (agent review
