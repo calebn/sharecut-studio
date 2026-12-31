@@ -74,7 +74,9 @@ revoke](#restorable-revoke)).
 
 ## A link survives Undo and Redo
 
-A link names a review version, and the version list lives in the project file. History moves keep `review.versions` and the active choice (see [history.md](history.md#review-versions-are-not-history-steps)), so Undo and Redo never end a link. A link whose version cannot be found is refused with `review_version_not_found`, for every role, and is **not** revoked: it answers again once the version is back. A check that fails this way withholds live data.
+A link names a review version, and the version list lives in the project file. History moves keep `review.versions` and the active choice (see [history.md](history.md#review-versions-are-not-history-steps)), so Undo and Redo never end a link. A missing version blocks access without revoking the link or exposing live data.
+Frozen links return `frozen_review_view_unavailable`. Other links return `review_version_not_found`.
+Access resumes when the version returns.
 
 ## Restorable revoke
 
@@ -223,7 +225,8 @@ enforced-by:
 A Viewer can view and play. A Commenter can also comment and suggest. An
 Editor can also edit directly and approve or reject the suggestions they can see. There is no
 suggest-only level: a share that holds `suggest` without the rest of the
-Commenter set is a Viewer and runs no document command.
+Commenter set runs no document command. It is a Viewer only if it has both `play` and `view`.
+Otherwise it has no review role.
 
 Unpinned Viewer and Commenter links are live, so an unpinned Commenter can
 **Suggest a cut** again ([D-review-live-vs-pinned](#decision-unpinned-review-links-are-live-pinned-links-are-frozen)).
@@ -254,7 +257,7 @@ enforced-by:
 
 Only a **pinned** Viewer or Commenter link (a share row with `follow_latest=False`,
 minted with `freeze: true` or a `review_version_id` pin) and a Deliver Listen
-link get the frozen published snapshot. An **unpinned** (`follow_latest=True`) Viewer, Commenter or Editor link is live: the live project and document state, live WebSocket deltas, live host and peer presence (including the calm `"Being edited"` region indicator while the host holds an active edit selection/range, cleared on idle/blur/pause/disconnect), and live audio through `ProxyEngine`. The host can temporarily **Pause sharing** (`POST /api/shares/{token}/pause`, CLI `podcast review pause-share`, MCP `set_review_share_paused_tool`) to hold the link at a frozen timeline/proxy snapshot (`"Updates paused"`) without revoking or rotating it while keeping live comments open; **Resume sharing** restores live sync without reloading. While it is paused, the web page offers its guest no edit, cut or suggestion, closes an Editor's Deliver, and says why (`utils/pausedShares.ts`), because the server refuses them. A paused link never serves live audio. Pause builds the proxy manifest and copies every piece into the snapshot, and it fails with `share_pause_audio_unavailable` when it cannot (a damaged or missing piece, an edit that lands during the build, a full disk). When a recording is missing from the host's computer or freed to a bucket, so the live link cannot build its audio either, the link pauses with no saved proxy audio, so the web timeline does not play: it answers `409 paused_review_view_unavailable` for proxy requests, also after the recording returns, and pausing fetches nothing from the bucket. A current premix saved at pause is still served. Restore the recording, resume and pause again to save the proxy audio. An episode with no recording pauses with an empty manifest. A link paused by an earlier version with no saved manifest answers `409 paused_review_view_unavailable` for proxy requests; resume it and pause again. An unpinned Commenter can **Suggest a cut** again while live; a Viewer stays listen-only. A pinned link keeps `frozen_review_view` (`403`) on document commands, `?v=` exact-version audio, no host presence (never showing `"Being edited"`) and live comments, and refuses Pause sharing (`409 share_pause_not_live`). See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
+link get the frozen published snapshot. An **unpinned** (`follow_latest=True`) Viewer, Commenter or Editor link is live: the live project and document state, live WebSocket deltas, live host and peer presence (including the calm `"Being edited"` region indicator while the host holds an active edit selection/range, cleared on idle/blur/pause/disconnect), and live audio through `ProxyEngine`. The host can temporarily **Pause sharing** (`POST /api/shares/{token}/pause`, CLI `podcast review pause-share`, MCP `set_review_share_paused_tool`) to hold the link at a frozen timeline/proxy snapshot (`"Updates paused"`) without revoking or rotating it while keeping live comments open; **Resume sharing** restores live sync without reloading. While it is paused, the web page offers its guest no edit, cut or suggestion, closes an Editor's Deliver, and says why (`utils/pausedShares.ts`), because the server refuses them. A paused link never serves live audio. Pause builds the proxy manifest and copies every piece into the snapshot, and it fails with `share_pause_audio_unavailable` when it cannot (a damaged or missing piece, an edit that lands during the build, a full disk). When a recording is missing from the host's computer or freed to a bucket, so the live link cannot build its audio either, the link pauses with no saved proxy audio, so the web timeline does not play: it answers `409 paused_review_view_unavailable` for proxy requests, also after the recording returns, and pausing fetches nothing from the bucket. A current premix saved at pause is still served. Restore the recording, resume and pause again to save the proxy audio. An episode with no recording pauses with an empty manifest. A link paused by an earlier version with no saved manifest answers `409 paused_review_view_unavailable` for proxy requests; resume it and pause again. An unpinned Commenter can **Suggest a cut** again while live; a Viewer stays listen-only. A pinned Viewer or Commenter link keeps `frozen_review_view` (`403`) on document commands, `?v=` exact-version audio, no host presence (never showing `"Being edited"`) and live comments, and refuses Pause sharing (`409 share_pause_not_live`). See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
 ### Episode approval
 
@@ -406,7 +409,7 @@ Viewer links see envelopes view-only (owner, 2026-10-06; see
 
 An Editor also writes the episode's podcast listing: `SetFeedField` and
 `ClearFeedField` are in the Editor command set, limited to `item.*` keys (never
-the show's `channel.*` settings) authored as a person. Commenter and Viewer links
+the show's `channel.*` settings). Guest pins carry `by: guest`. Commenter and Viewer links
 are refused with `share_capability_required`. Any link that can view reads the
 listing at `GET /api/review/{token}/feed`. See
 [podcast-feed.md](podcast-feed.md#guests).
@@ -541,7 +544,8 @@ caller has its params checked against the effect's schema (`engines/effect_filte
 
 Owner routes stay host-only. For operations listed in
 `GUEST_OWNER_ROUTES` (`services/collaboration/guest_routes.py`), an Editor uses the share-scoped
-route or its guest MCP tool. Both run the same core under the same gate.
+route. Where a guest MCP tool exists, it runs the same core under the same gate. Event streams
+and file downloads are HTTP only.
 
 - A route with no row is denied. A handler never takes a project path, or any file path, from the
   client, and request models refuse unknown fields.
@@ -559,10 +563,10 @@ route or its guest MCP tool. Both run the same core under the same gate.
 - A download is looked up by id in a fresh listing and serves only a regular file in the export folder.
   An audio file downloads only while every recording span it holds is still shared, by the
   [published mix](#guest-mix-downloads) rule; one with no record of its spans is refused to an Editor.
-- Edit impact and social clip views withhold text and ids that name a host path, show host-internal
-  edit reasons as "Edited by host" and use the frozen snapshot for pinned Viewers and Commenters.
-  Editors read live data even when pinned. Approving, proposing, retitling and
-  exporting social clips stay with the host.
+- Only Editors can request edit impact and social clips over guest HTTP or MCP. They read live
+  data even when pinned. The views omit text and ids that name a host path and label internal
+  edit reasons "Edited by host". Approving, proposing, retitling and exporting social clips stay
+  with the host.
 - An Editor's review-gate mark is recorded as `share:<id>`, never as the host or an agent, and its
   waiver never overwrites a clear gate. Logs name a link by share id, never by token.
 - Transcript file exports keep one of the two export slots free for the host.
@@ -899,8 +903,11 @@ at either setting. `storage_sync_tool` and `storage_restore_tool` submit `Transf
 At either setting an assistant's export writes new files at once, but one that would replace a file
 waits whole and writes nothing (`export_transcript`, `export_social_clips_tool`, `export_audio_tool`,
 `render_final`, `export_video_tool`). Approval replaces only the files named in the request, except
-that an episode export also refreshes the feed file and the show's artwork copy. `bounce_audio_tool`
-and `target` loudness copies never replace a file.
+that an episode export also refreshes the feed file and the show's artwork copy when the listing
+is ready. Approval checks names, so it can overwrite changes saved under the same name after the
+host read the card. Overwriting a Part also removes its earlier formats that the new export omits.
+Undo cannot recover these files. A Part name already in use requires an explicit overwrite request.
+A `target` loudness copy never replaces a file. `bounce_audio_tool` names files to the second.
 
 `audio_diagnostics_tool`, `kit_save_tool`, `model_download`, `record_land_tool`,
 `record_target_tool` and `segment_save_tool` run when the assistant calls them; PR 9 still decides
