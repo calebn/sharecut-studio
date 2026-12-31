@@ -180,8 +180,8 @@ def rewrite_workspace_dir(
     A copy with its own *name* is another episode, so it drops the feed identity the source was
     given at its first export, and a hosting address, publish date or number set for the source.
 
-    *source_setup_from* names a project file whose transcript check, or lack of one, the
-    file takes over.
+    *source_setup_from* names a project file whose transcript check and app-set transcript
+    settings, or lack of either, the file takes over.
 
     *source* is the project that was copied. Commands that wait for approval name a step of its
     History, so they are taken over as suggested now.

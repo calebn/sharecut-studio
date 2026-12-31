@@ -5,8 +5,8 @@ One rule for both MCP servers, so they cannot drift apart: the owner server
 (``services/remote_mcp/protocol.py``). ``tool_refusal`` recognises refusals, anywhere on
 the exception's ``__cause__`` chain:
 
-* a ``filelock.Timeout`` (``ProjectBusyError`` / ``RenderBusyError``, or a raw one such as the
-  transcript-context lock, #396/#401) -> its fixed, path-free text and ``project_busy``;
+* a ``filelock.Timeout`` (``ProjectBusyError`` / ``RenderBusyError``, or a raw one) -> its
+  fixed, path-free text and ``project_busy``;
 * a SQLite busy or locked error -> fixed project-busy text and ``project_busy``;
 * a ``CodedError`` (``util/coded_error.py``) -> its message and its own ``code``.
 

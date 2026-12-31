@@ -337,7 +337,7 @@ class Transcript(BaseModel):
     # When set, words are source-media seconds for that sources[] row (multi-file
     # speaker track). None = whole-track / primary media transcript.
     source_id: str | None = None
-    # transcript_context.yaml vocabulary_revision whose Whisper prompt produced these words.
+    # The transcript context's vocabulary_revision whose Whisper prompt produced these words.
     vocabulary_revision: str | None = None
     # Full SHA-256 of the media these words were transcribed from (None = legacy/seeded).
     audio_sha256: str | None = None
