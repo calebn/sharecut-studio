@@ -346,6 +346,7 @@ def test_ws_pause_resume_clears_and_restores_editing_presence_and_timeline(
             ),
         )
         assert pause_frames
+        seen_after_pause = len(live_tap.seen)
 
         before_cut = _clip_count(_project(world, "live_viewer"))
         _cut(world)
@@ -366,10 +367,15 @@ def test_ws_pause_resume_clears_and_restores_editing_presence_and_timeline(
             ),
         )
         assert cmt_frame
-        for frame in live_tap.seen:
-            if _is_document(frame) and frame.get("type") == "Applied":
-                snap = frame.get("snapshot") or {}
-                assert "patch" not in snap and "delta" not in snap
+        paused_applied = [
+            frame
+            for frame in live_tap.seen[seen_after_pause:]
+            if _is_document(frame) and frame.get("type") == "Applied"
+        ]
+        assert paused_applied
+        for frame in paused_applied:
+            snap = frame.get("snapshot") or {}
+            assert "project" not in snap and "patch" not in snap and "delta" not in snap
 
         # Resume -> pushes live Snapshot with host cut + restores host editing presence
         svc.set_paused(world.tokens["live_viewer"], paused=False)
