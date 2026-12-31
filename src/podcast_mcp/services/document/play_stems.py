@@ -31,6 +31,7 @@ from podcast_mcp.engines.play_audit import (
 from podcast_mcp.engines.timeline_render import render_track_segment
 from podcast_mcp.engines.timemap import timeline_range_to_source
 from podcast_mcp.models import EpisodeProject, Track
+from podcast_mcp.pipeline.run_dependencies import run_input_facets
 from podcast_mcp.services.document_sync import note_render_metadata_save
 from podcast_mcp.services.media import schedule_stem_waveforms
 from podcast_mcp.services.pipeline import rerender_preview
@@ -524,7 +525,9 @@ class _PlayStems(_PlayCache):
                     before_head = self.project.history.head_id()
                     try:
                         rerender_preview(self.project, defaults=self._defaults)
-                        after = self.ws.save_merged()
+                        after = self.ws.save_merged(
+                            required_facets=run_input_facets("render_preview")
+                        )
                         if self.project.history.head_id() == before_head:
                             note_render_metadata_save(self.ws.path, before, after)
                     except BaseException:

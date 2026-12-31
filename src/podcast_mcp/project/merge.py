@@ -364,6 +364,58 @@ def _preserve_redone_tail(
     return kept_in_base_order + added
 
 
+def _resolve_idle_history_cursor(
+    base: dict[str, Any],
+    ours: dict[str, Any],
+    theirs: dict[str, Any],
+    kept: list[dict[str, Any]],
+    base_ids: set[str],
+    ours_active_ids: set[str],
+    theirs_active_ids: set[str],
+    conflicts: list[str],
+) -> tuple[list[dict[str, Any]], int]:
+    """Resolve entries and cursor when neither side added an active entry."""
+    chosen = _merge(
+        _cursor_id(base),
+        _cursor_id(ours),
+        _cursor_id(theirs),
+        HISTORY_CURSOR_CONFLICT,
+        conflicts,
+    )
+    ours_inactive_new = [
+        e
+        for e in (ours.get("entries") or [])
+        if e["id"] not in base_ids and e["id"] not in ours_active_ids
+    ]
+    theirs_inactive_new = [
+        e
+        for e in (theirs.get("entries") or [])
+        if e["id"] not in base_ids and e["id"] not in theirs_active_ids
+    ]
+    at_kept_end = chosen is None or (bool(kept) and kept[-1]["id"] == chosen)
+    if (
+        at_kept_end
+        and theirs_inactive_new
+        and not ours_inactive_new
+        and chosen == _cursor_id(theirs)
+    ):
+        entries = kept + theirs_inactive_new
+    elif (
+        at_kept_end and ours_inactive_new and not theirs_inactive_new and chosen == _cursor_id(ours)
+    ):
+        entries = kept + ours_inactive_new
+    else:
+        entries = kept
+    ids = [e["id"] for e in entries]
+    if chosen is None:
+        cursor = -1
+    elif chosen in ids:
+        cursor = ids.index(chosen)
+    else:
+        cursor = len(entries) - 1
+    return entries, cursor
+
+
 def _merge_history(
     base: dict[str, Any],
     ours: dict[str, Any],
@@ -372,40 +424,46 @@ def _merge_history(
 ) -> dict[str, Any]:
     """Union both sides' undo entries; new ones go after the shared ones, oldest first.
 
-    The cursor lands on the newest entry when either side added one (the caller
-    records the merged state right after); otherwise it follows whichever side
-    moved it.
+    The cursor lands on the newest entry when either side added an active entry
+    (the caller records the merged state right after); inactive redo-tail entries
+    added and undone on one side are dropped once either side adds an active entry
+    so linear undo history never resurrects an undone edit. Otherwise the cursor
+    follows whichever side moved it.
 
-    Conflicts (``history.lineage``) when one side added entries while the other
-    pruned or truncated the base cursor entry. Pure cursor moves (undo/redo that
-    keep the base entry) truncate any undone redo tail before appending new entries
-    and keep any base redo-tail entries the other side redid.
+    Conflicts (``history.lineage``) when one side added active entries while the
+    other pruned or truncated the base cursor entry. Pure cursor moves (undo/redo
+    that keep the base entry) truncate any undone redo tail before appending new
+    active entries and keep any base redo-tail entries the other side redid.
     """
     base_entries = base.get("entries") or []
     ours_entries = ours.get("entries") or []
     theirs_entries = theirs.get("entries") or []
     base_ids = {e["id"] for e in base_entries}
-    ours_added = any(e["id"] not in base_ids for e in ours_entries)
-    theirs_added = any(e["id"] not in base_ids for e in theirs_entries)
-    if (ours_added and not history_has_base_id(base, theirs)) or (
-        theirs_added and not history_has_base_id(base, ours)
+    ours_active = _active_entries(ours)
+    theirs_active = _active_entries(theirs)
+    ours_active_ids = {e["id"] for e in ours_active}
+    theirs_active_ids = {e["id"] for e in theirs_active}
+    ours_added_any = any(e["id"] not in base_ids for e in ours_entries)
+    theirs_added_any = any(e["id"] not in base_ids for e in theirs_entries)
+    ours_added_active = any(e["id"] not in base_ids for e in ours_active)
+    theirs_added_active = any(e["id"] not in base_ids for e in theirs_active)
+    if (ours_added_active and not history_has_base_id(base, theirs)) or (
+        theirs_added_active and not history_has_base_id(base, ours)
     ):
         conflicts.append(HISTORY_LINEAGE_CONFLICT)
 
     base_cursor = base.get("cursor", -1)
     base_prefix_ids = {e["id"] for e in base_entries[: max(base_cursor + 1, 0)]}
     base_tail_ids = base_ids - base_prefix_ids
-    ours_active = _active_entries(ours)
-    theirs_active = _active_entries(theirs)
 
     ours_for_merge = (
         _preserve_redone_tail(base_entries, base_tail_ids, ours_entries, theirs_active)
-        if ours_added and history_has_base_id(base, theirs)
+        if ours_added_any and history_has_base_id(base, theirs)
         else ours_entries
     )
     theirs_for_merge = (
         _preserve_redone_tail(base_entries, base_tail_ids, theirs_entries, ours_active)
-        if theirs_added and history_has_base_id(base, ours)
+        if theirs_added_any and history_has_base_id(base, ours)
         else theirs_entries
     )
 
@@ -417,28 +475,30 @@ def _merge_history(
         conflicts,
     )
     kept = [e for e in entries if e["id"] in base_ids]
-    if ours_added and not descends_from_base(base, theirs) and history_has_base_id(base, theirs):
-        theirs_active_ids = {e["id"] for e in theirs_active}
+    if (
+        ours_added_active
+        and not descends_from_base(base, theirs)
+        and history_has_base_id(base, theirs)
+    ):
         kept = [e for e in kept if e["id"] in theirs_active_ids]
-    if theirs_added and not descends_from_base(base, ours) and history_has_base_id(base, ours):
-        ours_active_ids = {e["id"] for e in ours_active}
+    if (
+        theirs_added_active
+        and not descends_from_base(base, ours)
+        and history_has_base_id(base, ours)
+    ):
         kept = [e for e in kept if e["id"] in ours_active_ids]
-    new = sorted(
-        (e for e in entries if e["id"] not in base_ids), key=lambda e: e.get("created_at") or ""
+    active_new_ids = (ours_active_ids | theirs_active_ids) - base_ids
+    active_new = sorted(
+        (e for e in entries if e["id"] in active_new_ids),
+        key=lambda e: e.get("created_at") or "",
     )
-    entries = kept + new
-    if new:
+    if active_new:
+        entries = kept + active_new
         cursor = len(entries) - 1
     else:
-        chosen = _merge(
-            _cursor_id(base),
-            _cursor_id(ours),
-            _cursor_id(theirs),
-            HISTORY_CURSOR_CONFLICT,
-            conflicts,
+        entries, cursor = _resolve_idle_history_cursor(
+            base, ours, theirs, kept, base_ids, ours_active_ids, theirs_active_ids, conflicts
         )
-        ids = [e["id"] for e in entries]
-        cursor = ids.index(chosen) if chosen in ids else len(entries) - 1
     return {
         **ours,
         "entries": entries,

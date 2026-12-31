@@ -474,6 +474,149 @@ def test_save_merged_conflicts_when_another_writer_undid_a_dependent_facet(minim
     _index_matches_file(minimal_project)
 
 
+def test_save_merged_never_resurrects_edit_added_and_undone_during_run(minimal_project):
+    ws = _two_tracks(minimal_project)
+    ws.record_snapshot("initial", force=True)
+    ws.save()
+    ws.checkpoint()
+    base_ids = [e.id for e in ws.project.history.entries]
+
+    other = ProjectWorkspace.open(minimal_project)
+    other.mutate(
+        "before fader", "after fader", lambda p: setattr(p.track_by_id("host"), "fader_db", -9.0)
+    )
+    added_id = load_project(minimal_project).history.entries[-1].id
+    other.undo()
+
+    # Case (a): active step recorded -> merged history drops t1 and Undo lands on e0.
+    ws.project.track_by_id("guest").gain_db = 1.5
+    ws.save_merged(history_label="after step", required_facets=frozenset({"audio"}))
+    saved = load_project(minimal_project)
+    assert added_id not in [e.id for e in saved.history.entries]
+    assert len(saved.history.entries) == len(base_ids) + 1
+    assert saved.history.cursor == len(saved.history.entries) - 1
+    assert saved.track_by_id("host").fader_db == 0.0
+    assert saved.track_by_id("guest").gain_db == 1.5
+
+    ProjectWorkspace.open(minimal_project).undo()
+    reverted = load_project(minimal_project)
+    assert reverted.track_by_id("host").fader_db == 0.0
+    assert reverted.track_by_id("guest").gain_db == 0.0
+    _index_matches_file(minimal_project)
+
+
+def test_save_merged_without_history_label_keeps_cursor_on_e0_after_add_and_undo(minimal_project):
+    ws = _two_tracks(minimal_project)
+    ws.record_snapshot("initial", force=True)
+    ws.save()
+    ws.checkpoint()
+    base_head = ws.project.history.head_id()
+
+    other = ProjectWorkspace.open(minimal_project)
+    other.mutate(
+        "before fader", "after fader", lambda p: setattr(p.track_by_id("host"), "fader_db", -9.0)
+    )
+    other.undo()
+
+    # Case (b): history_label=None (e.g. render_preview metadata save) keeps cursor on e0.
+    ws.project.render.last_completed_step = "mix_with_music"
+    ws.save_merged(history_label=None)
+    saved = load_project(minimal_project)
+    assert saved.history.head_id() == base_head
+    assert saved.history.cursor == 0
+    assert saved.track_by_id("host").fader_db == 0.0
+    _index_matches_file(minimal_project)
+
+
+def test_history_rerender_and_play_premix_block_dependent_undo_but_allow_independent_undo(
+    minimal_project,
+):
+    from podcast_mcp.models import TimelineComment
+    from podcast_mcp.services.document import PlayService
+
+    # 1. HistoryService.undo(rerender=True): dependent fader undo during rerender conflicts.
+    ws = _two_tracks(minimal_project)
+    ws.mutate("b1", "a1", lambda p: setattr(p.track_by_id("host"), "fader_db", -4.0))
+    ws.mutate("b2", "a2", lambda p: setattr(p.track_by_id("guest"), "gain_db", 2.0))
+
+    def fake_rerender_conflict(project, **_kw):
+        ProjectWorkspace.open(minimal_project).undo()
+        return {"ok": True, "path": None, "edit_count": 0}
+
+    with (
+        patch.object(history_service_mod, "rerender_preview", fake_rerender_conflict),
+        patch.object(history_service_mod, "render_preview_result", return_value='{"ok": true}'),
+    ):
+        with pytest.raises(ProjectMergeConflict) as exc:
+            HistoryService(ProjectWorkspace.open(minimal_project)).undo(rerender=True)
+    assert exc.value.paths == ["history.lineage"]
+
+    # 2. HistoryService.undo(rerender=True): independent comment undo during rerender merges.
+    ws2 = _two_tracks(minimal_project)
+    ws2.mutate(
+        "bc",
+        "ac",
+        lambda p: p.review.comments.append(
+            TimelineComment(
+                id="c1",
+                body="note",
+                author="host",
+                created_at="2026-01-01T00:00:00Z",
+                timeline_start=1.0,
+            )
+        ),
+    )
+    ws2.mutate("bg", "ag", lambda p: setattr(p.track_by_id("guest"), "gain_db", 1.0))
+
+    def fake_rerender_ok(project, **_kw):
+        ProjectWorkspace.open(minimal_project).undo()
+        return {"ok": True, "path": None, "edit_count": 0}
+
+    with (
+        patch.object(history_service_mod, "rerender_preview", fake_rerender_ok),
+        patch.object(history_service_mod, "render_preview_result", return_value='{"ok": true}'),
+    ):
+        res = HistoryService(ProjectWorkspace.open(minimal_project)).undo(rerender=True)
+    assert isinstance(res, HistoryMoveRerenderedResult)
+    assert load_project(minimal_project).review.comments == []
+
+    # 3. PlayService._ensure_premix(rerender=True): dependent fader undo conflicts; comment undo merges.
+    ws3 = _two_tracks(minimal_project)
+    ws3.mutate("bf", "af", lambda p: setattr(p.track_by_id("host"), "fader_db", -5.0))
+    svc_conflict = PlayService(ProjectWorkspace.open(minimal_project))
+
+    def fake_premix_undo(project, **_kw):
+        ProjectWorkspace.open(minimal_project).undo()
+        premix = project.artifacts_dir() / "premix.wav"
+        premix.parent.mkdir(parents=True, exist_ok=True)
+        premix.write_bytes(b"RIFF")
+        return {"ok": True}
+
+    with patch_play("rerender_preview", fake_premix_undo):
+        with pytest.raises(ProjectMergeConflict) as exc3:
+            svc_conflict._ensure_premix(rerender=True)
+    assert exc3.value.paths == ["history.lineage"]
+
+    ws4 = _two_tracks(minimal_project)
+    ws4.mutate(
+        "bc2",
+        "ac2",
+        lambda p: p.review.comments.append(
+            TimelineComment(
+                id="c2",
+                body="note",
+                author="host",
+                created_at="2026-01-01T00:00:00Z",
+                timeline_start=2.0,
+            )
+        ),
+    )
+    svc_ok = PlayService(ProjectWorkspace.open(minimal_project))
+    with patch_play("rerender_preview", fake_premix_undo):
+        svc_ok._ensure_premix(rerender=True)
+    assert load_project(minimal_project).review.comments == []
+
+
 def test_save_merged_conflicts_when_its_base_cursor_was_pruned(minimal_project):
     seeded = load_project(minimal_project)
     entries = []

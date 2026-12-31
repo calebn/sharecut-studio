@@ -134,25 +134,32 @@ def _minimal_merge_dict() -> dict[str, Any]:
 
 def test_step_input_facets_covers_every_step_def() -> None:
     assert set(STEP_INPUT_FACETS) == set(STEP_DEFS)
-    for audio_only in (
-        "fill_gate_holes",
-        "render_dialogue_stems",
-        "clean_audio",
-        "compress_tracks",
-        "balance_tracks",
-        "assemble_timeline",
-    ):
+    for audio_only in ("ingest_tracks", "fill_gate_holes", "compress_tracks"):
         assert STEP_INPUT_FACETS[audio_only] == frozenset({"media", "audio"})
-    assert STEP_INPUT_FACETS["mix_with_music"] == frozenset({"media", "audio", "mix_levels"})
+    for audio_transcripts in ("clean_audio", "balance_tracks"):
+        assert STEP_INPUT_FACETS[audio_transcripts] == frozenset({"media", "audio", "transcripts"})
+    for stem_step in ("render_dialogue_stems", "assemble_timeline"):
+        assert STEP_INPUT_FACETS[stem_step] == frozenset(
+            {"media", "audio", "transcripts", "decisions"}
+        )
+    mix_expected = frozenset({"media", "audio", "mix_levels", "transcripts", "decisions"})
+    assert STEP_INPUT_FACETS["mix_with_music"] == mix_expected
+    assert STEP_INPUT_FACETS["master_loudness"] == mix_expected
+    assert NON_PIPELINE_RUN_FACETS["render_preview"] == mix_expected
     assert NON_PIPELINE_RUN_FACETS["export"] == STEP_INPUT_FACETS["export_deliverables"]
-    assert NON_PIPELINE_RUN_FACETS["render_preview"] == frozenset({"media", "audio", "mix_levels"})
-    assert NON_PIPELINE_RUN_FACETS["render_final"] == frozenset({"media", "audio", "mix_levels"})
+    assert NON_PIPELINE_RUN_FACETS["render_final"] == STEP_INPUT_FACETS["export_deliverables"]
+    assert {"transcripts", "decisions", "chapters", "podcast", "speaker_context", "mix_levels"} <= (
+        NON_PIPELINE_RUN_FACETS["render_final"]
+    )
     assert "audio" in step_input_facets("unknown_step_name")
     assert run_input_facets("pipeline", []) == frozenset()
-    assert run_input_facets("pipeline", ["balance_tracks"]) == frozenset({"media", "audio"})
+    assert run_input_facets("pipeline", ["balance_tracks"]) == frozenset(
+        {"media", "audio", "transcripts"}
+    )
     assert "export_deliverables" in STEP_INPUT_FACETS
     assert STEP_INPUT_FACETS["export_deliverables"] <= run_input_facets("pipeline", None)
     assert run_input_facets("export") == STEP_INPUT_FACETS["export_deliverables"]
+    assert "video" in run_input_facets("unknown_run_kind")
 
 
 def test_changed_project_facets_classifies_sections() -> None:
@@ -202,7 +209,7 @@ def test_changed_project_facets_classifies_sections() -> None:
     vid["timeline"]["cameras"].append({"id": "cam1"})
     assert changed_project_facets(base, vid) == frozenset({"video"})
 
-    # Mix automation envelopes: dialogue -> audio + mix_levels; music -> mix_levels.
+    # Mix automation envelopes: volume (any rendered track) -> audio + mix_levels; pan -> mix_levels.
     dial_env = copy.deepcopy(base)
     dial_env["mix"]["automation_envelopes"].append(
         {"track_id": "host", "parameter": "volume", "points": []}
@@ -213,7 +220,23 @@ def test_changed_project_facets_classifies_sections() -> None:
     music_env["mix"]["automation_envelopes"].append(
         {"track_id": "music", "parameter": "volume", "points": []}
     )
-    assert changed_project_facets(base, music_env) == frozenset({"mix_levels"})
+    assert changed_project_facets(base, music_env) == frozenset({"audio", "mix_levels"})
+
+    pan_env = copy.deepcopy(base)
+    pan_env["mix"]["automation_envelopes"].append(
+        {"track_id": "music", "parameter": "pan", "points": []}
+    )
+    assert changed_project_facets(base, pan_env) == frozenset({"mix_levels"})
+
+    # Processing chains on any rendered track -> audio + mix_levels.
+    music_chain = copy.deepcopy(base)
+    music_chain["mix"]["processing_chains"].append({"track_id": "music", "effects": []})
+    assert changed_project_facets(base, music_chain) == frozenset({"audio", "mix_levels"})
+
+    # Extra unknown mix keys -> mix_levels only.
+    mix_other = copy.deepcopy(base)
+    mix_other["mix"]["custom_bus_trim"] = -2.0
+    assert changed_project_facets(base, mix_other) == frozenset({"mix_levels"})
 
     # Transcripts, chapters, decisions, setup, podcast, review, social, unknown.
     tr = copy.deepcopy(base)
@@ -255,6 +278,65 @@ def test_changed_project_facets_classifies_sections() -> None:
     unk = copy.deepcopy(base)
     unk["brand_new_section"] = {"x": 1}
     assert changed_project_facets(base, unk) == frozenset({"audio", "mix_levels"})
+
+
+def test_changed_project_facets_defensive_branches() -> None:
+    base = _minimal_merge_dict()
+
+    # Non-mapping top-level sections fall back conservatively.
+    for section, expected in (
+        ("timeline", frozenset({"audio"})),
+        ("mix", frozenset({"audio", "mix_levels"})),
+        ("editorial", frozenset({"audio"})),
+        ("render", frozenset({"audio"})),
+        ("review", frozenset({"review"})),
+        ("meta", frozenset()),
+    ):
+        mutated = copy.deepcopy(base)
+        mutated[section] = "unexpected"
+        assert changed_project_facets(base, mutated) == expected
+
+    # Timeline non-tracks audio key (e.g. clips) and non-list/malformed tracks.
+    clips = copy.deepcopy(base)
+    clips["timeline"]["clips"].append({"id": "c1"})
+    assert changed_project_facets(base, clips) == frozenset({"audio"})
+
+    bad_tracks = copy.deepcopy(base)
+    bad_tracks["timeline"]["tracks"] = "not-a-list"
+    assert changed_project_facets(base, bad_tracks) == frozenset(
+        {"audio", "speaker_context", "transcripts"}
+    )
+
+    no_id_tracks = copy.deepcopy(base)
+    no_id_tracks["timeline"]["tracks"] = [{"name": "orphan"}]
+    assert changed_project_facets(base, no_id_tracks) == frozenset(
+        {"audio", "speaker_context", "transcripts"}
+    )
+
+    # Non-list / non-mapping automation_envelopes and unchanged envelope entry alongside changed one.
+    bad_env_list = copy.deepcopy(base)
+    bad_env_list["mix"]["automation_envelopes"] = "not-a-list"
+    assert changed_project_facets(base, bad_env_list) == frozenset({"audio", "mix_levels"})
+
+    bad_env_item = copy.deepcopy(base)
+    bad_env_item["mix"]["automation_envelopes"] = ["not-a-mapping"]
+    assert changed_project_facets(base, bad_env_item) == frozenset({"audio", "mix_levels"})
+
+    same_and_changed = copy.deepcopy(base)
+    same_and_changed["mix"]["automation_envelopes"] = [
+        {"track_id": "host", "parameter": "volume", "points": []},
+        {"track_id": "music", "parameter": "pan", "points": []},
+    ]
+    after_pan = copy.deepcopy(same_and_changed)
+    after_pan["mix"]["automation_envelopes"][1]["points"] = [
+        {"id": "p1", "time": 0.0, "value": 0.5}
+    ]
+    assert changed_project_facets(same_and_changed, after_pan) == frozenset({"mix_levels"})
+
+    # Render non-bookkeeping key -> audio.
+    render_setting = copy.deepcopy(base)
+    render_setting["render"]["sample_rate"] = 48000
+    assert changed_project_facets(base, render_setting) == frozenset({"audio"})
 
 
 def test_merge_history_handles_undo_redo_and_pruning() -> None:
