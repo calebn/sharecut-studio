@@ -1840,8 +1840,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   `compute_composite_tile_rects` draws the render plan contract's cells
   (`layout_grid`) on edges rounded down to even pixels (a tile can be 1 px smaller
   than the plan's slot where a cut falls on an odd pixel), and `build_composite_chunk_render_args`
-  overlays each tile on a black canvas. The key of a rendered piece names the file, second and crop
-  of every tile, so a piece is made again only when its picture is another one. The NLE handoff gives each camera its own
+  overlays each tile on a black canvas. The key of a rendered piece names the file, its recorded
+  fingerprint, second and crop of every tile, so a piece is made again only when its picture is
+  another one. The NLE handoff gives each camera its own
   video track (V1 to V9) tagged with the layout name.
 - **Cover crops (`Camera.framing`, `Shot.framing`):** `resolve_frame_box`
   and `compute_tile_cover_crop` apply per-camera crops and shot overrides

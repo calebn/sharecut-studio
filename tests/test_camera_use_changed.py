@@ -9,6 +9,7 @@ import pytest
 from tests.test_camera_cli import _cli, _in, _tool
 from tests.test_camera_sound_sync import FFMPEG, _camera, _file_second_at, ws
 from tests.test_video_ingest_routes import _make_client
+from tests.test_video_render_service import _HW_PROBE, _fake_runner
 from tests.test_video_sound_sync import heard, lead_part
 
 from podcast_mcp.models.video import VideoStreamInfo
@@ -16,6 +17,7 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.media.camera_use_changed import _other_recording
+from podcast_mcp.services.media.video_render import render_project_video
 
 __all__ = ["ws"]
 
@@ -51,6 +53,29 @@ def test_a_retitled_file_keeps_its_sync(ws: ProjectWorkspace, tmp_path: Path, cl
         HistoryService(ProjectWorkspace.open(ws.path)).undo()
     assert _state(ws) == "changed"
     _cli(ws, *ask[:-1], exit_code=2)
+
+
+def test_an_export_after_use_changed_draws_the_new_file_again(
+    ws: ProjectWorkspace, tmp_path: Path
+) -> None:
+    clip = _camera(tmp_path / "ann.mov", heard(lead_part(10.0, 60.0)))
+    done = _in(ws, clip)
+
+    def export() -> tuple[int, int]:
+        out = render_project_video(
+            ProjectWorkspace.open(ws.path), probe=_HW_PROBE, runner=_fake_runner([])
+        )
+        return out.chunks_rendered, out.total_chunks
+
+    made, total = export()
+    assert made == total
+    assert export() == (0, total)
+
+    _retag(clip)
+    file = done["media"][0]["media_id"]
+    _cli(ws, "relink", "--camera", done["camera_id"], "--file", file, "--use-changed")
+
+    assert export() == (total, total)
 
 
 def test_another_recording_is_refused(

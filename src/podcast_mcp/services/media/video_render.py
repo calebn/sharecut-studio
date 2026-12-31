@@ -66,6 +66,7 @@ from podcast_mcp.services.media._video_render_overlays import (
 )
 from podcast_mcp.services.media._video_render_sources import (
     ResolvedSlice,
+    chunk_file_cache_key,
     chunk_sync_cache_key,
     resolve_camera_sources,
     resolve_chunk_shot_slices,
@@ -334,6 +335,7 @@ class VideoRenderService:
             ws.project, sources, timeline, spec, entry, canvas=canvas
         )
         key = chunk_sync_cache_key(entry.chunk_hash, slices)
+        key = chunk_file_cache_key(key, ws.project, slices)
         key = chunk_overlay_cache_key(
             key, overlays_for_slices(target.overlays, slices), piece_start_sec=spec.start_sec
         )

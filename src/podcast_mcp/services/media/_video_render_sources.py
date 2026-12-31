@@ -545,3 +545,16 @@ def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str
                 )
             )
     return hashlib.sha256("\0".join(tokens).encode("utf-8")).hexdigest()
+
+
+def chunk_file_cache_key(
+    base_key: str, project: EpisodeProject, slices: Sequence[ResolvedSlice]
+) -> str:
+    shown = {sl.source_id for sl in slices}
+    shown.update(tile.source_id for sl in slices for tile in sl.tiles)
+    files = "\0".join(
+        f"{source.id}:{source.storage.quick_fp}"
+        for source_id in sorted(shown)
+        if (source := project.source_by_id(source_id)) and source.storage
+    )
+    return hashlib.sha256(f"{base_key}\0{files}".encode()).hexdigest()
