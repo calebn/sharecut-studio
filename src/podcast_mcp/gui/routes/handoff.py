@@ -21,6 +21,7 @@ import ipaddress
 import json
 import queue
 from collections.abc import AsyncIterator
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
@@ -196,9 +197,7 @@ def ping(request: Request, project: str) -> dict[str, Any] | JSONResponse:
 
 
 @router.get("/api/handoff/page-token", response_model=HandoffPageTokenResponse)
-def page_token(
-    request: Request, response: Response, project: str
-) -> dict[str, str | None] | JSONResponse:
+def page_token(request: Request, response: Response, project: str) -> dict[str, Any] | JSONResponse:
     """This run's session token, so a second launch can print a link that opens.
 
     Stricter than the other handoff routes: a loopback peer only. The token is never written
@@ -214,7 +213,7 @@ def page_token(
     if answer is None:
         return _refuse(409, "not_served", "This Studio is not serving that project.")
     response.headers["Cache-Control"] = "no-store"
-    return answer
+    return asdict(answer)
 
 
 class RunBody(BaseModel):

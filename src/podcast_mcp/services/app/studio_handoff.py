@@ -472,17 +472,25 @@ def match_served_project(served: Path | None, project: Path | str) -> ProjectMat
         return None
 
 
-def page_session(
-    state: StudioHostState, served: Path | None, project: str
-) -> dict[str, str | None] | None:
-    """What this run tells a second launch about its session token; None for another project.
+@dataclass(frozen=True)
+class PageSessionAnswer:
+    """What a run tells a second launch: its identity and its session token.
 
     The token is None for a Studio bound to loopback alone, which has none to give.
     """
+
+    instance: str
+    session_token: str | None
+
+
+def page_session(
+    state: StudioHostState, served: Path | None, project: str
+) -> PageSessionAnswer | None:
+    """This run's answer to a second launch; None for another project."""
     if match_served_project(served, project) is None:
         return None
     token = None if is_bind_loopback(state.bind_host) else settings.text("PODCAST_SESSION_TOKEN")
-    return {"instance": state.instance, "session_token": token or None}
+    return PageSessionAnswer(state.instance, token or None)
 
 
 def busy_notice(jobs: Any, project: str) -> str | None:
