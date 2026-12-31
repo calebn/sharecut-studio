@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from podcast_mcp.engines.align import read_open_wav_mono_window
+from podcast_mcp.util.batch_scope import scoped_by_file
 from podcast_mcp.util.wav import open_wav
 
 if TYPE_CHECKING:
@@ -152,6 +153,19 @@ def score_all_samples(
     )
 
 
+def _probe_wav_rate(path: Path) -> int:
+    with open_wav(path) as reader:
+        return int(reader.getframerate())
+
+
+def _native_wav_rate(path: Path) -> int | None:
+    """``path``'s sample rate, read once per batch while a batch runs; ``None`` if unreadable."""
+    try:
+        return scoped_by_file("boundary_snap:wav_rate", path, None, lambda: _probe_wav_rate(path))
+    except (OSError, ValueError, wave.Error):
+        return None
+
+
 def refine_zero_crossing_hires(
     path: Path,
     center_time: float,
@@ -169,11 +183,11 @@ def refine_zero_crossing_hires(
     """
     if coarse_rate >= HIRES_REFINE_RATE or not path.is_file():
         return center_time
+    native_sr = _native_wav_rate(path)
+    if native_sr is None or native_sr <= coarse_rate:
+        return center_time
     try:
         with open_wav(path) as reader:
-            native_sr = int(reader.getframerate())
-            if native_sr <= coarse_rate:
-                return center_time
             lo = max(0.0, min_time, center_time - HIRES_REFINE_RADIUS_SEC)
             hi = min(max_time, center_time + HIRES_REFINE_RADIUS_SEC)
             if hi - lo < 0.001:

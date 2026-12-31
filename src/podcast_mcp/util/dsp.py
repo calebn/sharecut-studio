@@ -74,6 +74,11 @@ def frame_rms_db(
         if max_frames is not None:
             windows = windows[:max_frames]
         rms = np.sqrt(np.square(windows, dtype=np.float64).sum(axis=1) / frame)
+    elif frame % hop == 0:
+        count = (samples.size - frame) // hop + 1
+        if max_frames is not None:
+            count = max(0, min(count, max_frames))
+        return _step_block_rms_db(samples, frame, hop, count=count, floor_db=floor_db)
     else:
         if max_frames is not None:
             samples = samples[: max(max_frames - 1, 0) * hop + frame]
@@ -103,6 +108,8 @@ def sliding_rms_db(
     if frame <= 0 or hop <= 0 or samples.size < frame:
         return np.empty(0, dtype=np.float64)
     count = (samples.size - frame) // hop + 1
+    if frame % hop == 0:
+        return _step_block_rms_db(samples, frame, hop, count=count, floor_db=floor_db)
     out = np.empty(count, dtype=np.float64)
     for first in range(0, count, _RMS_CHUNK_FRAMES):
         last = min(count, first + _RMS_CHUNK_FRAMES)
@@ -111,11 +118,43 @@ def sliding_rms_db(
         ends = running[frame - 1 :: hop]
         power = ends.copy()
         np.subtract(ends[1:], running[hop - 1 :: hop][: ends.size - 1], out=power[1:])
-        rms = np.sqrt(np.maximum(power, 0.0) / frame)
-        level = np.full(rms.shape, floor_db, dtype=np.float64)
-        loud = rms >= DIGITAL_SILENCE_RMS
-        level[loud] = 20.0 * np.log10(rms[loud])
-        out[first:last] = level
+        out[first:last] = _power_db(power, frame, floor_db)
+    return out
+
+
+def _power_db(power: np.ndarray, frame: int, floor_db: float) -> np.ndarray:
+    """dB of the RMS of ``frame``-sample windows whose summed squares are ``power``."""
+    rms = np.sqrt(np.maximum(power, 0.0) / frame)
+    level = np.full(rms.shape, floor_db, dtype=np.float64)
+    loud = rms >= DIGITAL_SILENCE_RMS
+    level[loud] = 20.0 * np.log10(rms[loud])
+    return level
+
+
+def _step_block_rms_db(
+    samples: np.ndarray, frame: int, hop: int, *, count: int, floor_db: float
+) -> np.ndarray:
+    """``count`` frames of ``frame`` samples every ``hop``, ``frame`` a whole multiple of ``hop``.
+
+    Each ``hop``-sample block is squared and summed once, and a frame is the sum of the
+    ``frame // hop`` blocks it holds, so the work is one pass over the samples however
+    many frames hold each one. Read in chunks so a long recording's running sum stays small.
+    """
+    per_frame = frame // hop
+    out = np.empty(count, dtype=np.float64)
+    for first in range(0, count, _RMS_CHUNK_FRAMES):
+        last = min(count, first + _RMS_CHUNK_FRAMES)
+        n_blocks = last - first + per_frame - 1
+        seg = samples[first * hop : (first + n_blocks) * hop].reshape(n_blocks, hop)
+        seg = seg.astype(np.float64, copy=False)
+        blocks = np.einsum("ij,ij->i", seg, seg)
+        if per_frame == 2:
+            power = blocks[:-1] + blocks[1:]
+        else:
+            running = np.zeros(n_blocks + 1)
+            np.cumsum(blocks, out=running[1:])
+            power = running[per_frame:] - running[:-per_frame]
+        out[first:last] = _power_db(power, frame, floor_db)
     return out
 
 
@@ -239,22 +278,16 @@ def band_filters(
     size = next_fast_len(samples.size)
     spectrum = np.fft.rfft(samples, n=size)
     n = samples.size
-    if np.count_nonzero(samples) == n:
-        return tuple(
-            np.fft.irfft(spectrum * _band_gain_curve(size, sample_rate, band), n=size)[:n].astype(
-                samples.dtype, copy=False
-            )
-            for band in bands
-        )
-    live = samples != 0.0
-    return tuple(
-        np.where(
-            live,
-            np.fft.irfft(spectrum * _band_gain_curve(size, sample_rate, band), n=size)[:n],
-            0.0,
-        ).astype(samples.dtype, copy=False)
-        for band in bands
-    )
+    gated = np.flatnonzero(samples == 0.0) if np.count_nonzero(samples) < n else None
+    out = []
+    for band in bands:
+        # ``irfft`` allocates, so the result is ours to zero in place.
+        filtered = np.fft.irfft(spectrum * _band_gain_curve(size, sample_rate, band), n=size)[:n]
+        filtered = filtered.astype(samples.dtype, copy=False)
+        if gated is not None:
+            filtered[gated] = 0.0
+        out.append(filtered)
+    return tuple(out)
 
 
 def frame_bands_filtered_db(
