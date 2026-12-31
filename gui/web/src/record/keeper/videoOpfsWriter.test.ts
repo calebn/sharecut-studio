@@ -256,7 +256,7 @@ describe("a video write on a device with no room", () => {
 
   it("writes what was not flushed again when a flush loses it", async () => {
     const storage = createCrashableVideoStorage();
-    let fails = true;
+    let fails = false;
     const writer = createVideoOpfsWriter(
       {
         ...storage,
@@ -278,7 +278,6 @@ describe("a video write on a device with no room", () => {
       async () => true,
     );
     await writer.open(0, "avc1");
-    fails = false;
     await writer.append(0, first);
     await writer.flush(0);
     await writer.append(0, second);

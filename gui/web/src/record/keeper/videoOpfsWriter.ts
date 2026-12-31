@@ -318,18 +318,17 @@ export function createVideoOpfsWriter(
   };
 
   /** Makes room for as long as `step` finds none and there is some to make. */
-  const withRoom = async (
-    step: () => Promise<void>,
-    again: () => Promise<void> = step,
-  ): Promise<void> => {
+  const withRoom = async <T>(
+    step: () => Promise<T>,
+    again: () => Promise<T> = step,
+  ): Promise<T> => {
     try {
-      await step();
+      return await step();
     } catch (error) {
       let failed = error;
       while (isOutOfRoom(failed) && (await makeRoom())) {
         try {
-          await again();
-          return;
+          return await again();
         } catch (next) {
           failed = next;
         }
@@ -352,7 +351,7 @@ export function createVideoOpfsWriter(
           try {
             await step(await fileOf(state));
           } catch (second) {
-            // A file that a full disk left short is still a want of room.
+            // A full disk can leave the file short, so the retry fails for that.
             throw isOutOfRoom(first) ? first : second;
           }
         }
@@ -436,11 +435,7 @@ export function createVideoOpfsWriter(
       ) {
         if (claims && !(await claims.claim(idx))) continue;
         try {
-          let empty = false;
-          await withRoom(async () => {
-            empty = await openEmpty(idx);
-          });
-          if (empty) return idx;
+          if (await withRoom(() => openEmpty(idx))) return idx;
         } catch (error) {
           claims?.release(idx);
           throw error;
