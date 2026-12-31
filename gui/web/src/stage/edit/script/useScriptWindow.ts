@@ -47,7 +47,7 @@ type EyeMark = { turnId: string; offset: number };
  * looking at where it was.
  */
 export function useScriptWindow(
-  model: ScriptModel,
+  model: Pick<ScriptModel, "turns">,
   pane: RefObject<ScriptPaneHandle | null>,
   host: RefObject<HTMLElement | null>,
   focus: {
@@ -56,6 +56,8 @@ export function useScriptWindow(
     playheadWord: number | undefined;
     following: boolean;
     revealOwed: () => boolean;
+    /** Saved reading bookmark word used to anchor the initial or rebuilt window when not following. */
+    anchorWord?: () => number | undefined;
   },
 ): ScriptWindow {
   const total = model.turns.length;
@@ -83,9 +85,15 @@ export function useScriptWindow(
   const liveWord = focus.following
     ? (focus.playing[0] ?? focus.playheadWord)
     : undefined;
-  const [lastLive, setLastLive] = useState(0);
+  const fallbackAnchor =
+    liveWord === undefined && (!view || view.lo >= total)
+      ? focus.anchorWord?.()
+      : undefined;
+  const [lastLive, setLastLive] = useState(
+    () => liveWord ?? fallbackAnchor ?? 0,
+  );
   if (liveWord !== undefined && liveWord !== lastLive) setLastLive(liveWord);
-  const start = liveWord ?? lastLive;
+  const start = liveWord ?? fallbackAnchor ?? lastLive;
   const range = useMemo<Range>(() => {
     if (!windowed) return { lo: 0, hi: Math.max(total - 1, 0) };
     // A view past the end belongs to a replaced or merged transcript: it slides back to end at the last turn, or is rebuilt around the start if none of it remains.
@@ -96,7 +104,11 @@ export function useScriptWindow(
       hi: total - 1,
     };
   }, [windowed, total, view, turnOf, start]);
-  if (view && (!windowed || view.lo !== range.lo || view.hi !== range.hi)) {
+  if (
+    view
+      ? !windowed || view.lo !== range.lo || view.hi !== range.hi
+      : windowed && fallbackAnchor !== undefined
+  ) {
     setView(windowed ? range : null);
   }
   const rangeRef = useRef(range);

@@ -374,7 +374,7 @@ function riskOf(edit: PendingEditView): ReviewItem["risk"] | null {
 
 const SUGGESTED = ["cut", "shorten", "lower", "leave"] as const;
 
-function entryOf(
+export function reviewEntryOf(
   edit: PendingEditView,
   tracks: readonly NamedTrack[],
   eligibleWords?: ReadonlyMap<string, WordTarget>,
@@ -576,7 +576,7 @@ export const reviewEntriesOf = (
 ): ReviewEntry[] =>
   pending
     .filter(needsReview)
-    .map((edit) => entryOf(edit, tracks, eligibleWords));
+    .map((edit) => reviewEntryOf(edit, tracks, eligibleWords));
 
 const reviewableBy = (e: PendingEditView, guest: boolean) =>
   needsReview(e) && !(guest && e.unsure_words?.length);

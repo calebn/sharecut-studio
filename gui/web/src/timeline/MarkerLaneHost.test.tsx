@@ -9,6 +9,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import preview from "../../.storybook/preview";
 import { resolvePresenceAnchor } from "../presence/anchors";
+import { layoutMarkers } from "../system/markerLayout";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
 import { sampleComment } from "../test/fixtures";
@@ -496,5 +497,295 @@ describe("MarkerLaneHost stories", () => {
     expect(canvasElement.querySelector(".marker-lane")).toHaveStyle({
       width: "360px",
     });
+  });
+});
+
+describe("MarkerLaneHost windowing", () => {
+  it("mounts only the in-window markers and clipping flags on a 10,800s timeline while preserving layoutMarkers grouping and keeping selected/dragged items mounted", () => {
+    const duration = 10_800;
+    const zoomPxPerSec = 10;
+    const width = duration * zoomPxPerSec;
+
+    // 120 chapters + 120 clips + 120 comments = 360 markers across 10,800s,
+    // including a tight cluster around t = 1050s (x = 10,500px).
+    const chapters: ChapterMarker[] = Array.from({ length: 120 }, (_, i) => ({
+      time: i === 11 ? 1050 : i * 90,
+      title: `Ch ${i}`,
+    }));
+    const socialClips: SocialClipView[] = Array.from(
+      { length: 120 },
+      (_, i) => {
+        const start = i === 11 ? 1050.2 : i * 90 + 30;
+        return {
+          id: `sc-${i}`,
+          track_id: "host",
+          review_required: false,
+          start,
+          end: start + 12,
+          score: 0.7,
+          approved: false,
+          title_suggestion: `Clip ${i}`,
+        };
+      },
+    );
+    const comments: TimelineComment[] = Array.from({ length: 120 }, (_, i) =>
+      sampleComment({
+        id: `cm-${i}`,
+        author: `User ${i}`,
+        timeline_start: i === 11 ? 1050.4 : i * 90 + 60,
+      }),
+    );
+    const clippingFlags = Array.from({ length: 120 }, (_, i) => ({
+      id: `cf-${i}`,
+      trackId: "host",
+      label: "Host",
+      start: i * 90 + 15,
+      end: i * 90 + 16,
+    }));
+
+    const windowPx = { startPx: 10_000, endPx: 12_000 };
+    const { container, rerender } = render(
+      <MarkerLaneHost
+        chapters={chapters}
+        socialClips={socialClips}
+        comments={comments}
+        clippingFlags={clippingFlags}
+        selected={[]}
+        zoomPxPerSec={zoomPxPerSec}
+        width={width}
+        duration={duration}
+        readOnly={false}
+        visibleRangePx={windowPx}
+        onSelectChapter={vi.fn()}
+        onSelectSocial={vi.fn()}
+        onSelectComment={vi.fn()}
+        onSelectClipping={vi.fn()}
+        onMoveChapter={vi.fn()}
+        onMoveSocial={vi.fn()}
+      />,
+    );
+
+    const mountedMarkerButtons = container.querySelectorAll(
+      ".sys-markers .sys-marker-hit",
+    );
+    const mountedClippingButtons = container.querySelectorAll(
+      ".marker-row.clipping .clipping-marker",
+    );
+    expect(mountedMarkerButtons.length).toBeLessThan(50);
+    expect(mountedMarkerButtons.length).toBeGreaterThan(0);
+    expect(mountedClippingButtons.length).toBeLessThan(50);
+    expect(mountedClippingButtons.length).toBeGreaterThan(0);
+
+    // Cluster grouping inside the window matches unwindowed layoutMarkers identically.
+    const fullLayout = layoutMarkers(
+      laneMarkers({ chapters, socialClips, comments }),
+      0,
+      zoomPxPerSec,
+      width,
+    );
+    const fullStack = fullLayout.find(
+      (item) =>
+        item.type === "stack" &&
+        item.left >= windowPx.startPx &&
+        item.right <= windowPx.endPx,
+    );
+    expect(fullStack).toBeDefined();
+    if (fullStack?.type === "stack") {
+      expect(
+        screen.getByRole("button", {
+          name: `${fullStack.hidden.length} more markers`,
+        }),
+      ).toBeInTheDocument();
+    }
+
+    // A selected off-screen marker (Ch 0 at t = 0) stays mounted outside visibleRangePx.
+    rerender(
+      <MarkerLaneHost
+        chapters={chapters}
+        socialClips={socialClips}
+        comments={comments}
+        clippingFlags={clippingFlags}
+        selected={["0-Ch 0"]}
+        zoomPxPerSec={zoomPxPerSec}
+        width={width}
+        duration={duration}
+        readOnly={false}
+        visibleRangePx={windowPx}
+        onSelectChapter={vi.fn()}
+        onSelectSocial={vi.fn()}
+        onSelectComment={vi.fn()}
+        onSelectClipping={vi.fn()}
+        onMoveChapter={vi.fn()}
+        onMoveSocial={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /^Chapter Ch 0,/ }),
+    ).toBeInTheDocument();
+
+    // An actively dragged marker stays mounted even when the viewport window shifts away.
+    const inViewClip = screen.getByRole("button", {
+      name: /^Clip idea Clip 12,/,
+    });
+    const track = container.querySelector(".sys-markers-track")!;
+    fireEvent.pointerDown(inViewClip, {
+      pointerId: 1,
+      pointerType: "mouse",
+      button: 0,
+      clientX: 100,
+      clientY: 12,
+    });
+    fireEvent.pointerMove(track, {
+      pointerId: 1,
+      pointerType: "mouse",
+      clientX: 120,
+      clientY: 12,
+    });
+    rerender(
+      <MarkerLaneHost
+        chapters={chapters}
+        socialClips={socialClips}
+        comments={comments}
+        clippingFlags={clippingFlags}
+        selected={[]}
+        zoomPxPerSec={zoomPxPerSec}
+        width={width}
+        duration={duration}
+        readOnly={false}
+        visibleRangePx={{ startPx: 50_000, endPx: 52_000 }}
+        onSelectChapter={vi.fn()}
+        onSelectSocial={vi.fn()}
+        onSelectComment={vi.fn()}
+        onSelectClipping={vi.fn()}
+        onMoveChapter={vi.fn()}
+        onMoveSocial={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /^Clip idea Clip 12,/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps an open StackChip menu mounted when scrolled outside visibleRangePx even after blur", () => {
+    const chapters = Array.from({ length: 120 }, (_, i) => ({
+      time: i * 50,
+      title: `Ch ${i}`,
+    }));
+    const comments = [
+      sampleComment({
+        id: "cm-stack-1",
+        timeline_start: 100,
+        timeline_end: 100,
+      }),
+      sampleComment({
+        id: "cm-stack-2",
+        timeline_start: 100.1,
+        timeline_end: 100.1,
+      }),
+      sampleComment({
+        id: "cm-stack-3",
+        timeline_start: 100.2,
+        timeline_end: 100.2,
+      }),
+    ];
+    const baseProps = {
+      chapters,
+      socialClips: [],
+      comments,
+      clippingFlags: [],
+      selected: [] as readonly string[],
+      zoomPxPerSec: 10,
+      width: 60_000,
+      duration: 6000,
+      readOnly: false,
+      onSelectChapter: vi.fn(),
+      onSelectSocial: vi.fn(),
+      onSelectComment: vi.fn(),
+      onSelectClipping: vi.fn(),
+      onMoveChapter: vi.fn(),
+      onMoveSocial: vi.fn(),
+    };
+    const { rerender } = render(
+      <MarkerLaneHost
+        {...baseProps}
+        visibleRangePx={{ startPx: 800, endPx: 1400 }}
+      />,
+    );
+    const stackBtn = screen.getByRole("button", { name: /\d+ more markers/ });
+    stackBtn.focus();
+    fireEvent.click(stackBtn);
+    expect(screen.getByRole("menu", { name: "Markers here" })).toBeVisible();
+    // Simulate portal fallback focus moving to a menu item outside [data-kind="stack"].
+    fireEvent.blur(stackBtn, { relatedTarget: document.body });
+
+    rerender(
+      <MarkerLaneHost
+        {...baseProps}
+        visibleRangePx={{ startPx: 50_000, endPx: 52_000 }}
+      />,
+    );
+    expect(
+      screen.getByRole("menu", { name: "Markers here" }),
+    ).toBeInTheDocument();
+  });
+
+  it("restores focus to an off-window keyboard-nudged chapter replacement before selection updates", () => {
+    const baseChapters = [
+      { time: 10, title: "Intro" },
+      { time: 200, title: "Middle" },
+    ];
+    const onMoveChapter = vi.fn();
+    const baseProps = {
+      socialClips: [],
+      comments: [],
+      clippingFlags: [],
+      zoomPxPerSec: 10,
+      width: 4000,
+      duration: 400,
+      readOnly: false,
+      onSelectChapter: vi.fn(),
+      onSelectSocial: vi.fn(),
+      onSelectComment: vi.fn(),
+      onSelectClipping: vi.fn(),
+      onMoveChapter,
+      onMoveSocial: vi.fn(),
+    };
+    const { rerender } = render(
+      <MarkerLaneHost
+        {...baseProps}
+        chapters={baseChapters}
+        selected={["10-Intro"]}
+        visibleRangePx={{ startPx: 0, endPx: 500 }}
+      />,
+    );
+    const introBtn = screen.getByRole("button", { name: /^Chapter Intro,/ });
+    introBtn.focus();
+    fireEvent.keyDown(introBtn, { key: "ArrowRight", shiftKey: true });
+    // Viewport scrolls far away while the chapter nudge finishes.
+    rerender(
+      <MarkerLaneHost
+        {...baseProps}
+        chapters={baseChapters}
+        selected={["10-Intro"]}
+        visibleRangePx={{ startPx: 2000, endPx: 2500 }}
+      />,
+    );
+    fireEvent.keyUp(introBtn, { key: "ArrowRight" });
+    expect(onMoveChapter).toHaveBeenCalledTimes(1);
+
+    // Project chapters update with the new timestamp-based chapter ID before selection updates.
+    rerender(
+      <MarkerLaneHost
+        {...baseProps}
+        chapters={[
+          { time: 11, title: "Intro" },
+          { time: 200, title: "Middle" },
+        ]}
+        selected={["10-Intro"]}
+        visibleRangePx={{ startPx: 2000, endPx: 2500 }}
+      />,
+    );
+    const replaced = screen.getByRole("button", { name: /^Chapter Intro,/ });
+    expect(replaced).toHaveFocus();
   });
 });

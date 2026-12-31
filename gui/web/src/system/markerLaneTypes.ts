@@ -60,6 +60,8 @@ export type MarkerLaneProps = {
   /** A double-click on empty lane. The host then passes `adding`. */
   onAdd?: (seconds: number) => void;
   onAddCommit?: (seconds: number, title: string) => void;
+  /** Optional viewport window in lane px; mounts only items intersecting it (plus selected, focused, hovered, or active items) while preserving full-list layoutMarkers grouping. */
+  visibleRangePx?: { startPx: number; endPx: number } | null;
   /** Escape in the name field, or leaving it empty. */
   onAddCancel?: () => void;
 };
@@ -102,7 +104,13 @@ export type Routes = {
     event: KeyboardEvent<HTMLElement>,
   ) => void;
   keyUp: (event: KeyboardEvent<HTMLElement>) => void;
-  blur: (id: string, grip: MarkerGrip) => void;
+  blur: (
+    id: string,
+    grip: MarkerGrip,
+    relatedTarget?: EventTarget | null,
+  ) => void;
+  focus: (id: string) => void;
+  hover: (id: string, entering: boolean) => void;
   registerButton: (id: string, element: HTMLButtonElement | null) => void;
 };
 

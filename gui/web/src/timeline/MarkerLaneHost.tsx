@@ -28,6 +28,7 @@ import { useStableCallback } from "../utils/useStableCallback";
 import type { ClippingFlag } from "./clippingFlags";
 import { hitTargetProps } from "./hitTargets";
 import { chapterMarkerId, laneMarkers, movedMarker } from "./laneMarkers";
+import { useLaneViewportWindow } from "./useLaneViewportWindow";
 
 type HeldMove = {
   origin: Extract<LaneMarker, { kind: "chapter" | "clip" }>;
@@ -82,6 +83,8 @@ export interface MarkerLaneHostProps {
   onSelectSocial: (clip: SocialClipView) => void;
   onSelectComment: (comment: TimelineComment) => void;
   onSelectClipping?: (flag: ClippingFlag) => void;
+  /** Optional horizontal window in lane px for virtualizing mounted markers and clipping flags. */
+  visibleRangePx?: { startPx: number; endPx: number } | null;
 }
 
 export function MarkerLaneHost({
@@ -101,6 +104,7 @@ export function MarkerLaneHost({
   onSelectSocial,
   onSelectComment,
   onSelectClipping,
+  visibleRangePx = null,
 }: MarkerLaneHostProps) {
   const [preview, setPreview] = useState<HeldMove | null>(null);
   const held = useRef<HeldMove | null>(null);
@@ -141,6 +145,28 @@ export function MarkerLaneHost({
       ),
     [authoritativeMarkers, preview, duration],
   );
+  const markersById = useMemo(
+    () => new Map(markers.map((marker) => [marker.id, marker])),
+    [markers],
+  );
+  const authoritativeMarkersById = useMemo(
+    () => new Map(authoritativeMarkers.map((marker) => [marker.id, marker])),
+    [authoritativeMarkers],
+  );
+  const selectedIdSet = useMemo(() => new Set(selected), [selected]);
+  const [focusedClippingId, setFocusedClippingId] = useState<string | null>(
+    null,
+  );
+  const visibleClippingFlags = useMemo(() => {
+    if (!visibleRangePx) return clippingFlags;
+    const { startPx, endPx } = visibleRangePx;
+    return clippingFlags.filter((flag) => {
+      if (flag.id === focusedClippingId) return true;
+      const left = flag.start * zoomPxPerSec;
+      const right = Math.max(left, flag.end * zoomPxPerSec);
+      return right >= startPx && left <= endPx;
+    });
+  }, [clippingFlags, visibleRangePx, zoomPxPerSec, focusedClippingId]);
   const onSelect = useStableCallback((id: string) => {
     const chapter = chapters.find((c) => chapterMarkerId(c) === id);
     if (chapter) return onSelectChapter(chapter);
@@ -153,7 +179,7 @@ export function MarkerLaneHost({
   /** Whether the marker is still where it was picked up. Says so when an edit from elsewhere took it. */
   const stillThere = useStableCallback((move: HeldMove): boolean => {
     const { id, kind } = move.origin;
-    const source = authoritativeMarkers.find((marker) => marker.id === id);
+    const source = authoritativeMarkersById.get(id);
     if (sameSource(source, move.origin)) return true;
     if (move.delta !== 0 && !readOnly && !saving.current.has(id))
       useDawStore
@@ -188,18 +214,18 @@ export function MarkerLaneHost({
   const hitProps = useCallback(
     (id: string, grip: MarkerGrip) => {
       if (grip !== "move") return undefined;
-      const marker = markers.find((m) => m.id === id);
+      const marker = markersById.get(id);
       if (!marker) return undefined;
       return hitTargetProps(HIT_KIND[marker.kind], id, marker.start, {
-        selected: selected.includes(id),
+        selected: selectedIdSet.has(id),
         ...(marker.kind === "comment" ? { detail: marker.author } : {}),
       });
     },
-    [markers, selected],
+    [markersById, selectedIdSet],
   );
 
   const begin = useStableCallback((id: string, grip: MarkerGrip) => {
-    const origin = authoritativeMarkers.find((marker) => marker.id === id);
+    const origin = authoritativeMarkersById.get(id);
     if (
       !origin ||
       (origin.kind === "chapter" && saving.current.has(id)) ||
@@ -306,10 +332,11 @@ export function MarkerLaneHost({
         onAdd={addable ? onAdd : undefined}
         onAddCommit={addable ? onAddCommit : undefined}
         onAddCancel={addable ? onAddCancel : undefined}
+        visibleRangePx={visibleRangePx}
       />
       {clippingFlags.length > 0 && (
         <div className="marker-row clipping" {...CLIPPING_ANCHOR}>
-          {clippingFlags.map((flag) => {
+          {visibleClippingFlags.map((flag) => {
             const note = flag.truncated ? "; later clipping not recorded" : "";
             return (
               <button
@@ -322,6 +349,14 @@ export function MarkerLaneHost({
                   width: Math.max(0, (flag.end - flag.start) * zoomPxPerSec),
                 }}
                 aria-label={`Clipping on ${flag.label} at ${formatTimeShort(flag.start)}${note}`}
+                onFocus={() => {
+                  if (visibleRangePx) setFocusedClippingId(flag.id);
+                }}
+                onBlur={() =>
+                  setFocusedClippingId((current) =>
+                    current === flag.id ? null : current,
+                  )
+                }
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectClipping?.(flag);
@@ -421,10 +456,21 @@ export function LiveMarkerLane(props: LiveProps) {
       executePointerCommand("edit.addChapter", { atTime, title }),
     );
   }, []);
+  const viewWindow = useLaneViewportWindow(true, props.width);
+  const visibleRangePx = useMemo(
+    () =>
+      props.visibleRangePx !== undefined
+        ? props.visibleRangePx
+        : viewWindow
+          ? { startPx: viewWindow.leftPx, endPx: viewWindow.rightPx }
+          : null,
+    [props.visibleRangePx, viewWindow],
+  );
   return (
     <MarkerLaneHost
       key={`${projectEpoch}:${projectPath}`}
       {...props}
+      visibleRangePx={visibleRangePx}
       readOnly={isShareProjectKey(projectPath)}
       onMoveChapter={onMoveChapter}
       onMoveSocial={onMoveSocial}

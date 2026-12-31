@@ -247,11 +247,27 @@ export function buildPendingChapterFocus(
   return null;
 }
 
+export function findPendingChapterReplacement(
+  pending: PendingChapterFocus,
+  sourceById: ReadonlyMap<string, LaneMarker>,
+  markers: readonly LaneMarker[],
+): LaneMarker | undefined {
+  if (sourceById.has(pending.prevId)) return undefined;
+  return markers
+    .filter((m) => m.kind === "chapter" && m.title === pending.title)
+    .sort(
+      (a, b) =>
+        Math.abs(a.start - pending.targetStart) -
+        Math.abs(b.start - pending.targetStart),
+    )[0];
+}
+
 export function resolvePendingChapterFocus(
   pending: PendingChapterFocus,
   sourceById: ReadonlyMap<string, LaneMarker>,
   markers: readonly LaneMarker[],
   markerButtons: ReadonlyMap<string, HTMLButtonElement>,
+  replacementMounted = true,
 ): boolean {
   const focused = document.activeElement;
   if (
@@ -262,14 +278,13 @@ export function resolvePendingChapterFocus(
     return true;
   }
   if (!sourceById.has(pending.prevId)) {
-    const replacement = markers
-      .filter((m) => m.kind === "chapter" && m.title === pending.title)
-      .sort(
-        (a, b) =>
-          Math.abs(a.start - pending.targetStart) -
-          Math.abs(b.start - pending.targetStart),
-      )[0];
+    const replacement = findPendingChapterReplacement(
+      pending,
+      sourceById,
+      markers,
+    );
     const button = replacement ? markerButtons.get(replacement.id) : undefined;
+    if (replacement && !button && !replacementMounted) return false;
     button?.focus({ preventScroll: true });
     return true;
   }

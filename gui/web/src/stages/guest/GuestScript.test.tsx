@@ -1,11 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { WINDOW_LIMIT } from "../../stage/edit/script/useScriptWindow";
 import { guestScriptOf } from "../../stage/hosts/guestScript";
 import { SCRIPT_TURNS } from "../../system/scriptFixtures";
 import { NEAREST, probeScript } from "../../system/scriptScrollProbe";
 import { GuestScript, type GuestScriptProps } from "./GuestScript";
 import { GUEST_SCRIPT, WORD_STARTS } from "./guestFixture";
+import { type GuestReading, useGuestReading } from "./useGuestReading";
 
 function setup(props: Partial<GuestScriptProps> = {}) {
   const onSeek = vi.fn();
@@ -397,4 +399,177 @@ describe("GuestScript following", () => {
       expect(screen.getByText(text)).toBeInTheDocument();
     },
   );
+});
+
+describe("GuestScript windowing", () => {
+  function longGuestScript(turnCount = 400) {
+    return guestScriptOf(
+      Array.from({ length: turnCount }, (_, n) => ({
+        kind: "live" as const,
+        utterance: {
+          track_id: n % 2 === 0 ? "host" : "guest",
+          source_id: null,
+          speaker: n % 2 === 0 ? "Maya" : "Anneke",
+          start: n * 2,
+          end: n * 2 + 1.5,
+          text: `a${n} b${n}`,
+          timeline_start: n * 2,
+          words: [
+            {
+              text: `a${n}`,
+              start: n * 2,
+              end: n * 2 + 0.5,
+              timeline_start: n * 2,
+              timeline_end: n * 2 + 0.5,
+              mappable: true,
+              word_index: n * 2,
+            },
+            {
+              text: `b${n}`,
+              start: n * 2 + 0.6,
+              end: n * 2 + 1.2,
+              timeline_start: n * 2 + 0.6,
+              timeline_end: n * 2 + 1.2,
+              mappable: true,
+              word_index: n * 2 + 1,
+            },
+          ],
+        },
+      })),
+    );
+  }
+
+  it("mounts only a bounded window for a 400-turn transcript while following and selecting cleanly", async () => {
+    const longScript = longGuestScript(400);
+    const onSelect = vi.fn();
+    const { rerender } = render(
+      <GuestScript
+        guest="suggester"
+        layout="desktop"
+        script={longScript}
+        playing={0}
+        onSeek={vi.fn()}
+        onSelect={onSelect}
+        onClearSelection={vi.fn()}
+      />,
+    );
+    const mountedInitial = document.querySelectorAll(".sys-script-turn").length;
+    expect(mountedInitial).toBeLessThanOrEqual(WINDOW_LIMIT);
+    expect(mountedInitial).toBeGreaterThan(0);
+    expect(document.querySelector('[data-stop="700"]')).toBeNull();
+
+    // Follow a word in turn 350 (word index 700): shifts the window and marks it playing.
+    rerender(
+      <GuestScript
+        guest="suggester"
+        layout="desktop"
+        script={longScript}
+        playing={700}
+        onSeek={vi.fn()}
+        onSelect={onSelect}
+        onClearSelection={vi.fn()}
+      />,
+    );
+    expect(
+      document.querySelectorAll(".sys-script-turn").length,
+    ).toBeLessThanOrEqual(WINDOW_LIMIT);
+    const active = document.querySelector('[data-stop="700"]') as HTMLElement;
+    expect(active).not.toBeNull();
+    expect(active).toHaveAttribute("data-playing");
+
+    await userEvent.dblClick(active);
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith({
+      kind: "words",
+      anchor: 700,
+      head: 700,
+    });
+  });
+
+  it("widens the window on unshifted keyboard caret navigation for a read-only viewer guest", () => {
+    const longScript = longGuestScript(400);
+    render(
+      <GuestScript
+        guest="viewer"
+        layout="desktop"
+        script={longScript}
+        playing={0}
+        onSeek={vi.fn()}
+      />,
+    );
+    expect(document.querySelector('[data-stop="100"]')).toBeNull();
+    const edgeWord = document.querySelector('[data-stop="74"]') as HTMLElement;
+    expect(edgeWord).not.toBeNull();
+    edgeWord.focus();
+    fireEvent.keyDown(edgeWord, { key: "ArrowRight" });
+    expect(document.querySelector('[data-stop="100"]')).not.toBeNull();
+    expect(
+      document.querySelectorAll(".sys-script-turn").length,
+    ).toBeLessThanOrEqual(WINDOW_LIMIT);
+  });
+
+  it("preserves a paused guest bookmark beyond turn 40 across remount and transcript shrink", () => {
+    const longScript = longGuestScript(400);
+    let lifted: GuestReading | undefined;
+    function Harness({
+      mounted,
+      script,
+    }: {
+      mounted: boolean;
+      script: ReturnType<typeof longGuestScript>;
+    }) {
+      const reading = useGuestReading();
+      lifted = reading;
+      if (!mounted) return null;
+      return (
+        <GuestScript
+          guest="viewer"
+          layout="desktop"
+          script={script}
+          playing={0}
+          onSeek={vi.fn()}
+          reading={reading}
+        />
+      );
+    }
+    const { rerender } = render(<Harness mounted script={longScript} />);
+    act(() => {
+      lifted!.setFollowing(false);
+      lifted!.capture(
+        {
+          kind: "word",
+          index: 600,
+          offset: 24,
+          fallbackTop: 1200,
+          turns: longScript.turns,
+        },
+        longScript,
+      );
+    });
+    rerender(<Harness mounted={false} script={longScript} />);
+    expect(document.querySelector(".sys-script-turn")).toBeNull();
+
+    rerender(<Harness mounted script={longScript} />);
+    expect(document.querySelector('[data-stop="600"]')).not.toBeNull();
+    expect(
+      document.querySelectorAll(".sys-script-turn").length,
+    ).toBeLessThanOrEqual(WINDOW_LIMIT);
+
+    // Shrink the transcript below the current window's start (turn 260) while paused:
+    // rebuilds around the rebased bookmark instead of jumping back to turn 0.
+    const shorterScript = longGuestScript(200);
+    act(() => {
+      lifted!.capture(
+        {
+          kind: "word",
+          index: 350,
+          offset: 16,
+          fallbackTop: 700,
+          turns: shorterScript.turns,
+        },
+        shorterScript,
+      );
+    });
+    rerender(<Harness mounted script={shorterScript} />);
+    expect(document.querySelector('[data-stop="350"]')).not.toBeNull();
+  });
 });

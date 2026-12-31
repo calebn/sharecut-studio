@@ -24,6 +24,7 @@ import {
   buildPendingChapterFocus,
   computeDragPayload,
   edgeSliderValues,
+  findPendingChapterReplacement,
   focusEdge,
   fraction,
   isMarkerMovable,
@@ -85,6 +86,8 @@ const MarkerItem = memo(function MarkerItem({
   edgeKey,
   keyUp,
   blur,
+  focus,
+  hover,
   registerButton,
 }: ItemProps) {
   const { marker } = placed;
@@ -98,7 +101,11 @@ const MarkerItem = memo(function MarkerItem({
     ...(movable ? { "data-movable": "true" } : {}),
     onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => bodyKey(id, event),
     onKeyUp: keyUp,
-    onBlur: () => blur(id, "move"),
+    onFocus: () => focus(id),
+    onBlur: (event: { relatedTarget: EventTarget | null }) =>
+      blur(id, "move", event.relatedTarget),
+    onPointerEnter: () => hover(id, true),
+    onPointerLeave: () => hover(id, false),
     ...routes("move"),
   };
   const edge = (grip: "start" | "end") => {
@@ -130,7 +137,10 @@ const MarkerItem = memo(function MarkerItem({
         onClick={(event) => click(id, event)}
         onKeyDown={(event) => edgeKey(id, grip, event)}
         onKeyUp={keyUp}
-        onBlur={() => blur(id, grip)}
+        onFocus={() => focus(id)}
+        onBlur={(event) => blur(id, grip, event.relatedTarget)}
+        onPointerEnter={() => hover(id, true)}
+        onPointerLeave={() => hover(id, false)}
         {...routes(grip)}
       >
         <span className="sys-marker-grip" />
@@ -274,6 +284,7 @@ export const MarkerLane = memo(function MarkerLane({
   onAdd,
   onAddCommit,
   onAddCancel,
+  visibleRangePx = null,
 }: MarkerLaneProps) {
   const root = useRef<HTMLDivElement>(null);
   const remProbe = useRef<HTMLSpanElement>(null);
@@ -289,8 +300,18 @@ export const MarkerLane = memo(function MarkerLane({
     [],
   );
   const canceledKey = useRef(false);
+  const windowedRef = useRef(visibleRangePx != null);
+  useLayoutEffect(() => {
+    windowedRef.current = visibleRangePx != null;
+  }, [visibleRangePx]);
   const [held, setHeld] = useState<Dragged | null>(null);
   const [nudgedId, setNudgedId] = useState<string | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [openStackKey, setOpenStackKey] = useState<string | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<PendingChapterFocus | null>(
+    null,
+  );
   const [stackButtons, setStackButtons] = useState<
     ReadonlyMap<string, StackButtonMetrics>
   >(() => new Map());
@@ -315,6 +336,14 @@ export const MarkerLane = memo(function MarkerLane({
     () => new Map(authoritativeMarkers.map((marker) => [marker.id, marker])),
     [authoritativeMarkers],
   );
+  const pendingFocusId = useMemo(() => {
+    if (!pendingFocus) return null;
+    if (sourceById.has(pendingFocus.prevId)) return pendingFocus.prevId;
+    return (
+      findPendingChapterReplacement(pendingFocus, sourceById, markers)?.id ??
+      null
+    );
+  }, [pendingFocus, sourceById, markers]);
   const pinned = held?.id ?? nudgedId ?? undefined;
   const [rootFontPx, setRootFontPx] = useState(readRootFontPx);
   useResizeObserver(remProbe, () => {
@@ -375,7 +404,10 @@ export const MarkerLane = memo(function MarkerLane({
         sourceById,
         markerButtons.current,
       );
-      if (pending) pendingChapterFocus.current = pending;
+      if (pending) {
+        pendingChapterFocus.current = pending;
+        setPendingFocus(pending);
+      }
     }
     onNudgeEnd?.(now.origin.id, now.origin.grip, valid);
   });
@@ -424,6 +456,8 @@ export const MarkerLane = memo(function MarkerLane({
     if (active && !validOrigin(active)) grab.abort();
     if (nudging.current && !validOrigin(nudging.current.origin))
       finishNudge(false);
+  });
+  useLayoutEffect(() => {
     const pending = pendingChapterFocus.current;
     if (
       pending &&
@@ -432,11 +466,13 @@ export const MarkerLane = memo(function MarkerLane({
         sourceById,
         markers,
         markerButtons.current,
+        pendingFocus === pending,
       )
     ) {
       pendingChapterFocus.current = null;
+      setPendingFocus(null);
     }
-  });
+  }, [pendingFocus, sourceById, markers]);
   useEffect(() => () => finishNudge(false), [finishNudge]);
 
   const press = useStableCallback(
@@ -467,12 +503,51 @@ export const MarkerLane = memo(function MarkerLane({
   const cancel = useStableCallback((event: PointerEvent<HTMLElement>) =>
     grab.cancel(event),
   );
-  const blur = useStableCallback((id: string, grip: MarkerGrip) => {
-    const pointer = grab.active();
-    if (pointer?.id === id && pointer.grip === grip) grab.abort();
-    const nudge = nudging.current;
-    if (nudge?.origin.id === id && nudge.origin.grip === grip) endNudge();
-  });
+  const blur = useStableCallback(
+    (id: string, grip: MarkerGrip, relatedTarget?: EventTarget | null) => {
+      const pointer = grab.active();
+      if (pointer?.id === id && pointer.grip === grip) grab.abort();
+      const nudge = nudging.current;
+      if (nudge?.origin.id === id && nudge.origin.grip === grip) endNudge();
+      if (
+        windowedRef.current &&
+        !(
+          relatedTarget instanceof Node &&
+          markerButtons.current
+            .get(id)
+            ?.closest(".sys-marker")
+            ?.contains(relatedTarget)
+        )
+      ) {
+        setFocusedId((current) => (current === id ? null : current));
+      }
+    },
+  );
+  const focus = useCallback((id: string) => {
+    if (windowedRef.current) setFocusedId(id);
+  }, []);
+  const blurStack = useCallback(
+    (stackKey: string, relatedTarget: EventTarget | null) => {
+      if (!windowedRef.current) return;
+      if (
+        relatedTarget instanceof Element &&
+        relatedTarget.closest('[data-kind="stack"]')
+      ) {
+        return;
+      }
+      setFocusedId((current) => (current === stackKey ? null : current));
+    },
+    [],
+  );
+  const hover = useCallback((id: string, entering: boolean) => {
+    if (!windowedRef.current) return;
+    if (entering) setHoveredId(id);
+    else setHoveredId((current) => (current === id ? null : current));
+  }, []);
+  const openStack = useCallback((stackKey: string, open: boolean) => {
+    if (open) setOpenStackKey(stackKey);
+    else setOpenStackKey((current) => (current === stackKey ? null : current));
+  }, []);
   const click = useStableCallback(
     (id: string, event: MouseEvent<HTMLElement>) => {
       if (grab.consumeClick(event)) return;
@@ -528,7 +603,10 @@ export const MarkerLane = memo(function MarkerLane({
         return;
       }
       canceledKey.current = false;
-      if (step.clearPendingFocus) pendingChapterFocus.current = null;
+      if (step.clearPendingFocus) {
+        pendingChapterFocus.current = null;
+        setPendingFocus(null);
+      }
       nudging.current = step.next;
       setNudgedId(id);
       onNudge?.(id, grip, step.stepDelta, { repeat: event.repeat });
@@ -557,8 +635,59 @@ export const MarkerLane = memo(function MarkerLane({
     edgeKey,
     keyUp,
     blur,
+    focus,
+    hover,
     registerButton,
   };
+
+  const visibleItems = useMemo(() => {
+    if (!visibleRangePx) return items;
+    const { startPx, endPx } = visibleRangePx;
+    return items.filter((item) => {
+      if (
+        item.right + item.reachEnd >= startPx &&
+        item.left - item.reachStart <= endPx
+      ) {
+        return true;
+      }
+      if (item.type === "stack") {
+        const stackKey = `stack:${item.hidden[0]?.id ?? ""}`;
+        return (
+          stackKey === focusedId ||
+          stackKey === hoveredId ||
+          stackKey === openStackKey ||
+          item.hidden.some(
+            (marker) =>
+              selectedIds.has(marker.id) ||
+              marker.id === held?.id ||
+              marker.id === nudgedId ||
+              marker.id === pendingFocusId ||
+              marker.id === focusedId ||
+              marker.id === hoveredId,
+          )
+        );
+      }
+      const id = item.marker.id;
+      return (
+        selectedIds.has(id) ||
+        id === held?.id ||
+        id === nudgedId ||
+        id === pendingFocusId ||
+        id === focusedId ||
+        id === hoveredId
+      );
+    });
+  }, [
+    items,
+    visibleRangePx,
+    selectedIds,
+    held?.id,
+    nudgedId,
+    pendingFocusId,
+    focusedId,
+    hoveredId,
+    openStackKey,
+  ]);
 
   const addAt = adding ? (adding.at - start) * pxPerSecond : 0;
   const heldMarker = held ? byId.get(held.id) : undefined;
@@ -589,7 +718,7 @@ export const MarkerLane = memo(function MarkerLane({
           onAdd(secondsAt(event.clientX));
         }}
       >
-        {items.map((item) =>
+        {visibleItems.map((item) =>
           item.type === "stack" ? (
             <StackChip
               key={`stack-${item.hidden[0]?.id}`}
@@ -601,6 +730,10 @@ export const MarkerLane = memo(function MarkerLane({
               )}
               select={select}
               measureButton={measureButton}
+              onFocusStack={focus}
+              onBlurStack={blurStack}
+              onHoverStack={hover}
+              onOpenStack={openStack}
             />
           ) : (
             <MarkerItem

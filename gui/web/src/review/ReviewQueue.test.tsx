@@ -1902,6 +1902,44 @@ describe("ReviewQueue selection follows", () => {
     expect(layout.top()).toBeGreaterThan(0);
     inView(row, layout.top());
   });
+
+  it("does not re-run the reveal layout effect or scrollIntoView on unrelated re-renders", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} selectedId="f20" />);
+    expect(layout.top()).toBeGreaterThan(0);
+    layout.queue().scrollTop = 0;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+    rectSpy.mockClear();
+
+    view.rerender(
+      <ReviewQueue
+        {...props}
+        selectedId="f20"
+        job={{ title: "Finding suggestions", progress: 0.4 }}
+      />,
+    );
+    view.rerender(
+      <ReviewQueue
+        {...props}
+        items={items.map((item) =>
+          item.id === "f5" ? { ...item, blocked: true } : item,
+        )}
+        selectedId="f20"
+        job={{ title: "Finding suggestions", progress: 0.8 }}
+      />,
+    );
+
+    expect(layout.top()).toBe(0);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    const queueRectCalls = rectSpy.mock.instances.filter(
+      (instance) =>
+        instance instanceof HTMLElement &&
+        instance.classList.contains("rv-queue"),
+    );
+    expect(queueRectCalls).toHaveLength(0);
+  });
 });
 
 describe("ReviewStage queue follows the arrow keys", () => {
