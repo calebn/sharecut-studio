@@ -6,6 +6,7 @@ edit journal. Every route that leaves the journal behind has to carry the choice
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import shutil
@@ -16,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.client import Client
+from mcp.types import Implementation
 from typer.testing import CliRunner
 
 from actors import HOST_PERSON
@@ -23,7 +26,9 @@ from fixtures.command_samples import build_fixture_project
 from hold_support import held_items, host_reply
 from podcast_mcp.cli.main import app
 from podcast_mcp.gui.assembler import build_project_view
+from podcast_mcp.mcp import server
 from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models.actor import without_actor
 from podcast_mcp.project.archive import project_archive
 from podcast_mcp.project.damaged_file import restore_damaged_file
 from podcast_mcp.project.io import copy_relocated_workspace
@@ -409,7 +414,40 @@ def _by_the_first_edit(path: Path, tmp_path: Path) -> str:
     return load_project(path).meta.agent_review
 
 
-@pytest.mark.parametrize("route", [_by_load, _by_restore, _by_the_first_edit])
+def _by_refused_assistant_call(path: Path, tmp_path: Path) -> str:
+    """An assistant's cut that the transcript check refuses, so nothing is saved."""
+    cut = {
+        "project_path": str(path),
+        "track_id": "a",
+        "start": 2.0,
+        "end": 3.0,
+        "use_inaudible_opt": False,
+    }
+
+    async def refused() -> bool:
+        client_info = Implementation(name="claude-code", version="1")
+        async with Client(server.mcp, client_info=client_info) as client:
+            return bool((await client.call_tool("cut_time_range_tool", cut)).is_error)
+
+    before = path.read_bytes()
+    with without_actor():
+        assert asyncio.run(refused())
+    assert path.read_bytes() == before
+    return load_project(path).meta.agent_review
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        _by_load,
+        _by_duplicate,
+        _by_download,
+        _by_upgrade,
+        _by_restore,
+        _by_the_first_edit,
+        pytest.param(_by_refused_assistant_call, marks=pytest.mark.refine_gate),
+    ],
+)
 def test_a_journal_on_an_unplugged_drive_keeps_review_on(
     edited: Path, tmp_path: Path, route: Callable[[Path, Path], str]
 ) -> None:
@@ -419,3 +457,5 @@ def test_a_journal_on_an_unplugged_drive_keeps_review_on(
     (edited.parent / "artifacts").symlink_to(tmp_path / "unplugged")
 
     assert route(edited, tmp_path) == "required"
+    # The route may have made the missing folder; the episode still waits for the host.
+    assert load_project(edited).meta.agent_review == "required"
