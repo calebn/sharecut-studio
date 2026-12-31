@@ -341,11 +341,10 @@
     {
       "id": "clip-join-modes",
       "when": "Clip join modes (`join_in_mode`, fade vs crossfade render)",
-      "update": "`docs/inaudible-cuts.md`, `docs/filler-cut-quality.md`, `docs/nl-editing.md`, `schemas/episode.project.schema.json`, `.agents/defaults/pipeline.yaml` → `render`, affected skills above",
+      "update": "`docs/inaudible-cuts.md`, `docs/filler-cut-quality.md`, `schemas/episode.project.schema.json`, `.agents/defaults/pipeline.yaml` → `render`, affected skills above",
       "docs": [
         "docs/inaudible-cuts.md",
         "docs/filler-cut-quality.md",
-        "docs/nl-editing.md",
         "schemas/episode.project.schema.json",
         ".agents/defaults/pipeline.yaml"
       ],
