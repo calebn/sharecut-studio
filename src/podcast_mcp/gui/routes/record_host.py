@@ -326,7 +326,10 @@ def delete_host_record_upload(
         raise coded_http_error(
             400, "only room_tone can be revoked", code="record_upload_kind_unrevocable"
         )
-    uploader.revoke_room_tone(session_id, HOST_PARTICIPANT_ID)
+    try:
+        uploader.revoke_room_tone(session_id, HOST_PARTICIPANT_ID)
+    except RecordUploadError as exc:
+        raise coded_exception_error(409, exc, code="record_upload_refused") from exc
     return {"revoked": True, "kind": UPLOAD_KIND_ROOM_TONE}
 
 

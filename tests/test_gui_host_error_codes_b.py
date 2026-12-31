@@ -87,6 +87,56 @@ def test_record_delete_upload_kind_refusals(
     assert res.json() == {"detail": "only room_tone can be revoked"}
 
 
+def test_record_delete_upload_revoke_refusal_and_lock_contention(
+    minimal_project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.gui.routes import record_host
+    from podcast_mcp.services.record import (
+        HOST_PARTICIPANT_ID,
+        UPLOAD_KIND_ROOM_TONE,
+        RecordUploadError,
+        RecordUploadService,
+        upload_lock,
+    )
+    from podcast_mcp.util.file_locks import exclusive_file_lock
+    from podcast_mcp.util.project_state import record_ingest_lock_path
+
+    monkeypatch.setattr(
+        record_host.RecordSessionService, "active_session_id", staticmethod(lambda _p: "s1")
+    )
+    p = str(minimal_project)
+    params = {"path": p, "kind": UPLOAD_KIND_ROOM_TONE}
+
+    with monkeypatch.context() as m:
+        m.setattr(
+            RecordUploadService,
+            "revoke_room_tone",
+            _raiser(RecordUploadError("upload in progress")),
+        )
+        res = client.delete("/api/record/upload", params=params)
+    _check(res, 409, "record_upload_refused")
+    assert res.json() == {"detail": "upload in progress"}
+
+    with monkeypatch.context() as m:
+        m.setattr(
+            RecordUploadService,
+            "revoke_room_tone",
+            _raiser(RecordUploadError("busy elsewhere", code="custom_upload_code")),
+        )
+        res_custom = client.delete("/api/record/upload", params=params)
+    _check(res_custom, 409, "custom_upload_code")
+    assert res_custom.json() == {"detail": "busy elsewhere"}
+
+    monkeypatch.setattr(upload_lock, "INGEST_LOCK_TIMEOUT_SEC", 0.0)
+    lock_path = record_ingest_lock_path(
+        minimal_project.parent, "s1", UPLOAD_KIND_ROOM_TONE, HOST_PARTICIPANT_ID
+    )
+    with exclusive_file_lock(lock_path):
+        res_locked = client.delete("/api/record/upload", params=params)
+    _check(res_locked, 409, "record_upload_refused")
+    assert res_locked.json() == {"detail": "upload in progress"}
+
+
 def test_record_control_refusals(
     minimal_project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
