@@ -558,7 +558,7 @@ class EditService(
 
     def _held_reasons(self, ids: list[str]) -> Mapping[str, str | None]:
         unchecked: list[HeldEdit] = []
-        held, asked = self.held_by_checks(ids, unchecked_out=unchecked)
+        held, asked = self.held_by_checks(ids, unchecked_out=unchecked, skip_unsure=True)
         reasons: dict[str, str | None] = dict.fromkeys(self._unchecked_commands(ids))
         reasons |= {h.edit_id: None for h in unchecked}
         reasons |= {i: g.confirmation.message for g in asked for i in g.edit_ids}

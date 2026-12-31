@@ -148,7 +148,11 @@ def is_unchecked_command(item: EditDecision) -> bool:
     if proposal is None:
         return False
     spec = COMMANDS.get(proposal.command_type)
-    return spec is None or OVERRIDE_FLAG not in spec.payload.model_fields
+    return (
+        spec is None
+        or OVERRIDE_FLAG not in spec.payload.model_fields
+        or proposal.payload.get(OVERRIDE_FLAG) is True
+    )
 
 
 def _replay(scratch: _MemoryWorkspace, item: EditDecision) -> tuple[str, str] | None:

@@ -195,7 +195,7 @@ class ReviewTriageService:
         skipped: list[HeldEdit] = []
         try:
             held, asked = EditService(self.ws).held_by_checks(
-                [*pending_ids, *commands], unchecked_out=skipped
+                [*pending_ids, *commands], unchecked_out=skipped, skip_unsure=True
             )
             reasons: dict[str, str] = {
                 eid: f"cuts_other_speech: {group.confirmation.message}"
@@ -213,7 +213,7 @@ class ReviewTriageService:
             return {eid: f"{exc.code}: {exc}" for eid in pending_ids}, {}
         except Exception:
             log.debug("Advisory held_by_checks skipped during triage", exc_info=True)
-            return {}, {}
+            return {}, dict.fromkeys(pending_ids, "Not checked: the approval preview failed")
 
     def _advisory_join_qa(self, edit_ids: list[str]) -> Mapping[str, dict[str, Any]]:
         wanted = set(edit_ids)

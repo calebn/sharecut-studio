@@ -418,9 +418,7 @@ def test_a_pending_cut_approval_refuses_is_held_and_nothing_after_it_is_checked(
     with _writes_nothing(episode):
         rows = _held_json(episode)
         text = CliRunner().invoke(app, ["edit", "held", "--project", str(episode)]).output
-        play = PlayService(ProjectWorkspace.open(episode))
-        single = play.audition_context(0.0, 6.0, include_dsp=False)
-        batch = play.audition_context_batch(windows=[(0.0, 6.0)], include_dsp=False)
+        contexts = list(_play_checks(episode))
         row = _triage(episode)[cut]
 
     assert [(r["id"], r["status"]) for r in rows] == [(cut, "held"), (rename, "not_checked")]
@@ -429,8 +427,7 @@ def test_a_pending_cut_approval_refuses_is_held_and_nothing_after_it_is_checked(
     assert "--override-audio-checks" not in text
     assert "still runs what was not checked" not in text
     assert "Nothing is held" not in text
-    for ctx in (single, batch["windows"][0]):
-        checks = {r["id"]: r.get("audio_check") for r in ctx["edits"]["pending"]}
+    for checks in contexts:
         assert checks[cut] == {"status": "held", "reason": rows[0]["reason"]}
         assert checks.get(rename) is None
     assert row["bucket"] != "auto_clearable"
@@ -451,6 +448,14 @@ def test_a_pending_cut_on_a_stale_refine_is_held_without_any_held_command(tmp_pa
     assert cut in _approve_all(episode)
 
 
+def _play_checks(episode):
+    play = PlayService(ProjectWorkspace.open(episode))
+    single = play.audition_context(0.0, 6.0, include_dsp=False)
+    batch = play.audition_context_batch(windows=[(0.0, 6.0)], include_dsp=False)
+    for ctx in (single, batch["windows"][0]):
+        yield {row["id"]: row.get("audio_check") for row in ctx["edits"]["pending"]}
+
+
 def test_edit_held_lists_a_cut_bulk_approval_leaves_for_an_unsure_word(tmp_path):
     episode = _review_episode(_applied(tmp_path))
     project = load_project(episode)
@@ -466,6 +471,9 @@ def test_edit_held_lists_a_cut_bulk_approval_leaves_for_an_unsure_word(tmp_path)
     rows = _held_json(episode)
 
     assert [(r["id"], r["reason"]) for r in rows] == [(unsure, UNSURE_WORD_REASON)]
+    for checks in _play_checks(episode):
+        assert checks[unsure] == {"status": "held", "reason": UNSURE_WORD_REASON}
+        assert checks[clear] == {"status": "clean"}
     assert _approve_all(episode) & {command, unsure, clear} == {unsure}
 
 
@@ -478,6 +486,8 @@ def test_edit_held_keeps_a_command_that_overrides_the_audio_checks(tmp_path):
     )
 
     assert _held_json(episode) == []
+    for checks in _play_checks(episode):
+        assert checks[cut] is None
     assert cut not in _approve_all(episode)
 
 
