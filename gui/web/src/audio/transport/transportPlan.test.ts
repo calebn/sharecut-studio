@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dbToLinear } from "../../utils/audio";
-import { effectiveGainAt, gainBreakpoints } from "../gainCurve";
+import { effectiveGainAt, gainBreakpoints, muteSpansOf } from "../gainCurve";
 import type { ClipEnvelope } from "../proxyMath";
 import {
   compileEnvelope,
@@ -51,9 +51,7 @@ describe("transportPlan", () => {
         { time: 1.5, value: 0.5 },
         { time: 1.5, value: 0.25 },
       ],
-      mute: [
-        { start: 2, end: 2.5, fadeOutSec: 0.005, fadeInSec: 0.005, gain: 0 },
-      ],
+      mute: muteSpansOf([{ start_s: 2, end_s: 2.5 }]),
       fadeInSec: 0.3,
       fadeOutSec: 0.4,
       gainLinear: 0.9,

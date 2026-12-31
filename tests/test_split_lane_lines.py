@@ -33,6 +33,7 @@ from podcast_mcp.models import (
     AutomationPoint,
     Clip,
     EditDecision,
+    EditDecisionType,
     EpisodeProject,
     MediaAsset,
     SourceRecording,
@@ -203,6 +204,22 @@ def test_a_muted_word_stays_muted_and_is_restored_on_the_new_lane(
     _move(episode, ANA, BEN, LINE)
     if muted[0] > 4.0:
         assert _state(episode) == first
+    _same_sound(before, _mix(episode))
+
+
+@pytest.mark.parametrize("line", [(6.1, 7.8), (7.2, 7.9)])
+def test_a_word_at_the_edge_of_a_moved_line_comes_back_as_loud(
+    episode: EpisodeProject, line: tuple[float, float]
+) -> None:
+    _split(episode)
+    before = _mix(episode)
+    mute = {"type": EditDecisionType.MUTE, "start": 7.2, "end": 7.8, "scope": "track"}
+    episode.edit_decisions = [EditDecision(id="w7", track_id=BEN, applied=False, **mute)]
+    human = CutIntent.HUMAN_BOUNDARIES
+    approve_edits(episode, ["w7"], defaults=DEFAULTS, application_intent=human)
+    _move(episode, BEN, ANA, line)
+    assert _db(_mix(episode), 7.35, 7.65) < QUIET_DB
+    _restore_all(episode)
     _same_sound(before, _mix(episode))
 
 

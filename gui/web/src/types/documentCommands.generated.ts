@@ -774,6 +774,8 @@ export interface EditSelectedRangePayload {
   targets: Array<ExactRangeTarget>;
   /** ripple: close or open the time on every dialogue track, so speakers stay in sync. gap: leave silence (or paste over) and move nothing else. */
   mode?: EditMode;
+  /** The ranges are words chosen in the script. A mute then also silences what the other lanes of a speaker split play of them, but no word of another speaker. Leave it out for a range drawn on a lane. */
+  words?: boolean;
   /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
   override_audio_checks?: boolean;
 }

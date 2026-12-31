@@ -29,8 +29,8 @@ if TYPE_CHECKING:
     from podcast_mcp.engines.play_audit import RenderDependencies
 
 
-# 32: recordings with different channels on one track play at their own levels (#1449).
-RENDER_SEMANTICS_REV = 32
+# 33: a mute beside a lowered part fades between the two levels (#1449).
+RENDER_SEMANTICS_REV = 33
 WINDOW_RENDER_SEMANTICS_REV = 5
 
 

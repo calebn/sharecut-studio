@@ -51,7 +51,7 @@ from podcast_mcp.services.document.media_import import (
     rollback_uncommitted_raw_files,
     stage_external_audio_for_commit,
 )
-from podcast_mcp.services.document.speaker_rename import follow_speaker_rename
+from podcast_mcp.services.document.speaker_rename import follow_speaker_rename, rename_split_lane
 from podcast_mcp.services.media import (
     compare_new_audio,
     new_audio_distance,
@@ -396,6 +396,8 @@ class EpisodeService:
                             take_back_the_mix(p, track)
                 if speaker is not None:
                     before, track.speaker = track.speaker, speaker
+                    if label is None:
+                        rename_split_lane(p, track, before)
                     follow_speaker_rename(p, track_id, before)
             if speaker is not None and p.combined_transcript is not None and not p.transcripts:
                 for utterance in p.combined_transcript.utterances:

@@ -592,6 +592,14 @@ more is crosstalk) and a confidence. `edits/speaker_split.py` applies it in one
   there (`edits/lane_pieces.py`), and moving the span back swaps them back. A waiting mute or gap
   never grows: where the new lane has other words in its range, it is narrowed to its own. The
   move is refused where the new lane is heard with something else at that time.
+- A word can begin on one lane and end on the next. Ignoring it, muting it as words of the
+  script (`EditSelectedRange` with `words`), or approving a mute or Lower of a sound takes its
+  part on every lane, in one undo step and one Restore (`edits/word_mutes.py`); words of
+  another speaker over it stay. A range drawn on one lane mutes that lane only.
+- A crossfade beside a hand-over blends as it did before the split: a hand-over leaves the blend
+  its room (`engines/clips_ops.MuteIndex`), every lane borrows the same, and the lanes sum to the
+  recording. A DAW session gets a shorter blend there, clear of the hand-over, since an item has
+  one fade at each end.
 - Every lane's file holds the whole recording, so the cut checks and Tighten read a lane only
   where it plays (`engines/split_lanes.py`): a sound counts on the lane that owns it, never
   as another speaker talking on the muted ones.
@@ -631,8 +639,9 @@ model is missing, the panel offers **Get** (`Get the speaker model`) and reruns
 automatically after download. The preview lists each discovered speaker's spoken duration
 with **Hear**, overall overlapping-speech and low-confidence totals, and a turn list
 with confidence percentages, **Low confidence** and **Overlapping speech** tags, a
-**Needs attention** filter, and per-turn **Hear** playback. Changing the track, speaker
-count, names, or samples marks any earlier preview stale until **Find voices again** runs.
+**Needs attention** filter, and per-turn **Hear** playback. Changing the speaker
+count or a sample marks the earlier preview stale until **Find voices again** runs. A name only
+labels its voice, so a new one shows in the preview at once.
 
 Selecting **Apply split** commits the split (**Applying split** progress row) and
 refreshes **Sources** with the new tracks (named after the user's names or `Speaker N` in
@@ -647,6 +656,11 @@ for **Apply split**). The `{name: [[start, end]]}` enrollment map uses source se
 do CLI `--enroll` and MCP `enrollment`. With explicit names, include every enrolled name.
 Without them, enrolled names come first. CLI and MCP also accept crosstalk and room-tone
 fill options.
+
+A preview keeps what it heard for a day (`edits/speaker_plans.split_plan_heard`). A later
+preview or **Apply split** of the same recording, count and samples uses that, under any names
+and after any cuts; another count, sample or recording is listened to again. The CLI's
+`--dry-run` and `--apply` share it.
 
 The endpoint checks the track, count, names, enrollment, and embedding backend
 before starting the `split_speakers` pipeline-slot job (`SpeakerService.run_job`). When

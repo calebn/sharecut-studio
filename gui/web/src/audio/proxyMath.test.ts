@@ -259,6 +259,8 @@ describe("proxyMath", () => {
         fadeOutSec: 0.005,
         fadeInSec: 0.005,
         gain: expect.closeTo(0.2512, 3),
+        before: 1,
+        after: 1,
       },
     ]);
   });

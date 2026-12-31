@@ -11,6 +11,7 @@ import {
 } from "./scriptFixtures";
 import {
   continuesSpeaker,
+  firstName,
   linkCuts,
   pieceEnd,
   pieceStart,
@@ -28,6 +29,18 @@ import {
 const first = firstItem(SCRIPT_TURNS);
 const second = at(SCRIPT_TURNS, 1);
 const third = at(SCRIPT_TURNS, 2);
+
+describe("firstName", () => {
+  it.each([
+    ["Caleb Ross", "Caleb"],
+    ["Ana", "Ana"],
+    ["Speaker 1", "Speaker 1"],
+    ["Speaker 12 (remote)", "Speaker 12"],
+    ["Ben 2nd", "Ben"],
+  ])("shows %s as %s", (name, shown) => {
+    expect(firstName(name)).toBe(shown);
+  });
+});
 
 describe("piecesOf", () => {
   it("keeps plain words as one piece each", () => {

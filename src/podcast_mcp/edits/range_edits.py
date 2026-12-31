@@ -10,7 +10,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.cut_offers import assess_offer
 from podcast_mcp.edits.cut_ranges import apply_ranges
 from podcast_mcp.edits.edit_author import current_queued_under
-from podcast_mcp.edits.range_target import resolve_range, selected_ranges
+from podcast_mcp.edits.range_target import WORDS_SCOPE, resolve_range, selected_ranges
 from podcast_mcp.models import (
     CutIntent,
     EditDecision,
@@ -22,7 +22,8 @@ from podcast_mcp.models import (
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.util.coded_error import CodedValueError
 
-RangeAction = Literal["cut", "mute"]
+RangeAction = Literal["cut", "mute", "mute_words"]
+"""``mute_words`` mutes words chosen in the script, with their part on other split lanes."""
 
 
 class RangeEditResult(TypedDict):
@@ -65,6 +66,8 @@ def edit_selected_range(
         raise CodedValueError("Send at least one target to edit.", code="no_targets")
     base_id = action_id or f"range_{uuid4().hex}"
     scope = "session" if action == "cut" and mode is EditMode.RIPPLE else "selected_tracks"
+    if action == "mute_words":
+        scope = WORDS_SCOPE
     _refuse_overlapping(targets)
     edits: list[EditDecision] = []
     for n, target in enumerate(selected_ranges(project, targets)):

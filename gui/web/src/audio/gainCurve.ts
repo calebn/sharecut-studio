@@ -64,6 +64,9 @@ export interface MuteSpan {
   readonly fadeInSec: number;
   /** Linear: 0 for a mute, 10**(dB/20) for a lowered span. */
   readonly gain: number;
+  /** The gain its fades come from and go to, 1 unless another span is beside it. */
+  readonly before: number;
+  readonly after: number;
 }
 
 export interface MuteRegionLike {
@@ -76,54 +79,65 @@ export interface MuteRegionLike {
 
 /** The server's default `MUTE_FADE_MS`. */
 const MUTE_FADE_MS = 5;
+/** `REGION_TOUCH_SEC`: spans this near have nothing between them. */
+const TOUCH_SEC = 1e-6;
 
 /**
- * A clip's mute regions as the render's non-overlapping spans (`_envelopes` in
- * `engines/mute_regions.py`): same-gain overlaps merge, the quieter span keeps an overlap.
+ * A clip's mute regions as the render's spans, which never overlap (`_envelopes` in
+ * `engines/mute_regions.py`): the quietest region counts, regions of one gain that touch are
+ * one span, and between two gains only the quieter one fades, from gain to gain.
  */
 export function muteSpansOf(
   regions: readonly MuteRegionLike[] | undefined,
 ): MuteSpan[] {
-  const out: MuteSpan[] = [];
-  const sorted = [...(regions ?? [])].sort(
-    (a, b) => a.start_s - b.start_s || a.end_s - b.end_s,
-  );
-  for (const region of sorted) {
-    let span: MuteSpan = {
+  const sorted = [...(regions ?? [])]
+    .sort((a, b) => a.start_s - b.start_s || a.end_s - b.end_s)
+    .map((region) => ({
       start: region.start_s,
       end: region.end_s,
       fadeOutSec: (region.fade_out_ms ?? MUTE_FADE_MS) / 1000,
       fadeInSec: (region.fade_in_ms ?? MUTE_FADE_MS) / 1000,
-      gain:
-        region.gain_db == null ? 0 : Math.pow(10, (region.gain_db ?? 0) / 20),
-    };
-    const prev = out[out.length - 1];
-    if (prev && span.start <= prev.end + 1e-6) {
-      if (span.gain === prev.gain) {
-        if (span.end > prev.end)
-          out[out.length - 1] = {
-            ...prev,
-            end: span.end,
-            fadeInSec: span.fadeInSec,
-          };
-        continue;
-      }
-      if (span.gain < prev.gain) {
-        if (span.start > prev.start + 1e-9) {
-          out[out.length - 1] = { ...prev, end: span.start };
-          out.push(span);
-        } else out[out.length - 1] = span;
-        continue;
-      }
-      if (span.end > prev.end + 1e-9) {
-        span = { ...span, start: prev.end };
-        out.push(span);
-      }
-      continue;
-    }
-    out.push(span);
+      gain: region.gain_db == null ? 0 : Math.pow(10, region.gain_db / 20),
+    }));
+  const startsAs = new Map<string, number>();
+  const endsAs = new Map<string, number>();
+  for (const { start, end, fadeOutSec, fadeInSec, gain } of sorted) {
+    if (!startsAs.has(`${start} ${gain}`))
+      startsAs.set(`${start} ${gain}`, fadeOutSec);
+    if (!endsAs.has(`${end} ${gain}`)) endsAs.set(`${end} ${gain}`, fadeInSec);
   }
-  return out;
+  const edges = [
+    ...new Set(sorted.flatMap(({ start, end }) => [start, end])),
+  ].sort((a, b) => a - b);
+  const held: { start: number; end: number; gain: number }[] = [];
+  let active: typeof sorted = [];
+  let begun = 0;
+  for (const [index, start] of edges.entries()) {
+    const end = edges[index + 1];
+    if (end === undefined) break;
+    while (begun < sorted.length && sorted[begun]!.start <= start)
+      active.push(sorted[begun++]!);
+    active = active.filter((region) => region.end > start);
+    if (!active.length) continue;
+    const gain = Math.min(...active.map((region) => region.gain));
+    const last = held.at(-1);
+    if (last?.gain === gain && start - last.end <= TOUCH_SEC) last.end = end;
+    else held.push({ start, end, gain });
+  }
+  return held.map((span, index) => {
+    const { start, end, gain } = span;
+    const left = held[index - 1];
+    const right = held[index + 1];
+    const before = left && start - left.end <= TOUCH_SEC ? left.gain : 1;
+    const after = right && right.start - end <= TOUCH_SEC ? right.gain : 1;
+    return {
+      ...span,
+      before,
+      after,
+      fadeOutSec: before > gain ? (startsAs.get(`${start} ${gain}`) ?? 0) : 0,
+      fadeInSec: after > gain ? (endsAs.get(`${end} ${gain}`) ?? 0) : 0,
+    };
+  });
 }
 
 /** A clip's off-speaker regions as spans (the model's fades default to `MUTE_FADE_MS`). */
@@ -175,15 +189,15 @@ export function muteGainAt(spans: readonly MuteSpan[], sec: number): number {
   let span: MuteSpan | undefined;
   for (const candidate of spans) if (candidate.start <= sec) span = candidate;
   if (!span || sec > span.end) return 1;
-  const { start, end, fadeOutSec, fadeInSec, gain: floor } = span;
-  const lift = 1 - floor;
+  const { start, end, fadeOutSec, fadeInSec, before, after } = span;
+  const floor = span.gain;
   // Sample counts in the render, so a fade as long as the span still ramps.
   if (fadeOutSec + fadeInSec > end - start + 1e-6) return sec < end ? floor : 1;
   if (fadeOutSec > 0 && sec <= start + fadeOutSec)
-    return 1 - (lift * (sec - start)) / fadeOutSec;
+    return before - ((before - floor) * (sec - start)) / fadeOutSec;
   if (sec <= end - fadeInSec) return floor;
   return fadeInSec > 0
-    ? floor + (lift * (sec - (end - fadeInSec))) / fadeInSec
+    ? floor + ((after - floor) * (sec - (end - fadeInSec))) / fadeInSec
     : 1;
 }
 

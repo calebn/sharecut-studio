@@ -5,11 +5,13 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
+from podcast_mcp.engines.speaker_split import SpeakerAttribution
 from podcast_mcp.ingest.consolidate import ConsolidateResult
 from podcast_mcp.models import (
     Clip,
@@ -359,7 +361,7 @@ def test_speaker_service_routes_all_four_writers_through_submit_system(
 
     monkeypatch.setattr(
         "podcast_mcp.services.media.speaker.resolve_speaker_backend",
-        lambda name=None: MagicMock(name=lambda: "mock-non-dummy"),
+        lambda name=None: SimpleNamespace(name=lambda: "mock-non-dummy"),
     )
     monkeypatch.setattr(
         "podcast_mcp.services.media.speaker.SampleScratch.decode",
@@ -367,7 +369,7 @@ def test_speaker_service_routes_all_four_writers_through_submit_system(
     )
     monkeypatch.setattr(
         "podcast_mcp.services.media.speaker.attribute_speakers",
-        lambda *_a, **_k: MagicMock(),
+        lambda *_a, **_k: SpeakerAttribution(2, 1.0, (), "mock-non-dummy", "cluster"),
     )
     monkeypatch.setattr(
         "podcast_mcp.services.media.speaker.split_track_by_speaker",

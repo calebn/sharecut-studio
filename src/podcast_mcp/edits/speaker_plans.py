@@ -34,6 +34,9 @@ MISSING = "speaker_plan_missing"
 _Plan = TypeVar("_Plan", bound=BaseModel)
 
 
+VoiceSamples = dict[int, list[tuple[float, float]]]
+
+
 class PlanInputs(BaseModel):
     """What a plan was computed from; any change makes the plan stale."""
 
@@ -98,6 +101,10 @@ class SplitPlan(BaseModel):
     recording: str | None
     names: list[str]
     attribution: SpeakerAttribution
+    # Voice samples by the speaker's place in ``names``; None in a plan that predates them.
+    samples: VoiceSamples | None = None
+    # The models that listened; None in a plan that predates it.
+    heard_by: str | None = None
 
     def counts(self) -> SplitCounts:
         return SplitCounts(speakers=len(self.names), turns=len(self.attribution.turns))
@@ -266,6 +273,37 @@ def read_plan(project: EpisodeProject, kind: PlanKind, digest: str) -> SpeakerPl
 
 def read_split_plan(project: EpisodeProject, digest: str) -> SplitPlan:
     return _parse(SplitPlan, _read_bytes(project, "split", digest))
+
+
+def split_plan_heard(
+    project: EpisodeProject, track_id: str, *, count: int, samples: VoiceSamples, heard_by: str
+) -> SplitPlan | None:
+    """The latest stored plan that heard this recording for as many speakers, from the same samples.
+
+    Names and cuts don't matter: the recording is heard whole, and a name is given to a voice.
+    """
+    track, _ = ensure_splittable(project, track_id)
+    recording = recording_key(project, track_id)
+    if recording is None or track.media is None:
+        return None
+    kept: list[tuple[float, str]] = []
+    for path in (project.artifacts_dir() / PLAN_DIR).glob("split-*.json"):
+        with suppress(FileNotFoundError):
+            kept.append((path.stat().st_mtime, path.stem.partition("-")[2]))
+    for written, digest in sorted(kept, reverse=True):
+        if written < time.time() - PLAN_GRACE_SEC:
+            break
+        try:
+            plan = read_split_plan(project, digest)
+        except CodedValueError:
+            continue
+        if (
+            (plan.track_id, plan.recording, plan.samples) == (track_id, recording, samples)
+            and (len(plan.names), plan.heard_by) == (count, heard_by)
+            and plan.media.matches(track.media)
+        ):
+            return plan
+    return None
 
 
 def restart_grace(project: EpisodeProject, kind: StoredKind, digest: str) -> None:

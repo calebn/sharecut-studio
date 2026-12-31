@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, cast
 
 from typing_extensions import TypedDict
@@ -14,6 +14,7 @@ from podcast_mcp.edits.speaker_plans import (
     PlanKind,
     SpeakerPlan,
     SplitPlan,
+    VoiceSamples,
     check_current,
     check_split_current,
     count_changes,
@@ -24,14 +25,17 @@ from podcast_mcp.edits.speaker_plans import (
     read_split_plan,
     recording_key,
     restart_grace,
+    split_plan_heard,
     write_plan,
 )
 from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
+from podcast_mcp.engines.models.speaker_ecapa import speaker_ecapa_id
 from podcast_mcp.engines.speaker_id import (
     label_track_home_speaker,
     resolve_speaker_backend,
     run_speaker_attribution,
 )
+from podcast_mcp.engines.vad_silero import get_shared_vad
 from podcast_mcp.project.transcript_context import load_transcript_context
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.restore_on_demand import restore_freed
@@ -142,12 +146,13 @@ class SpeakerPlanService:
         track_id: str,
         *,
         speaker_count: int | None = None,
-        names: list[str] | None = None,
+        names: Sequence[str] | None = None,
         enrollment: Mapping[str, Sequence[tuple[float, float]]] | None = None,
         progress: ProgressReporter | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> SplitPlan:
         """Hear who speaks on ``track_id`` without holding the project."""
-        restore_freed(self.ws, cancel_check=current_cancel_check())
+        restore_freed(self.ws, cancel_check=cancel_check or current_cancel_check())
         recording = recording_key(self.ws.project, track_id)
         speakers, media, attribution = SpeakerService(self.ws).attribute_split(
             track_id,
@@ -155,6 +160,7 @@ class SpeakerPlanService:
             names=names,
             enrollment=enrollment,
             progress=progress,
+            cancel_check=cancel_check,
         )
         return SplitPlan(
             track_id=track_id,
@@ -162,6 +168,43 @@ class SpeakerPlanService:
             recording=recording,
             names=speakers,
             attribution=attribution,
+            samples=_samples(speakers, enrollment),
+            heard_by=_listeners(attribution.backend),
+        )
+
+    def heard_split(
+        self,
+        track_id: str,
+        *,
+        speaker_count: int | None = None,
+        names: Sequence[str] | None = None,
+        enrollment: Mapping[str, Sequence[tuple[float, float]]] | None = None,
+        progress: ProgressReporter | None = None,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> SplitPlan:
+        """:meth:`split_plan`, without listening again to what a preview heard already.
+
+        Only the names may differ from that preview: they go to its voices in their order.
+        """
+        speakers, backend = SpeakerService(self.ws).check_split(
+            track_id, speaker_count=speaker_count, names=names, enrollment=enrollment
+        )
+        heard = split_plan_heard(
+            self.ws.project,
+            track_id,
+            count=len(speakers),
+            samples=_samples(speakers, enrollment),
+            heard_by=_listeners(backend.name()),
+        )
+        if heard is not None:
+            return heard.model_copy(update={"names": speakers})
+        return self.split_plan(
+            track_id,
+            speaker_count=speaker_count,
+            names=names,
+            enrollment=enrollment,
+            progress=progress,
+            cancel_check=cancel_check,
         )
 
     def stored_split(
@@ -234,6 +277,21 @@ class SpeakerPlanService:
         """Refuse before holding a plan the project has already moved past."""
         self.ws.reload()
         check_current(self.ws.project, plan)
+
+
+def _listeners(backend: str) -> str:
+    """The models that tell voices apart, so another one hears a recording again."""
+    vad = "no speech detector" if get_shared_vad() is None else "speech detector"
+    return f"{backend}, {speaker_ecapa_id()}, {vad}"
+
+
+def _samples(
+    speakers: list[str], enrollment: Mapping[str, Sequence[tuple[float, float]]] | None
+) -> VoiceSamples:
+    return {
+        speakers.index(name): [(float(start), float(end)) for start, end in spans]
+        for name, spans in (enrollment or {}).items()
+    }
 
 
 def _check_token(token: str) -> None:

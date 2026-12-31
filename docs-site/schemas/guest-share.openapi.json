@@ -6742,6 +6742,12 @@
             "minItems": 1,
             "title": "Targets",
             "type": "array"
+          },
+          "words": {
+            "default": false,
+            "description": "The ranges are words chosen in the script. A mute then also silences what the other lanes of a speaker split play of them, but no word of another speaker. Leave it out for a range drawn on a lane.",
+            "title": "Words",
+            "type": "boolean"
           }
         },
         "required": [

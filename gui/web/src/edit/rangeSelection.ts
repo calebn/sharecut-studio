@@ -243,13 +243,18 @@ export function isScriptRange(selection: Selection): boolean {
   return selection?.kind === "range" && fromScriptWords.has(selection);
 }
 
+/** Whether `selection` is words of the Script, not a range drawn on the timeline. */
+export function chosenInScript(selection: Selection): boolean {
+  return selection?.kind === "transcriptRange" || isScriptRange(selection);
+}
+
 /**
  * Whether a Cut of `selection` closes the time up on every dialogue track. A Cut
  * of Script words does (D-script-cut-ripples-all-tracks); one of a range drawn on
  * the timeline leaves a gap, on every track it covers.
  */
 export function cutClosesTime(selection: Selection): boolean {
-  return selection?.kind === "transcriptRange" || isScriptRange(selection);
+  return chosenInScript(selection);
 }
 
 type RangeFragment = { start: number; end: number; placements: ClipRow[] };

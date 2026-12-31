@@ -155,9 +155,10 @@ def test_a_later_mute_without_restore_still_protects_the_other_lane(
 def test_a_mute_of_the_other_lane_blocks_nothing(project: EpisodeProject) -> None:
     _split(project)
     _edit(project, "mute", 2.0, 2.4)
+    _edit(project, "mute", 5.0, 5.5, "room_ben")
     _edit(project, "mute", 1.0, 6.0, "room_ben")
-    first, second = project.editorial.edit_log
-    assert second.inverse is None
+    first, _, last = project.editorial.edit_log
+    assert last.inverse is None
     _, conflicts = plan_restores(project, [first.id], defaults=DEFAULTS)
     assert conflicts == []
 

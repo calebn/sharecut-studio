@@ -376,7 +376,7 @@ def _collect_proxy_media(
         bindings += ((snapshot.workspace_path() / Path(context.gate_fill.path).expanduser(), fill),)
     ordinary = (
         mute_spans_for_source_window(
-            clip, 0, math.inf, extra=IgnoredWordRegions(snapshot).for_clip(clip)
+            clip, 0, math.inf, extra=IgnoredWordRegions(snapshot).for_render(clip)
         )
         if regions and clip is not None
         else ()

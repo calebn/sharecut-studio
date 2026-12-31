@@ -106,6 +106,12 @@ def speaker_ecapa_path() -> Path:
     return models_dir() / filename
 
 
+def speaker_ecapa_id() -> str:
+    """Which model listens: the pinned file's sha256, or the path of the user's own."""
+    override = speaker_ecapa_override()
+    return str(override) if override is not None else _pin()[1]
+
+
 def speaker_ecapa_problem(*, memoize: bool = False) -> str | None:
     """Why the model cannot be used (None when it is ready).
 

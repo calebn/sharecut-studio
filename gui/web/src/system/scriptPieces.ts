@@ -61,7 +61,9 @@ export type ScriptTurn = {
 
 export const TRACK_MUTED_NOTE = "(muted)";
 
-export const firstName = (name: string) => name.split(/\s+/)[0] ?? name;
+/** The first word of a name, with its number: "Speaker 1" and "Speaker 2" stay apart. */
+export const firstName = (name: string) =>
+  /^\S+(\s+\d+(?!\S))?/.exec(name)?.[0] ?? name;
 
 export function turnAttributes(turn: ScriptTurn) {
   return {

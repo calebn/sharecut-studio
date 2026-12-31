@@ -1,5 +1,8 @@
 import type { ClipRow, TrackView } from "../../types/project";
-import { splitSpeakersBlocker } from "../../utils/speakerSplit";
+import {
+  type SplitSpeakersPreviewResult,
+  splitSpeakersBlocker,
+} from "../../utils/speakerSplit";
 import { parseTimecode } from "../../utils/time";
 
 export const MIN_SPLIT_SPEAKERS = 2;
@@ -150,11 +153,47 @@ export function mapSourceSpanToTimeline(
   return null;
 }
 
+/** What a preview was heard with. A name only labels a voice, so it is left out. */
 export function splitDraftSignature(
   trackId: string,
   speakerCount: number | null,
   names: readonly string[] | null,
   enrollment: Readonly<Record<string, ReadonlyArray<[number, number]>>> | null,
 ): string {
-  return JSON.stringify({ trackId, speakerCount, names, enrollment });
+  const samples = Object.entries(enrollment ?? {})
+    .map(([name, spans]) => ({ voice: names?.indexOf(name) ?? -1, spans }))
+    .sort((a, b) => a.voice - b.voice);
+  return JSON.stringify({ trackId, speakerCount, samples });
+}
+
+/** `preview` with the names that its voices have in the draft now. */
+export function namedPreview(
+  preview: SplitSpeakersPreviewResult,
+  names: readonly string[] | null,
+): SplitSpeakersPreviewResult {
+  const named = new Map(
+    preview.speakers.map((speaker, index) => [
+      speaker,
+      names ? (names[index] ?? speaker) : defaultSpeakerName(index),
+    ]),
+  );
+  const nameOf = (speaker: string) => named.get(speaker) ?? speaker;
+  return {
+    ...preview,
+    speakers: preview.speakers.map(nameOf),
+    seconds_by_speaker: Object.fromEntries(
+      Object.entries(preview.seconds_by_speaker).map(([speaker, seconds]) => [
+        nameOf(speaker),
+        seconds,
+      ]),
+    ),
+    turn_details: preview.turn_details.map((turn) => ({
+      ...turn,
+      speakers: turn.speakers.map(nameOf),
+    })),
+    voice_clips: preview.voice_clips.map((clip) => ({
+      ...clip,
+      speaker: nameOf(clip.speaker),
+    })),
+  };
 }

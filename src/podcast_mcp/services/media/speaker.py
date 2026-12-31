@@ -471,9 +471,13 @@ class SpeakerService:
         speaker's name to source spans of only that speaker, for some or all of them;
         the rest are clustered. ``names`` sets the order (it must hold every enrolled
         name); without it, enrolled speakers come first. Attribution runs before the
-        project lock is taken; the split is one undoable mutation.
+        project lock is taken, and not again for what an earlier preview heard, even under
+        other names; the split is one undoable mutation.
         """
-        speakers, media_identity, attribution = self.attribute_split(
+        from podcast_mcp.services.media.speaker_plans import SpeakerPlanService
+
+        plans = SpeakerPlanService(self.ws)
+        plan = plans.heard_split(
             track_id,
             speaker_count=speaker_count,
             names=names,
@@ -482,9 +486,8 @@ class SpeakerService:
             cancel_check=cancel_check,
         )
         if dry_run:
-            return self.preview_split(track_id, attribution, speakers)
+            return plans.preview_split(plan)
         raise_if_cancel_requested(cancel_check)
-        count = len(speakers)
 
         def apply_split(p: EpisodeProject) -> Mapping[str, Any]:
             if before_commit is not None:
@@ -492,9 +495,9 @@ class SpeakerService:
             return split_track_by_speaker(
                 p,
                 track_id,
-                attribution,
-                media_identity=media_identity,
-                names=speakers,
+                plan.attribution,
+                media_identity=plan.media,
+                names=plan.names,
                 crosstalk_mode=crosstalk_mode,
                 room_tone_fill=room_tone_fill,
             )
@@ -514,7 +517,7 @@ class SpeakerService:
                 operation="split_speakers",
                 params={
                     "track_id": track_id,
-                    "speaker_count": count,
+                    "speaker_count": len(plan.names),
                     "crosstalk_mode": crosstalk_mode,
                     "room_tone_fill": room_tone_fill,
                 },

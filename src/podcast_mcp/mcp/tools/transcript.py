@@ -520,8 +520,8 @@ def set_words_ignored_tool(
     """Strike through and mute (or restore) a word range at render, without a cut.
 
     Text-and-audio hide (#633): unlike suppress, the words stay in the combined
-    transcript; only their audio is muted, computed at render time and never
-    written to ``Clip.mute_regions``. TOOL_TIMEBASE: source.
+    transcript; only their audio is muted, at render time, never in ``Clip.mute_regions``.
+    In a speaker split their part on the other lanes is muted too. TOOL_TIMEBASE: source.
 
     Pass ``expected_text`` (the space-joined words you read for this range) to refuse the
     toggle if those words changed meanwhile; omit to skip.

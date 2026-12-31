@@ -471,7 +471,8 @@
       "copied_on_duplicate": false,
       "copied_on_move": true,
       "literals": [
-        "held_plans"
+        "held_plans",
+        "split-*.json"
       ],
       "note": "Speaker gate, attribute and split plans awaiting host approval, or applied within the last day, named by digest; a day-old unreferenced plan is dropped."
     },

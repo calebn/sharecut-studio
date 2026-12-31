@@ -708,6 +708,34 @@ describe("range.arm", () => {
   });
 });
 
+describe("a mute on a lane of a speaker split", () => {
+  const lanes = (split: string | null) => ({
+    ...p,
+    tracks: ["a", "b"].map((id) =>
+      sampleTrack({ id, range_media_seal: id, speaker_split_id: split }),
+    ),
+  });
+  const muted = async (script: boolean, split: string | null) => {
+    const range = { kind: "range" as const, target };
+    if (script) markScriptRange(range, "/tmp/ep");
+    useDawStore.setState({ project: lanes(split), selection: range });
+    await runRangeAction("mute");
+    return at(at(vi.mocked(submitDocumentCommand).mock.calls, 0), 2);
+  };
+
+  it("names words of the Script, so their part on the other lane goes too", async () => {
+    expect(await muted(true, "s")).toMatchObject({ words: true });
+  });
+
+  it("keeps a range drawn on the lane to that lane", async () => {
+    expect(await muted(false, "s")).not.toHaveProperty("words");
+  });
+
+  it("sends a track that was never split as before", async () => {
+    expect(await muted(true, null)).not.toHaveProperty("words");
+  });
+});
+
 describe("a range made from Script words while the words refresh", () => {
   const wordFree = (): typeof p => ({
     ...p,

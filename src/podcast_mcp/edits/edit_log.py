@@ -42,7 +42,7 @@ from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
     seam_source_clocks_over_clips,
 )
-from podcast_mcp.engines.split_lanes import without_given, without_left_name
+from podcast_mcp.engines.split_lanes import mend_hand_overs, without_given, without_left_name
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -473,7 +473,8 @@ def _apply_unmute(
         ]
         for lo, hi in subtract_intervals([(span.start, span.end)], claimed):
             for clip in span_clips(project, record, span):
-                subtract_source_mute(clip, lo, hi)
+                if subtract_source_mute(clip, lo, hi):
+                    mend_hand_overs(project, clip)
 
 
 def _to_restore_conflict(record: AppliedEditRecord, conflict: object) -> RestoreConflict | None:
