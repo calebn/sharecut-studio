@@ -8,8 +8,10 @@ swaps them back.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from operator import itemgetter
 from typing import Any
 
 from podcast_mcp.edits.range_target import SEAM_FADE_MS, plays_alike
@@ -68,12 +70,22 @@ def aloud(clip: Clip) -> list[Span]:
 
 def times_heard(clips: Iterable[Clip], spans: Iterable[Span]) -> list[Span]:
     """When ``clips`` play the source ``spans``."""
-    spans = merge_intervals(spans)
+    merged = merge_intervals(spans)
+    ordered = all(a <= b for a, b in merged)
+
+    def overlaps(start: float, end: float) -> list[Span]:
+        # Nonempty merged spans are disjoint, so both their starts and ends are ordered.
+        if not ordered or not start < end:
+            return intersect_intervals([(start, end)], merged)
+        lo = bisect_right(merged, start, key=itemgetter(1))
+        hi = bisect_left(merged, end, lo, key=itemgetter(0))
+        return intersect_intervals([(start, end)], merged[lo:hi])
+
     return [
         (at + (a - start) * clip.time_scale, at + (b - start) * clip.time_scale)
         for clip in clips
         for start, end, at in clip.virtual_pieces()
-        for a, b in intersect_intervals([(start, end)], spans)
+        for a, b in overlaps(start, end)
     ]
 
 
@@ -306,11 +318,17 @@ def _joined(clips: Iterable[Clip], cuts: _Cuts) -> list[Clip]:
 
     Where it doesn't, and both sides are heard, the level changes over a hand-over fade.
     """
+    first_cut, last_cut = min(cuts.at, default=0.0), max(cuts.at, default=0.0)
     out: list[Clip] = []
     for clip in sorted(clips, key=lambda c: (c.timeline_start, c.timeline_end)):
         last = out[-1] if out else None
-        cut_here = last is not None and any(abs(at - last.source_end) <= _EPS for at in cuts.at)
-        if last is None or not cut_here or not _meet(last, clip):
+        if (
+            last is None
+            or first_cut - last.source_end > _EPS
+            or last.source_end - last_cut > _EPS
+            or not any(abs(at - last.source_end) <= _EPS for at in cuts.at)
+            or not _meet(last, clip)
+        ):
             out.append(clip)
         elif last.fade_out_ms or clip.fade_in_ms or _fades_past(last, clip):
             out.append(clip)  # A clip began here before.
