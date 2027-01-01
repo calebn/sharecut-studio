@@ -4,11 +4,9 @@ The in-process twin of ``gui/serve.py``: the same ``create_app`` and uvicorn wir
 (``bind.build_gui_server``), without argv or a listen file. The host calls ``start()``
 and navigates its web view to the returned port.
 
-The engine starts once per process. The app is built once, because ``create_app`` resets the
-shared job manager, and it is served once, because serving the same app a second time reruns its
-lifespan, which stops the job leases and file watchers. So ``stop()`` is final: a later
-``start()`` is refused and the host reopens the app. The port is bound once and held until
-then, so a retry after a failed start (the app never served) gets the same port.
+The engine serves one app per process. A failed attempt can run lifespan cleanup and close
+the app's job manager. A retry builds a fresh app on the same held port. Once serving,
+repeated starts reuse the live app and ``stop()`` is final. The host must reopen the app.
 
 A host whose loopback is not trusted gets a single-use exchange code with the port: its web
 view's first navigation is ``/api/session/exchange?code=...``, which opens the owner session
@@ -204,15 +202,13 @@ class _Engine:
         try:
             _install_media_tools()
             _install_whisper_backend()
-            if self._app is None:
-                from podcast_mcp.gui.server import create_app
+            from podcast_mcp.gui.server import create_app
 
-                app = create_app(host_mcp=False)
-                install_request_audit(app)
-                self._app = app
+            app = create_app(host_mcp=False)
+            install_request_audit(app)
             if self._socket is None:
                 self._socket = exclusive_listen_socket(LOOPBACK, 0)
-            listener = _Listener(self._app, self._socket)
+            listener = _Listener(app, self._socket)
             listener.open(self._start_timeout_sec)
         except Exception as exc:
             _write_engine_log("embedded start failed")
@@ -221,6 +217,7 @@ class _Engine:
             reason = _one_line(exc)
             self._state = Failed(reason)
             raise EmbeddedStartError(reason) from exc
+        self._app = app
         self._listener = listener
         port = int(self._socket.getsockname()[1])
         self._state = Serving(port)

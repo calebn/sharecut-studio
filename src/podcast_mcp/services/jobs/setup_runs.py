@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Any
@@ -84,8 +84,10 @@ class SetupRunQueue:
         path: Path | None = None,
         *,
         initial_project: Path | None = None,
+        is_closing: Callable[[], bool] = lambda: False,
     ) -> None:
         self.jobs = jobs
+        self._is_closing = is_closing
         self.path = path or settings.config_dir() / "setup-runs.json"
         self._launch_project = initial_project.resolve() if initial_project else None
         self._parked: dict[Path, tuple[str | None, str | None]] = {}
@@ -272,7 +274,7 @@ class SetupRunQueue:
         if job is not None and job.status in LIVE_JOB_STATUSES:
             return
         for entry in self._read():
-            if stop.is_set():
+            if stop.is_set() or self._is_closing():
                 return
             # Older intents keep their settings on disk. An explicit request can enqueue
             # the current episode, whose identity an older intent did not capture.
@@ -299,7 +301,14 @@ class SetupRunQueue:
                 continue
             while job.status in LIVE_JOB_STATUSES:
                 if stop.wait(_POLL_SECONDS):
-                    return
+                    if not job.cancel_requested:
+                        return
+                    break
+            # A foreground signal can end ffprobe before the server cancels its job.
+            if job.status != "ok" and (
+                job.interrupted_by_shutdown or (self._is_closing() and not job.cancel_requested)
+            ):
+                return
             if job.error_code == "model_needed":
                 self._parked[entry.path] = epoch
             else:
@@ -324,7 +333,7 @@ class SetupRunQueue:
         except OnnxOverrideUnsupportedError:
             # The pipeline job reports the refusal before it opens a model.
             pass
-        if stop.is_set():
+        if stop.is_set() or self._is_closing():
             return None
         return self.jobs.start(
             entry.path,

@@ -20,6 +20,7 @@ from podcast_mcp.services.jobs import setup_runs as queue_module
 from podcast_mcp.services.jobs.setup_runs import SetupRunQueue
 from podcast_mcp.services.pipeline import PipelineService, config_store
 from podcast_mcp.util.model_missing import ModelMissing
+from podcast_mcp.util.progress import CancelledProgress
 
 
 @pytest.fixture
@@ -813,3 +814,70 @@ def test_a_legacy_intent_waits_for_an_explicit_enqueue(
     queue._dispatch(threading.Event())
     assert calls == [imported_project]
     assert queue._read() == []
+
+
+@pytest.mark.parametrize("person_stopped", [True, False])
+def test_only_shutdown_preserves_an_interrupted_setup_run(
+    imported_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, person_stopped: bool
+) -> None:
+    path = tmp_path / "setup-runs.json"
+    jobs = JobManager()
+    queue = SetupRunQueue(jobs, path)
+    started = threading.Event()
+    runs = []
+
+    def transcribe(job, _reporter):
+        runs.append(job.id)
+        if len(runs) == 1:
+            started.set()
+            while not job.cancel_requested:
+                threading.Event().wait(0.01)
+            raise CancelledProgress("cancelled")
+        return "Done", None
+
+    monkeypatch.setattr(queue_module, "_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(queue_module, "_models_ready", lambda _run: False)
+    queue.enqueue(imported_project)
+    monkeypatch.setattr(queue_module, "_models_ready", lambda _run: True)
+    monkeypatch.setattr(jobs, "_execute_job", transcribe)
+    stop = threading.Event()
+    dispatch = threading.Thread(target=queue._dispatch, args=(stop,))
+    dispatch.start()
+    try:
+        assert started.wait(5)
+        if person_stopped:
+            jobs.cancel(runs[0])
+            stop.set()
+    finally:
+        jobs.close()
+        dispatch.join(5)
+    assert not dispatch.is_alive()
+    reopened = SetupRunQueue(JobManager(), path)
+    assert reopened.waiting(imported_project) is not person_stopped
+    monkeypatch.setattr(reopened.jobs, "_execute_job", transcribe)
+    reopened._dispatch(threading.Event())
+    reopened._dispatch(threading.Event())
+    assert len(runs) == (1 if person_stopped else 2)
+    assert not reopened.waiting(imported_project)
+
+
+def test_shutdown_keeps_intent_when_foreground_signal_stops_the_media_probe_first(
+    imported_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(served_project=imported_project)
+    queue = app.state.setup_runs
+    queue.path = tmp_path / "setup-runs.json"
+    monkeypatch.setattr(queue_module, "_models_ready", lambda _run: False)
+    queue.enqueue(imported_project)
+    monkeypatch.setattr(queue_module, "_models_ready", lambda _run: True)
+    closing = threading.Event()
+    app.state.is_closing = closing.is_set
+
+    def probe_interrupted(*_args, **_kwargs):
+        closing.set()
+        return Job(id="interrupted", kind="pipeline", status="error")
+
+    monkeypatch.setattr(queue.jobs, "start", probe_interrupted)
+    queue._dispatch(threading.Event())
+    assert closing.is_set()
+    assert queue.waiting(imported_project)

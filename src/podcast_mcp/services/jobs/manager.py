@@ -34,6 +34,7 @@ from podcast_mcp.services.jobs.job import (
     short_fail_message,
 )
 from podcast_mcp.services.jobs.job_results import JobSnapshot
+from podcast_mcp.services.jobs.job_threads import JobThreads
 from podcast_mcp.services.jobs.kind_runners import KIND_RUNNERS
 from podcast_mcp.services.jobs.mix_rebuild import MixRebuild
 from podcast_mcp.services.jobs.pipeline_retry import check_retry_still_valid
@@ -117,6 +118,8 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
         self._host_tool_lock = threading.Lock()
         self._host_tool_calls: set[object] = set()
         self._removing_model = False
+        self._closed = False
+        self._job_threads = JobThreads()
         self.auto_copy = AutoCopy(self, lambda: self._catalog.served_project)
 
     @property
@@ -461,20 +464,29 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
                 raise JobSlotBusyError(TRANSCRIPT_STILL_UPDATING)
             time.sleep(RECONCILE_POLL_S)
 
-    @staticmethod
-    def _cancel_slot(job: Job | None, job_id: str | None) -> Job | None:
-        if job is None or (job_id is not None and job.id != job_id):
-            return None
-        if job.status in LIVE_JOB_STATUSES:
-            job.cancel_requested = True
-            job.message = "Cancel requested…"
-        return job
-
     def interrupt(self, job_id: str | None = None) -> Job | None:
         """Cancel a job without touching what the automatic copy still has to send."""
         with self._catalog._lock:
             job = self._catalog.slot_job_by_id_locked(job_id) or self._catalog._job
-            return self._cancel_slot(job, job_id)
+            return self._catalog.cancel_slot_locked(job, job_id)
+
+    def close(self) -> None:
+        with self._catalog._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._catalog.interrupt_all_locked()
+        self._job_threads.join()
+
+    def wait_for_pipeline_exit(self) -> None:
+        self._job_threads.wait_for_pipeline_exit()
+
+    def release_studio(self) -> None:
+        global _SHARED_JOBS
+        self.close()
+        with _SHARED_LOCK:
+            if _SHARED_JOBS is self:
+                _SHARED_JOBS = None
 
     @contextmanager
     def host_tool_call(self) -> Iterator[None]:
@@ -589,6 +601,8 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
             if validate is not None:
                 validate()
             with self._model_removal_lock, self._catalog._lock:
+                if self._closed:
+                    raise JobSlotBusyError("Studio is shutting down. Reopen Studio to start a job.")
                 self._catalog.assert_slot_available_locked(project_path, kind)
                 current = self._catalog.slot_job_locked(kind)
                 if current is not None and current.status in TERMINAL_JOB_STATUSES:
@@ -617,23 +631,12 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
                     retry_of=retry_of,
                 )
                 self._catalog.set_slot_job_locked(kind, job)
-
-            try:
-                with lease_worker(workspace, self._run_job) as run:
-                    threading.Thread(
-                        target=run,
-                        args=(job,),
-                        daemon=True,
-                        name=f"pipeline-job-{job.id}",
-                    ).start()
-            except Exception:
-                with job._lock:
-                    job.status = "error"
-                    job.finished_at = time.monotonic()
-                with self._catalog._lock:
-                    if self._catalog.slot_job_locked(kind) is job:
-                        self._catalog.set_slot_job_locked(kind, current)
-                raise
+                try:
+                    with lease_worker(workspace, self._run_job) as run:
+                        self._job_threads.start(run, job)
+                except Exception:
+                    self._catalog.set_slot_job_locked(kind, current)
+                    raise
             return job
 
     def _run_job(self, job: Job) -> None:
@@ -768,6 +771,7 @@ class JobManager(MixRebuild, StorageJobStarts, BootstrapJobStarts):
         return "Render preview complete", None
 
 
+_SHARED_LOCK = threading.Lock()
 _SHARED_JOBS: JobManager | None = None
 
 
@@ -778,9 +782,10 @@ def shared_job_manager(*, reset: bool = False, studio_host: bool = False) -> Job
     with a clean lock (avoids leftover jobs across TestClient apps).
     """
     global _SHARED_JOBS
-    if reset or _SHARED_JOBS is None:
-        _SHARED_JOBS = JobManager(studio_host=studio_host)
-    return _SHARED_JOBS
+    with _SHARED_LOCK:
+        if reset or _SHARED_JOBS is None:
+            _SHARED_JOBS = JobManager(studio_host=studio_host)
+        return _SHARED_JOBS
 
 
 def studio_job_manager() -> JobManager | None:

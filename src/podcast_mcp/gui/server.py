@@ -320,6 +320,7 @@ async def _gui_lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with AsyncExitStack() as stack:
             await stack.enter_async_context(heap_trim.trimming())
             if getattr(app.state, "jobs", None) is not None:
+                stack.push_async_callback(asyncio.to_thread, app.state.jobs.release_studio)
                 await stack.enter_async_context(app.state.jobs.auto_copy.running())
             if app.state.setup_runs_enabled:
                 await stack.enter_async_context(app.state.setup_runs.running())
@@ -665,7 +666,10 @@ def create_app(
     _register_progress_sinks()
     app = _new_fastapi_app(loopback_is_trusted=loopback_is_trusted)
     app.state.jobs = jobs
-    app.state.setup_runs = SetupRunQueue(jobs, initial_project=served_project)
+    app.state.is_closing = lambda: False
+    app.state.setup_runs = SetupRunQueue(
+        jobs, initial_project=served_project, is_closing=lambda: app.state.is_closing()
+    )
     app.state.setup_runs_enabled = is_bind_loopback(bind_host)
     _install_host_state(
         app,

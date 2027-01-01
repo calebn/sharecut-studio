@@ -80,6 +80,7 @@ _runner_lock = threading.Lock()
 _detach_lock = threading.RLock()
 _detach_depth = 0
 _detached: weakref.WeakSet[subprocess.Popen[Any]] = weakref.WeakSet()
+_owner: ContextVar[ChildProcesses | None] = ContextVar("child_process_owner", default=None)
 
 
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -188,6 +189,35 @@ def kill_detached_children() -> None:
         _kill_unless_reaped(proc)
 
 
+class ChildProcesses:
+    """Programs started by one owner, including workers that copy its context."""
+
+    def __init__(self) -> None:
+        self._children: weakref.WeakKeyDictionary[subprocess.Popen[Any], bool] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._closed = False
+
+    @staticmethod
+    def current() -> ChildProcesses | None:
+        return _owner.get()
+
+    @contextmanager
+    def track(self) -> Iterator[None]:
+        token = _owner.set(self)
+        try:
+            yield
+        finally:
+            _owner.reset(token)
+
+    def close(self) -> None:
+        with _detach_lock:
+            self._closed = True
+            procs = list(self._children.items())
+        for proc, own_group in procs:
+            _kill_unless_reaped(proc, own_group=own_group)
+
+
 def kill_child(proc: Child | subprocess.Popen[Any]) -> None:
     """Kill ``proc`` and everything it started: its process group, or its tree on Windows.
 
@@ -221,7 +251,7 @@ def _taskkill_tree(pid: int) -> bool:
     return done.returncode == 0
 
 
-def _kill_unless_reaped(proc: subprocess.Popen[Any]) -> None:
+def _kill_unless_reaped(proc: subprocess.Popen[Any], *, own_group: bool = True) -> None:
     """Kill ``proc``'s group only while its pid still names it.
 
     Popen reaps a child and sets ``returncode`` under its own reap lock, so holding that lock
@@ -235,7 +265,7 @@ def _kill_unless_reaped(proc: subprocess.Popen[Any]) -> None:
     try:
         if proc.returncode is not None:
             return
-        if hasattr(os, "killpg"):
+        if own_group and hasattr(os, "killpg"):
             os.killpg(proc.pid, signal.SIGKILL)
         elif host_platform.current().is_nt:
             if not _taskkill_tree(proc.pid):
@@ -439,6 +469,17 @@ def _desktop_spawn_impl(
     cmd = _with_niceness(cmd)
 
     def popen_(*, detach: bool) -> subprocess.Popen[Any]:
+        owner = _owner.get()
+        if owner is None:
+            return launch(detach=detach)
+        with _detach_lock:
+            if owner._closed:
+                raise SpawnUnavailableError(errno.ECANCELED, "The job is shutting down.")
+            proc = launch(detach=detach)
+            owner._children[proc] = detach or start_new_session
+            return proc
+
+    def launch(*, detach: bool) -> subprocess.Popen[Any]:
         return subprocess.Popen(  # nosec B603
             cmd,
             stdin=DEVNULL if detach and stdin is None else stdin,
