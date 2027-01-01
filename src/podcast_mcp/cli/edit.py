@@ -450,7 +450,10 @@ def edit_held_cmd(
             "Approving still runs what was not checked, and one that cannot apply stays pending."
         )
     elif not rows and not skipped:
-        typer.echo("Nothing is held: approve --all would apply every pending proposal.")
+        if id_list is not None:
+            typer.echo("No holds found for the requested IDs.")
+        else:
+            typer.echo("Nothing is held: approve --all would apply every pending proposal.")
 
 
 @edit_app.command("apply-suggested")

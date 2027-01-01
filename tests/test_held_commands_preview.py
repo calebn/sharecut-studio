@@ -74,6 +74,20 @@ def test_edit_held_lists_the_held_commands_that_approval_holds(tmp_path):
     assert _approve_all(episode) == set(ids)
 
 
+def test_edit_held_only_reports_on_the_requested_ids(tmp_path):
+    episode = _review_episode(_held(tmp_path))
+    cut = _queue(episode, 0.2, 0.65)
+    rename = _hold(episode, "RenameProject", {"name": "Renamed"})
+
+    with _writes_nothing(episode):
+        out = CliRunner().invoke(app, ["edit", "held", "--project", str(episode), "--ids", rename])
+
+    assert out.exit_code == 0, out.output
+    assert "No holds found for the requested IDs." in out.output
+    assert "approve --all" not in out.output
+    assert _approve_all(episode) == {cut}
+
+
 def test_edit_held_follows_an_earlier_queued_cut_as_approval_does(tmp_path):
     episode = _review_episode(_applied(tmp_path))
     ids = [_queue(episode, 0.2, 0.65), _queue(episode, 2.5, 2.95)]
