@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import { openPhoneTimeline } from "./phoneTimeline";
 import { setRootFontSize } from "./rootFontSize";
+import { withShareableProject } from "./shareableProject";
 import {
   clearIsReachable,
   expectAvatarBadge,
@@ -223,12 +224,14 @@ test.describe("Mute badge in a narrow desktop timeline", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
   test("shows a muted track on its avatar", async ({ page }) => {
-    await openProject(page, e2eProjectPath);
-    await goToStage(page, "edit");
-    await narrowTimeline(page);
-    await page.locator(".track-headers .sys-track-main").first().click();
-    await runPaletteCommand(page, "Toggle track mute");
-    expect(await expectAvatarBadge(page, "mute")).toBe("badge");
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      await goToStage(page, "edit");
+      await narrowTimeline(page);
+      await page.locator(".track-headers .sys-track-main").first().click();
+      await runPaletteCommand(page, "Toggle track mute");
+      expect(await expectAvatarBadge(page, "mute")).toBe("badge");
+    });
   });
 });
 
