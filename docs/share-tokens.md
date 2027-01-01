@@ -1078,9 +1078,12 @@ damaged journal set aside beside it) and writes `required` into the file on the 
 (`models/agent_review_choice.py`). A journal that cannot be read counts as `required`,
 and so does an `artifacts` link with no folder behind it, also after ShareCut has made that folder
 (it marks it `.made-for-a-missing-link`).
-Accepted limit: with no evidence the episode opens at `off`. That is an episode copied
-without its `artifacts` folder, a project file copied back on its own, or a copy duplicated or
-downloaded by a build from before 2.45. The host turns review on again there.
+
+A copy without `artifacts` can still keep review on if the project file's last command is
+`SetAgentReview`. If another command came later and the copy has neither a saved setting nor
+a journal, ShareCut cannot tell a chosen `required` from the old default. The copy opens at
+`off`. This can happen when copying a project file on its own or using Duplicate or download
+before 2.45. Turn review on again in that copy if you want assistants to wait.
 
 Agent detection relies on cooperative clients. The CLI treats an unmarked terminal as the host
 unless the caller declares an agent. An agent name is client-supplied, so one agent can claim
