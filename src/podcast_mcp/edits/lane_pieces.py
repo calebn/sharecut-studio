@@ -8,8 +8,11 @@ swaps them back.
 
 from __future__ import annotations
 
+import math
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from operator import attrgetter
 from typing import Any
 
 from podcast_mcp.edits.range_target import SEAM_FADE_MS, plays_alike
@@ -68,13 +71,31 @@ def aloud(clip: Clip) -> list[Span]:
 
 def times_heard(clips: Iterable[Clip], spans: Iterable[Span]) -> list[Span]:
     """When ``clips`` play the source ``spans``."""
-    spans = merge_intervals(spans)
+    within = _Merged(spans)
     return [
         (at + (a - start) * clip.time_scale, at + (b - start) * clip.time_scale)
         for clip in clips
         for start, end, at in clip.virtual_pieces()
-        for a, b in intersect_intervals([(start, end)], spans)
+        for a, b in within.overlap(start, end)
     ]
+
+
+class _Merged:
+    def __init__(self, spans: Iterable[Span]) -> None:
+        self.spans = merge_intervals(spans)
+        self.starts = [start for start, _ in self.spans]
+        self.ends = [end for _, end in self.spans]
+
+    def extent(self) -> Span:
+        """From the first start to the last end; for no spans, one that nothing reaches."""
+        return (self.starts[0], self.ends[-1]) if self.spans else (math.inf, -math.inf)
+
+    def overlap(self, start: float, end: float) -> list[Span]:
+        """``intersect_intervals([(start, end)], spans)``."""
+        first, past = bisect_right(self.ends, start), bisect_left(self.starts, end)
+        if first >= past:
+            return []
+        return intersect_intervals([(start, end)], self.spans[first:past])
 
 
 def swap_line(source: Lane, target: Lane, span: Span) -> bool:
@@ -138,7 +159,12 @@ def _windows(clips: Sequence[Clip], span: Span) -> tuple[Span, Span]:
     two. So the line takes that much more along, and the lane it leaves keeps that much of it.
     """
     start, end = span
-    fades = [fade for clip in clips for fade in _drawn_fades(clip)]
+    fades = [
+        fade
+        for clip in clips
+        if clip.fade_in_ms > SEAM_FADE_MS or clip.fade_out_ms > SEAM_FADE_MS
+        for fade in _drawn_fades(clip)
+    ]
     at_start = [fade for fade in fades if fade[0] < start < fade[1]]
     at_end = [fade for fade in fades if fade[0] < end < fade[1]]
     return (
@@ -223,6 +249,9 @@ def _without(clips: Iterable[Clip], span: Span) -> list[Clip]:
         return list(clips)
     out: list[Clip] = []
     for clip in clips:
+        if clip.source_end <= span[0] or clip.source_start >= span[1]:
+            out.append(clip)
+            continue
         whole = (clip.source_start, clip.source_end)
         if min(whole[1], span[1]) <= max(whole[0], span[0]) + _EPS:
             out.append(clip)
@@ -231,24 +260,38 @@ def _without(clips: Iterable[Clip], span: Span) -> list[Clip]:
     return out
 
 
-def _under(clip: Clip, busy: Iterable[Span]) -> list[Span]:
+def _under(clip: Clip, busy: _Merged) -> list[Span]:
     """The source seconds that ``clip`` plays during ``busy`` times."""
-    times = intersect_intervals([(clip.timeline_start, clip.timeline_end)], busy)
+    times = busy.overlap(clip.timeline_start, clip.timeline_end)
+    if not times:
+        return []
     found = [clip_timeline_overlap_to_source(clip, a, b) for a, b in times if b - a > _TOUCH_SEC]
     return [span for span in found if span is not None]
 
 
 def _clear(clips: Iterable[Clip], busy: Sequence[Span]) -> list[Clip]:
     out: list[Clip] = []
+    within = _Merged(busy)
+    first, past = within.extent()
     for clip in clips:
-        under = _under(clip, busy)
+        if clip.timeline_start >= past or clip.timeline_end <= first:
+            out.append(clip)
+            continue
+        under = _under(clip, within)
         whole = [(clip.source_start, clip.source_end)]
         out += _kept(clip, subtract_intervals(whole, under)) if under else [clip]
     return out
 
 
 def _silent(clips: Iterable[Clip], busy: Sequence[Span], quiet: Sequence[Span]) -> bool:
-    under = [span for clip in clips for span in _under(clip, busy)]
+    within = _Merged(busy)
+    first, past = within.extent()
+    under = [
+        span
+        for clip in clips
+        if clip.timeline_start < past and clip.timeline_end > first
+        for span in _under(clip, within)
+    ]
     heard = subtract_intervals(under, [(a - _RIM_SEC, b + _RIM_SEC) for a, b in quiet])
     return all(b - a <= _TOUCH_SEC for a, b in heard)
 
@@ -307,9 +350,14 @@ def _joined(clips: Iterable[Clip], cuts: _Cuts) -> list[Clip]:
     Where it doesn't, and both sides are heard, the level changes over a hand-over fade.
     """
     out: list[Clip] = []
-    for clip in sorted(clips, key=lambda c: (c.timeline_start, c.timeline_end)):
+    low, high = min(cuts.at) - 2 * _EPS, max(cuts.at) + 2 * _EPS
+    for clip in sorted(clips, key=attrgetter("timeline_start", "timeline_end")):
         last = out[-1] if out else None
-        cut_here = last is not None and any(abs(at - last.source_end) <= _EPS for at in cuts.at)
+        cut_here = (
+            last is not None
+            and low <= last.source_end <= high
+            and any(abs(at - last.source_end) <= _EPS for at in cuts.at)
+        )
         if last is None or not cut_here or not _meet(last, clip):
             out.append(clip)
         elif last.fade_out_ms or clip.fade_in_ms or _fades_past(last, clip):

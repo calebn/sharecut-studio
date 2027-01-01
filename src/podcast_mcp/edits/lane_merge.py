@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -226,9 +227,15 @@ class _Fold:
         if not reach:
             return []
         first, last = min(a for a, _ in reach), max(b for _, b in reach)
-        ends = [end for _, end in self.spans]
-        starts = [start for start, _ in self.spans]
-        return self.spans[bisect_right(ends, first) : bisect_left(starts, last)]
+        return self.spans[bisect_right(self._ends, first) : bisect_left(self._starts, last)]
+
+    @cached_property
+    def _starts(self) -> list[float]:
+        return [start for start, _ in self.spans]
+
+    @cached_property
+    def _ends(self) -> list[float]:
+        return [end for _, end in self.spans]
 
 
 def _hand_over(project: EpisodeProject, fold: _Fold) -> Callable[[Lane, Lane], bool]:
@@ -253,9 +260,9 @@ def _hand_over(project: EpisodeProject, fold: _Fold) -> Callable[[Lane, Lane], b
     return hand_over
 
 
-def _silence(project: EpisodeProject, clip: Clip) -> list[Span]:
-    """What ``clip`` can do without: a take has no other speaker, so its mutes are the user's."""
-    own = project.equivalent_source_ids(clip.track_id, None)
+def _silence(clip: Clip, own: Collection[str | None]) -> list[Span]:
+    """What ``clip`` can do without: a take has no other speaker, so its mutes are the user's.
+    ``own`` names the recording of its track."""
     return silent_spans(clip) if clip.source_id in own else []
 
 
@@ -265,8 +272,11 @@ def _clear_silence(
     """``clips`` without what is under ``busy`` times, where they are silent then. Of two clips on
     one track at a time, the render plays only one."""
     out: list[Clip] = []
+    own = {
+        track: project.equivalent_source_ids(track, None) for track in {c.track_id for c in clips}
+    }
     for clip in clips:
-        silent = _silence(project, clip)
+        silent = _silence(clip, own[clip.track_id])
         left = make_room([clip], busy, silent)
         if left is None:
             under = intersect_intervals(merge_intervals(times_heard([clip], silent)), busy)
@@ -413,7 +423,8 @@ def _hand_others(
         kept = [rival for rival in rivals if rival not in pads_there]
         busy = merge_intervals([*talks, *_times_aloud(kept)])
         # A dragged clip is silent where another speaker talks, and something else can play there.
-        pieces = make_room([clip], busy, _silence(project, clip))
+        silent = _silence(clip, project.equivalent_source_ids(clip.track_id, None))
+        pieces = make_room([clip], busy, silent)
         if pieces is None:
             raise _refuse_overlap(_clash(_times_aloud([clip]), busy))
         stay = [
