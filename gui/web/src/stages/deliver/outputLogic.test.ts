@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LOOKING_REASON } from "../../stage/frame/invite/inviteLogic";
 import { OUTPUT_IDS, type OutputId } from "../../types/stage";
 import type { DeliverFiles } from "./deliverFiles";
@@ -1242,12 +1242,23 @@ describe("deliver skip", () => {
 });
 
 it("names the day of an export that wasn't made today", () => {
-  const at = new Date();
-  const time = formatListenExportTime(at.toISOString());
-  at.setDate(at.getDate() - 9);
-  const day = at.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
-  expect(formatListenExportTime(at.toISOString())).toBe(`${day}, ${time}`);
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date(2027, 0, 2, 12));
+    const yesterday = new Date(2027, 0, 1, 9, 5);
+    const lastYear = new Date(2026, 11, 31, 9, 5);
+    const time = yesterday.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    const day = { month: "short", day: "numeric" } as const;
+    expect(formatListenExportTime(yesterday.toISOString())).toBe(
+      `${yesterday.toLocaleDateString(undefined, day)}, ${time}`,
+    );
+    expect(formatListenExportTime(lastYear.toISOString())).toBe(
+      `${lastYear.toLocaleDateString(undefined, { ...day, year: "numeric" })}, ${time}`,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });
