@@ -29,6 +29,7 @@ from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.mcp import server
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.actor import without_actor
+from podcast_mcp.models.agent_review_choice import review_to_restore
 from podcast_mcp.project.archive import project_archive
 from podcast_mcp.project.damaged_file import restore_damaged_file
 from podcast_mcp.project.io import copy_relocated_workspace
@@ -141,6 +142,32 @@ def test_the_last_saved_command_is_enough_without_the_journal(
     shutil.rmtree(path.parent / "artifacts" / "session")
 
     assert load_project(path).meta.agent_review == "required"
+
+
+@pytest.mark.parametrize("directory_mode", [0, 0o111])
+def test_an_inaccessible_journal_keeps_review_on(
+    episode: Callable[..., Path], tmp_path: Path, directory_mode: int
+) -> None:
+    path = episode("off", "required")
+    journal = _journal(path)
+    if directory_mode:
+        _already_replaced(journal)
+    session = journal.parent
+    original = session.stat().st_mode
+    try:
+        session.chmod(directory_mode)
+        try:
+            list(session.iterdir())
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("This account can still list the session directory")
+        assert load_project(path).meta.agent_review == "required"
+        assert review_to_restore(b"", path.parent) == "required"
+        assert _by_duplicate(path, tmp_path) == "required"
+        assert _by_download(path, tmp_path) == "required"
+    finally:
+        session.chmod(original)
 
 
 def _zeroed(db: Path) -> None:

@@ -51,7 +51,7 @@ def review_to_restore(damaged: bytes, workspace: Path) -> AgentReview:
         return "required"
     journal = _journal(workspace)
     try:
-        if journal.exists():
+        if _has_entry(journal):
             with closing(open_untouched_sqlite(journal)) as connection:
                 row = connection.execute(
                     "SELECT payload FROM commands WHERE type = 'SetAgentReview' "
@@ -77,12 +77,24 @@ def _journal_unplugged(workspace: Path) -> bool:
     artifacts = _journal(workspace).parent.parent
     if not artifacts.is_symlink():
         return False
-    return not artifacts.exists() or (artifacts / STANDS_IN_FOR_A_LINK).exists()
+    return not artifacts.exists() or _has_entry(artifacts / STANDS_IN_FOR_A_LINK)
+
+
+def _has_entry(path: Path) -> bool:
+    """Unlike Path.exists(), propagate access errors so review stays on."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _set_aside(journal: Path) -> bool:
-    """Whether the store moved a damaged journal away, with the rows it had."""
-    return any(journal.parent.glob(f"{journal.name}.damaged-*"))
+    """A damaged journal may hold the only record of the choice. Glob hides access errors."""
+    try:
+        return any(p.name.startswith(f"{journal.name}.damaged-") for p in journal.parent.iterdir())
+    except FileNotFoundError:
+        return _has_entry(journal.parent)
 
 
 def _left_required_out(version: object) -> bool:
@@ -101,7 +113,7 @@ def _chose(data: dict[str, Any], workspace: Path) -> bool:
     try:
         if _journal_unplugged(workspace) or _set_aside(journal):
             return True
-        return journal.exists() and _has_a_review_row(journal)
+        return _has_entry(journal) and _has_a_review_row(journal)
     except (OSError, sqlite3.Error):
         return True
 

@@ -1075,8 +1075,8 @@ back at `required`, speaker split and moving a lane span.
 chosen `required` out of the file, so opening a 2.24 to 2.44 episode recovers it from the
 command journal (`artifacts/session/document.db`, the sync state's last command, or a
 damaged journal set aside beside it) and writes `required` into the file on the next save
-(`models/agent_review_choice.py`). A journal that cannot be read counts as `required`,
-and so does an `artifacts` link with no folder behind it, also after ShareCut has made that folder
+(`models/agent_review_choice.py`). If ShareCut cannot read the journal or list its folder, it keeps review on.
+The same applies to an `artifacts` link with no folder behind it, even after ShareCut makes that folder
 (it marks it `.made-for-a-missing-link`).
 
 A copy without `artifacts` can still keep review on if the project file's last command is
