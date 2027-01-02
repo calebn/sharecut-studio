@@ -20,7 +20,12 @@ import { useDawKeymapListener } from "../keymap/listener";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
-import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
+import {
+  clipRow,
+  minimalProject,
+  pendingEditView,
+  sampleTrack,
+} from "../test/fixtures";
 import { place, press } from "../test/hitDom";
 import {
   dragInterrupts,
@@ -1054,6 +1059,32 @@ describe("ClipBlock waveform", () => {
   it("defaults the waveform layer gain to 0 dB", () => {
     render(<ClipBlock {...base} />);
     expect(layers.at(-1)!.at(-1)).toMatchObject({ gainDb: 0 });
+  });
+
+  it("does not let a refused trim press lock out subsequent fade handle drags on pointerId 1", async () => {
+    vi.mocked(setClipFade).mockClear();
+    const row = { ...clip, fade_in_ms: 0, fade_out_ms: 0 };
+    const project = projectWithClip(row, {
+      pending_edits: [
+        pendingEditView({
+          id: "p-lock",
+          track_id: "host",
+          track_ids: ["host"],
+        }),
+      ],
+    });
+    const { container } = renderWithKeymap(row, {}, project);
+    const trimOut = container.querySelector(".trim-handle.out") as HTMLElement;
+    fireEvent.pointerDown(trimOut, { pointerId: 1, button: 0, clientX: 100 });
+    expect(trimClipEdge).not.toHaveBeenCalled();
+
+    const fadeIn = container.querySelector(
+      "button.fade-corner.in",
+    ) as HTMLElement;
+    fireEvent.pointerDown(fadeIn, { pointerId: 1, button: 0, clientX: 0 });
+    fireEvent.pointerMove(fadeIn, { pointerId: 1, clientX: 15 });
+    fireEvent.pointerUp(fadeIn, { pointerId: 1, clientX: 15 });
+    await waitFor(() => expect(setClipFade).toHaveBeenCalledOnce());
   });
 
   it("puts one top-corner fade handle on each edge, marked .zero at 0 ms", () => {
@@ -3863,5 +3894,60 @@ describe("ClipBlock stories", () => {
     expect(canvasElement.querySelector(".clip-label")).toHaveTextContent(
       "Mira",
     );
+  });
+
+  it("refreshes cached clip meta aria-label when canMove toggles in ClipBlockView", () => {
+    const sample = clipRow({
+      id: "c-meta",
+      timeline_start: 2,
+      timeline_end: 6,
+      source_start: 0,
+      source_end: 4,
+    });
+    const geometry = clipBlockGeometry({
+      clip: sample,
+      zoomPxPerSec: 50,
+      rollPreview: null,
+      trimPreview: null,
+      fadePreview: null,
+      previewTimelineStart: null,
+    });
+    const trackRole = "dialogue";
+    const { container, rerender } = render(
+      <ClipBlockView
+        clip={sample}
+        role={trackRole}
+        trackLabel="Host"
+        zoomPxPerSec={50}
+        color="#888"
+        selected={false}
+        geometry={geometry}
+        nextClip={null}
+        showHandles={false}
+        canMove={false}
+      />,
+    );
+    const firstBtn = container.querySelector(".clip-hit") as HTMLElement;
+    expect(firstBtn.getAttribute("aria-describedby")).toBeTruthy();
+    expect(firstBtn).not.toHaveClass("clip-hit-moveable");
+
+    rerender(
+      <ClipBlockView
+        clip={sample}
+        role={trackRole}
+        trackLabel="Host"
+        zoomPxPerSec={50}
+        color="#888"
+        selected={false}
+        geometry={geometry}
+        nextClip={null}
+        showHandles={false}
+        canMove
+      />,
+    );
+    expect(container.querySelector(".clip-hit")).toHaveClass(
+      "clip-hit-moveable",
+    );
+    expect(container.querySelector(".clip-hit")).toBe(firstBtn);
   });
 });

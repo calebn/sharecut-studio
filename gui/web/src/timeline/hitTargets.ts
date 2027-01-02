@@ -54,15 +54,16 @@ export function hitTargetProps(
     fixed?: boolean;
   } = {},
 ): HitTargetAttrs {
-  return {
+  const attrs: HitTargetAttrs = {
     "data-hit-kind": kind,
     "data-hit-id": id,
     "data-hit-time": String(timeSec),
-    ...(opts.selected ? { "data-hit-selected": "true" } : {}),
-    ...(opts.detail != null ? { "data-hit-detail": opts.detail } : {}),
-    ...(opts.spanSec != null ? { "data-hit-span": String(opts.spanSec) } : {}),
-    ...(opts.fixed ? { "data-hit-fixed": "true" } : {}),
   };
+  if (opts.selected) attrs["data-hit-selected"] = "true";
+  if (opts.detail != null) attrs["data-hit-detail"] = opts.detail;
+  if (opts.spanSec != null) attrs["data-hit-span"] = String(opts.spanSec);
+  if (opts.fixed) attrs["data-hit-fixed"] = "true";
+  return attrs;
 }
 
 /**

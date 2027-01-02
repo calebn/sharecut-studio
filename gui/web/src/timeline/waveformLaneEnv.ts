@@ -1,5 +1,6 @@
 import {
   createContext,
+  type MutableRefObject,
   useCallback,
   useContext,
   useEffect,
@@ -276,66 +277,60 @@ function createLaneStatusRegistry() {
   };
 }
 
-/**
- * Subscribe once per lane to shared waveform store settings, theme, DPR,
- * quality tier, viewport scroll/width, raster/pyramid/PCM events, and a single
- * ResizeObserver for clip-waveform height.
- */
-export function useLaneWaveformEnvBuilder(
-  laneHeight: number,
-  options?: { bridgedStatus?: boolean },
-): LaneWaveformEnv {
-  const bridgedStatus = options?.bridgedStatus ?? false;
-  const {
-    projectPath,
-    waveformAmpZoom: ampZoom,
-    waveformScale: scaleMode,
-    waveformPostFader: postFader,
-  } = useDaw(
-    pickDaw(
-      "projectPath",
-      "waveformAmpZoom",
-      "waveformScale",
-      "waveformPostFader",
-    ),
-  );
-  const showSilence = useDawStore((s) => s.layers.showSilence);
-  const theme = useResolvedTheme();
-  const dprReal = useDevicePixelRatio();
-  const qualityTier = useWaveformQualityTier();
-
+function useLaneWaveformHeightObserver(laneHeight: number) {
   const mountedElsRef = useRef(new Set<HTMLDivElement>());
   const observedElRef = useRef<HTMLDivElement | null>(null);
   const [observedEl, setObservedEl] = useState<HTMLDivElement | null>(null);
   const [heightCss, setHeightCss] = useState(
     () => lastClipHeightByLaneHeight.get(laneHeight) ?? 0,
   );
-  const [fallbackStyles, setFallbackStyles] = useState<
-    Record<string, WaveformStyle>
-  >({});
-  const fallbackStylesRef = useRef(fallbackStyles);
-  fallbackStylesRef.current = fallbackStyles;
-  const layerRefCache = useRef<{
-    theme: ResolvedTheme;
-    reg: (el: HTMLDivElement) => void;
-    unreg: (el: HTMLDivElement) => void;
-    byColor: Map<string, (el: HTMLDivElement | null) => void>;
-  } | null>(null);
+  const heightCssRef = useRef(heightCss);
+  heightCssRef.current = heightCss;
+
+  const syncHeightFromEl = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) {
+        if (heightCssRef.current !== 0) {
+          heightCssRef.current = 0;
+          setHeightCss(0);
+        }
+        return;
+      }
+      const nextHeight = el.clientHeight;
+      if (nextHeight > 0) {
+        lastClipHeightByLaneHeight.set(laneHeight, nextHeight);
+      }
+      if (nextHeight !== heightCssRef.current) {
+        heightCssRef.current = nextHeight;
+        setHeightCss(nextHeight);
+      }
+    },
+    [laneHeight],
+  );
+
+  useResizeObserver(observedEl, () => {
+    if (observedElRef.current) {
+      syncHeightFromEl(observedElRef.current);
+    }
+  });
+
+  const attachObservedEl = useCallback(
+    (el: HTMLDivElement | null) => {
+      observedElRef.current = el;
+      setObservedEl(el);
+      syncHeightFromEl(el);
+    },
+    [syncHeightFromEl],
+  );
 
   const registerLayerEl = useCallback(
     (el: HTMLDivElement) => {
       mountedElsRef.current.add(el);
       if (observedElRef.current == null) {
-        observedElRef.current = el;
-        setObservedEl(el);
-        const nextHeight = el.clientHeight;
-        if (nextHeight > 0) {
-          lastClipHeightByLaneHeight.set(laneHeight, nextHeight);
-        }
-        setHeightCss((prev) => (prev === nextHeight ? prev : nextHeight));
+        attachObservedEl(el);
       }
     },
-    [laneHeight],
+    [attachObservedEl],
   );
 
   const unregisterLayerEl = useCallback(
@@ -343,42 +338,16 @@ export function useLaneWaveformEnvBuilder(
       mountedElsRef.current.delete(el);
       if (observedElRef.current === el) {
         const replacement = mountedElsRef.current.values().next().value ?? null;
-        observedElRef.current = replacement;
-        setObservedEl(replacement);
-        if (replacement) {
-          const nextHeight = replacement.clientHeight;
-          if (nextHeight > 0) {
-            lastClipHeightByLaneHeight.set(laneHeight, nextHeight);
-          }
-          setHeightCss((prev) => (prev === nextHeight ? prev : nextHeight));
-        } else {
-          setHeightCss((prev) => (prev === 0 ? prev : 0));
-        }
+        attachObservedEl(replacement);
       }
     },
-    [laneHeight],
+    [attachObservedEl],
   );
 
-  useLayoutEffect(() => {
-    if (observedEl) {
-      const nextHeight = observedEl.clientHeight;
-      if (nextHeight > 0) {
-        lastClipHeightByLaneHeight.set(laneHeight, nextHeight);
-      }
-      setHeightCss((prev) => (prev === nextHeight ? prev : nextHeight));
-    }
-  }, [observedEl, laneHeight]);
+  return { heightCss, registerLayerEl, unregisterLayerEl };
+}
 
-  useResizeObserver(observedEl, () => {
-    if (observedEl) {
-      const nextHeight = observedEl.clientHeight;
-      if (nextHeight > 0) {
-        lastClipHeightByLaneHeight.set(laneHeight, nextHeight);
-      }
-      setHeightCss((prev) => (prev === nextHeight ? prev : nextHeight));
-    }
-  });
-
+function useLaneViewportSubscription() {
   const viewportListenersRef = useRef(new Set<() => void>());
   const viewportRef = useRef<{
     scrollLeft: number;
@@ -411,7 +380,6 @@ export function useLaneWaveformEnvBuilder(
       viewportRef.current = null;
     };
   }, []);
-
   const getViewport = useCallback(() => {
     if (viewportRef.current) return viewportRef.current;
     const s = useDawStore.getState();
@@ -420,87 +388,40 @@ export function useLaneWaveformEnvBuilder(
       viewportWidth: s.timelineViewportWidth,
     };
   }, []);
-
   const subscribeViewport = useCallback((listener: () => void) => {
     viewportListenersRef.current.add(listener);
     return () => {
       viewportListenersRef.current.delete(listener);
     };
   }, []);
+  return { getViewport, subscribeViewport };
+}
 
-  const [subscribeRaster] = useState(createLaneRasterRegistry);
-  const [statusRegistry] = useState(createLaneStatusRegistry);
-
-  const getSharedEnv = useMemo(() => {
-    if (
-      !layerRefCache.current ||
-      layerRefCache.current.theme !== theme ||
-      layerRefCache.current.reg !== registerLayerEl ||
-      layerRefCache.current.unreg !== unregisterLayerEl
-    ) {
-      layerRefCache.current = {
-        theme,
-        reg: registerLayerEl,
-        unreg: unregisterLayerEl,
-        byColor: new Map(),
-      };
-    }
-    const refByColor = layerRefCache.current.byColor;
-    const sharedCache = new Map<string, SharedWaveformEnv>();
-
-    const layerRefFor = (colorVar: string) => {
-      let cb = refByColor.get(colorVar);
-      if (!cb) {
-        cb = (el: HTMLDivElement | null) => {
-          if (!el) return;
-          registerLayerEl(el);
-          const cacheKey = `${theme}|${colorVar}`;
-          if (
-            !cachedWaveformStyle(colorVar, theme) &&
-            !fallbackStylesRef.current[cacheKey]
-          ) {
-            const resolved = waveformStyle(el, colorVar, theme);
-            fallbackStylesRef.current = {
-              ...fallbackStylesRef.current,
-              [cacheKey]: resolved,
-            };
-            setFallbackStyles((prev) =>
-              prev[cacheKey] ? prev : { ...prev, [cacheKey]: resolved },
-            );
-          }
-          return () => {
-            unregisterLayerEl(el);
-          };
-        };
-        refByColor.set(colorVar, cb);
-      }
-      return cb;
-    };
-
-    return (colorVar: string): SharedWaveformEnv => {
-      const existing = sharedCache.get(colorVar);
-      if (existing) return existing;
-      const cacheKey = `${theme}|${colorVar}`;
-      const style =
-        cachedWaveformStyle(colorVar, theme) ??
-        fallbackStyles[cacheKey] ??
-        null;
-      const built: SharedWaveformEnv = {
-        projectPath,
-        ampZoom,
-        scaleMode,
-        postFader,
-        showSilence,
-        dprReal,
-        qualityTier,
-        heightCss,
-        style,
-        layerRef: layerRefFor(colorVar),
-      };
-      sharedCache.set(colorVar, built);
-      return built;
-    };
-  }, [
+function buildSharedWaveformEnvGetter(opts: {
+  projectPath: string;
+  ampZoom: LaneWaveformEnv["ampZoom"];
+  scaleMode: LaneWaveformEnv["scaleMode"];
+  postFader: boolean;
+  showSilence: boolean;
+  theme: ResolvedTheme;
+  dprReal: number;
+  qualityTier: LaneWaveformEnv["qualityTier"];
+  heightCss: number;
+  registerLayerEl: (el: HTMLDivElement) => void;
+  unregisterLayerEl: (el: HTMLDivElement) => void;
+  fallbackStyles: Record<string, WaveformStyle>;
+  fallbackStylesRef: MutableRefObject<Record<string, WaveformStyle>>;
+  setFallbackStyles: React.Dispatch<
+    React.SetStateAction<Record<string, WaveformStyle>>
+  >;
+  layerRefCache: MutableRefObject<{
+    theme: ResolvedTheme;
+    reg: (el: HTMLDivElement) => void;
+    unreg: (el: HTMLDivElement) => void;
+    byColor: Map<string, (el: HTMLDivElement | null) => void>;
+  } | null>;
+}) {
+  const {
     projectPath,
     ampZoom,
     scaleMode,
@@ -513,8 +434,155 @@ export function useLaneWaveformEnvBuilder(
     registerLayerEl,
     unregisterLayerEl,
     fallbackStyles,
-  ]);
+    fallbackStylesRef,
+    setFallbackStyles,
+    layerRefCache,
+  } = opts;
+  if (
+    !layerRefCache.current ||
+    layerRefCache.current.theme !== theme ||
+    layerRefCache.current.reg !== registerLayerEl ||
+    layerRefCache.current.unreg !== unregisterLayerEl
+  ) {
+    layerRefCache.current = {
+      theme,
+      reg: registerLayerEl,
+      unreg: unregisterLayerEl,
+      byColor: new Map(),
+    };
+  }
+  const refByColor = layerRefCache.current.byColor;
+  const sharedCache = new Map<string, SharedWaveformEnv>();
 
+  const layerRefFor = (colorVar: string) => {
+    let cb = refByColor.get(colorVar);
+    if (!cb) {
+      cb = (el: HTMLDivElement | null) => {
+        if (!el) return;
+        registerLayerEl(el);
+        const cacheKey = `${theme}|${colorVar}`;
+        if (
+          !cachedWaveformStyle(colorVar, theme) &&
+          !fallbackStylesRef.current[cacheKey]
+        ) {
+          const resolved = waveformStyle(el, colorVar, theme);
+          fallbackStylesRef.current = {
+            ...fallbackStylesRef.current,
+            [cacheKey]: resolved,
+          };
+          setFallbackStyles((prev) =>
+            prev[cacheKey] ? prev : { ...prev, [cacheKey]: resolved },
+          );
+        }
+        return () => {
+          unregisterLayerEl(el);
+        };
+      };
+      refByColor.set(colorVar, cb);
+    }
+    return cb;
+  };
+
+  return (colorVar: string): SharedWaveformEnv => {
+    const existing = sharedCache.get(colorVar);
+    if (existing) return existing;
+    const cacheKey = `${theme}|${colorVar}`;
+    const style =
+      cachedWaveformStyle(colorVar, theme) ?? fallbackStyles[cacheKey] ?? null;
+    const built: SharedWaveformEnv = {
+      projectPath,
+      ampZoom,
+      scaleMode,
+      postFader,
+      showSilence,
+      dprReal,
+      qualityTier,
+      heightCss,
+      style,
+      layerRef: layerRefFor(colorVar),
+    };
+    sharedCache.set(colorVar, built);
+    return built;
+  };
+}
+
+/**
+ * Subscribe once per lane to shared waveform store settings, theme, DPR,
+ * quality tier, viewport scroll/width, raster/pyramid/PCM events, and a single
+ * ResizeObserver for clip-waveform height.
+ */
+export function useLaneWaveformEnvBuilder(
+  laneHeight: number,
+  options?: { bridgedStatus?: boolean },
+): LaneWaveformEnv {
+  const bridgedStatus = options?.bridgedStatus ?? false;
+  const {
+    projectPath,
+    waveformAmpZoom: ampZoom,
+    waveformScale: scaleMode,
+    waveformPostFader: postFader,
+  } = useDaw(
+    pickDaw(
+      "projectPath",
+      "waveformAmpZoom",
+      "waveformScale",
+      "waveformPostFader",
+    ),
+  );
+  const showSilence = useDawStore((s) => s.layers.showSilence);
+  const theme = useResolvedTheme();
+  const dprReal = useDevicePixelRatio();
+  const qualityTier = useWaveformQualityTier();
+  const { heightCss, registerLayerEl, unregisterLayerEl } =
+    useLaneWaveformHeightObserver(laneHeight);
+  const [fallbackStyles, setFallbackStyles] = useState<
+    Record<string, WaveformStyle>
+  >({});
+  const fallbackStylesRef = useRef(fallbackStyles);
+  fallbackStylesRef.current = fallbackStyles;
+  const layerRefCache = useRef<{
+    theme: ResolvedTheme;
+    reg: (el: HTMLDivElement) => void;
+    unreg: (el: HTMLDivElement) => void;
+    byColor: Map<string, (el: HTMLDivElement | null) => void>;
+  } | null>(null);
+  const { getViewport, subscribeViewport } = useLaneViewportSubscription();
+  const [subscribeRaster] = useState(createLaneRasterRegistry);
+  const [statusRegistry] = useState(createLaneStatusRegistry);
+  const getSharedEnv = useMemo(
+    () =>
+      buildSharedWaveformEnvGetter({
+        projectPath,
+        ampZoom,
+        scaleMode,
+        postFader,
+        showSilence,
+        theme,
+        dprReal,
+        qualityTier,
+        heightCss,
+        registerLayerEl,
+        unregisterLayerEl,
+        fallbackStyles,
+        fallbackStylesRef,
+        setFallbackStyles,
+        layerRefCache,
+      }),
+    [
+      projectPath,
+      ampZoom,
+      scaleMode,
+      postFader,
+      showSilence,
+      theme,
+      dprReal,
+      qualityTier,
+      heightCss,
+      registerLayerEl,
+      unregisterLayerEl,
+      fallbackStyles,
+    ],
+  );
   return useMemo<LaneWaveformEnv>(
     () => ({
       projectPath,

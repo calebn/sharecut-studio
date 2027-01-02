@@ -42,7 +42,7 @@ export function clipSpeakerLabel({
   );
 }
 
-export function clipLabels({
+export function clipSelectLabels({
   clip,
   trackSpeaker,
   trackLabel,
@@ -56,7 +56,6 @@ export function clipLabels({
 } & ClipSpeakerIdentity) {
   const speaker = clipSpeakerLabel({ trackSpeaker, trackLabel, role });
   const start = formatTime(clip.timeline_start);
-  const end = formatTime(clip.timeline_end);
   const duration = formatDurationLabel(
     clip.timing || clip.timing_steps != null
       ? clip.timeline_end - clip.timeline_start
@@ -65,9 +64,17 @@ export function clipLabels({
   return {
     speaker,
     start,
-    end,
     duration,
     select: `Select ${speaker} clip at ${start}, ${duration}`,
-    heading: `${speaker} clip, ${start} to ${end}`,
+  };
+}
+
+export function clipLabels(opts: Parameters<typeof clipSelectLabels>[0]) {
+  const base = clipSelectLabels(opts);
+  const end = formatTime(opts.clip.timeline_end);
+  return {
+    ...base,
+    end,
+    heading: `${base.speaker} clip, ${base.start} to ${end}`,
   };
 }

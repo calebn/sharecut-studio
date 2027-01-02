@@ -753,4 +753,37 @@ describe("LaneWaveformEnv and DPR sharing", () => {
     notifyEntries();
     expect(tileCount()).toBe(0);
   });
+
+  it("re-attaches imperative ResizeObserver to replacement element when first unregisters and disconnects on unmount", () => {
+    stubResizeObserver();
+    const { result, unmount } = renderHook(() =>
+      useLaneWaveformEnvBuilder(104),
+    );
+    const elA = document.createElement("div");
+    const elB = document.createElement("div");
+    Object.defineProperty(elA, "clientHeight", {
+      configurable: true,
+      get: () => 80,
+    });
+    Object.defineProperty(elB, "clientHeight", {
+      configurable: true,
+      get: () => 96,
+    });
+
+    act(() => {
+      result.current.registerLayerEl(elA);
+      result.current.registerLayerEl(elB);
+    });
+    expect(result.current.heightCss).toBe(80);
+    expect(FakeResizeObserver.all.at(-1)?.targets).toEqual([elA]);
+
+    act(() => {
+      result.current.unregisterLayerEl(elA);
+    });
+    expect(result.current.heightCss).toBe(96);
+    expect(FakeResizeObserver.all.at(-1)?.targets).toEqual([elB]);
+
+    unmount();
+    expect(FakeResizeObserver.all.at(-1)?.targets).toEqual([]);
+  });
 });

@@ -55,6 +55,7 @@ import { pendingLaneEntries } from "./laneEntries";
 import { PendingEditOverlay } from "./PendingEditOverlay";
 import * as overlayStories from "./PendingEditOverlay.stories";
 import { PendingEditOverlayView } from "./PendingEditOverlayView";
+import { pendingHandleGeometry } from "./pendingHandleGeometry";
 import { lanePendingHitAreas } from "./pendingHitAreas";
 import { pendingHitMinPx } from "./pendingOverlayViewport";
 
@@ -344,6 +345,69 @@ describe("PendingEditOverlay handles", () => {
     );
     rect.mockRestore();
     document.documentElement.style.removeProperty("--touch-min");
+  });
+
+  it("reveals coarse handles when switching pointerKind from fine to coarse on an already-selected wide edit", async () => {
+    document.documentElement.style.setProperty("--touch-min", "2.75rem");
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 200,
+        bottom: 96,
+        width: 200,
+        height: 96,
+        toJSON: () => ({}),
+      });
+    useDawStore.setState({ pointerKind: "fine" });
+    const wideEdit = {
+      ...edit,
+      source_end: 10,
+      source_end_timeline: 10,
+      timeline_end: 10,
+      timeline_spans: [{ start: 0, end: 10 }],
+    };
+    const view = render(
+      <PendingEditOverlayView
+        edits={[wideEdit]}
+        trackId="host"
+        zoomPxPerSec={10}
+        timelineWidthPx={1000}
+        selectedId="cut_1"
+        projectPath="/tmp/p.json"
+        clipsByTrack={{
+          host: [
+            clipRow({
+              id: "origin",
+              track_id: "host",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 0,
+              timeline_end: 20,
+            }),
+          ],
+        }}
+        canAdjust
+        onSelect={vi.fn()}
+        onCommitSpan={vi.fn()}
+      />,
+    );
+    const region = view.container.querySelector(
+      ".pending-overlay",
+    ) as HTMLElement;
+    expect(region).not.toHaveAttribute("data-coarse-handles", "ready");
+    act(() => {
+      useDawStore.setState({ pointerKind: "coarse" });
+    });
+    await waitFor(() =>
+      expect(region).toHaveAttribute("data-coarse-handles", "ready"),
+    );
+    rect.mockRestore();
+    document.documentElement.style.removeProperty("--touch-min");
+    useDawStore.setState({ pointerKind: "fine" });
   });
 
   it("commits a drag of 3 px or more after resolving snap ticks", async () => {
@@ -1716,5 +1780,29 @@ describe("PendingEditOverlay stories", () => {
   it("draws nothing on another track", async () => {
     const { canvasElement } = await show(FilteredTrack);
     expect(canvasElement.querySelectorAll(".pending-overlay")).toHaveLength(0);
+  });
+
+  it("scales pendingHandleGeometry when explicit rootRemPx is provided", () => {
+    const tenPx = pendingHandleGeometry({
+      coarseHandles: false,
+      coarseTargetPx: 0,
+      coarseCenters: null,
+      timelineWidthPx: 1000,
+      zoomPxPerSec: 100,
+      start: 2,
+      end: 3,
+      rootRemPx: 10,
+    });
+    const twentyPx = pendingHandleGeometry({
+      coarseHandles: false,
+      coarseTargetPx: 0,
+      coarseCenters: null,
+      timelineWidthPx: 1000,
+      zoomPxPerSec: 100,
+      start: 2,
+      end: 3,
+      rootRemPx: 20,
+    });
+    expect(twentyPx.handleHalfWidth).toBe(tenPx.handleHalfWidth * 2);
   });
 });

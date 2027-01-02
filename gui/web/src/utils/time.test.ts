@@ -387,3 +387,13 @@ describe("parseGoToTime", () => {
     expect(parseTimecode("1h2m3s")).toBeNull();
   });
 });
+
+describe("formatTime PAD2/PAD3 table coverage", () => {
+  it("formats zero, negative, millisecond rollovers, and >= 100h values", () => {
+    expect(formatTime(-2)).toBe("00:00.000");
+    expect(formatTime(0)).toBe("00:00.000");
+    expect(formatTime(59.9995)).toBe("01:00.000");
+    expect(formatTime(3661.007)).toBe("01:01:01.007");
+    expect(formatTime(360_000.012)).toBe("100:00:00.012");
+  });
+});

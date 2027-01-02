@@ -26,6 +26,8 @@ import {
   releaseCoachTip,
   subscribeCoachTip,
 } from "../utils/coachTip";
+import { useHitRouter } from "./hitRouterContext";
+import type { HitRouter } from "./hitRoutingTypes";
 import {
   type PrecisionDriver,
   registerPrecisionFallback,
@@ -72,6 +74,7 @@ export interface ClipLaneEnv {
   readonly getTrimOwner: (clipId: string) => symbol;
   readonly showTrimCoachFor: (clipId: string) => void;
   readonly zoomNow: MutableRefObject<{ zoomPxPerSec: number }>;
+  readonly hitRouter?: HitRouter | null;
 }
 
 const ClipLaneEnvContext = createContext<ClipLaneEnv | null>(null);
@@ -121,6 +124,7 @@ export function useClipLaneEnvBuilder(
   clips: readonly ClipRow[],
   zoomPxPerSec?: number,
 ): ClipLaneEnv {
+  const hitRouter = useHitRouter();
   const {
     projectPath,
     projectEpoch,
@@ -219,6 +223,7 @@ export function useClipLaneEnvBuilder(
       getTrimOwner,
       showTrimCoachFor,
       zoomNow,
+      hitRouter,
     }),
     [
       projectPath,
@@ -231,6 +236,7 @@ export function useClipLaneEnvBuilder(
       registerPrecision,
       getTrimOwner,
       showTrimCoachFor,
+      hitRouter,
     ],
   );
 }

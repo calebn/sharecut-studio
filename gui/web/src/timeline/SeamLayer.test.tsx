@@ -17,6 +17,7 @@ import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
 import { EditActionBar } from "../stage/edit/EditActionBar";
 import { useDawStore } from "../state/dawStore";
+import { Seam } from "../system/Seam";
 import { expectNoA11yViolations } from "../test/a11y";
 import {
   clipRow,
@@ -368,5 +369,44 @@ describe("SeamLayer stories", () => {
     expect(
       within(canvasElement).getAllByRole("button", { name: /^Split at/ }),
     ).toHaveLength(7);
+  });
+
+  it("ignores right-click on a diamond seam and wakes roll controls only on primary press", () => {
+    const { container, onRollPreview } = mount();
+    const hit = container.querySelector(".sys-seam-hit") as HTMLButtonElement;
+    fireEvent.pointerDown(hit, { pointerId: 1, button: 2, clientX: 400 });
+    fireEvent.pointerMove(hit, { pointerId: 1, clientX: 420 });
+    expect(onRollPreview).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(hit, { pointerId: 2, button: 0, clientX: 400 });
+    fireEvent.pointerMove(hit, { pointerId: 2, clientX: 420 });
+    expect(onRollPreview).toHaveBeenCalled();
+    fireEvent.pointerCancel(hit, { pointerId: 2 });
+  });
+
+  it("does not double-fire onPreview or onCommit when dragging a pill seam edge", async () => {
+    const onPreview = vi.fn();
+    const onCommit = vi.fn();
+    const { container } = render(
+      <Seam
+        form="pill"
+        removed="2.0 s"
+        roll={{
+          limits: () => ({ minMs: -200, maxMs: 200 }),
+          onPreview,
+          onCommit,
+        }}
+        onSelect={vi.fn()}
+      />,
+    );
+    const edge = container.querySelector(
+      '.sys-seam-edge[data-side="right"]',
+    ) as HTMLElement;
+    fireEvent.pointerDown(edge, { pointerId: 1, button: 0, clientX: 100 });
+    fireEvent.pointerMove(edge, { pointerId: 1, clientX: 112 });
+    expect(onPreview).toHaveBeenCalledTimes(1);
+    fireEvent.pointerUp(edge, { pointerId: 1, clientX: 112 });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(2));
   });
 });

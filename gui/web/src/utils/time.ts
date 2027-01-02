@@ -1,5 +1,12 @@
 import { plainNumberText } from "./typedNumber";
 
+const PAD2 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
+const PAD3 = Array.from({ length: 1000 }, (_, i) => String(i).padStart(3, "0"));
+
+function pad2(n: number): string {
+  return n < 60 ? PAD2[n]! : String(n).padStart(2, "0");
+}
+
 /**
  * `mm:ss.mmm` (`hh:mm:ss.mmm` from an hour or when forced), rounded to the
  * millisecond it shows so 16.04 reads `00:16.040` and 59.9995 carries to
@@ -11,14 +18,14 @@ export function formatTime(
 ): string {
   const totalMs = Math.round(Math.max(0, sec) * 1000);
   const h = Math.floor(totalMs / 3_600_000);
-  const m = Math.floor((totalMs % 3_600_000) / 60_000);
-  const whole = Math.floor((totalMs % 60_000) / 1000);
-  const ms = totalMs % 1000;
-  const tail = `${String(m).padStart(2, "0")}:${String(whole).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
+  const rem = totalMs - h * 3_600_000;
+  const m = Math.floor(rem / 60_000);
+  const remMs = rem - m * 60_000;
+  const whole = Math.floor(remMs / 1000);
+  const ms = remMs - whole * 1000;
+  const tail = `${PAD2[m]!}:${PAD2[whole]!}.${PAD3[ms]!}`;
   // Pad hours so playhead/duration share a fixed layout in the transport.
-  return opts?.forceHours || h > 0
-    ? `${String(h).padStart(2, "0")}:${tail}`
-    : tail;
+  return opts?.forceHours || h > 0 ? `${pad2(h)}:${tail}` : tail;
 }
 
 /** Episodes an hour or longer, as `formatTime` rounds them, lay every transport time out as hh:mm:ss. */

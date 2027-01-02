@@ -67,36 +67,37 @@ type UseTimelineLayoutMeasureInputs = {
   measure: () => void;
 };
 
-/**
- * Marker row derivation, responsive lane-height fitting, stage column
- * measurements, and auto-fit-to-window measurement orchestration.
- */
-export function useTimelineLayoutMeasure({
-  areaRef,
-  scrollRef,
-  project,
-  selection,
-  fixedPlayhead,
-  pointerKind,
-  laneHeightMode,
-  laneHeightPx,
-  userZoomed,
-  followingClientId,
-  setTimelineViewportWidth,
-  moving,
-  measure,
-}: UseTimelineLayoutMeasureInputs) {
-  const fitToWindow = useDawStore((s) => s.fitToWindow);
-  // One measurement of the scroller drives the fit, the lead pads, the fixed
-  // line, the center math and the stage edges, so they cannot disagree.
-  const [columns, setColumns] = useState({
-    headerOffsetPx: 0,
-    timeViewportPx: 0,
-  });
+function useHeaderElResolver(scrollRef: RefObject<HTMLDivElement | null>) {
+  const headerRef = useRef<{
+    scroll: HTMLElement | null;
+    lockChildren: number;
+    header: HTMLElement | null;
+  }>({ scroll: null, lockChildren: -1, header: null });
+  return useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return null;
+    const lockChildren = el.firstElementChild?.childElementCount ?? 0;
+    const cached = headerRef.current;
+    if (
+      cached.scroll === el &&
+      cached.lockChildren === lockChildren &&
+      (cached.header === null || cached.header.isConnected)
+    ) {
+      return cached.header;
+    }
+    const header = timelineHeaderEl(el);
+    headerRef.current = { scroll: el, lockChildren, header };
+    return header;
+  }, [scrollRef]);
+}
 
-  // Fit-to-window lanes: few tracks grow to fill the stage. The stage height
-  // lives in a ref; state changes only when the whole-px lane height does, so
-  // a vertical resize (e.g. the tabs splitter) does not re-render every clip.
+function useTimelineMarkerSummary(
+  project: TimelineProject | null,
+  selection: Selection | null,
+  scrollRef: RefObject<HTMLDivElement | null>,
+  fixedPlayhead: boolean,
+  pointerKind: PointerKind,
+) {
   const projectClipTracks = project?.clips.tracks;
   const projectTracks = project?.tracks;
   const chapters = project?.chapters ?? EMPTY_ARR;
@@ -142,69 +143,56 @@ export function useTimelineLayoutMeasure({
   );
   const markerRowHeightPx = markerRowHeight(remPx);
   const shotLaneHeightPx = useShotLaneHeight(remPx, shortTouchScreen);
-  // Everything between the ruler and the tracks: camera shots, then markers.
-  const liveMarkerLaneHeightPx =
-    shotLaneHeightPx + markerLaneHeight(liveRows, remPx);
-  const trackCount = project?.tracks.length ?? 0;
-  const [fittedLaneHeight, setFittedLaneHeight] = useState(LANE_HEIGHT);
-  const fittedLaneHeightRef = useRef(LANE_HEIGHT);
-  const stageHeightRef = useRef(0);
-  const fitInputsRef = useRef({
-    trackCount,
-    markerLaneHeightPx: liveMarkerLaneHeightPx,
-    mode: laneHeightMode,
-    fixedPx: laneHeightPx,
-    fit: laneFit,
-  });
-  const refitLanes = useCallback(() => {
-    const inputs = fitInputsRef.current;
-    const next = fitDrawnLaneHeight(
-      scrollRef.current,
-      inputs,
-      stageHeightRef.current,
-    );
-    useDawStore.getState().setDrawnLaneHeightPx(next);
-    if (next !== fittedLaneHeightRef.current) {
-      fittedLaneHeightRef.current = next;
-      setFittedLaneHeight(next);
-    }
-  }, [scrollRef]);
-
-  // Tracks, marker rows, or the height mode/preference changed without a
-  // resize: re-resolve from the last measured stage. Declared before the
-  // observer so its inputs are current.
-  useLayoutEffect(() => {
-    fitInputsRef.current = {
-      trackCount,
-      markerLaneHeightPx: liveMarkerLaneHeightPx,
-      mode: laneHeightMode,
-      fixedPx: laneHeightPx,
-      fit: laneFit,
-    };
-    refitLanes();
-  }, [
-    trackCount,
-    liveMarkerLaneHeightPx,
-    laneHeightMode,
-    laneHeightPx,
+  return {
+    chapters,
+    socialClips,
+    comments,
+    clipFlags,
+    selectedMarkerIds,
+    markerRowHeightPx,
+    shotLaneHeightPx,
+    liveMarkerLaneHeightPx:
+      shotLaneHeightPx + markerLaneHeight(liveRows, remPx),
     laneFit,
+  };
+}
+
+function useTimelineFitMeasurement(opts: {
+  areaRef: RefObject<HTMLDivElement | null>;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  project: TimelineProject | null;
+  userZoomed: boolean;
+  followingClientId: string | null;
+  fitToWindow: (px: number) => void;
+  setTimelineViewportWidth: (px: number) => void;
+  setColumns: React.Dispatch<
+    React.SetStateAction<{ headerOffsetPx: number; timeViewportPx: number }>
+  >;
+  stageHeightRef: React.MutableRefObject<number>;
+  fitInputsRef: React.MutableRefObject<{
+    trackCount: number;
+    markerLaneHeightPx: number;
+    mode: LaneHeightMode;
+    fixedPx: number;
+    fit: LaneFit;
+  }>;
+  refitLanes: () => void;
+  measure: () => void;
+}) {
+  const {
+    areaRef,
+    scrollRef,
+    project,
+    userZoomed,
+    followingClientId,
+    fitToWindow,
+    setTimelineViewportWidth,
+    setColumns,
+    stageHeightRef,
+    fitInputsRef,
     refitLanes,
-  ]);
-
-  // Lane geometry as drawn: held still while a move / trim / fade / envelope
-  // drag is active (children hold via useHoldTimelineMetrics, or the envelope
-  // drag's pointerdown via useTimelineGestureHold).
-  const liveLayout = useMemo(
-    () => ({
-      laneHeight: fittedLaneHeight,
-      markerLaneHeightPx: liveMarkerLaneHeightPx,
-      shotLaneHeightPx,
-    }),
-    [fittedLaneHeight, liveMarkerLaneHeightPx, shotLaneHeightPx],
-  );
-  const { value: layout, hold: holdLayout } = useGestureStable(liveLayout);
-  useEffect(() => (moving ? holdLayout() : undefined), [moving, holdLayout]);
-
+    measure,
+  } = opts;
   // The last fit (time viewport, session length). An effect re-run for any
   // other project change (comments, render status…) must not refit, which
   // would abort waveform work and rewrite a fixed playhead's scroll.
@@ -270,16 +258,150 @@ export function useTimelineLayoutMeasure({
     refitLanes,
     setTimelineViewportWidth,
   ]);
+  const resolveHeaderEl = useHeaderElResolver(scrollRef);
   useShortLaneRefit(scrollRef, refitLanes);
-  useResizeObserver(
-    [scrollRef, () => timelineHeaderEl(scrollRef.current)],
-    measure,
-    project != null,
-  );
+  useResizeObserver([scrollRef, resolveHeaderEl], measure, project != null);
+  return runMeasure;
+}
 
-  // Unmounting (shell switch, project close) drops the measured width and
-  // drawn lane height, so the next timeline's first render uses the shell
-  // estimate and a height step falls back to the saved fixed px.
+function useLaneFitState(opts: {
+  scrollRef: RefObject<HTMLDivElement | null>;
+  trackCount: number;
+  liveMarkerLaneHeightPx: number;
+  shotLaneHeightPx: number;
+  laneHeightMode: LaneHeightMode;
+  laneHeightPx: number;
+  laneFit: LaneFit;
+  moving: boolean;
+}) {
+  const {
+    scrollRef,
+    trackCount,
+    liveMarkerLaneHeightPx,
+    shotLaneHeightPx,
+    laneHeightMode,
+    laneHeightPx,
+    laneFit,
+    moving,
+  } = opts;
+  const [fittedLaneHeight, setFittedLaneHeight] = useState(LANE_HEIGHT);
+  const fittedLaneHeightRef = useRef(LANE_HEIGHT);
+  const stageHeightRef = useRef(0);
+  const fitInputsRef = useRef({
+    trackCount,
+    markerLaneHeightPx: liveMarkerLaneHeightPx,
+    mode: laneHeightMode,
+    fixedPx: laneHeightPx,
+    fit: laneFit,
+  });
+  const refitLanes = useCallback(() => {
+    const next = fitDrawnLaneHeight(
+      scrollRef.current,
+      fitInputsRef.current,
+      stageHeightRef.current,
+    );
+    useDawStore.getState().setDrawnLaneHeightPx(next);
+    if (next !== fittedLaneHeightRef.current) {
+      fittedLaneHeightRef.current = next;
+      setFittedLaneHeight(next);
+    }
+  }, [scrollRef]);
+  useLayoutEffect(() => {
+    fitInputsRef.current = {
+      trackCount,
+      markerLaneHeightPx: liveMarkerLaneHeightPx,
+      mode: laneHeightMode,
+      fixedPx: laneHeightPx,
+      fit: laneFit,
+    };
+    refitLanes();
+  }, [
+    trackCount,
+    liveMarkerLaneHeightPx,
+    laneHeightMode,
+    laneHeightPx,
+    laneFit,
+    refitLanes,
+  ]);
+  const liveLayout = useMemo(
+    () => ({
+      laneHeight: fittedLaneHeight,
+      markerLaneHeightPx: liveMarkerLaneHeightPx,
+      shotLaneHeightPx,
+    }),
+    [fittedLaneHeight, liveMarkerLaneHeightPx, shotLaneHeightPx],
+  );
+  const { value: layout, hold: holdLayout } = useGestureStable(liveLayout);
+  useEffect(() => (moving ? holdLayout() : undefined), [moving, holdLayout]);
+  return { layout, holdLayout, stageHeightRef, fitInputsRef, refitLanes };
+}
+
+/**
+ * Marker row derivation, responsive lane-height fitting, stage column
+ * measurements, and auto-fit-to-window measurement orchestration.
+ */
+export function useTimelineLayoutMeasure({
+  areaRef,
+  scrollRef,
+  project,
+  selection,
+  fixedPlayhead,
+  pointerKind,
+  laneHeightMode,
+  laneHeightPx,
+  userZoomed,
+  followingClientId,
+  setTimelineViewportWidth,
+  moving,
+  measure,
+}: UseTimelineLayoutMeasureInputs) {
+  const fitToWindow = useDawStore((s) => s.fitToWindow);
+  const [columns, setColumns] = useState({
+    headerOffsetPx: 0,
+    timeViewportPx: 0,
+  });
+  const {
+    chapters,
+    socialClips,
+    comments,
+    clipFlags,
+    selectedMarkerIds,
+    markerRowHeightPx,
+    shotLaneHeightPx,
+    liveMarkerLaneHeightPx,
+    laneFit,
+  } = useTimelineMarkerSummary(
+    project,
+    selection,
+    scrollRef,
+    fixedPlayhead,
+    pointerKind,
+  );
+  const { layout, holdLayout, stageHeightRef, fitInputsRef, refitLanes } =
+    useLaneFitState({
+      scrollRef,
+      trackCount: project?.tracks.length ?? 0,
+      liveMarkerLaneHeightPx,
+      shotLaneHeightPx,
+      laneHeightMode,
+      laneHeightPx,
+      laneFit,
+      moving,
+    });
+  const runMeasure = useTimelineFitMeasurement({
+    areaRef,
+    scrollRef,
+    project,
+    userZoomed,
+    followingClientId,
+    fitToWindow,
+    setTimelineViewportWidth,
+    setColumns,
+    stageHeightRef,
+    fitInputsRef,
+    refitLanes,
+    measure,
+  });
   useLayoutEffect(
     () => () => {
       clearShortLanes(scrollRef.current);
@@ -289,9 +411,6 @@ export function useTimelineLayoutMeasure({
     },
     [scrollRef],
   );
-
-  // Stable context value: a new object would re-render the headers column and
-  // every metrics reader too.
   const metrics = useMemo(
     () => ({
       laneHeight: layout.laneHeight,
@@ -299,7 +418,6 @@ export function useTimelineLayoutMeasure({
     }),
     [layout.laneHeight, layout.markerLaneHeightPx],
   );
-
   return {
     columns,
     chapters,

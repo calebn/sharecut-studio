@@ -5,9 +5,10 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
-  useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import { capabilityTooltip } from "../capabilities/capabilityCopy";
 import type { CoachHint } from "../system/CoachTip";
@@ -29,20 +30,41 @@ const FADE_TIP = capabilityTooltip("daw.edit.setClipFade");
 const HANDLE_KEYS =
   "Arrow keys adjust; Shift takes larger steps; Escape cancels a change in progress, then returns to the clip.";
 
-const tipCache = new Map<string, { root: Element; attrs: TipAttrs }>();
+type HandleTipsBundle = {
+  root: Element;
+  fade: TipAttrs;
+  trimIn: TipAttrs;
+  trimOut: TipAttrs;
+};
 
-function cachedHandleTip(key: string, text: string, detail: string): TipAttrs {
+let cachedTips: HandleTipsBundle | null = null;
+
+function handleTips(): HandleTipsBundle {
   const root = document.documentElement;
-  const hit = tipCache.get(key);
-  if (hit && hit.root === root) {
-    const id = hit.attrs["aria-describedby"];
+  if (cachedTips && cachedTips.root === root) {
+    const id = cachedTips.fade["aria-describedby"];
     if (!id || document.getElementById(id)?.isConnected) {
-      return hit.attrs;
+      return cachedTips;
     }
   }
-  const attrs = tip(text, describedBy(detail));
-  tipCache.set(key, { root, attrs });
-  return attrs;
+  cachedTips = {
+    root,
+    fade: tip(
+      FADE_TIP,
+      describedBy(
+        `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
+      ),
+    ),
+    trimIn: tip(
+      `${TRIM_TIP} · start`,
+      describedBy(`${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`),
+    ),
+    trimOut: tip(
+      `${TRIM_TIP} · end`,
+      describedBy(`${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`),
+    ),
+  };
+  return cachedTips;
 }
 
 export interface ClipEdgeHandlesProps {
@@ -70,7 +92,7 @@ export interface ClipEdgeHandlesProps {
   onHandlePointerDown?: (
     handle: ClipHandle,
     e: ReactPointerEvent<HTMLButtonElement>,
-  ) => void;
+  ) => boolean | void;
   onHandlePointerMove?: PointerEventHandler<HTMLButtonElement>;
   onHandlePointerUp?: PointerEventHandler<HTMLButtonElement>;
   onHandlePointerCancel?: PointerEventHandler<HTMLButtonElement>;
@@ -118,6 +140,277 @@ export interface ClipEdgeControllerProps {
     getDriver: PrecisionHandleFactory,
   ) => () => void;
   onActiveStateChange: (next: ActiveEdgeDraftState | null) => void;
+}
+
+type EdgeDispatchSource = {
+  fadeDragEdge: FadeEdge | null;
+  trimDragging: boolean;
+  onHandlePointerDown?: ClipEdgeHandlesProps["onHandlePointerDown"];
+  onHandlePointerMove?: ClipEdgeHandlesProps["onHandlePointerMove"];
+  onHandlePointerUp?: ClipEdgeHandlesProps["onHandlePointerUp"];
+  onHandlePointerCancel?: ClipEdgeHandlesProps["onHandlePointerCancel"];
+  onHandleFocus?: ClipEdgeHandlesProps["onHandleFocus"];
+  onHandleBlur?: ClipEdgeHandlesProps["onHandleBlur"];
+  onHandleKeyDown?: ClipEdgeHandlesProps["onHandleKeyDown"];
+  onHandleKeyUp?: ClipEdgeHandlesProps["onHandleKeyUp"];
+};
+
+function useClipEdgeDispatch(source: EdgeDispatchSource) {
+  const latestRef = useRef(source);
+  latestRef.current = source;
+  const activePointersRef = useRef(new Map<number, () => void>());
+  const [dispatch] = useState(() => ({
+    onKeyDown: (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+      const l = latestRef.current;
+      const handle = e.currentTarget.dataset.clipHandle as ClipHandle;
+      const drafting = l.fadeDragEdge != null || l.trimDragging;
+      l.onHandleKeyDown?.(handle, e);
+      if (!drafting) returnFocusOnEscape(e);
+    },
+    onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => {
+      const target = e.currentTarget;
+      const handle = target.dataset.clipHandle as ClipHandle;
+      const pid = e.pointerId;
+      activePointersRef.current.get(pid)?.();
+      const started = latestRef.current.onHandlePointerDown?.(handle, e);
+      if (started === false) return;
+      const onMove = (ev: globalThis.PointerEvent) =>
+        latestRef.current.onHandlePointerMove?.(
+          ev as unknown as ReactPointerEvent<HTMLButtonElement>,
+        );
+      const stop = () => {
+        target.removeEventListener("pointermove", onMove);
+        target.removeEventListener("pointerup", onUp);
+        target.removeEventListener("pointercancel", onCancel);
+        target.removeEventListener("lostpointercapture", onCancel);
+        if (activePointersRef.current.get(pid) === stop) {
+          activePointersRef.current.delete(pid);
+        }
+      };
+      const onUp = (ev: globalThis.PointerEvent) => {
+        latestRef.current.onHandlePointerUp?.(
+          ev as unknown as ReactPointerEvent<HTMLButtonElement>,
+        );
+        if (ev.pointerId === pid) stop();
+      };
+      const onCancel = (ev: globalThis.PointerEvent) => {
+        latestRef.current.onHandlePointerCancel?.(
+          ev as unknown as ReactPointerEvent<HTMLButtonElement>,
+        );
+        if (ev.pointerId === pid) stop();
+      };
+      activePointersRef.current.set(pid, stop);
+      target.addEventListener("pointermove", onMove);
+      target.addEventListener("pointerup", onUp);
+      target.addEventListener("pointercancel", onCancel);
+      target.addEventListener("lostpointercapture", onCancel);
+    },
+    onFocus: (e: ReactFocusEvent<HTMLButtonElement>) => {
+      latestRef.current.onHandleFocus?.(
+        e.currentTarget.dataset.clipHandle as ClipHandle,
+        e,
+      );
+    },
+    onBlur: (e: ReactFocusEvent<HTMLButtonElement>) => {
+      latestRef.current.onHandleBlur?.(
+        e.currentTarget.dataset.clipHandle as ClipHandle,
+      );
+    },
+    onKeyUp: (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+      latestRef.current.onHandleKeyUp?.(
+        e.currentTarget.dataset.clipHandle as ClipHandle,
+        e,
+      );
+    },
+  }));
+  useEffect(
+    () => () => {
+      for (const stop of activePointersRef.current.values()) stop();
+      activePointersRef.current.clear();
+    },
+    [],
+  );
+  return dispatch;
+}
+
+type RenderHandlesProps = Omit<
+  ClipEdgeHandlesProps,
+  | "onHandlePointerDown"
+  | "onHandlePointerMove"
+  | "onHandlePointerUp"
+  | "onHandlePointerCancel"
+  | "onHandleFocus"
+  | "onHandleBlur"
+  | "onHandleKeyDown"
+  | "onHandleKeyUp"
+>;
+
+function renderFadeHandles(
+  props: RenderHandlesProps,
+  dispatch: ReturnType<typeof useClipEdgeDispatch>,
+  fadeTip: ReturnType<typeof handleTips>["fade"],
+) {
+  const {
+    clipId,
+    savedStart,
+    savedEnd,
+    fadeInOffsetSec,
+    fadeOutOffsetSec,
+    selected,
+    showFadeIn,
+    showFadeOut,
+    fadeInZero,
+    fadeOutZero,
+    fadeInMs,
+    fadeOutMs,
+    fadeInPx,
+    fadeOutPx,
+    fadeDragEdge,
+    bumpedHandle,
+  } = props;
+  const {
+    onKeyDown: handleKeyDown,
+    onPointerDown: handlePointerDown,
+    onFocus: handleFocus,
+    onBlur: handleBlur,
+    onKeyUp: handleKeyUp,
+  } = dispatch;
+  return (
+    <>
+      {showFadeIn ? (
+        <button
+          type="button"
+          data-clip-handle="fade-in"
+          className={`fade-corner in${fadeInZero ? " zero" : ""}`}
+          {...hitTargetProps("fade-in", clipId, savedStart + fadeInOffsetSec, {
+            selected: selected || fadeDragEdge === "in",
+          })}
+          style={{ left: fadeInPx }}
+          tabIndex={-1}
+          aria-label={`Fade in, ${fadeInMs} ms`}
+          onPointerDown={handlePointerDown}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          onKeyDown={handleKeyDown}
+          onKeyUp={handleKeyUp}
+          data-bump={bumpedHandle === "fade-in" ? "" : undefined}
+          {...fadeTip}
+        />
+      ) : null}
+      {showFadeOut ? (
+        <button
+          type="button"
+          data-clip-handle="fade-out"
+          className={`fade-corner out${fadeOutZero ? " zero" : ""}`}
+          {...hitTargetProps("fade-out", clipId, savedEnd - fadeOutOffsetSec, {
+            selected: selected || fadeDragEdge === "out",
+          })}
+          style={{ right: fadeOutPx }}
+          tabIndex={-1}
+          aria-label={`Fade out, ${fadeOutMs} ms`}
+          onPointerDown={handlePointerDown}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          onKeyDown={handleKeyDown}
+          onKeyUp={handleKeyUp}
+          data-bump={bumpedHandle === "fade-out" ? "" : undefined}
+          {...fadeTip}
+        />
+      ) : null}
+      {fadeDragEdge ? (
+        <span
+          className={`fade-readout ${fadeDragEdge}`}
+          style={
+            fadeDragEdge === "in" ? { left: fadeInPx } : { right: fadeOutPx }
+          }
+          aria-hidden="true"
+        >
+          {fadeDragEdge === "in" ? fadeInMs : fadeOutMs} ms
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function renderTrimHandles(
+  props: RenderHandlesProps,
+  dispatch: ReturnType<typeof useClipEdgeDispatch>,
+  trimInTip: ReturnType<typeof handleTips>["trimIn"],
+  trimOutTip: ReturnType<typeof handleTips>["trimOut"],
+) {
+  if (!props.showTrimHandles) return null;
+  const {
+    clipId,
+    savedStart,
+    savedEnd,
+    selected,
+    bumpedHandle,
+    trimHintShown,
+    trimHint,
+    blockRef,
+  } = props;
+  const {
+    onKeyDown: handleKeyDown,
+    onPointerDown: handlePointerDown,
+    onFocus: handleFocus,
+    onBlur: handleBlur,
+    onKeyUp: handleKeyUp,
+  } = dispatch;
+  return (
+    <>
+      <button
+        type="button"
+        data-clip-handle="trim-in"
+        className="trim-handle in"
+        {...hitTargetProps("trim-in", clipId, savedStart, { selected })}
+        tabIndex={-1}
+        aria-label="Trim start"
+        onPointerDown={handlePointerDown}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+        onKeyUp={handleKeyUp}
+        data-bump={bumpedHandle === "trim-in" ? "" : undefined}
+        {...trimInTip}
+      />
+      {trimHintShown && trimHint ? (
+        <TrimHint anchor={blockRef} hint={trimHint} />
+      ) : null}
+      <button
+        type="button"
+        data-clip-handle="trim-out"
+        data-testid={timelineTestIds.trimOut}
+        className="trim-handle out"
+        {...hitTargetProps("trim-out", clipId, savedEnd, { selected })}
+        tabIndex={-1}
+        aria-label="Trim end"
+        onPointerDown={handlePointerDown}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+        onKeyUp={handleKeyUp}
+        data-bump={bumpedHandle === "trim-out" ? "" : undefined}
+        {...trimOutTip}
+      />
+    </>
+  );
+}
+
+function renderClipEdgeHandlesView(
+  props: RenderHandlesProps,
+  dispatch: ReturnType<typeof useClipEdgeDispatch>,
+) {
+  const {
+    fade: fadeTip,
+    trimIn: trimInTip,
+    trimOut: trimOutTip,
+  } = handleTips();
+  return (
+    <>
+      {renderFadeHandles(props, dispatch, fadeTip)}
+      {renderTrimHandles(props, dispatch, trimInTip, trimOutTip)}
+    </>
+  );
 }
 
 /**
@@ -177,217 +470,35 @@ export function ClipEdgeHandlesLive({
     onActiveStateChange,
   ]);
 
-  return (
-    <ClipEdgeHandles
-      {...handleProps}
-      bumpedHandle={
-        handleProps.bumpedHandle === "clip" ? "clip" : edgeHandles.bumped
-      }
-      fadeDragEdge={edgeHandles.fadePreview?.edge ?? null}
-      trimDragging={edgeHandles.trimPreview !== null}
-      onHandlePointerDown={edgeHandles.onPointerDown}
-      onHandlePointerMove={edgeHandles.onPointerMove}
-      onHandlePointerUp={edgeHandles.onPointerUp}
-      onHandlePointerCancel={edgeHandles.onPointerCancel}
-      onHandleFocus={edgeHandles.onFocus}
-      onHandleBlur={edgeHandles.onBlur}
-      onHandleKeyDown={edgeHandles.onKeyDown}
-      onHandleKeyUp={edgeHandles.onKeyUp}
-    />
+  const fadeDragEdge = edgeHandles.fadePreview?.edge ?? null;
+  const dispatch = useClipEdgeDispatch({
+    fadeDragEdge,
+    trimDragging: edgeHandles.trimPreview !== null,
+    onHandlePointerDown: edgeHandles.onPointerDown,
+    onHandlePointerMove: edgeHandles.onPointerMove,
+    onHandlePointerUp: edgeHandles.onPointerUp,
+    onHandlePointerCancel: edgeHandles.onPointerCancel,
+    onHandleFocus: edgeHandles.onFocus,
+    onHandleBlur: edgeHandles.onBlur,
+    onHandleKeyDown: edgeHandles.onKeyDown,
+    onHandleKeyUp: edgeHandles.onKeyUp,
+  });
+
+  return renderClipEdgeHandlesView(
+    {
+      ...handleProps,
+      bumpedHandle:
+        handleProps.bumpedHandle === "clip" ? "clip" : edgeHandles.bumped,
+      fadeDragEdge,
+      trimDragging: edgeHandles.trimPreview !== null,
+    },
+    dispatch,
   );
 }
 
-export const ClipEdgeHandles = memo(function ClipEdgeHandles({
-  clipId,
-  savedStart,
-  savedEnd,
-  fadeInOffsetSec,
-  fadeOutOffsetSec,
-  selected,
-  showTrimHandles,
-  showFadeIn,
-  showFadeOut,
-  fadeInZero,
-  fadeOutZero,
-  fadeInMs,
-  fadeOutMs,
-  fadeInPx,
-  fadeOutPx,
-  fadeDragEdge,
-  trimDragging,
-  bumpedHandle,
-  trimHintShown,
-  trimHint,
-  blockRef,
-  onHandlePointerDown,
-  onHandlePointerMove,
-  onHandlePointerUp,
-  onHandlePointerCancel,
-  onHandleFocus,
-  onHandleBlur,
-  onHandleKeyDown,
-  onHandleKeyUp,
-}: ClipEdgeHandlesProps) {
-  const handleKeyDown = useCallback(
-    (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-      const handle = e.currentTarget.dataset.clipHandle as ClipHandle;
-      const drafting = fadeDragEdge != null || trimDragging;
-      onHandleKeyDown?.(handle, e);
-      if (!drafting) returnFocusOnEscape(e);
-    },
-    [fadeDragEdge, trimDragging, onHandleKeyDown],
-  );
-  const handlePointerDown = useCallback(
-    (e: ReactPointerEvent<HTMLButtonElement>) => {
-      onHandlePointerDown?.(
-        e.currentTarget.dataset.clipHandle as ClipHandle,
-        e,
-      );
-    },
-    [onHandlePointerDown],
-  );
-  const handleFocus = useCallback(
-    (e: ReactFocusEvent<HTMLButtonElement>) => {
-      onHandleFocus?.(e.currentTarget.dataset.clipHandle as ClipHandle, e);
-    },
-    [onHandleFocus],
-  );
-  const handleBlur = useCallback(
-    (e: ReactFocusEvent<HTMLButtonElement>) => {
-      onHandleBlur?.(e.currentTarget.dataset.clipHandle as ClipHandle);
-    },
-    [onHandleBlur],
-  );
-  const handleKeyUp = useCallback(
-    (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-      onHandleKeyUp?.(e.currentTarget.dataset.clipHandle as ClipHandle, e);
-    },
-    [onHandleKeyUp],
-  );
-
-  const fadeTip = cachedHandleTip(
-    "fade",
-    FADE_TIP,
-    `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
-  );
-  const trimInTip = cachedHandleTip(
-    "trim-in",
-    `${TRIM_TIP} · start`,
-    `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
-  );
-  const trimOutTip = cachedHandleTip(
-    "trim-out",
-    `${TRIM_TIP} · end`,
-    `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
-  );
-
-  return (
-    <>
-      {showFadeIn ? (
-        <button
-          type="button"
-          data-clip-handle="fade-in"
-          className={`fade-corner in${fadeInZero ? " zero" : ""}`}
-          {...hitTargetProps("fade-in", clipId, savedStart + fadeInOffsetSec, {
-            selected: selected || fadeDragEdge === "in",
-          })}
-          style={{ left: fadeInPx }}
-          tabIndex={-1}
-          aria-label={`Fade in, ${fadeInMs} ms`}
-          onPointerDown={handlePointerDown}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-          onKeyDown={handleKeyDown}
-          onKeyUp={handleKeyUp}
-          data-bump={bumpedHandle === "fade-in" ? "" : undefined}
-          onPointerCancel={onHandlePointerCancel}
-          onLostPointerCapture={onHandlePointerCancel}
-          onPointerMove={onHandlePointerMove}
-          onPointerUp={onHandlePointerUp}
-          {...fadeTip}
-        />
-      ) : null}
-      {showFadeOut ? (
-        <button
-          type="button"
-          data-clip-handle="fade-out"
-          className={`fade-corner out${fadeOutZero ? " zero" : ""}`}
-          {...hitTargetProps("fade-out", clipId, savedEnd - fadeOutOffsetSec, {
-            selected: selected || fadeDragEdge === "out",
-          })}
-          style={{ right: fadeOutPx }}
-          tabIndex={-1}
-          aria-label={`Fade out, ${fadeOutMs} ms`}
-          onPointerDown={handlePointerDown}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-          onKeyDown={handleKeyDown}
-          onKeyUp={handleKeyUp}
-          data-bump={bumpedHandle === "fade-out" ? "" : undefined}
-          onPointerCancel={onHandlePointerCancel}
-          onLostPointerCapture={onHandlePointerCancel}
-          onPointerMove={onHandlePointerMove}
-          onPointerUp={onHandlePointerUp}
-          {...fadeTip}
-        />
-      ) : null}
-      {fadeDragEdge ? (
-        <span
-          className={`fade-readout ${fadeDragEdge}`}
-          style={
-            fadeDragEdge === "in" ? { left: fadeInPx } : { right: fadeOutPx }
-          }
-          aria-hidden="true"
-        >
-          {fadeDragEdge === "in" ? fadeInMs : fadeOutMs} ms
-        </span>
-      ) : null}
-      {showTrimHandles ? (
-        <>
-          <button
-            type="button"
-            data-clip-handle="trim-in"
-            className="trim-handle in"
-            {...hitTargetProps("trim-in", clipId, savedStart, { selected })}
-            tabIndex={-1}
-            aria-label="Trim start"
-            onPointerDown={handlePointerDown}
-            onFocus={handleFocus}
-            onBlur={handleBlur}
-            onKeyDown={handleKeyDown}
-            onKeyUp={handleKeyUp}
-            data-bump={bumpedHandle === "trim-in" ? "" : undefined}
-            onPointerCancel={onHandlePointerCancel}
-            onLostPointerCapture={onHandlePointerCancel}
-            onPointerMove={onHandlePointerMove}
-            onPointerUp={onHandlePointerUp}
-            {...trimInTip}
-          />
-          {trimHintShown && trimHint ? (
-            <TrimHint anchor={blockRef} hint={trimHint} />
-          ) : null}
-          <button
-            type="button"
-            data-clip-handle="trim-out"
-            data-testid={timelineTestIds.trimOut}
-            className="trim-handle out"
-            {...hitTargetProps("trim-out", clipId, savedEnd, { selected })}
-            tabIndex={-1}
-            aria-label="Trim end"
-            onPointerDown={handlePointerDown}
-            onFocus={handleFocus}
-            onBlur={handleBlur}
-            onKeyDown={handleKeyDown}
-            onKeyUp={handleKeyUp}
-            data-bump={bumpedHandle === "trim-out" ? "" : undefined}
-            onPointerCancel={onHandlePointerCancel}
-            onLostPointerCapture={onHandlePointerCancel}
-            onPointerMove={onHandlePointerMove}
-            onPointerUp={onHandlePointerUp}
-            {...trimOutTip}
-          />
-        </>
-      ) : null}
-    </>
-  );
+export const ClipEdgeHandles = memo(function ClipEdgeHandles(
+  props: ClipEdgeHandlesProps,
+) {
+  const dispatch = useClipEdgeDispatch(props);
+  return renderClipEdgeHandlesView(props, dispatch);
 });

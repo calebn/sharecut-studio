@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clipRow, sampleTrack } from "../test/fixtures";
-import { clipIdentityTrack, clipLabels } from "./clipLabels";
+import { clipIdentityTrack, clipLabels, clipSelectLabels } from "./clipLabels";
 
 describe("clip labels", () => {
   const clip = clipRow({
@@ -76,5 +76,27 @@ describe("clip labels", () => {
         tracks,
       })?.speaker,
     ).toBe("Guest");
+  });
+
+  it("matches clipLabels select-surface fields via clipSelectLabels", () => {
+    const full = clipLabels({
+      clip,
+      trackSpeaker: "Host",
+      trackLabel: "Internal microphone",
+      role: "dialogue",
+    });
+    expect(
+      clipSelectLabels({
+        clip,
+        trackSpeaker: "Host",
+        trackLabel: "Internal microphone",
+        role: "dialogue",
+      }),
+    ).toEqual({
+      speaker: full.speaker,
+      start: full.start,
+      duration: full.duration,
+      select: full.select,
+    });
   });
 });

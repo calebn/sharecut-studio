@@ -1,13 +1,11 @@
 import {
   type ButtonHTMLAttributes,
   type CSSProperties,
-  memo,
   type PointerEventHandler,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
-  useMemo,
   useRef,
 } from "react";
 import { capabilityTooltip } from "../capabilities/capabilityCopy";
@@ -19,7 +17,7 @@ import type { ClipRow } from "../types/project";
 import { RippleMark } from "../ui/RippleMark";
 import { tip } from "../ui/tip";
 import { describedBy } from "../ui/tipStore";
-import { clipLabels } from "../utils/clipLabels";
+import { clipSelectLabels } from "../utils/clipLabels";
 import {
   clipTimingDelta,
   piecesSourceToTimelineNearest,
@@ -108,6 +106,50 @@ const MOVE_TIP = capabilityTooltip("daw.edit.moveClips");
 
 const NO_TICKS: readonly number[] = [];
 
+type CachedClipMeta = {
+  trackSpeaker: string | undefined;
+  trackLabel: string | undefined;
+  role: string;
+  canMove: boolean;
+  labels: ReturnType<typeof clipSelectLabels>;
+  hitTip: ReturnType<typeof tip>;
+};
+
+const clipMetaCache = new WeakMap<ClipRow, CachedClipMeta>();
+
+function cachedClipMeta(
+  clip: ClipRow,
+  trackSpeaker: string | undefined,
+  trackLabel: string | undefined,
+  role: string,
+  canMove: boolean,
+): CachedClipMeta {
+  const hit = clipMetaCache.get(clip);
+  const descId = hit?.hitTip["aria-describedby"];
+  if (
+    hit &&
+    (!descId || document.getElementById(descId)?.isConnected) &&
+    hit.trackSpeaker === trackSpeaker &&
+    hit.trackLabel === trackLabel &&
+    hit.role === role &&
+    hit.canMove === canMove
+  ) {
+    return hit;
+  }
+  const labels = clipSelectLabels({ clip, trackSpeaker, trackLabel, role });
+  const title = canMove ? `${labels.select} · ${MOVE_TIP}` : labels.select;
+  const built: CachedClipMeta = {
+    trackSpeaker,
+    trackLabel,
+    role,
+    canMove,
+    labels,
+    hitTip: tip(title, describedBy(LANE_ITEM_HINT)),
+  };
+  clipMetaCache.set(clip, built);
+  return built;
+}
+
 export type ClipHandle = "fade-in" | "fade-out" | "trim-in" | "trim-out";
 export type ClipHitHandlers = Pick<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -180,167 +222,131 @@ export interface ClipBlockViewProps {
   bumpedHandle?: ClipHandle | "clip" | null;
 }
 
-/** Clip hit-target button isolated from zoom/geometry updates. */
-const ClipHitSurface = memo(function ClipHitSurface({
-  clipId,
-  timelineStart,
-  savedStart,
-  savedEnd,
-  selected,
-  canMove,
-  tabStop,
-  selectLabel,
-  bumped,
-  hitHandlers,
-  hitTip,
-}: {
-  clipId: string;
-  timelineStart: number;
-  savedStart: number;
-  savedEnd: number;
-  selected: boolean;
+function resolveClipViewMeta(opts: {
+  clip: ClipRow;
+  trackSpeaker?: string;
+  trackLabel?: string;
+  role: string;
   canMove: boolean;
-  tabStop: boolean;
-  selectLabel: string;
-  bumped: boolean;
-  hitHandlers?: ClipHitHandlers;
-  hitTip: ReturnType<typeof tip>;
+  interactive: boolean;
+  width: number;
+  sourceStart: number;
+  sourceEnd: number;
+  timelineStart: number;
+  spanSec: number;
+  nextClip: ClipRow | null;
 }) {
-  return (
-    <button
-      type="button"
-      className={`clip-hit${canMove ? " clip-hit-moveable" : ""}`}
-      {...SPACE_PLAYS}
-      aria-label={selectLabel}
-      aria-pressed={selected}
-      tabIndex={tabStop ? 0 : -1}
-      data-lane-start={timelineStart}
-      data-lane-end={savedEnd}
-      {...(canMove
-        ? hitTargetProps("clip", clipId, savedStart, {
-            selected,
-            spanSec: savedEnd - savedStart,
-          })
-        : HIT_SURFACE_PROPS)}
-      data-bump={bumped ? "" : undefined}
-      onPointerDown={hitHandlers?.onPointerDown}
-      onPointerMove={hitHandlers?.onPointerMove}
-      onPointerUp={hitHandlers?.onPointerUp}
-      onPointerCancel={hitHandlers?.onPointerCancel}
-      onLostPointerCapture={hitHandlers?.onLostPointerCapture}
-      onBlur={hitHandlers?.onBlur}
-      onClick={hitHandlers?.onClick}
-      onDoubleClick={hitHandlers?.onDoubleClick}
-      {...hitTip}
-    />
-  );
-});
-
-export function ClipBlockView({
-  clip,
-  role,
-  trackSpeaker,
-  trackLabel,
-  zoomPxPerSec,
-  color,
-  selected,
-  geometry,
-  nextClip,
-  showHandles,
-  trimHint,
-  canMove = false,
-  moving = false,
-  previewHidden = false,
-  interactive = true,
-  tabStop = true,
-  snapTicks = NO_TICKS,
-  waveform,
-  ghostWaveform,
-  hitHandlers,
-  edgeController,
-  onHandlePointerDown,
-  onHandlePointerMove,
-  onHandlePointerUp,
-  onHandlePointerCancel,
-  onHandleFocus,
-  onHandleBlur,
-  onHandleKeyDown,
-  onHandleKeyUp,
-  bumpedHandle = null,
-}: ClipBlockViewProps) {
   const {
+    clip,
+    trackSpeaker,
+    trackLabel,
+    role,
+    canMove,
+    interactive,
+    width,
     sourceStart,
     sourceEnd,
+    timelineStart,
     spanSec,
-    pieces,
-    left,
+    nextClip,
+  } = opts;
+  const wideLabel = width >= 24;
+  if (!interactive && !wideLabel) {
+    return { selectLabel: undefined, hitTip: undefined, label: "" };
+  }
+  const isCommittedGeometry =
+    sourceStart === clip.source_start &&
+    sourceEnd === clip.source_end &&
+    timelineStart === clip.timeline_start &&
+    Math.abs(spanSec - (clip.timeline_end - clip.timeline_start)) < 1e-9;
+  const meta = isCommittedGeometry
+    ? cachedClipMeta(clip, trackSpeaker, trackLabel, role, canMove)
+    : (() => {
+        const labels = clipSelectLabels({
+          clip: {
+            source_start: sourceStart,
+            source_end: sourceEnd,
+            timeline_start: timelineStart,
+            timeline_end: timelineStart + spanSec,
+            timing: clip.timing,
+            timing_steps: clip.timing_steps,
+          },
+          trackSpeaker,
+          trackLabel,
+          role,
+        });
+        const title = canMove
+          ? `${labels.select} · ${MOVE_TIP}`
+          : labels.select;
+        return { labels, hitTip: tip(title, describedBy(LANE_ITEM_HINT)) };
+      })();
+  const label = !wideLabel
+    ? ""
+    : fittedClipLabel(
+        clipLabel(meta.labels.speaker, meta.labels.duration, width),
+        meta.labels.speaker,
+        width,
+        clip.join_left_clip_id != null ||
+          (nextClip != null && isJoin(clip, nextClip)),
+      );
+  return {
+    selectLabel: meta.labels.select,
+    hitTip: interactive ? meta.hitTip : undefined,
+    label,
+  };
+}
+
+function renderClipHandleLayer(opts: {
+  clip: ClipRow;
+  geometry: ClipBlockGeometry;
+  selected: boolean;
+  moving: boolean;
+  trimHint?: ClipBlockViewProps["trimHint"];
+  showHandles: boolean;
+  cutIn: boolean;
+  cutOut: boolean;
+  savedStart: number;
+  savedEnd: number;
+  edgeController?: ClipEdgeControllerProps | null;
+  bumpedHandle: ClipHandle | "clip" | null;
+  blockRef: React.RefObject<HTMLDivElement | null>;
+  handleProps: Pick<
+    ClipBlockViewProps,
+    | "onHandlePointerDown"
+    | "onHandlePointerMove"
+    | "onHandlePointerUp"
+    | "onHandlePointerCancel"
+    | "onHandleFocus"
+    | "onHandleBlur"
+    | "onHandleKeyDown"
+    | "onHandleKeyUp"
+  >;
+}) {
+  const {
+    clip,
+    geometry,
+    selected,
+    moving,
+    trimHint,
+    showHandles,
+    cutIn,
+    cutOut,
+    savedStart,
+    savedEnd,
+    edgeController,
+    bumpedHandle,
+    blockRef,
+    handleProps,
+  } = opts;
+  const {
     width,
-    committedWidth,
     fadeInMs,
     fadeOutMs,
     fadeInPx,
     fadeOutPx,
-    ghostExtraPx,
     fadeDragEdge,
     trimDragging,
-    landing,
-    gap,
-    rippleSec,
   } = geometry;
-
-  const blockRef = useRef<HTMLDivElement>(null);
-  const timelineStart = geometry.timelineStart ?? left / zoomPxPerSec;
-  // Saved times for the hit targets: the chooser names a target by them.
-  const savedStart = clip.timeline_start;
-  const savedEnd =
-    savedStart + (clip.source_end - clip.source_start) + clipTimingDelta(clip);
-  const labels = useMemo(
-    () =>
-      clipLabels({
-        clip: {
-          source_start: sourceStart,
-          source_end: sourceEnd,
-          timeline_start: timelineStart,
-          timeline_end: timelineStart + spanSec,
-          timing: clip.timing,
-          timing_steps: clip.timing_steps,
-        },
-        trackSpeaker,
-        trackLabel,
-        role,
-      }),
-    [
-      sourceStart,
-      sourceEnd,
-      timelineStart,
-      spanSec,
-      clip.timing,
-      clip.timing_steps,
-      trackSpeaker,
-      trackLabel,
-      role,
-    ],
-  );
-  const label =
-    width < 24
-      ? ""
-      : fittedClipLabel(
-          clipLabel(labels.speaker, labels.duration, width),
-          labels.speaker,
-          width,
-          clip.join_left_clip_id != null ||
-            (nextClip != null && isJoin(clip, nextClip)),
-        );
-  const title =
-    canMove && interactive ? `${labels.select} · ${MOVE_TIP}` : labels.select;
-  const hitTip = useMemo(
-    () => tip(title, describedBy(LANE_ITEM_HINT)),
-    [title],
-  );
-  // Render ignores the fades at a cut join: this clip's fade-in when its
-  // incoming join is a cut, its fade-out when the next clip's join is.
-  const cutIn = isCutJoin(clip);
-  const cutOut = nextClip != null && isCutJoin(nextClip);
   const handlesReady =
     selected ||
     trimDragging ||
@@ -352,44 +358,63 @@ export function ClipBlockView({
     showHandles && !cutIn && (handlesReady || clip.fade_in_ms > 0);
   const showFadeOut =
     showHandles && !cutOut && (handlesReady || clip.fade_out_ms > 0);
-  const hasVisibleFadeCurves =
-    (!cutIn && fadeInPx > 0) || (!cutOut && fadeOutPx > 0);
   const playedFades =
     showFadeIn || showFadeOut ? playedFadesMs(clip) : { inMs: 0, outMs: 0 };
+  const activeHint =
+    selected && !moving && trimHint?.shown ? trimHint : undefined;
+  const sharedHandleProps = {
+    clipId: clip.id,
+    savedStart,
+    savedEnd,
+    fadeInOffsetSec: playedFades.inMs / 1000,
+    fadeOutOffsetSec: playedFades.outMs / 1000,
+    selected,
+    showTrimHandles,
+    showFadeIn,
+    showFadeOut,
+    fadeInZero: clip.fade_in_ms === 0,
+    fadeOutZero: clip.fade_out_ms === 0,
+    fadeInMs,
+    fadeOutMs,
+    fadeInPx,
+    fadeOutPx,
+    fadeDragEdge,
+    trimDragging,
+    bumpedHandle,
+    trimHintShown: Boolean(activeHint),
+    trimHint: activeHint,
+    blockRef,
+  };
+  if (edgeController === null) return null;
+  if (edgeController) {
+    return (
+      <ClipEdgeHandlesLive controller={edgeController} {...sharedHandleProps} />
+    );
+  }
+  if (!showTrimHandles && !showFadeIn && !showFadeOut && fadeDragEdge == null) {
+    return null;
+  }
+  return <ClipEdgeHandles {...sharedHandleProps} {...handleProps} />;
+}
 
+function renderClipMoveAndTrimOverlay(
+  geometry: ClipBlockGeometry,
+  cutIn: boolean,
+  cutOut: boolean,
+  ghostWaveform?: ReactNode,
+) {
+  const {
+    width,
+    committedWidth,
+    fadeInPx,
+    fadeOutPx,
+    ghostExtraPx,
+    landing,
+    gap,
+    rippleSec,
+  } = geometry;
   return (
-    <div
-      ref={blockRef}
-      data-testid={
-        interactive ? timelineTestIds.clip : timelineTestIds.moveGhost
-      }
-      data-clip-id={clip.id}
-      className={`clip-block${selected ? " selected" : ""}${isCrossfadeJoin(clip) ? " join-crossfade" : ""}${fadeDragEdge ? " fade-dragging" : ""}${trimDragging ? " trim-dragging" : ""}${moving ? " clip-moving" : ""}${previewHidden ? " clip-move-hidden" : ""}${!interactive ? " clip-move-ghost" : ""}`}
-      style={
-        {
-          left,
-          width,
-          backgroundColor: color,
-          "--clip-width": `${width}px`,
-        } as CSSProperties
-      }
-      aria-hidden={!interactive}
-    >
-      {interactive ? (
-        <ClipHitSurface
-          clipId={clip.id}
-          timelineStart={clip.timeline_start}
-          savedStart={savedStart}
-          savedEnd={savedEnd}
-          selected={selected}
-          canMove={canMove}
-          tabStop={tabStop}
-          selectLabel={labels.select}
-          bumped={bumpedHandle === "clip"}
-          hitHandlers={hitHandlers}
-          hitTip={hitTip}
-        />
-      ) : null}
+    <>
       {landing ? (
         <>
           {landing.left < 0 ? (
@@ -432,78 +457,62 @@ export function ClipBlockView({
           {ghostWaveform}
         </span>
       ) : null}
-      {hasVisibleFadeCurves ? (
+      {(!cutIn && fadeInPx > 0) || (!cutOut && fadeOutPx > 0) ? (
         <FadeCurves
           widthPx={width}
           inPx={cutIn ? 0 : fadeInPx}
           outPx={cutOut ? 0 : fadeOutPx}
         />
       ) : null}
-      {edgeController === null ? null : edgeController ? (
-        <ClipEdgeHandlesLive
-          controller={edgeController}
-          clipId={clip.id}
-          savedStart={savedStart}
-          savedEnd={savedEnd}
-          fadeInOffsetSec={playedFades.inMs / 1000}
-          fadeOutOffsetSec={playedFades.outMs / 1000}
-          selected={selected}
-          showTrimHandles={showTrimHandles}
-          showFadeIn={showFadeIn}
-          showFadeOut={showFadeOut}
-          fadeInZero={clip.fade_in_ms === 0}
-          fadeOutZero={clip.fade_out_ms === 0}
-          fadeInMs={fadeInMs}
-          fadeOutMs={fadeOutMs}
-          fadeInPx={fadeInPx}
-          fadeOutPx={fadeOutPx}
-          fadeDragEdge={fadeDragEdge}
-          trimDragging={trimDragging}
-          bumpedHandle={bumpedHandle}
-          trimHintShown={Boolean(selected && !moving && trimHint?.shown)}
-          trimHint={
-            selected && !moving && trimHint?.shown ? trimHint : undefined
-          }
-          blockRef={blockRef}
-        />
-      ) : showTrimHandles ||
-        showFadeIn ||
-        showFadeOut ||
-        fadeDragEdge != null ? (
-        <ClipEdgeHandles
-          clipId={clip.id}
-          savedStart={savedStart}
-          savedEnd={savedEnd}
-          fadeInOffsetSec={playedFades.inMs / 1000}
-          fadeOutOffsetSec={playedFades.outMs / 1000}
-          selected={selected}
-          showTrimHandles={showTrimHandles}
-          showFadeIn={showFadeIn}
-          showFadeOut={showFadeOut}
-          fadeInZero={clip.fade_in_ms === 0}
-          fadeOutZero={clip.fade_out_ms === 0}
-          fadeInMs={fadeInMs}
-          fadeOutMs={fadeOutMs}
-          fadeInPx={fadeInPx}
-          fadeOutPx={fadeOutPx}
-          fadeDragEdge={fadeDragEdge}
-          trimDragging={trimDragging}
-          bumpedHandle={bumpedHandle}
-          trimHintShown={Boolean(selected && !moving && trimHint?.shown)}
-          trimHint={
-            selected && !moving && trimHint?.shown ? trimHint : undefined
-          }
-          blockRef={blockRef}
-          onHandlePointerDown={onHandlePointerDown}
-          onHandlePointerMove={onHandlePointerMove}
-          onHandlePointerUp={onHandlePointerUp}
-          onHandlePointerCancel={onHandlePointerCancel}
-          onHandleFocus={onHandleFocus}
-          onHandleBlur={onHandleBlur}
-          onHandleKeyDown={onHandleKeyDown}
-          onHandleKeyUp={onHandleKeyUp}
-        />
-      ) : null}
+    </>
+  );
+}
+
+function renderClipBlockSubLayers(opts: {
+  clip: ClipRow;
+  geometry: ClipBlockGeometry;
+  zoomPxPerSec: number;
+  selected: boolean;
+  moving: boolean;
+  trimHint?: ClipBlockViewProps["trimHint"];
+  showHandles: boolean;
+  cutIn: boolean;
+  cutOut: boolean;
+  savedStart: number;
+  savedEnd: number;
+  snapTicks: readonly number[];
+  waveform?: ReactNode;
+  ghostWaveform?: ReactNode;
+  edgeController?: ClipEdgeControllerProps | null;
+  bumpedHandle: ClipHandle | "clip" | null;
+  blockRef: React.RefObject<HTMLDivElement | null>;
+  handleProps: Pick<
+    ClipBlockViewProps,
+    | "onHandlePointerDown"
+    | "onHandlePointerMove"
+    | "onHandlePointerUp"
+    | "onHandlePointerCancel"
+    | "onHandleFocus"
+    | "onHandleBlur"
+    | "onHandleKeyDown"
+    | "onHandleKeyUp"
+  >;
+}) {
+  const {
+    clip,
+    geometry,
+    zoomPxPerSec,
+    cutIn,
+    cutOut,
+    snapTicks,
+    waveform,
+    ghostWaveform,
+  } = opts;
+  const { sourceStart, sourceEnd, pieces } = geometry;
+  return (
+    <>
+      {renderClipMoveAndTrimOverlay(geometry, cutIn, cutOut, ghostWaveform)}
+      {renderClipHandleLayer(opts)}
       {waveform}
       {snapTicks.length > 0 ? (
         <span className="clip-waveform-overlays" aria-hidden>
@@ -543,6 +552,125 @@ export function ClipBlockView({
           zoomPxPerSec={zoomPxPerSec}
         />
       ) : null}
+    </>
+  );
+}
+
+export function ClipBlockView(props: ClipBlockViewProps) {
+  const {
+    clip,
+    role,
+    trackSpeaker,
+    trackLabel,
+    zoomPxPerSec,
+    color,
+    selected,
+    geometry,
+    nextClip,
+    showHandles,
+    trimHint,
+    canMove = false,
+    moving = false,
+    previewHidden = false,
+    interactive = true,
+    tabStop = true,
+    snapTicks = NO_TICKS,
+    waveform,
+    ghostWaveform,
+    hitHandlers,
+    edgeController,
+    bumpedHandle = null,
+  } = props;
+  const {
+    sourceStart,
+    sourceEnd,
+    spanSec,
+    left,
+    width,
+    fadeDragEdge,
+    trimDragging,
+  } = geometry;
+  const blockRef = useRef<HTMLDivElement>(null);
+  const timelineStart = geometry.timelineStart ?? left / zoomPxPerSec;
+  const savedStart = clip.timeline_start;
+  const savedEnd =
+    savedStart + (clip.source_end - clip.source_start) + clipTimingDelta(clip);
+  const { selectLabel, hitTip, label } = resolveClipViewMeta({
+    clip,
+    trackSpeaker,
+    trackLabel,
+    role,
+    canMove,
+    interactive,
+    width,
+    sourceStart,
+    sourceEnd,
+    timelineStart,
+    spanSec,
+    nextClip,
+  });
+  const cutIn = isCutJoin(clip);
+  const cutOut = nextClip != null && isCutJoin(nextClip);
+  const blockStyle = (
+    selected
+      ? { left, width, backgroundColor: color, "--clip-width": `${width}px` }
+      : { left, width, backgroundColor: color }
+  ) as CSSProperties;
+
+  return (
+    <div
+      ref={blockRef}
+      data-testid={
+        interactive ? timelineTestIds.clip : timelineTestIds.moveGhost
+      }
+      data-clip-id={clip.id}
+      className={`clip-block${selected ? " selected" : ""}${isCrossfadeJoin(clip) ? " join-crossfade" : ""}${fadeDragEdge ? " fade-dragging" : ""}${trimDragging ? " trim-dragging" : ""}${moving ? " clip-moving" : ""}${previewHidden ? " clip-move-hidden" : ""}${!interactive ? " clip-move-ghost" : ""}`}
+      style={blockStyle}
+      aria-hidden={!interactive}
+    >
+      {interactive ? (
+        <button
+          type="button"
+          className={`clip-hit${canMove ? " clip-hit-moveable" : ""}`}
+          {...SPACE_PLAYS}
+          aria-label={selectLabel}
+          aria-pressed={selected}
+          tabIndex={tabStop ? 0 : -1}
+          data-lane-start={clip.timeline_start}
+          data-lane-end={savedEnd}
+          {...(canMove
+            ? hitTargetProps("clip", clip.id, savedStart, {
+                selected,
+                spanSec: savedEnd - savedStart,
+              })
+            : HIT_SURFACE_PROPS)}
+          data-bump={bumpedHandle === "clip" ? "" : undefined}
+          onPointerDown={hitHandlers?.onPointerDown}
+          onClick={hitHandlers?.onClick}
+          onDoubleClick={hitHandlers?.onDoubleClick}
+          {...hitTip}
+        />
+      ) : null}
+      {renderClipBlockSubLayers({
+        clip,
+        geometry,
+        zoomPxPerSec,
+        selected,
+        moving,
+        trimHint,
+        showHandles,
+        cutIn,
+        cutOut,
+        savedStart,
+        savedEnd,
+        snapTicks,
+        waveform,
+        ghostWaveform,
+        edgeController,
+        bumpedHandle,
+        blockRef,
+        handleProps: props,
+      })}
       {label && <span className="clip-label">{label}</span>}
     </div>
   );

@@ -1,9 +1,9 @@
 import {
+  type MutableRefObject,
   memo,
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -17,24 +17,27 @@ import { type RollPreview } from "../utils/clipEdgePreview";
 import { clipTimeScale } from "../utils/clipTiming";
 import { EMPTY_ARR } from "../utils/empty";
 import { rippleTrimOf } from "../utils/ripplePreview";
-import { toastCopy } from "../utils/toastCatalog";
-import { useStableCallback } from "../utils/useStableCallback";
+import { MIN_CLIP_CSS_PX } from "../utils/timelineZoom.generated";
 import {
   clipDrawsPieces,
   clipMediaStartSec,
   clipWaveformGainDb,
 } from "../waveform/mediaRef";
 import { type MediaRef, refKind } from "../waveform/types";
-import { ClipBlockView, MIN_UNSELECTED_HANDLE_WIDTH_PX } from "./ClipBlockView";
+import {
+  ClipBlockView,
+  type ClipHitHandlers,
+  MIN_UNSELECTED_HANDLE_WIDTH_PX,
+} from "./ClipBlockView";
 import {
   type ActiveEdgeDraftState,
   type ClipEdgeControllerProps,
 } from "./ClipEdgeHandles";
 import { type ClipBlockGeometry, clipBlockGeometry } from "./clipBlockGeometry";
 import {
-  type BodyDrag,
-  buildClipHitHandlers,
-  type LatestBodyProps,
+  ClipBodyDragGuard,
+  type ClipBodyState,
+  useClipBodyController,
 } from "./clipBodyHandlers";
 import {
   ClipActiveEdgeEffects,
@@ -50,7 +53,7 @@ import {
   useSelectedClipTrimCoach,
 } from "./clipLaneEnv";
 import { useHitRouter } from "./hitRouterContext";
-import { HIT_KINDS } from "./inputContract";
+import type { HitRouter } from "./hitRoutingTypes";
 import { PieceWaveforms } from "./PieceWaveforms";
 import { snapActive } from "./snapOverlay";
 import { useClipEdgeHandles } from "./useClipEdgeHandles";
@@ -139,51 +142,201 @@ const IDLE_EDGE_HANDLES: ActiveEdgeDraftState = {
   active: false,
 };
 
-function ClipBodyDragGuard({
-  bodyRef,
-  zoomNow,
-  zoomPxPerSec,
-  useSharedZoom,
-  ticks,
-  ticksRef,
-  bodyProps,
-  latestBodyProps,
-  canMove,
-  cancelBodyDrag,
-}: {
-  bodyRef: React.MutableRefObject<BodyDrag | null>;
-  zoomNow: React.MutableRefObject<{ zoomPxPerSec: number }>;
+function buildClipWaveforms(opts: {
+  clip: ClipRow;
+  mediaRef: MediaRef;
+  geometry: ClipBlockGeometry;
   zoomPxPerSec: number;
-  useSharedZoom: boolean;
-  ticks: number[];
-  ticksRef: React.MutableRefObject<number[]>;
-  bodyProps: LatestBodyProps;
-  latestBodyProps: React.MutableRefObject<LatestBodyProps>;
-  canMove: boolean;
-  cancelBodyDrag: () => void;
+  color: string;
+  role: string;
+  gainDb: number;
 }) {
-  useLayoutEffect(() => () => cancelBodyDrag(), [cancelBodyDrag]);
-  useLayoutEffect(() => {
-    if (!useSharedZoom) zoomNow.current = { zoomPxPerSec };
-    ticksRef.current = ticks;
-    latestBodyProps.current = bodyProps;
-    const drag = bodyRef.current;
-    if (!drag) return;
-    const state = useDawStore.getState();
-    const { clip } = bodyProps;
-    if (
-      state.projectPath !== drag.projectPath ||
-      state.projectEpoch !== drag.projectEpoch ||
-      clip.id !== drag.clip.id ||
-      clip.track_id !== drag.clip.track_id ||
-      clip.source_start !== drag.clip.source_start ||
-      clip.source_end !== drag.clip.source_end ||
-      clip.timeline_start !== drag.clip.timeline_start ||
-      (!canMove && !drag.rangeCandidate)
-    )
-      cancelBodyDrag();
+  const { clip, mediaRef, geometry, zoomPxPerSec, color, role, gainDb } = opts;
+  const waveKind = refKind(mediaRef);
+  const waveClipGainDb = clipWaveformGainDb(clip, mediaRef);
+  const waveform = clipDrawsPieces(clip, mediaRef) ? (
+    <PieceWaveforms
+      pieces={geometry.pieces}
+      leftCss={geometry.left}
+      zoom={zoomPxPerSec}
+      mediaRef={mediaRef}
+      kind={waveKind}
+      colorVar={color}
+      role={role}
+      gainDb={gainDb}
+      clipGainDb={waveClipGainDb}
+    />
+  ) : geometry.width >= MIN_CLIP_CSS_PX ? (
+    <WaveformLayer
+      mediaRef={mediaRef}
+      kind={waveKind}
+      mediaStartSec={clipMediaStartSec(clip, geometry.sourceStart, mediaRef)}
+      clipLeftCss={geometry.left}
+      clipWidthCss={geometry.width}
+      zoom={zoomPxPerSec}
+      colorVar={color}
+      role={role}
+      gainDb={gainDb}
+      clipGainDb={waveClipGainDb}
+    />
+  ) : null;
+  const ghostWaveform =
+    geometry.ghostExtraPx > 0 ? (
+      <WaveformLayer
+        mediaRef={mediaRef}
+        kind={waveKind}
+        mediaStartSec={clipMediaStartSec(
+          clip,
+          geometry.ghostSourceStart,
+          mediaRef,
+        )}
+        clipLeftCss={geometry.left + geometry.committedWidth}
+        clipWidthCss={geometry.ghostExtraPx}
+        zoom={
+          mediaRef.startsWith("stem:")
+            ? zoomPxPerSec
+            : zoomPxPerSec * clipTimeScale(clip)
+        }
+        colorVar={color}
+        role={role}
+        gainDb={gainDb}
+        clipGainDb={waveClipGainDb}
+      />
+    ) : null;
+  return { waveform, ghostWaveform };
+}
+
+function edgeHandleViewCallbacks(edgeHandles: ClipEdgeHandlesResult) {
+  return {
+    onHandlePointerDown: edgeHandles.onPointerDown,
+    onHandlePointerMove: edgeHandles.onPointerMove,
+    onHandlePointerUp: edgeHandles.onPointerUp,
+    onHandlePointerCancel: edgeHandles.onPointerCancel,
+    onHandleFocus: edgeHandles.onFocus,
+    onHandleBlur: edgeHandles.onBlur,
+    onHandleKeyDown: edgeHandles.onKeyDown,
+    onHandleKeyUp: edgeHandles.onKeyUp,
+  };
+}
+
+function renderClipBlockWithDragShell(opts: {
+  props: ClipBlockProps;
+  editable: boolean;
+  snapEnabled: boolean;
+  splitting: boolean;
+  ticks: number[];
+  bodyBumped: boolean;
+  bodyActive: boolean;
+  zoomNow: MutableRefObject<{ zoomPxPerSec: number }>;
+  useSharedZoom: boolean;
+  safeStateRef: MutableRefObject<ClipBodyState>;
+  hitHandlers: ClipHitHandlers;
+  cancelBodyDrag: () => void;
+  edgeHandles: ClipEdgeHandlesResult;
+  edgeController?: ClipEdgeControllerProps | null;
+  geometry: ClipBlockGeometry;
+  trimHint: {
+    text: string;
+    shown: boolean;
+    onDismiss: () => void;
+    onRelease?: () => void;
+  };
+  bridges: React.ReactNode;
+}) {
+  const {
+    props,
+    editable,
+    snapEnabled,
+    splitting,
+    ticks,
+    bodyBumped,
+    bodyActive,
+    zoomNow,
+    useSharedZoom,
+    safeStateRef,
+    hitHandlers,
+    cancelBodyDrag,
+    edgeHandles,
+    edgeController,
+    geometry,
+    trimHint,
+    bridges,
+  } = opts;
+  const { clip, mediaRef, zoomPxPerSec, color, role, gainDb = 0 } = props;
+  const { fadePreview, trimPreview, trimCommitting } = edgeHandles;
+  const ripple = trimPreview
+    ? rippleTrimOf(clip, trimPreview, trimPreview.mode)
+    : null;
+  const needsEdgeEffects =
+    fadePreview != null ||
+    trimPreview != null ||
+    geometry.rollActive ||
+    ripple != null;
+  const drawTicks =
+    (trimPreview != null && snapActive(snapEnabled, edgeHandles.altHeld)) ||
+    splitting;
+  const { waveform, ghostWaveform } = buildClipWaveforms({
+    clip,
+    mediaRef,
+    geometry,
+    zoomPxPerSec,
+    color,
+    role,
+    gainDb,
   });
-  return null;
+  const canMove = props.canMove ?? false;
+  const interactive = props.interactive ?? true;
+  const viewNode = ClipBlockView({
+    clip,
+    role,
+    trackLabel: props.trackLabel,
+    trackSpeaker: props.trackSpeaker,
+    zoomPxPerSec,
+    color,
+    selected: props.selected,
+    geometry,
+    nextClip: props.nextClip,
+    showHandles: editable && interactive,
+    trimHint,
+    canMove,
+    moving: props.moving ?? false,
+    previewHidden: props.previewHidden ?? false,
+    interactive,
+    tabStop: props.tabStop ?? true,
+    snapTicks: drawTicks ? ticks : EMPTY_ARR,
+    waveform,
+    ghostWaveform,
+    hitHandlers: interactive ? hitHandlers : undefined,
+    edgeController,
+    ...edgeHandleViewCallbacks(edgeHandles),
+    bumpedHandle: bodyBumped ? "clip" : edgeHandles.bumped,
+  });
+  return (
+    <>
+      {viewNode}
+      {bridges}
+      {bodyActive || !useSharedZoom ? (
+        <ClipBodyDragGuard
+          stateRef={safeStateRef}
+          zoomNowRef={zoomNow}
+          zoomPxPerSec={zoomPxPerSec}
+          useSharedZoom={useSharedZoom}
+          ticks={ticks}
+          canMove={canMove}
+          cancelBodyDrag={cancelBodyDrag}
+        />
+      ) : null}
+      {needsEdgeEffects ? (
+        <ClipActiveEdgeEffects
+          holdingMetrics={
+            fadePreview != null || trimPreview != null || geometry.rollActive
+          }
+          ripple={ripple}
+          trimCommitting={trimCommitting}
+        />
+      ) : null}
+    </>
+  );
 }
 
 function useClipBlockBodyAndView({
@@ -192,7 +345,7 @@ function useClipBlockBodyAndView({
   snapEnabled,
   splitting,
   ticks,
-  ticksRef,
+  router,
   sharedZoomNow,
   edgeHandles,
   edgeController,
@@ -206,8 +359,8 @@ function useClipBlockBodyAndView({
   snapEnabled: boolean;
   splitting: boolean;
   ticks: number[];
-  ticksRef: React.MutableRefObject<number[]>;
-  sharedZoomNow?: React.MutableRefObject<{ zoomPxPerSec: number }>;
+  router: HitRouter | null;
+  sharedZoomNow?: MutableRefObject<{ zoomPxPerSec: number }>;
   edgeHandles: ClipEdgeHandlesResult;
   edgeController?: ClipEdgeControllerProps | null;
   geometry: ClipBlockGeometry;
@@ -222,22 +375,12 @@ function useClipBlockBodyAndView({
 }) {
   const {
     clip,
-    role,
-    trackLabel,
-    trackSpeaker,
     zoomPxPerSec,
-    color,
     selected,
-    mediaRef,
-    nextClip,
     onSelect,
     onSelectClip,
     canMove = false,
-    gainDb = 0,
-    previewHidden = false,
-    moving = false,
     interactive = true,
-    tabStop = true,
     onMovePreview,
     onMoveCommit,
     onMoveCancel,
@@ -245,42 +388,12 @@ function useClipBlockBodyAndView({
     onBodyEnd,
     onRangeGesture,
   } = props;
-  const bodyRef = useRef<BodyDrag | null>(null);
-  const localZoomNow = useRef({ zoomPxPerSec });
-  const zoomNow = sharedZoomNow ?? localZoomNow;
-  const bodyMovedRef = useRef(false);
-  const pointerHandledRef = useRef(false);
-  const bodyAtLimit = useRef(false);
-  const [bodyBumped, setBodyBumped] = useState(false);
-  const [bodyActive, setBodyActive] = useState(false);
-  const markBodyLimit = useCallback((limited: boolean) => {
-    if (limited === bodyAtLimit.current) return;
-    bodyAtLimit.current = limited;
-    setBodyBumped(limited);
-    if (limited)
-      useDawStore
-        .getState()
-        .announceStatus(
-          toastCopy("timeline.targetAtLimit", HIT_KINDS.clip.label),
-        );
-  }, []);
-  const wrappedOnBodyStart = useCallback(
-    (id: string) => {
-      if (onBodyStart?.(id) === false) return false;
-      setBodyActive(true);
-      return true;
-    },
-    [onBodyStart],
-  );
-  const wrappedOnBodyEnd = useCallback(
-    (id: string) => {
-      setBodyActive(false);
-      onBodyEnd?.(id);
-    },
-    [onBodyEnd],
-  );
-  const bodyProps = useMemo<LatestBodyProps>(
-    () => ({
+  const controller = useClipBodyController({
+    router,
+    zoomPxPerSec,
+    sharedZoomNow,
+    ticks,
+    bodyProps: {
       clip,
       selected,
       canMove,
@@ -292,197 +405,26 @@ function useClipBlockBodyAndView({
       onMovePreview,
       onMoveCommit,
       onMoveCancel,
-      onBodyStart: wrappedOnBodyStart,
-      onBodyEnd: wrappedOnBodyEnd,
+      onBodyStart,
+      onBodyEnd,
       onRangeGesture,
       edgeActive: edgeHandles.active,
-    }),
-    [
-      clip,
-      selected,
-      canMove,
-      interactive,
-      editable,
-      onSelect,
-      onSelectClip,
-      onShowTrimCoach,
-      onMovePreview,
-      onMoveCommit,
-      onMoveCancel,
-      wrappedOnBodyStart,
-      wrappedOnBodyEnd,
-      onRangeGesture,
-      edgeHandles.active,
-    ],
-  );
-  const latestBodyProps = useRef<LatestBodyProps>(bodyProps);
-  const router = useHitRouter();
-  const cancelBodyDrag = useStableCallback(() => {
-    const drag = bodyRef.current;
-    if (!drag) return;
-    bodyRef.current = null;
-    setBodyActive(false);
-    markBodyLimit(false);
-    drag.stopListening();
-    if (drag.target.hasPointerCapture?.(drag.pointerId))
-      drag.target.releasePointerCapture(drag.pointerId);
-    router?.disarm(drag.target);
-    const p = latestBodyProps.current;
-    if (drag.rangeCandidate) {
-      if (drag.started)
-        p.onRangeGesture?.(
-          "cancel",
-          { clientX: drag.originX, clientY: drag.originY },
-          drag,
-        );
-    } else p.onMoveCancel?.(drag.clip.id);
-    p.onBodyEnd?.(drag.clip.id);
+    },
   });
-
-  const { fadePreview, trimPreview, trimCommitting } = edgeHandles;
-  const ripple = useMemo(
-    () =>
-      trimPreview ? rippleTrimOf(clip, trimPreview, trimPreview.mode) : null,
-    [clip, trimPreview],
-  );
-  const { sourceStart, rollActive } = geometry;
-  const needsEdgeEffects =
-    fadePreview != null || trimPreview != null || rollActive || ripple != null;
-
-  const waveKind = refKind(mediaRef);
-  const waveClipGainDb = clipWaveformGainDb(clip, mediaRef);
-
-  const hitHandlers = useMemo(
-    () =>
-      buildClipHitHandlers({
-        bodyRef,
-        zoomNow,
-        bodyMovedRef,
-        pointerHandledRef,
-        ticks,
-        ticksRef,
-        bodyProps,
-        latestBodyProps,
-        cancelBodyDrag,
-        markBodyLimit,
-      }),
-    [bodyProps, cancelBodyDrag, markBodyLimit, ticks, ticksRef, zoomNow],
-  );
-
-  const trimSnapping =
-    trimPreview != null && snapActive(snapEnabled, edgeHandles.altHeld);
-  const drawTicks = trimSnapping || splitting;
-
-  return (
-    <>
-      {bridges}
-      {bodyActive || !sharedZoomNow ? (
-        <ClipBodyDragGuard
-          bodyRef={bodyRef}
-          zoomNow={zoomNow}
-          zoomPxPerSec={zoomPxPerSec}
-          useSharedZoom={sharedZoomNow != null}
-          ticks={ticks}
-          ticksRef={ticksRef}
-          bodyProps={bodyProps}
-          latestBodyProps={latestBodyProps}
-          canMove={canMove}
-          cancelBodyDrag={cancelBodyDrag}
-        />
-      ) : null}
-      {needsEdgeEffects ? (
-        <ClipActiveEdgeEffects
-          holdingMetrics={
-            fadePreview != null || trimPreview != null || rollActive
-          }
-          ripple={ripple}
-          trimCommitting={trimCommitting}
-        />
-      ) : null}
-      <ClipBlockView
-        clip={clip}
-        role={role}
-        trackLabel={trackLabel}
-        trackSpeaker={trackSpeaker}
-        zoomPxPerSec={zoomPxPerSec}
-        color={color}
-        selected={selected}
-        geometry={geometry}
-        nextClip={nextClip}
-        showHandles={editable && interactive}
-        trimHint={trimHint}
-        canMove={canMove}
-        moving={moving}
-        previewHidden={previewHidden}
-        interactive={interactive}
-        tabStop={tabStop}
-        snapTicks={drawTicks ? ticks : EMPTY_ARR}
-        waveform={
-          clipDrawsPieces(clip, mediaRef) ? (
-            <PieceWaveforms
-              pieces={geometry.pieces}
-              leftCss={geometry.left}
-              zoom={zoomPxPerSec}
-              mediaRef={mediaRef}
-              kind={waveKind}
-              colorVar={color}
-              role={role}
-              gainDb={gainDb}
-              clipGainDb={waveClipGainDb}
-            />
-          ) : (
-            <WaveformLayer
-              mediaRef={mediaRef}
-              kind={waveKind}
-              mediaStartSec={clipMediaStartSec(clip, sourceStart, mediaRef)}
-              clipLeftCss={geometry.left}
-              clipWidthCss={geometry.width}
-              zoom={zoomPxPerSec}
-              colorVar={color}
-              role={role}
-              gainDb={gainDb}
-              clipGainDb={waveClipGainDb}
-            />
-          )
-        }
-        ghostWaveform={
-          geometry.ghostExtraPx > 0 ? (
-            <WaveformLayer
-              mediaRef={mediaRef}
-              kind={waveKind}
-              mediaStartSec={clipMediaStartSec(
-                clip,
-                geometry.ghostSourceStart,
-                mediaRef,
-              )}
-              clipLeftCss={geometry.left + geometry.committedWidth}
-              clipWidthCss={geometry.ghostExtraPx}
-              zoom={
-                mediaRef.startsWith("stem:")
-                  ? zoomPxPerSec
-                  : zoomPxPerSec * clipTimeScale(clip)
-              }
-              colorVar={color}
-              role={role}
-              gainDb={gainDb}
-              clipGainDb={waveClipGainDb}
-            />
-          ) : null
-        }
-        hitHandlers={interactive ? hitHandlers : undefined}
-        edgeController={edgeController}
-        onHandlePointerDown={edgeHandles.onPointerDown}
-        onHandlePointerMove={edgeHandles.onPointerMove}
-        onHandlePointerUp={edgeHandles.onPointerUp}
-        onHandlePointerCancel={edgeHandles.onPointerCancel}
-        onHandleFocus={edgeHandles.onFocus}
-        onHandleBlur={edgeHandles.onBlur}
-        onHandleKeyDown={edgeHandles.onKeyDown}
-        onHandleKeyUp={edgeHandles.onKeyUp}
-        bumpedHandle={bodyBumped ? "clip" : edgeHandles.bumped}
-      />
-    </>
-  );
+  return renderClipBlockWithDragShell({
+    props,
+    editable,
+    snapEnabled,
+    splitting,
+    ticks,
+    ...controller,
+    useSharedZoom: sharedZoomNow != null,
+    edgeHandles,
+    edgeController,
+    geometry,
+    trimHint,
+    bridges,
+  });
 }
 
 type SelectedTrimHintState = {
@@ -518,6 +460,67 @@ function SelectedTrimCoachObserver({
   return null;
 }
 
+function renderClipLaneBridges(opts: {
+  env: ClipLaneEnv;
+  clip: ClipRow;
+  trackId: string;
+  selected: boolean;
+  moving: boolean;
+  interactive: boolean;
+  needsSnapTicks: boolean;
+  activeOwner: symbol | null;
+  geometry: ClipBlockGeometry;
+  trimPreview: ActiveEdgeDraftState["trimPreview"];
+  setSelectedTrim: (next: SelectedTrimHintState | null) => void;
+  setActiveTicks: (next: number[]) => void;
+}) {
+  const {
+    env,
+    clip,
+    trackId,
+    selected,
+    moving,
+    interactive,
+    needsSnapTicks,
+    activeOwner,
+    geometry,
+    trimPreview,
+    setSelectedTrim,
+    setActiveTicks,
+  } = opts;
+  if (!selected && !needsSnapTicks && !activeOwner) return null;
+  return (
+    <>
+      {selected ? (
+        <SelectedTrimCoachObserver
+          env={env}
+          clipId={clip.id}
+          moving={moving}
+          onChange={setSelectedTrim}
+        />
+      ) : null}
+      {needsSnapTicks ? (
+        <ClipSnapTickBridge
+          clip={clip}
+          trackId={trackId}
+          sourceStart={geometry.sourceStart}
+          sourceEnd={geometry.sourceEnd}
+          trimFocusSourceSec={
+            trimPreview == null
+              ? null
+              : trimPreview.edge === "in"
+                ? trimPreview.sourceStart
+                : trimPreview.sourceEnd
+          }
+          enabled={interactive}
+          onTicks={setActiveTicks}
+        />
+      ) : null}
+      {activeOwner ? <ClipTrimCoachBridge owner={activeOwner} /> : null}
+    </>
+  );
+}
+
 function ClipBlockInLaneCore({
   env,
   ...props
@@ -536,10 +539,8 @@ function ClipBlockInLaneCore({
     moving = false,
     interactive = true,
   } = props;
-  const onShowTrimCoach = useCallback(
-    () => env.showTrimCoachFor(clip.id),
-    [env, clip.id],
-  );
+  const fallbackRouter = useHitRouter();
+  const router = env.hitRouter !== undefined ? env.hitRouter : fallbackRouter;
   const [selectedTrim, setSelectedTrim] =
     useState<SelectedTrimHintState | null>(null);
   const trimHint =
@@ -547,9 +548,7 @@ function ClipBlockInLaneCore({
   const activeOwner = props.selected
     ? (selectedTrim?.activeOwner ?? null)
     : null;
-  const ticksRef = useRef<number[]>(EMPTY_TICKS);
   const [activeTicks, setActiveTicks] = useState<number[]>(EMPTY_TICKS);
-  const getTicks = useCallback(() => ticksRef.current, []);
   const [activeEdgeState, setActiveEdgeState] =
     useState<ActiveEdgeDraftState | null>(null);
   const edgeHandles = activeEdgeState ?? IDLE_EDGE_HANDLES;
@@ -571,37 +570,6 @@ function ClipBlockInLaneCore({
         geometry.trimDragging ||
         clip.fade_in_ms > 0 ||
         clip.fade_out_ms > 0));
-  const edgeController = useMemo<ClipEdgeControllerProps | null>(
-    () =>
-      handlesNeeded
-        ? {
-            clip,
-            trackId,
-            neighborSourceLo,
-            neighborSourceHi,
-            zoomPxPerSec,
-            getTicks,
-            onSelect,
-            projectPath: env.projectPath,
-            projectEpoch: env.projectEpoch,
-            registerPrecision: env.registerPrecision,
-            onActiveStateChange: setActiveEdgeState,
-          }
-        : null,
-    [
-      handlesNeeded,
-      clip,
-      trackId,
-      neighborSourceLo,
-      neighborSourceHi,
-      zoomPxPerSec,
-      getTicks,
-      onSelect,
-      env.projectPath,
-      env.projectEpoch,
-      env.registerPrecision,
-    ],
-  );
   const focusMask = useClipFocusMask(env, clip.id);
   const splitting = (focusMask & 1) !== 0;
   const snapFocus = (focusMask & 2) !== 0;
@@ -611,37 +579,44 @@ function ClipBlockInLaneCore({
     (snapFocus || edgeHandles.trimPreview != null);
   const ticks = needsSnapTicks ? activeTicks : EMPTY_TICKS;
 
-  const bridges =
-    props.selected || needsSnapTicks || activeOwner ? (
-      <>
-        {props.selected ? (
-          <SelectedTrimCoachObserver
-            env={env}
-            clipId={clip.id}
-            moving={moving}
-            onChange={setSelectedTrim}
-          />
-        ) : null}
-        {needsSnapTicks ? (
-          <ClipSnapTickBridge
-            clip={clip}
-            trackId={trackId}
-            sourceStart={geometry.sourceStart}
-            sourceEnd={geometry.sourceEnd}
-            trimFocusSourceSec={
-              edgeHandles.trimPreview == null
-                ? null
-                : edgeHandles.trimPreview.edge === "in"
-                  ? edgeHandles.trimPreview.sourceStart
-                  : edgeHandles.trimPreview.sourceEnd
-            }
-            enabled={interactive}
-            onTicks={setActiveTicks}
-          />
-        ) : null}
-        {activeOwner ? <ClipTrimCoachBridge owner={activeOwner} /> : null}
-      </>
-    ) : null;
+  const metaRef = useRef({ env, clipId: clip.id, ticks });
+  metaRef.current = { env, clipId: clip.id, ticks };
+  const [{ onShowTrimCoach, getTicks }] = useState(() => ({
+    onShowTrimCoach: () =>
+      metaRef.current.env.showTrimCoachFor(metaRef.current.clipId),
+    getTicks: () => metaRef.current.ticks,
+  }));
+
+  const edgeController: ClipEdgeControllerProps | null = handlesNeeded
+    ? {
+        clip,
+        trackId,
+        neighborSourceLo,
+        neighborSourceHi,
+        zoomPxPerSec,
+        getTicks,
+        onSelect,
+        projectPath: env.projectPath,
+        projectEpoch: env.projectEpoch,
+        registerPrecision: env.registerPrecision,
+        onActiveStateChange: setActiveEdgeState,
+      }
+    : null;
+
+  const bridges = renderClipLaneBridges({
+    env,
+    clip,
+    trackId,
+    selected: props.selected,
+    moving,
+    interactive,
+    needsSnapTicks,
+    activeOwner,
+    geometry,
+    trimPreview: edgeHandles.trimPreview,
+    setSelectedTrim,
+    setActiveTicks,
+  });
 
   return useClipBlockBodyAndView({
     props,
@@ -649,7 +624,7 @@ function ClipBlockInLaneCore({
     snapEnabled: env.snapEnabled,
     splitting,
     ticks,
-    ticksRef,
+    router,
     sharedZoomNow: env.zoomNow,
     edgeHandles,
     edgeController,
@@ -678,6 +653,7 @@ function ClipBlockStandalone(props: ClipBlockProps) {
       !isShareProjectKey(s.projectPath) ||
       hasShareCapability(s.shareCapabilities, "edit"),
   );
+  const router = useHitRouter();
   const trimCoach = useCoachTip("trim");
   const { release: releaseTrimCoach } = trimCoach;
   useEffect(() => {
@@ -716,6 +692,7 @@ function ClipBlockStandalone(props: ClipBlockProps) {
           : edgeHandles.trimPreview.sourceEnd,
     enabled: interactive,
   });
+  ticksRef.current = ticks;
   const splitting = useSplitGuideOnClip(clip);
   const snapEnabled = useDawStore((st) => st.snapEnabled);
 
@@ -725,7 +702,7 @@ function ClipBlockStandalone(props: ClipBlockProps) {
     snapEnabled,
     splitting,
     ticks,
-    ticksRef,
+    router,
     edgeHandles,
     geometry,
     onShowTrimCoach: trimCoach.show,
