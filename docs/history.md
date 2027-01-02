@@ -254,18 +254,3 @@ Restore puts back one applied edit without undoing the others. It works for appr
 A ripple cut that named a music track also opens the time there again. When later edits put that music out of step with the cut, Restore refuses and says what to move first, or to use History Undo. Restoring an automatic room-tone extraction does not opt the track out of extraction. Only an explicit Remove opts it out, and Undo and Redo restore that choice with the bed.
 
 After a Restore of automatic bleed reduction in a clip, **Undo Restore** undoes only that Restore: a later edit or reopening the project retires it.
-
-### Decision: Every automatic edit can be restored on its own
-
-<!-- decision
-id: D-restore-each-auto-edit
-status: accepted
-date: 2026-11-03
-decided-by: calebn
-evidence:
-- #3114, #3122 owner: "individually undoable from the UI in the edit point"
-enforced-by:
-- tests/test_applied_edit_restore.py::test_one_ripple_record_restores_identically_on_web_mcp_and_cli
--->
-
-An automatic edit can be restored on its own at its edit point, outside undo history, by one operation shared by Studio, MCP and CLI. The cases above that Restore refuses fall back to History Undo.

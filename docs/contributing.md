@@ -120,7 +120,7 @@ enforced-by:
 manual-review: the reviewer of a new edit action checks that it has both routes
 -->
 
-Every action that edits the timeline is available in the GUI and through MCP or CLI, and the project file is written only through the central tooling. Writers that still skip the dispatcher are listed and the list can only shrink; in production an ungranted save is logged, not refused.
+Every action that edits the timeline is available in the GUI and through MCP or CLI, and the project file is written only through the central tooling. Writers that still skip the dispatcher are listed and the list can only shrink.
 
 ### Host platform
 
@@ -296,7 +296,7 @@ evidence:
 manual-review: a reviewer of workflow changes checks that pull request jobs still skip drafts
 -->
 
-Draft pull requests run no CI, so fixes are batched in the draft and it is marked ready when it should be checked.
+Draft pull requests skip the test, Storybook, extras and secret-scan workflows, so fixes are batched in the draft and it is marked ready when it should be checked. A few path-filtered workflows (relay, wheel, deploy config, FFmpeg build) still run on drafts.
 
 ### Branches and promotion
 
@@ -628,11 +628,11 @@ date: 2027-01-01
 decided-by: calebn
 evidence:
 - Owner asked for chat decisions to be recorded, not permission checks
-manual-review: the PR that builds a decision is checked for its block
+manual-review: a reviewer of a change that follows an owner decision checks for its block
 -->
 
 A product, design or lasting process decision the owner makes in chat gets a
-decision block, in the pull request that builds it. One-off permission to
+decision block. One-off permission to
 merge, push or deploy is not a decision.
 
 #### Decision: Only calls with no clear winner go to the owner

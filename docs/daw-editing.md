@@ -104,23 +104,6 @@ enforced-by:
 
 Word actions retain the exact source identity `(track_id, source_id, word_index)` through selection, presence, correction, ignore/restore and source-scoped timing. Two takes on the same lane may both have word zero at source time zero; actions on one take affect only that transcript. Ignore mutes audio at render without a cut; Fix text is text-only (audio and timing unchanged).
 
-### Decision: Fixing script text starts only on purpose
-
-<!-- decision
-id: D-script-fix-text-explicit-entry
-status: accepted
-date: 2026-10-27
-decided-by: calebn
-evidence:
-- #2294
-- Owner approved the proposed defaults: "go"
-enforced-by:
-- gui/web/src/system/ScriptPane.gestures.test.tsx::F2 starts Fix text on the selection when the word is in it, else on that word, and is the pane's key
--->
-
-Editing words in the script starts only with Enter, F2, or a double click or
-tap. Typing alone never edits, so every letter stays a shortcut.
-
 ## Tighten review
 
 Each pending edit carries a server `kind`; the Queue groups on `kind`, never on the reason text. `ProjectView.pending_edits[].join_risk` is the propose-time assessment (`:risky` / `:join_review`) — not a live `join_quality` sweep on every snapshot. Live scoring stays MCP `join_quality_tool`. See [gui-viewer.md § Find more and Cut all](gui-viewer.md#review-stage-find-more-and-cut-all).

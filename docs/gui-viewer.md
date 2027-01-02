@@ -537,21 +537,6 @@ manual-review: Reviewers of Script playback changes check this, because no singl
 
 While playing, the Script's current-word highlight and follow skip words that are muted, including words muted as bleed, and words on a silent track.
 
-#### Decision: A selection that crosses tracks covers both tracks
-
-<!-- decision
-id: D-cross-track-selection
-status: accepted
-date: 2026-10-27
-decided-by: calebn
-evidence:
-- #2294 owner: "go" to the Edit stage defaults
-enforced-by:
-- gui/web/src/stage/edit/script/scriptModel.test.ts::is a time range over both tracks when the words cross tracks
--->
-
-A word selection or Find Select all that crosses tracks selects the range on both tracks.
-
 #### Decision: There is no Blade tool
 
 <!-- decision
@@ -567,37 +552,9 @@ enforced-by:
 
 Splitting needs no tool mode: Alt-click splits at the pointer, the Split button and the S key split at the playhead or selection, and touch uses the button or the create menu.
 
-#### Decision: Selecting transcript text selects that speaker's timeline section
-
-<!-- decision
-id: D-transcript-selects-timeline
-status: accepted
-date: 2026-11-11
-decided-by: calebn
-evidence:
-- #3770 owner: "selections in the transcript select the correlated section of the timeline"
-manual-review: Reviewers of Script selection changes check this, because no single test proves the whole rule
--->
-
-Selecting Script words highlights the matching time in that speaker's lane, when the words resolve to one placement.
-
 ### History sheet
 
 An Edit sheet, opened by right-clicking header Undo or from Commands and shortcuts. Each step is named in plain words from its operation and params ("Muted track Reference", `Cut "uncle"`, "Cut 1:02–1:05" without words, "Started the episode" for the root; unknown operations in sentence case, never `pipeline:` or engine names). Mix renders are not listed or counted; "N steps" excludes the root. Rows show relative time (full local time in the title, refreshed every minute); a step the head moved back past reads **Undone** (muted), the newest done step **You are here** (`aria-current="step"`); the header Undo tooltip names the step it takes back. Click a mutation for a prose summary and optional raw JSON. For the host, every row is a button that previews that point; "Viewing: …" lists differences and what going back clears, with **Go back to this** (one undoable `RestoreHistory`, toast with Undo) and **Return to now** (sends nothing); meanwhile every mutating command is disabled: "You're viewing an earlier point. Go back to this, or Return to now." **Snapshots** above the steps lists the host's named points (Save, Rename, Delete with Undo toast, Go back to this); Editors see neither snapshots nor previews. A selected step that leaves the list clears its selection and diff. Lists of 200+ steps virtualize (back off below 150), keeping selected and focused steps mounted with `aria-setsize`/`aria-posinset`; fast Tab bursts can outrun the mounted window and move focus out of the list.
-
-### Decision: Studio is organised into stages that can be revisited
-
-<!-- decision
-id: D-studio-stages
-status: accepted
-date: 2026-10-25
-decided-by: calebn
-evidence:
-- #2168, #2279 owner: "I think C is a strong choice"; users should be able to go between any of the stages as needed, including Record
-manual-review: Reviewers of stage layout changes check this, because no single test proves the whole rule
--->
-
-Studio is organised into Record, Prepare, Edit, Review and Deliver stages that the user can move between freely. Record is a shared room that can be returned to at any point in the process.
 
 ## Responsive shells
 

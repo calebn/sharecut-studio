@@ -118,21 +118,6 @@ A lease tells an offline host what to show. It never unlocks a hosted write: hos
 stays Local in this build whatever the lease says, and Local and bring-your-own projects never
 read it. The open question for the owner is whether to accept this as the rule.
 
-### Decision: The app is free and hosting is what costs money
-
-<!-- decision
-id: D-app-free-hosting-paid
-status: accepted
-date: 2026-12-30
-decided-by: calebn
-evidence:
-- Owner: "nothing the actual app does should cost money, just the ability to host files and such"
-manual-review: any new paid gate is checked in review; only hosting services such as storage may need payment
--->
-
-Nothing the app does on the user's own machine is paid. Only services that
-host something for the user, such as storing files, are paid.
-
 ### Decision: Paid features sit behind an account
 
 <!-- decision

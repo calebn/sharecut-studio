@@ -976,7 +976,8 @@ status: accepted
 date: 2026-12-14
 decided-by: calebn
 evidence:
-- Owner: "Can we just use a cloud browser at the proper screen size?"
+- owner, 2026-11-02: "Can we just use a cloud browser at the proper screen size?"
+- owner, 2026-12-14: "Do it", for closing the device checks cloud proof can replace
 - #5893: issues whose device checks cloud proof can replace were closed
 manual-review: whoever leaves a device check open shows that a cloud browser cannot do it
 -->

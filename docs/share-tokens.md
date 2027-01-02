@@ -293,21 +293,6 @@ manual-review: the reviewer of stage access checks that an Editor still has Deli
 
 A guest on an Editor link can open Deliver.
 
-### Decision: The share sheet names MCP and shows one line per role
-
-<!-- decision
-id: D-share-sheet-mcp-roles
-status: accepted
-date: 2026-12-06
-decided-by: calebn
-evidence:
-- Owner: "I think we should reference MCP so users can more easily identify what it is for and how to use it"
-- #5620
-manual-review: the reviewer of the share sheet checks these on desktop and phone
--->
-
-The assistant link entries name MCP. The sheet shows one line per role, and a made link keeps its role until sharing stops. It goes full screen at large text, links to the online sharing guide, and on a phone Copy offers the system share sheet.
-
 ### Episode approval
 
 Review links other than the Deliver Listen link carry an approval state per share `id`, kept in
