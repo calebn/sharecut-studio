@@ -28,7 +28,7 @@ type StartBucket = Map<number, CombinedUtterance | QueueBucket>;
 type SourceQueueIndex = Map<string, Map<string, StartBucket>>;
 
 class QueueBucket {
-  readonly items: CombinedUtterance[];
+  readonly items: (CombinedUtterance | undefined)[];
   head = 0;
 
   constructor(first: CombinedUtterance, second: CombinedUtterance) {
@@ -123,7 +123,8 @@ function shiftSourceQueue(
   }
   const { items } = entry;
   for (let i = entry.head; i < items.length; i += 1) {
-    const candidate = items[i]!;
+    const candidate = items[i];
+    if (candidate === undefined) continue;
     if (sameNumberOrNaN(candidate.end, utterance.end)) {
       if (i === entry.head) {
         entry.head += 1;
@@ -133,7 +134,7 @@ function shiftSourceQueue(
         if (entry.head >= items.length) byStart.delete(utterance.start);
       } else {
         // Rare: multiple rows share start with different end; mark consumed.
-        (items as (CombinedUtterance | undefined)[])[i] = undefined;
+        items[i] = undefined;
       }
       return candidate;
     }

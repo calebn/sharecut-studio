@@ -19,18 +19,12 @@ function sameObjectFields(
       continue;
     }
     leftCount += 1;
+    if (!Object.hasOwn(rightFields, key)) {
+      return false;
+    }
     const leftVal = leftFields[key];
     const rightVal = rightFields[key];
-    if (leftVal === rightVal) {
-      if (leftVal === undefined && !Object.hasOwn(rightFields, key)) {
-        return false;
-      }
-      continue;
-    }
-    if (
-      !Object.hasOwn(rightFields, key) ||
-      !sameHeaderValue(leftVal, rightVal)
-    ) {
+    if (leftVal !== rightVal && !sameHeaderValue(leftVal, rightVal)) {
       return false;
     }
   }
