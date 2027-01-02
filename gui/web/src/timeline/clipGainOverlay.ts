@@ -1,12 +1,11 @@
 import {
-  type AutomaticMuteSpan,
-  automaticSpansOf,
   type ClipFade,
+  cachedAutomaticSpans,
+  cachedMuteSpans,
   edgeFadesSec,
-  effectiveGainAt,
+  evaluateGainAtTimes,
   gainBreakpoints,
   type MuteSpan,
-  muteSpansOf,
   type VolumePoint,
 } from "../audio/gainCurve";
 import { expandTimedRows, type TimedShells } from "../audio/timedShells";
@@ -42,13 +41,12 @@ function dipOver(
 ): ClipGainDip | null {
   if (to <= from) return null;
   const times = [from, ...gainBreakpoints(volume, fade, from, to), to];
-  return {
-    clipId,
-    points: times.map((time) => ({
-      time,
-      gain: effectiveGainAt(volume, fade, time),
-    })),
-  };
+  const gains = evaluateGainAtTimes(volume, fade, times);
+  const points = new Array<ClipGainPoint>(times.length);
+  for (let i = 0; i < times.length; i += 1) {
+    points[i] = { time: times[i]!, gain: gains[i]! };
+  }
+  return { clipId, points };
 }
 
 interface ClipGainPrep {
@@ -61,10 +59,22 @@ interface ClipGainPrep {
 }
 
 const prepCache = new WeakMap<readonly ClipRow[], ClipGainPrep>();
-const EMPTY_MUTES: readonly MuteSpan[] = [];
-const EMPTY_AUTO_MUTES: readonly AutomaticMuteSpan[] = [];
 const clipStartOf = (clip: ClipRow): number => clip.timeline_start;
 const clipEndOf = (clip: ClipRow): number => clip.timeline_end;
+
+function firstMuteAtOrAfter(
+  spans: readonly MuteSpan[],
+  srcLimit: number,
+): number {
+  let lo = 0;
+  let hi = spans.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (spans[mid]!.end < srcLimit) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 function getClipGainPrep(clips: readonly ClipRow[]): ClipGainPrep {
   const cached = prepCache.get(clips);
@@ -108,19 +118,8 @@ function appendShellDips(
     : beforeCut.has(clip.id) || blendedLeft.has(clip.id)
       ? 0
       : (Math.max(0, clip.fade_out_ms) / 1000) * scale;
-  const manualRegions = clip.mute_regions;
-  const ignoredRegions = clip.ignored_word_regions;
-  const mute =
-    manualRegions?.length && ignoredRegions?.length
-      ? muteSpansOf([...manualRegions, ...ignoredRegions])
-      : manualRegions?.length
-        ? muteSpansOf(manualRegions)
-        : ignoredRegions?.length
-          ? muteSpansOf(ignoredRegions)
-          : EMPTY_MUTES;
-  const automaticMute = clip.off_speaker_mute_regions?.length
-    ? automaticSpansOf(clip.off_speaker_mute_regions)
-    : EMPTY_AUTO_MUTES;
+  const mute = cachedMuteSpans(clip.mute_regions, clip.ignored_word_regions);
+  const automaticMute = cachedAutomaticSpans(clip.off_speaker_mute_regions);
   const start = clip.timeline_start;
   const end = clip.timeline_end;
   const fade: ClipFade = {
@@ -139,24 +138,44 @@ function appendShellDips(
   const regions: [number, number][] = [];
   if (fadeIn > 0) regions.push([start, start + fadeIn]);
   if (fadeOut > 0) regions.push([end - fadeOut, end]);
+  const hasWindow = windowStart !== undefined && windowEnd !== undefined;
   if (mute.length > 0 || automaticMute.length > 0) {
     const shift = start - clip.source_start;
     const at = (sec: number) =>
       scale === 1 ? sec + shift : start + (sec - clip.source_start) * scale;
-    for (const span of mute) {
+    const canSliceWindow =
+      hasWindow &&
+      Number.isFinite(windowStart) &&
+      Number.isFinite(windowEnd) &&
+      scale > 0 &&
+      Number.isFinite(scale);
+    const srcLo = canSliceWindow
+      ? clip.source_start + (windowStart - start) / scale
+      : Number.NEGATIVE_INFINITY;
+    const srcHi = canSliceWindow
+      ? clip.source_start + (windowEnd - start) / scale
+      : Number.POSITIVE_INFINITY;
+    let muteStartIdx = 0;
+    if (canSliceWindow && mute.length > 8) {
+      muteStartIdx = firstMuteAtOrAfter(mute, srcLo);
+    }
+    for (let i = muteStartIdx; i < mute.length; i += 1) {
+      const span = mute[i]!;
+      if (canSliceWindow && span.start > srcHi) break;
       regions.push([
         Math.max(start, at(span.start)),
         Math.min(end, at(span.end)),
       ]);
     }
-    for (const span of automaticMute) {
+    for (let i = 0; i < automaticMute.length; i += 1) {
+      const span = automaticMute[i]!;
+      if (canSliceWindow && (span.end < srcLo || span.start > srcHi)) continue;
       regions.push([
         Math.max(start, at(span.start)),
         Math.min(end, at(span.end)),
       ]);
     }
   }
-  const hasWindow = windowStart !== undefined && windowEnd !== undefined;
   for (const [from, to] of regions) {
     if (to <= from) continue;
     if (hasWindow && !(to >= windowStart && from <= windowEnd)) continue;

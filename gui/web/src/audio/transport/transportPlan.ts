@@ -3,7 +3,7 @@ import {
   trackIsAudible,
   trackOutputGainDb,
 } from "../../utils/audio";
-import { effectiveGainAt, gainBreakpoints } from "../gainCurve";
+import { evaluateGainAtTimes, gainBreakpoints } from "../gainCurve";
 import type { ClipEnvelope } from "../proxyMath";
 
 export interface TransportTrackGainInput {
@@ -32,11 +32,12 @@ export function compileEnvelope(
     ...gainBreakpoints(clip.volume, clip, fromSec, toSec),
     toSec,
   ];
+  const gains = evaluateGainAtTimes(clip.volume, clip, times);
   const env = new Float64Array(times.length * 2);
-  times.forEach((sec, i) => {
-    env[2 * i] = secToFrame(sec, sampleRate);
-    env[2 * i + 1] = effectiveGainAt(clip.volume, clip, sec);
-  });
+  for (let i = 0; i < times.length; i += 1) {
+    env[2 * i] = secToFrame(times[i]!, sampleRate);
+    env[2 * i + 1] = gains[i]!;
+  }
   return env;
 }
 

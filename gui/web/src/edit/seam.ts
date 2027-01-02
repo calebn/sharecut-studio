@@ -332,11 +332,12 @@ export function keepPlanFor(
       : { kind: "disabled", reason: UNDO_IN_HISTORY, openHistory: true };
   }
   const ids = records.map((record) => record.id);
+  const idSet = new Set(ids);
   for (const record of records) {
     if (
       record.restore.state === "blocked" &&
       (record.restore.blocked_by.length === 0 ||
-        !record.restore.blocked_by.every((id) => ids.includes(id)))
+        !record.restore.blocked_by.every((id) => idSet.has(id)))
     ) {
       return {
         kind: "disabled",
@@ -360,12 +361,15 @@ export type SeamKeepPlan =
     })
   | Extract<KeepPlan, { kind: "disabled" }>;
 
-function blockersIn(seam: CutSeam, ids: ReadonlySet<string>): boolean {
+function blockersInCounts(
+  seam: CutSeam,
+  idCount: ReadonlyMap<string, number>,
+): boolean {
   return seam.records.every(
     (record) =>
       record.restore.state !== "blocked" ||
       (record.restore.blocked_by.length > 0 &&
-        record.restore.blocked_by.every((id) => ids.has(id))),
+        record.restore.blocked_by.every((id) => (idCount.get(id) ?? 0) > 0)),
   );
 }
 
@@ -373,17 +377,56 @@ export function keepPlanForSeams(
   seams: readonly CutSeam[],
   audience: "host" | "guest",
 ): SeamKeepPlan {
-  let keep = seams.filter(
+  const eligible = seams.filter(
     (seam) =>
       seam.records.length > 0 &&
       !seam.records.some((record) => record.restore.state === "history_only"),
   );
-  for (;;) {
-    const ids = new Set(keep.flatMap((seam) => seam.records.map((r) => r.id)));
-    const next = keep.filter((seam) => blockersIn(seam, ids));
-    if (next.length === keep.length) break;
-    keep = next;
+  const keepSet = new Set<CutSeam>(eligible);
+  const idCount = new Map<string, number>();
+  const dependents = new Map<string, CutSeam[]>();
+  for (const seam of eligible) {
+    for (const record of seam.records) {
+      idCount.set(record.id, (idCount.get(record.id) ?? 0) + 1);
+      if (record.restore.state === "blocked") {
+        for (const blockerId of record.restore.blocked_by) {
+          let list = dependents.get(blockerId);
+          if (!list) {
+            list = [];
+            dependents.set(blockerId, list);
+          }
+          list.push(seam);
+        }
+      }
+    }
   }
+  const dropQueue: CutSeam[] = [];
+  for (const seam of eligible) {
+    if (!blockersInCounts(seam, idCount)) {
+      keepSet.delete(seam);
+      dropQueue.push(seam);
+    }
+  }
+  while (dropQueue.length > 0) {
+    const dropped = dropQueue.pop()!;
+    for (const record of dropped.records) {
+      const nextCount = (idCount.get(record.id) ?? 0) - 1;
+      if (nextCount > 0) {
+        idCount.set(record.id, nextCount);
+        continue;
+      }
+      idCount.delete(record.id);
+      const deps = dependents.get(record.id);
+      if (!deps) continue;
+      for (const dep of deps) {
+        if (keepSet.has(dep) && !blockersInCounts(dep, idCount)) {
+          keepSet.delete(dep);
+          dropQueue.push(dep);
+        }
+      }
+    }
+  }
+  const keep = eligible.filter((seam) => keepSet.has(seam));
   if (keep.length > 0) {
     const plan = keepPlanFor(
       keep.flatMap((seam) => seam.records),
@@ -393,7 +436,7 @@ export function keepPlanForSeams(
       return {
         ...plan,
         restored: keep,
-        skipped: seams.filter((seam) => !keep.includes(seam)),
+        skipped: seams.filter((seam) => !keepSet.has(seam)),
       };
     }
     return plan;
