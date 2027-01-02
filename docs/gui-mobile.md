@@ -2,9 +2,9 @@
 
 > **Non-technical overview:** [ux/pages/mobile.md](../ux/pages/mobile.md) — what mobile does and why, for partners and users.
 
-Phone and tablet shells for ShareCut Studio, plus the desktop polish shared with them. Desktop keeps the Reaper-style grid; a phone does **not** shrink that grid. This is the canonical strategy and feature map; the code is under `gui/web/`. How a component behaves or looks is recorded by its code and tests, not here.
+Phone and tablet shells for ShareCut Studio, plus the desktop polish shared with them. Desktop keeps the Reaper-style grid; a phone does **not** shrink that grid. This is the canonical strategy and feature map under `gui/web/`; component behavior and styling live in code and tests.
 
-An open project renders `StageFrame` (`src/stage/frame/`) at every viewport size (the record-room guest page, `/rec`, has its own layout), and a stage changes only the body. See [shell chrome](design-system.md#shell-chrome) and [the stage specs](design/stages/spec-edit.md).
+An open project renders `StageFrame` (`gui/web/src/stage/frame/`) at every viewport size (the record-room guest page, `/rec`, uses its own layout), and each stage changes only the body. See [shell chrome](design-system.md#shell-chrome) and [the stage specs](design/stages/spec-edit.md).
 
 ## Shared touch and sheet rules
 
@@ -91,7 +91,7 @@ Chrome type and space use rem theme tokens and Studio color uses semantic `--col
 
 ## Browser chrome, safe areas and Home Screen (#1077)
 
-iPhone Safari gives a page no way to hide its bars: `minimal-ui` has been ignored since iOS 8, the Fullscreen API covers video only, and Safari minimizes the bars only while the document itself scrolls ([WebKit bug 231878](https://bugs.webkit.org/show_bug.cgi?id=231878), [bug 266835](https://bugs.webkit.org/show_bug.cgi?id=266835)), which the fixed app shell never does; a hidden scroll runway did not collapse them on the owner's iPhone. Since iOS 26 any site added to the Home Screen opens as a web app with no browser chrome ([WebKit, Safari 26](https://webkit.org/blog/16993/news-from-wwdc25-web-technology-coming-this-fall-in-safari-26-beta/)); the owner confirmed it: **the Home Screen app is the phone's full-screen path.**
+iPhone Safari provides no API to hide browser bars (`minimal-ui` is ignored, Fullscreen API covers video only, and bars minimize only on document scroll, [WebKit bug 231878](https://bugs.webkit.org/show_bug.cgi?id=231878), [bug 266835](https://bugs.webkit.org/show_bug.cgi?id=266835)), which the fixed shell prevents. Since iOS 26, adding the site to the Home Screen opens a standalone web app with no browser chrome ([WebKit, Safari 26](https://webkit.org/blog/16993/news-from-wwdc25-web-technology-coming-this-fall-in-safari-26-beta/)). **The Home Screen app is the phone's full-screen path.**
 
 - **Fixed shell.** On a touch screen the phone and tablet shells are `position: fixed`, and the page under them never scrolls or rubber-bands.
 - **Safe areas.** `viewport-fit=cover`; the shell pads all four sides with `env(safe-area-inset-*)`, and viewport-fixed top-layer panels set the matching insets because they escape that padding. Home has no stage frame, so it pads its own top (`App.styles.test.ts` pins these rules).
@@ -119,11 +119,9 @@ Mobile Safari shrinks only the visual viewport when the keyboard opens and scrol
 
 iOS Safari zooms the page on a focused field under 16px, and `useKeyboardInset` reads that zoom as a pinch and stands down (#1354), hence the [field size rule](../.agents/rules/gui-styling.md#form-fields-on-touch). `--font-size-review` and `--font-size-heading` also satisfy it, and `e2e-compat/touch-field-size.spec.ts` checks computed sizes in WebKit.
 
-**What iOS does** (#1362, measured with a real keypad on an iPhone 15, iOS 17.5): with a field focused Safari shrinks `innerHeight` with the visual viewport (659 to 441 px) and pans it by `offsetTop` (218 px), while the root's `clientHeight` stays 659. On Android `innerHeight` stays constant and `offsetTop` 0; on iPad Pro 11 (iOS 17.5) `innerHeight` and `offsetTop` do not move. The simulator hides the software keypad when a hardware keyboard is connected; set `AutomaticMinimizationEnabled` to false for `com.apple.keyboard.preferences` in the device defaults and relaunch Safari (restore it afterwards). For landscape proof, rotate the simulator from a throwaway XCUITest that sets `XCUIDevice.shared.orientation` (the Simulator's rotate shortcut needs accessibility access automation lacks). The landscape envelope sheet is proven only with hand-set values in Playwright, not a real keypad. Rotating a phone across the phone and tablet shells swaps the shell and can lose a value typed into an Inspector field and not yet applied; comment drafts are kept. Within one shell the draft and field focus survive, but iOS closes the keypad.
+**Platform behavior** (#1362): with a field focused on iOS Safari, `innerHeight` shrinks with `visualViewport.height` and Safari pans by `offsetTop` while `documentElement.clientHeight` stays full height; Android keeps `innerHeight` constant with `offsetTop` at 0; iPad Pro 11 (iOS 17.5) moves neither. In the iOS Simulator, disable `AutomaticMinimizationEnabled` under `com.apple.keyboard.preferences` and relaunch Safari to show the software keypad with a hardware keyboard attached. Landscape envelope sheets are proven in Playwright with hand-set values rather than a live keypad. Rotating across the phone and tablet shells swaps shells and drops unapplied Inspector drafts (comment drafts survive); within one shell, drafts and field focus survive while iOS closes the keypad.
 
-**Viewport pan.** After a rotation Safari can leave the visual viewport offset (3 to 20 s; 83 px on an iPhone 15 Plus, 50 px on an SE) with `scrollY` 0, putting the shell's top off screen. [`useViewportPan`](../gui/web/src/hooks/useViewportPan.ts) corrects for it (it can still show for one frame).
-
-In the iPhone Home Screen app, iOS can report the same movement in `scrollY` and `visualViewport.offsetTop` while the visible viewport still fills `innerHeight`. The hook resets page scroll once when it detects this state. Otherwise Play can open Review and the visible tabs can miss their targets. To check, start playback, turn the phone sideways and back, then tap Pause. Edit should stay selected. Tap Review and then Edit. Repeat in the other direction.
+**Viewport pan.** Safari can leave `visualViewport.offsetTop` nonzero for 3 to 20 s after rotation while `scrollY` stays 0, pushing the fixed shell's top off screen. [`useViewportPan`](../gui/web/src/hooks/useViewportPan.ts) corrects that pan (at most one frame lag) and resets `scrollY` once in the standalone Home Screen app when iOS reports the same offset in both `scrollY` and `visualViewport.offsetTop`, keeping tab targets aligned after rotation.
 
 ## Menu popover support
 
@@ -156,7 +154,7 @@ enforced-by:
 - gui/web/e2e/snap-magnet.spec.ts::shows the Player glyph and Clear solo as the visible signal with a track soloed at 200% text, and keeps the magnet 44 px
 -->
 
-In a folded nonphone Edit Timeline, `useCompactTrackActions` measures the available lane band after the sticky ruler and marker lane, capped by the Player and visual viewport, against the existing action-row height token plus one lane (`--lane-height`), so a band that holds the row but no lane beside it still moves the row into Tools. Only a track selection moves into the existing Tools sheet when that row cannot fit. Snap stays in the track-header cell and the Player Clear solo X stays direct, with their fixed 44 CSS px touch targets. The phone dock, Script and other selection kinds keep their placement. The period key or palette More opens the same menu through Tools; Escape closes the menu before the sheet. If Tools is already open when the frame grows, its action dock remains until dismissal and the floating bar returns, preserving appropriate keyboard focus without closing another sheet.
+In a folded non-phone Edit Timeline, track selection actions move into **Tools** only when the available lane band cannot fit the action row plus one `--lane-height` (`useCompactTrackActions`). Snap in the track-header cell and Player **Clear solo** keep direct 44 CSS px targets; phone docks, Script, and other selection kinds keep their placement. The `.` key or palette **More** opens that menu in **Tools** (Escape closes the menu first), and widening the frame restores the floating bar once **Tools** closes while preserving focus.
 
 A share link never opens the Inspector by itself: a stored or remote selection whose target is gone clears silently, and no tab takes on another viewer's selection (see [session-sync.md](session-sync.md)). Commenting rules are in [timeline-comments.md](timeline-comments.md#daw-viewer); a guest's saved name is a guest-only `localStorage` key the host never reads.
 
@@ -182,7 +180,7 @@ Over a phone sheet the toast floats; detent heights do not change. Dismiss is at
 
 ### One selection surface table
 
-`inspector/selectionSurface.tsx` holds `SELECTION_SURFACES`, one entry per selection kind, each with its inspector body and the screens where it opens a sheet. A kind missing from the table fails to compile. Selecting alone opens nothing: **Inspect**, or an armed **Select range** draft, opens it. `selectionSurface.test.tsx`, `e2e-compat/selection-sheet-zones.spec.ts` and `e2e-compat/reachability-sweep.spec.ts` check this.
+`inspector/selectionSurface.tsx` holds `SELECTION_SURFACES`, one entry per selection kind with its inspector body and the screens where it opens a sheet (a missing kind fails compilation). Selecting alone opens nothing; **Inspect** or an armed **Select range** draft opens it (`stage/edit/selectionSurface.test.tsx`, `e2e-compat/selection-sheet-zones.spec.ts`, `e2e-compat/reachability-sweep.spec.ts`).
 
 ### Selection sheet: inspector and Action bar
 
@@ -326,10 +324,9 @@ enforced-by:
 - gui/web/src/system/useRoomSheetFloor.test.tsx::measures the floor in the live text size
 -->
 
-- On a host phone 30rem (480px) tall or less the Comments sheet starts closed, so **End room** stays reachable. Where it starts under the room header (below) and a microphone is allowed, End room stays one tap away even at full. Where half and full draw at the same height (200% text and above), the drawer offers the strip and full height.
-- The room floor is 15.25rem and replaces Edit's lane floor on every viewport.
-- Known limits: in a one-strip slot (360x480 at 100% text) the Comments/Takes tab row only partly shows and the composer needs a scroll. The resize controls can be stale after a strip grows or a header rewraps, until the next resize.
-- The Comments sheet rests on the Room dock. It starts under the room header only where the slot under that header is at least 4rem of live text size (a shorter slot spilled the sheet header over the dock). Below it (150% and 200% text on 360x480, 320x568, 375x667 and 390x844, and at 200% on 568x320 and 700x320) the sheet keeps its usual top, and a sheet the host opened can cover End room until closed. The room's half detent keeps at least 6rem. These sizes come from a size matrix run as a throwaway spec; committed e2e pins 360x480 at 100, 150 and 200%, 320x568 at 100% and 568x320 at 150%. Keyboard-up phone landscape is not measured.
+- On a host phone at most 30rem (480px) tall, the Comments sheet starts closed so **End room** stays reachable; the room floor is `15.25rem` on every viewport (replacing Edit's lane floor), and the half detent keeps at least `6rem`.
+- The Comments sheet rests on the Room dock and starts below the room header only when the slot between header and dock is at least `4rem` in live text size; below `4rem` (small phones at 150–200% text), the sheet keeps its usual slot and can cover **End room** until closed.
+- Known limits: in a one-strip slot (`360×480` at 100% text), the Comments/Takes tab row clips partially and the composer scrolls; resize controls can lag after a strip grows or header rewraps until the next resize. Committed e2e covers `360×480` (100/150/200%), `320×568` (100%), and `568×320` (150%); keyboard-up phone landscape is unmeasured.
 
 ### Decision: Snap is one magnet toggle in one place
 
@@ -366,7 +363,7 @@ enforced-by:
 - gui/web/e2e-compat/compact-feedback-detents.spec.ts::saved feedback stays clear of the sheet's dock and grip at half and full
 -->
 
-Host offline command attention occupies its own shell row on phone, tablet, and desktop; queued host edits stay visible while reconnect/replay is pending, and conflict rows can be dismissed. While a compact inspector is open, the one native Details disclosure moves into its existing feedback body header, below the pinned inspector controls. Its explanation and recovery actions use the inspector body scroller; the header actions keep their own space at every detent. In compact half and full detents, the existing Pending review toolbar also starts the scrolling body, so it does not consume the pinned header budget. Regular inspector placement stays unchanged, and the same toolbar keeps its callbacks, review draft and focus across those moves. Otherwise, Details opens a bounded dropdown below the shell row. The shell slot keeps its compact footprint and inspector detents stay unchanged. A stable local portal container preserves native open state and focused recovery controls when the existing host closes, stows, or returns. Switching projects resets the disclosure. Outside the inspector, the dropdown height subtracts its measured row bottom and the bottom safe-area inset. Removing attention or unmounting removes the portal container and cancels position updates. The Role chip remains guest-only.
+Host offline command attention occupies its own shell row across all viewports; queued edits stay visible while reconnect or replay is pending, and conflict rows are dismissible. While a compact inspector is open, the native Details disclosure and Pending review toolbar move into the inspector body scroller below pinned header controls without changing detent heights, callbacks, review drafts, or focus; outside it, Details opens a bounded dropdown above the bottom safe-area inset. Project switches reset the disclosure. The Role chip remains guest-only.
 
 ## Testing
 
@@ -405,24 +402,15 @@ A guest on a share link can lock the phone and keep listening. Host pages regist
 
 **The keep-alive** (`audio/playbackSession.ts`) is a silent looped `<audio>` element, never muted, created on the first Play so opening a link never takes the lock screen from the listener's own music. Only `ProxyEngine` playback enters it (host episodes, unpinned links and live Editor links). Pinned Viewer and Commenter links play the published review MP3 through one `<audio>` element, with no keep-alive and no Web Audio context. Engine rules: the page CSP allows `blob:` not `data:`, Chromium ignores elements of 5 s or less, and WebKit excludes muted ones.
 
-**Only a device proves the iOS and Android UI** (Playwright proves registration, real transport and the CSP blob load). Checklist (force-quit Safari first; note iOS and Chrome versions):
+**Device proof checklist** (Playwright covers registration, transport wiring, and the CSP blob load; force-quit Safari first and record iOS/Chrome versions):
 
-1. Before Play, open the link while your own music app plays: it keeps the lock screen.
-2. iPhone: Play, lock. Expect the title, back 15 and forward 15 (not track arrows), the real duration and a moving position.
-3. Pause from the lock screen, wait 30 s, press Play: sound resumes at the same place; unlock and the app agrees.
-4. Skip back and forward, and drag the scrubber: audio and the app follow.
-5. Play locked for 5 minutes untouched: sound continues (needs the #3788 scheduler).
-6. Take a call or invoke Siri while locked and end it: the lock screen and the app agree, never "Pause" over silence.
-7. AirPods click toggles; the Control Centre player matches the lock screen; the silent switch does not mute playback.
-8. Android: Play, pull the shade, lock. Expect the title, seek back and forward, no previous or next, the real duration. Pause, Play, seek and drag the bar from the notification; take a call; dismiss the notification (paused, place kept).
-9. iPhone, cold Safari: Play, lock, flip the silent switch. Sound continues, and a music app that was playing before you opened the link is not displaced until you press Play in the page.
-10. Locked: skip, then drag the scrubber. The lock screen position follows the new place at once, not the old one.
-11. Phone call, Siri, headphone unplug, Bluetooth disconnect: iPhone stays paused, Android resumes after the interruption, and the app agrees with the lock screen.
-12. Android: Play, notification Pause, locked for 10+ minutes, then notification Play: sound resumes at the same place.
-13. After the end, Play from the lock screen reads 0 and starts again. On a cold iPhone, a quick Play, Pause, Play ends playing, not paused.
-14. Music app playing, open the link, press a headphone Play before the first in-page Play: the page claims nothing and the music keeps going.
+1. **Pre-Play isolation.** Open a link while another music app plays: the music app keeps the lock screen, and headphone Play before the first in-page Play does not claim the session.
+2. **Lock screen & notification controls.** Play and lock on iPhone and Android (notification shade): title, real duration, moving position, and 15 s skip controls (not track arrows) appear; Play, Pause (wait 30 s, resume at the same place), 15 s skips, and scrubbing drive audio and stay synced on unlock.
+3. **Background endurance.** Stay locked for 5+ min on iPhone (with the #3788 scheduler) and 10+ min paused/resumed on Android without audio dropping or losing position.
+4. **Interruptions & switches.** During locked playback, test calls, Siri, AirPods/Bluetooth toggles, headphone unplug, silent switch (iOS audio continues), and Android notification dismiss (pauses and keeps place); iPhone stays paused after interruptions while Android resumes, matching the app UI without showing Pause over silence.
+5. **End-of-episode & cold start.** After playback finishes, lock-screen Play restarts from 0; on cold iPhone Safari, rapid Play/Pause/Play settles playing.
 
-If lock-screen Play shows Pause over silence, move the `isPlaying`-to-element mirror onto a synchronous store subscription. If sound stops at lock on an iOS version with the background audio-context regression (WebKit bug 261554, fixed in iOS 17.5), route the context into a `MediaStreamAudioDestinationNode` played by the element. Neither ships until a device shows the failure.
+If lock-screen Play shows Pause over silence, move the `isPlaying`-to-element mirror onto a synchronous store subscription; if iOS stops audio on lock (WebKit bug 261554, fixed in iOS 17.5), route through `MediaStreamAudioDestinationNode`. Neither ships without device evidence.
 
 ## iPhone model downloads: trust roots and the failure cause (#4195)
 
@@ -433,11 +421,10 @@ The iPhone app downloads models with `urllib` inside the embedded Python, which 
 - **The cause.** A failed download has a kind and a sentence; a `network` failure also records why, from a closed set: `tls_verify`, `tls_handshake`, `trust_store_missing`, `dns`, `timeout`, `refused`, `reset`, `redirect_refused`, `offline`, `other_network`. It comes from exception types, never text, so no URL, host or path enters it. It is absent for `http`, `pin_mismatch`, `disk` and `configuration`.
 - **Where to read it.** `"cause"` is on the failure record (`/api/bootstrap`, the job snapshot, the MCP models tool) and in the support report: Help > Report a problem, `report.json`, the failed `bootstrap` job in `jobs`. It is host only; the Models sheet and setup card never show it. The log line (class names only) reaches a file only if the iOS build writes one, which is not confirmed.
 
-**Device proof (the issue stays open until this is done on a TestFlight build with an empty model cache):**
+**Device proof (#4195 stays open until verified on TestFlight with an empty model cache; Simulator runs do not count):**
 
-1. Start from an empty model cache: delete the app and install the TestFlight build fresh. (Settings > Models can Remove an installed model from its row's more menu, but a fresh install is the proof run.) Open the Models sheet (Settings > Models) and press Get on Noise reduction (RNNoise) and on the recommended 190 MB transcription model. Both rows must finish. Also run the 60 MB "Less accurate" option once, and record which variant each run used.
-2. Transcribe and denoise a short synthetic clip with the downloaded models. A pre-seeded model file does not count.
-3. Note the build number. If a row fails (its button reads Try again), open Help > Report a problem, send the report, and read `cause` from the `bootstrap` entry of `report.json`'s `jobs` list: `tls_verify` with the new build means the PEM did not verify (check the device clock and any content filter), `trust_store_missing` means the PEM is not in the bundle, `dns` or `timeout` means the network, `reset` during the large file means the transfer was interrupted (keep the app in the foreground).
-4. A Simulator run does not count as proof. The embedded interpreter has no entry point for ad hoc commands, so there is no cheap reproduction to run; the unit tests cover the classification.
+1. Fresh-install the TestFlight build (empty model cache) and download both Noise reduction (RNNoise) and the recommended 190 MB transcription model from **Settings > Models**, plus run the 60 MB "Less accurate" option once (recording each variant).
+2. Transcribe and denoise a short synthetic clip with the downloaded models (pre-seeded models do not count).
+3. On failure (`Try again`), record the build number and send **Help > Report a problem**; inspect `cause` on the `bootstrap` entry in `report.json`'s `jobs` list (`tls_verify` means PEM verification failed, check clock and content filters; `trust_store_missing` means the PEM is not in the bundle; `dns` or `timeout` means network; `reset` means interrupted transfer, keep app foregrounded). Unit tests cover classification.
 
 Known gap: the iOS shell sets no mirror base (`PODCAST_BOOTSTRAP_CDN_BASE`).
