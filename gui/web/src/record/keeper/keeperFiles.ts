@@ -4,12 +4,14 @@ import type { ClipRegionTracker } from "./clipRegions";
 import { keeperFileFingerprint } from "./fingerprint";
 import { KEEPER_FRAME_BYTES, KEEPER_SAMPLE_RATE } from "./pcm";
 import type { RoomStart } from "./roomStart";
-import type { OpenSegment } from "./segments";
+import type { KeeperCursor, OpenSegment } from "./segments";
 import {
   type ByteSink,
   type ByteStream,
   type KeeperMeta,
   keeperMetaPath,
+  keeperWavPath,
+  parseKeeperMeta,
   removeBestEffort,
   truncateKeeperWav,
   writeKeeperMeta,
@@ -82,6 +84,74 @@ export class KeeperFiles {
     this.operationTimeoutMs =
       limits.operationTimeoutMs ?? KEEPER_OPERATION_TIMEOUT_MS;
     this.closeBytesPerMs = limits.closeBytesPerMs ?? KEEPER_CLOSE_BYTES_PER_MS;
+  }
+
+  async restoreCursor(
+    sessionId: string,
+    takeIndex: number,
+    participantId: string,
+  ): Promise<KeeperCursor> {
+    let next = await this.bounded(
+      this.sink.nextSegmentIndex(sessionId, takeIndex, participantId),
+      "segment scan",
+    );
+    if (
+      next > 0 &&
+      (await this.dropEmptyPending(
+        sessionId,
+        takeIndex,
+        participantId,
+        next - 1,
+      ))
+    ) {
+      next -= 1;
+    }
+    return {
+      takeIndex,
+      nextSegmentIndex: next,
+      open: null,
+    };
+  }
+
+  /** A tab that died within ms of opening leaves a header-only WAV (with or without its pending meta) that was never reported. */
+  private async dropEmptyPending(
+    sessionId: string,
+    takeIndex: number,
+    participantId: string,
+    segmentIndex: number,
+  ): Promise<boolean> {
+    const wavPath = keeperWavPath({
+      sessionId,
+      takeIndex,
+      participantId,
+      segmentIndex,
+    });
+    const meta = parseKeeperMeta(
+      await this.bounded(
+        this.sink.read(keeperMetaPath(wavPath)),
+        "segment scan",
+      ),
+    );
+    if (meta && (meta.complete || meta.samplesWritten !== 0)) {
+      return false;
+    }
+    const wav = await this.bounded(
+      Promise.resolve(
+        this.sink.readBlob
+          ? this.sink.readBlob(wavPath)
+          : this.sink.read(wavPath),
+      ),
+      "segment scan",
+    );
+    const size = wav instanceof Blob ? wav.size : (wav?.byteLength ?? 0);
+    if (size > KEEPER_WAV_HEADER_BYTES) {
+      return false;
+    }
+    if (!(await removeBestEffort(this.sink, wavPath))) {
+      return false;
+    }
+    await removeBestEffort(this.sink, keeperMetaPath(wavPath));
+    return true;
   }
 
   /** A new file that holds an empty WAV header. `fail` hears of an error before the close. */

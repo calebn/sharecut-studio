@@ -24,14 +24,7 @@ import {
   type OpenSegment,
   planKeeperSegment,
 } from "./segments";
-import {
-  type ByteSink,
-  type KeeperMeta,
-  keeperMetaPath,
-  keeperWavPath,
-  parseKeeperMeta,
-  removeBestEffort,
-} from "./store";
+import { type ByteSink, type KeeperMeta, keeperWavPath } from "./store";
 
 /**
  * Ceiling for PCM waiting on OPFS: five minutes, 28.8 MB. All that a blocked
@@ -114,7 +107,6 @@ export class KeeperSession {
     segments: number,
   ) => void;
   readonly files: KeeperMeta[] = [];
-  private readonly sink: ByteSink;
   private readonly maxQueuedSamples: number;
   private readonly maxSegmentSamples: number;
   private readonly io: KeeperFiles;
@@ -132,7 +124,6 @@ export class KeeperSession {
         if (this.tail?.accepted) this.discontinuous = this.tail;
       },
     );
-    this.sink = sink;
     this.onFailure = onFailure;
     this.onClipping = options.onClipping;
     this.onSegmentOpen = options.onSegmentOpen;
@@ -177,68 +168,12 @@ export class KeeperSession {
     participantId: string,
   ): Promise<void> {
     await this.lock(async () => {
-      let next = await this.io.bounded(
-        this.sink.nextSegmentIndex(sessionId, takeIndex, participantId),
-        "segment scan",
-      );
-      if (
-        next > 0 &&
-        (await this.dropEmptyPending(
-          sessionId,
-          takeIndex,
-          participantId,
-          next - 1,
-        ))
-      ) {
-        next -= 1;
-      }
-      this.cursor = {
+      this.cursor = await this.io.restoreCursor(
+        sessionId,
         takeIndex,
-        nextSegmentIndex: next,
-        open: null,
-      };
+        participantId,
+      );
     });
-  }
-
-  /** A tab that died within ms of opening leaves a header-only WAV (with or without its pending meta) that was never reported. */
-  private async dropEmptyPending(
-    sessionId: string,
-    takeIndex: number,
-    participantId: string,
-    segmentIndex: number,
-  ): Promise<boolean> {
-    const wavPath = keeperWavPath({
-      sessionId,
-      takeIndex,
-      participantId,
-      segmentIndex,
-    });
-    const meta = parseKeeperMeta(
-      await this.io.bounded(
-        this.sink.read(keeperMetaPath(wavPath)),
-        "segment scan",
-      ),
-    );
-    if (meta && (meta.complete || meta.samplesWritten !== 0)) {
-      return false;
-    }
-    const wav = await this.io.bounded(
-      Promise.resolve(
-        this.sink.readBlob
-          ? this.sink.readBlob(wavPath)
-          : this.sink.read(wavPath),
-      ),
-      "segment scan",
-    );
-    const size = wav instanceof Blob ? wav.size : (wav?.byteLength ?? 0);
-    if (size > KEEPER_WAV_HEADER_BYTES) {
-      return false;
-    }
-    if (!(await removeBestEffort(this.sink, wavPath))) {
-      return false;
-    }
-    await removeBestEffort(this.sink, keeperMetaPath(wavPath));
-    return true;
   }
 
   /**
