@@ -76,6 +76,7 @@ export async function openTrackReader(
   onChunk: (pcm: Float32Array, rate: number, at: number) => void,
   onGap: (from?: number, until?: number) => void,
   signal: AbortSignal,
+  onProbe?: (drain: TrackReader["drain"]) => void,
 ): Promise<TrackReader | null> {
   signal.throwIfAborted();
   const earliest = Math.max(0, performance.now() - 100);
@@ -135,6 +136,8 @@ export async function openTrackReader(
       value.close();
     }
   }
+  // A gate can close before the first frame arrives. Register its drain now.
+  onProbe?.(drain);
   const timeout = setTimeout(stop, PROBE_MS);
   const first = await next().catch(() => null);
   clearTimeout(timeout);
@@ -178,9 +181,8 @@ export async function openTrackReader(
         } else {
           const { pcm, rate, at } = chunk;
           if (
-            !missing &&
             through !== -Infinity &&
-            (at > through + CLOCK_JITTER_MS || rate !== lastRate)
+            (missing || at > through + CLOCK_JITTER_MS || rate !== lastRate)
           ) {
             gap(at);
           }

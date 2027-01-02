@@ -272,7 +272,11 @@ export function useKeeperCapture({
       if (sessionRef.current !== session) {
         return;
       }
-      if (session.isWriting && tapRef.current?.ended) session.captureGap();
+      if (
+        session.isWriting &&
+        (tapRef.current?.ended || tapRef.current?.uncertain)
+      )
+        session.captureGap();
       // KeeperSession records some OPFS close/header failures internally and
       // resolves apply() after best-effort cleanup. They still mean that the
       // local take is not durable, so the native guard must stay armed.
@@ -468,6 +472,7 @@ export function useKeeperCapture({
     let cancelled = false;
     const controller = new AbortController();
     let cutoff = Infinity;
+    let probing = false;
     const start = async () => {
       try {
         const receive = (
@@ -496,11 +501,14 @@ export function useKeeperCapture({
           (from, until) =>
             session.captureGap(from, Math.min(until ?? Infinity, cutoff)),
           controller.signal,
+          (drain) => {
+            probing = true;
+            session.attachDrain(drain);
+          },
         );
-        if (cancelled) {
-          reader?.stop();
-          return;
-        }
+        // A detached probe is still draining up to cutoff. Its release aborts it.
+        if (cancelled) return;
+        probing = false;
         const gap = () => session.captureGap(undefined, cutoff);
         const tap: KeeperTap =
           reader ?? (await subscribeMicPcm(stream, receive, "keeper", gap));
@@ -538,6 +546,7 @@ export function useKeeperCapture({
       const tap = tapRef.current;
       cutoff = captureNow();
       if (tap) session.releaseInput(() => tap.stop(), cutoff);
+      else if (probing) session.releaseInput(() => controller.abort(), cutoff);
       else controller.abort();
       tapRef.current = null;
       setOpenTap(null);

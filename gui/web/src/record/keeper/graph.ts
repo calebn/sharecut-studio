@@ -8,6 +8,7 @@ export const KEEPER_PROCESSOR_NAME = "sharecut-keeper";
 export const KEEPER_PROCESSOR_SOURCE = keeperProcessorSource;
 
 export type KeeperTap = {
+  readonly uncertain?: boolean;
   drain?: (until: number, onTimeout?: () => void) => Promise<void>;
   stop: () => void;
   resume: () => Promise<AudioContextState>;
@@ -224,7 +225,10 @@ export async function subscribeMicPcm(
       return;
     }
     missing = false;
-    onPcm(pcm, rate, at);
+    // The worklet posts an already captured block. No sample can belong
+    // to an unmute or a new take that happens after the callback.
+    const start = who === "keeper" ? at - (pcm.length * 1000) / rate : at;
+    onPcm(pcm, rate, start);
     through = at;
     checkDrains();
   };
@@ -244,6 +248,9 @@ export async function subscribeMicPcm(
   }
   let stopped = false;
   return {
+    get uncertain() {
+      return missing;
+    },
     drain: async (until, onTimeout) => {
       if (through >= until || stopped) return;
       await new Promise<void>((resolve) => {

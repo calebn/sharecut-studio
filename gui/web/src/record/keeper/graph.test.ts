@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseWavHeader } from "../../audio/wavHeader";
 import { encodeRoomToneWav } from "../encodeRoomTone";
 import { dropPendingOpen, subscribeMicPcm } from "./graph";
+import { KeeperSession } from "./session";
+import { MemorySink } from "./store";
 
 type FakeWorklet = {
   port: { onmessage: unknown; postMessage: ReturnType<typeof vi.fn> };
@@ -108,7 +111,7 @@ describe("subscribeMicPcm", () => {
       });
     const data = new Float32Array(128);
     emit(node, data, 9150);
-    expect(keeper).toHaveBeenCalledWith(data, 48000, 10150);
+    expect(keeper).toHaveBeenCalledWith(data, 48000, 10150 - data.length / 48);
     elapsed = 400;
     vi.setSystemTime(9100);
     emit(node, data, 9050);
@@ -121,7 +124,11 @@ describe("subscribeMicPcm", () => {
     elapsed = 410;
     vi.setSystemTime(9110);
     emit(node, data, 9105);
-    expect(keeper).toHaveBeenLastCalledWith(data, 48000, 10405);
+    expect(keeper).toHaveBeenLastCalledWith(
+      data,
+      48000,
+      10405 - data.length / 48,
+    );
     vi.setSystemTime(19110);
     emit(node, data, 9110);
     ack(1);
@@ -130,7 +137,11 @@ describe("subscribeMicPcm", () => {
     expect(missing).toHaveBeenCalledTimes(2);
     ack(2);
     emit(node, data, 19110);
-    expect(keeper).toHaveBeenLastCalledWith(data, 48000, 10410);
+    expect(keeper).toHaveBeenLastCalledWith(
+      data,
+      48000,
+      10410 - data.length / 48,
+    );
     expect(tone).toHaveBeenCalledTimes(7);
   });
   it("does not deliver invalid or reversed keeper times to an eligible window", async () => {
@@ -145,7 +156,10 @@ describe("subscribeMicPcm", () => {
     emit(nodes[0], data, Date.now() + 1000);
     emit(nodes[0], data, 1010);
     expect(missing).toHaveBeenCalledOnce();
-    expect(keeper.mock.calls.map((args) => args[2])).toEqual([1000, 1010]);
+    expect(keeper.mock.calls.map((args) => args[2])).toEqual([
+      1000 - data.length / 48,
+      1010 - data.length / 48,
+    ]);
   });
   it("reports only a drain that timed out waiting for the permitted tail", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -185,7 +199,7 @@ describe("subscribeMicPcm", () => {
     const node = nodes[0];
     if (!node) throw new Error("No worklet node");
     emit(node, data);
-    expect(onPcm).toHaveBeenCalledWith(data, 48000, 1_234);
+    expect(onPcm).toHaveBeenCalledWith(data, 48000, 1_234 - data.length / 48);
     tap.stop();
     expect(node.port.onmessage).toBeNull();
     expect(closeSpy).toHaveBeenCalled();
@@ -215,7 +229,7 @@ describe("subscribeMicPcm", () => {
       await subscribeMicPcm(stream, b, "room-tone");
       const data = new Float32Array(4);
       emit(nodes[0], data);
-      expect(a).toHaveBeenCalledWith(data, 48000, 1_234);
+      expect(a).toHaveBeenCalledWith(data, 48000, 1_234 - data.length / 48);
       expect(b).toHaveBeenCalledWith(data, 48000, 1_234);
     });
     it("keeps feeding the later subscriber when an earlier one throws", async () => {
@@ -231,7 +245,7 @@ describe("subscribeMicPcm", () => {
       await subscribeMicPcm(stream, later, "keeper");
       const data = new Float32Array(4);
       emit(nodes[0], data);
-      expect(later).toHaveBeenCalledWith(data, 48000, 1_234);
+      expect(later).toHaveBeenCalledWith(data, 48000, 1_234 - data.length / 48);
     });
     it("keeps the second flowing and closes nothing after the first stops", async () => {
       install(0);
@@ -390,8 +404,46 @@ describe("subscribeMicPcm", () => {
     await expect(tone).rejects.toMatchObject({ name: "AbortError" });
     const data = new Float32Array(3);
     emit(nodes[0], data);
-    expect(keeper).toHaveBeenCalledWith(data, 48000, 1_234);
+    expect(keeper).toHaveBeenCalledWith(data, 48000, 1_234 - data.length / 48);
     expect(closeSpy).not.toHaveBeenCalled();
     expect(contexts).toBe(1);
   });
+});
+
+it("never moves a completed muted worklet packet past unmute when delivery stalls", async () => {
+  install(0);
+  vi.setSystemTime(9990);
+  const sink = new MemorySink();
+  const session = new KeeperSession(sink);
+  const gate = {
+    role: "guest",
+    sessionId: "room",
+    participantId: "p_g",
+    takeIndex: 0,
+    streamAvailable: true,
+    consented: true,
+    recordingMs: 0,
+    muted: false,
+    roomState: "recording",
+  } as const;
+  const tap = await subscribeMicPcm(
+    stream,
+    (p, r, t) => session.push(p, r, t),
+    "keeper",
+    () => session.captureGap(),
+  );
+  session.attachDrain(tap.drain);
+  await session.apply({ ...gate, muted: true }, 9990);
+  vi.setSystemTime(10001);
+  const enabling = session.apply(gate, 10001);
+  vi.setSystemTime(10004);
+  emit(nodes[0], new Float32Array(128).fill(0.25), 10000);
+  emit(nodes[0], new Float32Array(128).fill(0.5), 10004);
+  await enabling;
+  await session.dispose(10004);
+  tap.stop();
+  const wav = [...sink.files].find(([path]) => path.endsWith(".wav"))![1];
+  const h = parseWavHeader(wav.buffer);
+  const samples = new Int16Array(wav.buffer, h.dataOffset, h.dataSize / 2);
+  expect(samples).toEqual(new Int16Array(256).fill(16384, 128));
 });
