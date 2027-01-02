@@ -210,6 +210,9 @@ export function parseKeeperMeta(bytes: Uint8Array | null): KeeperMeta | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
   if (
+    "parts" in raw ||
+    "waiting" in raw ||
+    "excluded" in raw ||
     typeof raw.sessionId !== "string" ||
     typeof raw.participantId !== "string" ||
     !isIndex(raw.takeIndex) ||

@@ -200,6 +200,11 @@ export function GuestRoomOverlays({
         {...videoLeaveWords(view.leaveAsk, leavePageOnly)}
         onFinishSending={onFinishSending}
         onLeaveLater={onLeaveLater}
+        waitingMessage={
+          view.leaveAsk === "audio" && keeperActions.limited
+            ? keeperActions.notice
+            : null
+        }
         onSaveLocalCopy={
           view.leaveAsk === "audio" ? keeperActions.download : undefined
         }

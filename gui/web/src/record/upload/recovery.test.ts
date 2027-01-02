@@ -1,7 +1,7 @@
 import { Blob as NodeBlob } from "node:buffer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseWavHeader, pcmWavHeader } from "../../audio/wavHeader";
-import { keeperMetaBytes } from "../../test/keepers";
+import { keeperMetaBytes, seedPendingKeeper } from "../../test/keepers";
 import { KEEPER_SAMPLE_RATE } from "../keeper/pcm";
 import { keeperReclaimHeld } from "../keeper/reclaim";
 import { KeeperSession } from "../keeper/session";
@@ -52,9 +52,8 @@ describe("downloadLocalKeepers", () => {
     const sink = new MemorySink();
     const ids = { sessionId: "room1", takeIndex: 0, participantId: "p_guest" };
     const old = keeperWavPath({ ...ids, segmentIndex: 0 });
-    const recent = keeperWavPath({ ...ids, segmentIndex: 1 });
     await sink.write(old, new Uint8Array([1]));
-    await sink.write(recent, new Uint8Array([2]));
+    await seedPendingKeeper(sink, { ...ids, segmentIndex: 1 });
     sink.modified.set(old, Date.now() - ORPHAN_KEEPER_RETENTION_MS - 1);
     await pruneExpiredKeeperWavs(sink, () => true);
     const readBlob = vi.spyOn(sink, "readBlob");
@@ -119,25 +118,15 @@ describe("downloadLocalKeepers", () => {
         [1, 0],
       ] as const;
       for (const [takeIndex, segmentIndex] of paths) {
-        const wavPath = keeperWavPath({
+        const ids = {
           sessionId: "room1",
           participantId,
           takeIndex,
           segmentIndex,
-        });
-        await sink.write(wavPath, new Uint8Array([1, 2, 3]));
-        // Segment 0-1 stopped mid-write, so it has no completion metadata.
-        if (!(takeIndex === 0 && segmentIndex === 1)) {
-          await sink.write(
-            keeperMetaPath(wavPath),
-            keeperMetaBytes({
-              sessionId: "room1",
-              participantId,
-              takeIndex,
-              segmentIndex,
-            }),
-          );
-        }
+        };
+        const wavPath = await seedPendingKeeper(sink, ids);
+        if (!(takeIndex === 0 && segmentIndex === 1))
+          await sink.write(keeperMetaPath(wavPath), keeperMetaBytes(ids));
       }
       const remove = vi.spyOn(sink, "remove");
       await downloadLocalKeepers(sink, "room1", participantId, 1);
@@ -177,10 +166,7 @@ describe("downloadLocalKeepers", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const sink = new MemorySink();
     const ids = { sessionId: "room1", takeIndex: 0, participantId: "p_guest" };
-    await sink.write(
-      keeperWavPath({ ...ids, segmentIndex: 0 }),
-      new Uint8Array([1]),
-    );
+    await seedPendingKeeper(sink, ids);
 
     await downloadLocalKeepers(sink, "room1", "p_guest", 0);
     await sink.write(roomToneWavPath("room1", "p_guest"), new Uint8Array([2]));
@@ -211,10 +197,7 @@ describe("downloadLocalKeepers", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const sink = new MemorySink();
     const ids = { sessionId: "room1", takeIndex: 0, participantId: "p_guest" };
-    await sink.write(
-      keeperWavPath({ ...ids, segmentIndex: 0 }),
-      new Uint8Array([1]),
-    );
+    await seedPendingKeeper(sink, ids);
     const bed = roomToneWavPath("room1", "p_guest");
     await sink.write(bed, new Uint8Array([2]));
     const readBlob = sink.readBlob.bind(sink);
@@ -258,10 +241,7 @@ describe("downloadLocalKeepers", () => {
         takeIndex: 0,
         participantId: "p_guest",
       };
-      await sink.write(
-        keeperWavPath({ ...ids, segmentIndex: 0 }),
-        new Uint8Array([1]),
-      );
+      await seedPendingKeeper(sink, ids);
       const bedPath = roomToneWavPath("room1", "p_guest");
       const bed = {
         size: 1,
@@ -354,15 +334,12 @@ describe("downloadLocalKeepers", () => {
       [0, 2],
       [1, 0],
     ] as const) {
-      await sink.write(
-        keeperWavPath({
-          sessionId: "room1",
-          participantId: "p_guest",
-          takeIndex,
-          segmentIndex,
-        }),
-        new Uint8Array([1, 2, 3]),
-      );
+      await seedPendingKeeper(sink, {
+        sessionId: "room1",
+        participantId: "p_guest",
+        takeIndex,
+        segmentIndex,
+      });
     }
     await expect(
       downloadLocalKeepers(sink, "room1", "p_guest", 1),
@@ -386,15 +363,12 @@ describe("downloadLocalKeepers", () => {
       filenames.push(this.download);
     });
     const sink = new MemorySink();
-    await sink.write(
-      keeperWavPath({
-        sessionId: "room1",
-        participantId: "p_guest",
-        takeIndex: 0,
-        segmentIndex: 2,
-      }),
-      new Uint8Array([1, 2, 3]),
-    );
+    await seedPendingKeeper(sink, {
+      sessionId: "room1",
+      participantId: "p_guest",
+      takeIndex: 0,
+      segmentIndex: 2,
+    });
     await expect(
       downloadLocalKeepers(sink, "room1", "p_guest", 0),
     ).rejects.toThrow(
@@ -429,7 +403,13 @@ describe("downloadLocalKeepers", () => {
       takeIndex: 0,
       segmentIndex,
     });
-    if (wav) await sink.write(path, new Uint8Array([1, 2, 3]));
+    if (wav)
+      await seedPendingKeeper(sink, {
+        sessionId: "room1",
+        participantId: "p_guest",
+        takeIndex: 0,
+        segmentIndex,
+      });
     if (meta) {
       await sink.write(
         keeperMetaPath(path),
@@ -485,7 +465,20 @@ describe("downloadLocalKeepers", () => {
 
   it("downloads a native OPFS File without reading its bytes", async () => {
     vi.useFakeTimers();
-    const file = new File(["wav"], "keeper.wav", { type: "audio/wav" });
+    const ids = {
+      sessionId: "room1",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+    };
+    const path = keeperWavPath(ids);
+    const file = new File(
+      [new Uint8Array(pcmWavHeader(8)), new Uint8Array(8)],
+      "keeper.wav",
+      {
+        type: "audio/wav",
+      },
+    );
     const createObjectURL = vi.fn(() => "blob:keeper");
     vi.stubGlobal("URL", {
       createObjectURL,
@@ -494,18 +487,18 @@ describe("downloadLocalKeepers", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
       () => undefined,
     );
-    const read = vi.fn(async () => {
-      throw new Error("bytes should not be read");
+    const read = vi.fn(async (file: string) => {
+      if (file !== keeperMetaPath(path))
+        throw new Error("WAV bytes should not be read");
+      return keeperMetaBytes(ids);
     });
     const sink = {
       read,
       readBlob: async () => file,
     } as unknown as ByteSink;
-    expect(await downloadLocalKeeper(sink, "keeper.wav", "keeper.wav")).toBe(
-      true,
-    );
+    expect(await downloadLocalKeeper(sink, path, "keeper.wav")).toBe(true);
     expect(createObjectURL).toHaveBeenCalledWith(file);
-    expect(read).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalledWith(path);
     await vi.runAllTimersAsync();
   });
 });
@@ -885,6 +878,13 @@ describe("scanAllOriginKeepers and playableWavBlob", () => {
     crashWav[44] = 9;
     crashWav[45] = 3;
     await sink.write(wavPath, crashWav);
+    await sink.write(
+      keeperMetaPath(wavPath),
+      keeperMetaBytes(
+        { sessionId: "sess-crash", takeIndex: 0, participantId: "p_guest" },
+        false,
+      ),
+    );
 
     const patched = await playableWavBlob(new Blob([crashWav]));
     expect(patched.size).toBe(44 + 100);
@@ -1010,4 +1010,50 @@ describe("scanLocalTakes", () => {
       ],
     ]);
   });
+});
+
+it("rechecks authorization on a stale file list and never exports an unverified or replaced WAV", async () => {
+  const sink = new MemorySink();
+  const ids = {
+    sessionId: "s_local",
+    participantId: "p_guest",
+    takeIndex: 0,
+    segmentIndex: 0,
+  };
+  const path = await seedPendingKeeper(sink, ids);
+  const sidecar = keeperMetaPath(path);
+  const list = await scanAllOriginKeepers(sink);
+  const saved = (await sink.read(sidecar))!;
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  vi.useFakeTimers();
+  for (const marker of [
+    null,
+    new Uint8Array(),
+    new TextEncoder().encode(
+      JSON.stringify({
+        ...JSON.parse(new TextDecoder().decode(saved)),
+        waiting: true,
+      }),
+    ),
+  ]) {
+    if (marker) await sink.write(sidecar, marker);
+    else await sink.remove(sidecar);
+    expect((await scanAllOriginKeepers(sink))[0]).toMatchObject({
+      unavailable: true,
+    });
+    await expect(downloadOriginKeepers(sink, list)).rejects.toThrow(/verif/);
+  }
+  await sink.write(sidecar, saved);
+  const read = sink.readBlob.bind(sink);
+  vi.spyOn(sink, "readBlob").mockImplementationOnce(async (p) => {
+    const blob = await read(p);
+    await sink.remove(sidecar);
+    return blob;
+  });
+  await expect(downloadOriginKeepers(sink, list)).rejects.toThrow(/verif/);
+  expect(click).not.toHaveBeenCalled();
+  expect(await sink.read(path)).toBeTruthy();
+  await vi.runAllTimersAsync();
 });

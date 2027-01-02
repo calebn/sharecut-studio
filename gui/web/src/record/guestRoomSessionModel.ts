@@ -5,6 +5,7 @@ import { type RoomPhase, withCaptureGaps } from "../system/roomPhase";
 import { lookingInCount, type RoomPerson } from "../system/roomViewModel";
 import { dbToFraction } from "../ui/metering";
 import { clippingGate } from "./alertGates";
+import { AVAILABLE_AUDIO } from "./audioConfirmation";
 import type { GuestCoverRecoveryNotice } from "./GuestCovers";
 import {
   guestCoverProps,
@@ -209,7 +210,13 @@ export function buildGuestRoomAlerts(
     },
   ).map((alert) =>
     alert.kind === "saving-failed" && room.keeperActions.download
-      ? { ...alert, onSecondaryAction: room.keeperActions.download }
+      ? {
+          ...alert,
+          onSecondaryAction: room.keeperActions.download,
+          ...(room.keeperActions.limited
+            ? { secondaryLabel: AVAILABLE_AUDIO }
+            : {}),
+        }
       : alert,
   );
   if (options.lateRoomTone) {
@@ -327,6 +334,7 @@ export function buildEndedRecoveryNotice(
     room.producer ||
     saved ||
     room.keeperActions.downloaded ||
+    room.keeperActions.limited ||
     !(room.localRecording || room.upload.recoverable || room.localUnreadable)
   ) {
     return null;

@@ -31,8 +31,10 @@ as complete.
 A host that sleeps or loses its network may close nothing, so the relay sees it only when nothing it sends there drains for 45 s, or, on a quiet tunnel, when a WebSocket ping goes unanswered, 60 to 80 s later. A guest already in a record room does not wait for that: the host sends each record socket a keepalive every 3 s, and the page reads 10 s of silence as a lost connection ([recording-session.md § Host offline and disconnect](recording-session.md#host-offline-and-disconnect)).
 
 While the host is offline, a `/rec/{token}` page still finds recordings that the guest's browser has not sent.
-It reads them from this origin's browser storage, asks for no microphone or room access, uploads nothing, and lets
-the guest save a local copy (audio as `.wav`; video can be saved but not sent from this page). It reloads into
+It reads them from this origin's browser storage, asks for no microphone or room access and uploads nothing.
+The guest can download [confirmed audio](recording-session.md#decision-local-copies-contain-only-confirmed-audio)
+as `.wav` immediately. Audio still waiting for the room's timing stays on the device and cannot be played.
+The page also lets the guest save video. It reloads into
 Studio when the host is back, waiting while you are saving a video. See [Saving a copy of unsent video](recording-session.md#saving-a-copy-of-unsent-video)
 and [a sent piece the host could not add](recording-session.md#a-sent-piece-the-host-could-not-add).
 

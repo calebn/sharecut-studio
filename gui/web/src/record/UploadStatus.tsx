@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { clockText } from "../system/roomPhase";
 import { Button } from "../ui";
+import { AVAILABLE_AUDIO } from "./audioConfirmation";
 import { PoliteAnnouncer, SaveAnnouncer } from "./SaveAnnouncer";
 import { ownSaveLines } from "./saveStatus";
 import {
@@ -41,7 +42,9 @@ function RecoveryActions({
           onClick={actions.download}
           aria-disabled={busy || undefined}
         >
-          Download full-quality recording
+          {actions.limited
+            ? AVAILABLE_AUDIO
+            : "Download full-quality recording"}
         </Button>
       ) : null}
       {canRecover && actions?.recover ? (

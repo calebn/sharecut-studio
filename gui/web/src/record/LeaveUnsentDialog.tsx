@@ -1,5 +1,6 @@
 import { useId, useRef } from "react";
 import { Button, Dialog } from "../ui";
+import { AVAILABLE_AUDIO } from "./audioConfirmation";
 
 export type LeaveUnsentDialogProps = {
   open: boolean;
@@ -7,6 +8,7 @@ export type LeaveUnsentDialogProps = {
   onLeaveLater: () => void;
   onSaveLocalCopy?: () => void;
   downloadBusy?: boolean;
+  waitingMessage?: string | null;
   text?: string;
   leaveLabel?: string;
 };
@@ -24,6 +26,7 @@ export function LeaveUnsentDialog({
   onLeaveLater,
   onSaveLocalCopy,
   downloadBusy = false,
+  waitingMessage,
   text = UNSENT_RECORDING_TEXT,
   leaveLabel = "Leave and finish later",
 }: LeaveUnsentDialogProps) {
@@ -49,7 +52,11 @@ export function LeaveUnsentDialog({
               onClick={onSaveLocalCopy}
               disabledReason={downloadBusy ? "Preparing local copy" : undefined}
             >
-              {downloadBusy ? "Preparing local copy…" : "Save a local copy"}
+              {downloadBusy
+                ? "Preparing local copy…"
+                : waitingMessage
+                  ? AVAILABLE_AUDIO
+                  : "Save a local copy"}
             </Button>
           ) : null}
           <Button variant="link" onClick={onLeaveLater}>
@@ -59,7 +66,7 @@ export function LeaveUnsentDialog({
       }
     >
       <p id={descriptionId} className="sys-leave-dialog-copy">
-        {text}
+        {text} {waitingMessage}
       </p>
     </Dialog>
   );

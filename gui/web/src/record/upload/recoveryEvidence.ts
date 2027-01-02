@@ -49,7 +49,11 @@ export function computeLocalFlags(
   const recoverable = segments.filter(
     (seg) => seg.state === "recoverable" && seg.plan !== undefined,
   );
-  const unrecoverable = segments.filter((seg) => seg.state === "unrecoverable");
+  // Pending audio stays in the device inventory, never the list handed to the inbox.
+  const waiting = segments.filter((seg) => seg.waiting);
+  const unrecoverable = segments.filter(
+    (seg) => seg.state === "unrecoverable" && !seg.waiting,
+  );
   const reclaimed = segments.filter((seg) => seg.state === "reclaimed");
   const pruned = segments.filter((seg) => seg.state === "pruned");
   const hasLocalCopy =
@@ -65,7 +69,7 @@ export function computeLocalFlags(
     ...recoverable,
     ...unrecoverable,
   ].map(named);
-  const localSegmentCount = localSegments.length;
+  const localSegmentCount = localSegments.length + waiting.length;
   /* Audio no route can send: still here once all the rest is saved. */
   const stranded: LocalSegment[] = [
     ...discarded,
@@ -79,7 +83,8 @@ export function computeLocalFlags(
     unrecoverable,
     reclaimed,
     pruned,
-    hasLocalCopy,
+    hasLocalCopy: hasLocalCopy || waiting.length > 0,
+    waiting: waiting.length > 0,
     localSegmentCount,
   };
 }

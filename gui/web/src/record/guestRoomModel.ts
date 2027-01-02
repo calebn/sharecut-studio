@@ -6,6 +6,7 @@ import {
 } from "../system/roomAlertModel";
 import { clockText, type RoomPhase } from "../system/roomPhase";
 import type { RoomPerson } from "../system/roomViewModel";
+import { AVAILABLE_AUDIO } from "./audioConfirmation";
 import { participantName } from "./participantName";
 
 export { lostTakeDockLine } from "../system/roomViewModel";
@@ -523,15 +524,20 @@ export function guestCovers(source: CoverSource): CoverProps | null {
         ...page,
         glyph: "door-open",
         title: "Invite link closed",
-        children: hasLocal
-          ? source.localUnreadable
-            ? `${capitalized(host)} closed this invite link. We couldn't check this device. Try saving it again, or save a copy, or ask for a new link.`
-            : `${capitalized(host)} closed this invite link. Your recording is safe on this device. Save it and send it to ${host}, or ask for a new link.`
-          : `${capitalized(host)} closed this invite link. Ask for a new link.`,
+        children:
+          hasLocal && source.keeperActions.limited
+            ? `${capitalized(host)} closed this invite link. Ask for a new link.`
+            : hasLocal
+              ? source.localUnreadable
+                ? `${capitalized(host)} closed this invite link. We couldn't check this device. Try saving it again, or save a copy, or ask for a new link.`
+                : `${capitalized(host)} closed this invite link. Your recording is safe on this device. Save it and send it to ${host}, or ask for a new link.`
+              : `${capitalized(host)} closed this invite link. Ask for a new link.`,
         primary:
           hasLocal && download
             ? {
-                label: "Save my recording",
+                label: source.keeperActions.limited
+                  ? AVAILABLE_AUDIO
+                  : "Save my recording",
                 onClick: download,
                 busy: source.keeperActions.busy,
                 busyLabel: runningLabel(source.keeperActions, "download"),
@@ -750,7 +756,7 @@ export function bootRecoveryNotice(
     }
     return unreadable
       ? {
-          heading: "Your recording",
+          heading: "Check browser storage",
           detail: "Browser storage couldn't be read on this device.",
         }
       : null;
@@ -766,7 +772,7 @@ export function bootRecoveryNotice(
   }
   if (!unreadable) return null;
   return {
-    heading: "Recordings to send",
+    heading: "Check browser storage",
     detail:
       "Browser storage couldn't be read in this browser or profile. If you recorded in this room, ask the host for a fresh recovery link and open it in the browser and device you recorded on.",
   };

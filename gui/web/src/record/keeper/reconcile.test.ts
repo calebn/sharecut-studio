@@ -1,6 +1,14 @@
-import { expect, it } from "vitest";
+import { Blob as NodeBlob } from "node:buffer";
+import { expect, it, vi } from "vitest";
+import { seedPendingKeeper } from "../../test/keepers";
 import { roomWord } from "../../test/roomWord";
-import { scanAllOriginKeepers } from "../upload/recovery";
+import {
+  downloadLocalKeeper,
+  downloadLocalKeepers,
+  downloadOriginKeepers,
+  keeperDownloadAvailability,
+  scanAllOriginKeepers,
+} from "../upload/recovery";
 import { reconcileInventory } from "./reconcile";
 import { KeeperSession } from "./session";
 import {
@@ -107,4 +115,88 @@ it("uses the saved upper bound at Stop and lower bound at Resume", async () => {
   const before = new Map(sink.files);
   await reconcileInventory(sink, ids.sessionId, ids.participantId, takes);
   expect(sink.files).toEqual(before);
+});
+
+it("exports only confirmed audio until room history returns", async () => {
+  const blobs: Blob[] = [];
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  vi.stubGlobal("Blob", NodeBlob);
+  vi.stubGlobal("URL", {
+    createObjectURL: (blob: Blob) => {
+      blobs.push(blob);
+      return "blob:keeper";
+    },
+    revokeObjectURL: () => {},
+  });
+  vi.useFakeTimers();
+  try {
+    for (const stopMs of [10, 30]) {
+      const sink = await lostPage();
+      const first = (await sink.read(file))!.slice();
+      const original = await scanAllOriginKeepers(sink);
+      expect(original[0]?.waiting).toBe(true);
+      const available = () =>
+        keeperDownloadAvailability(sink, ids.sessionId, ids.participantId, 0);
+      const local = () =>
+        downloadLocalKeepers(sink, ids.sessionId, ids.participantId, 0);
+      expect(await available()).toMatchObject({
+        waiting: true,
+        available: false,
+      });
+      await expect(downloadOriginKeepers(sink, original)).rejects.toThrow(
+        "waiting for room confirmation",
+      );
+      await expect(local()).rejects.toThrow("waiting for room confirmation");
+      expect(await downloadLocalKeeper(sink, file, "unsafe.wav")).toBe(false);
+      expect(blobs).toHaveLength(0);
+      const confirmed = await seedPendingKeeper(
+        sink,
+        { ...ids, segmentIndex: 1 },
+        [23, 0, 24, 0],
+      );
+      expect(await available()).toMatchObject({
+        waiting: true,
+        available: true,
+      });
+      await expect(
+        downloadOriginKeepers(sink, await scanAllOriginKeepers(sink)),
+      ).rejects.toThrow("More audio");
+      expect(
+        Array.from(new Int16Array(await blobs.pop()!.arrayBuffer(), 44)),
+      ).toEqual([23, 24]);
+      await expect(local()).rejects.toThrow("More audio");
+      const zip = new TextDecoder().decode(await blobs.pop()!.arrayBuffer());
+      expect(zip).toContain("segment-2-partial.wav");
+      expect(zip).not.toContain("segment-1");
+      expect(await sink.read(confirmed)).toBeTruthy();
+      expect(await sink.read(file)).toEqual(first);
+      const reconnect = () =>
+        reconcileInventory(
+          sink,
+          ids.sessionId,
+          ids.participantId,
+          roomWord(ids.sessionId, 35, { stopMs }).takes,
+        );
+      await reconnect();
+      await reconnect();
+      expect(await available()).toMatchObject({
+        waiting: false,
+        available: true,
+      });
+      await downloadOriginKeepers(sink, original);
+      const pcm = new Int16Array(await blobs.pop()!.arrayBuffer(), 44);
+      expect(pcm.length).toBe(stopMs * 48);
+      expect(pcm.every((v, i) => v === 4096 * (1 + Math.floor(i / 480)))).toBe(
+        true,
+      );
+    }
+    expect(click).toHaveBeenCalledTimes(6);
+  } finally {
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    click.mockRestore();
+  }
 });

@@ -1,5 +1,6 @@
 import type { CoverProps } from "../system/Cover";
 import { SAVED_DOCK_LINE, savingPercentLine } from "../system/roomViewModel";
+import { AVAILABLE_AUDIO } from "./audioConfirmation";
 import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import type { RemovedSend } from "./useRemovedSend";
 
@@ -64,12 +65,16 @@ export function unsentRecordingCover(
     ...page,
     glyph: "door-open",
     title: "Your recording didn't finish saving",
-    children: source.localUnreadable
-      ? UNREADABLE_DEVICE_COPY
-      : `It's safe on this device. Save it and send it to ${host}.${offerJoinAgain ? ` ${JOIN_AGAIN_COPY}` : ""}`,
+    children: source.keeperActions.limited
+      ? "Keep this browser's data to protect the recording."
+      : source.localUnreadable
+        ? UNREADABLE_DEVICE_COPY
+        : `It's safe on this device. Save it and send it to ${host}.${offerJoinAgain ? ` ${JOIN_AGAIN_COPY}` : ""}`,
     primary: download
       ? {
-          label: "Save my recording",
+          label: source.keeperActions.limited
+            ? AVAILABLE_AUDIO
+            : "Save my recording",
           onClick: download,
           busy: source.keeperActions.busy,
           busyLabel: runningLabel(source.keeperActions, "download"),
@@ -122,13 +127,16 @@ function closedSendCover(
   const actions = audio
     ? keeperActions
     : { ...keeperActions, download: undefined };
-  const lines = saved ? [`Your recording is saved to ${host}'s project.`] : [];
+  const lines =
+    saved && !actions.limited
+      ? [`Your recording is saved to ${host}'s project.`]
+      : [];
   if (refused) {
     lines.push(refusedLine(host));
   } else if (holdsRecording) {
     lines.push("This page can't send anything more from you.");
   }
-  if (actions.download) {
+  if (actions.download && !actions.limited) {
     lines.push(
       refused || saved
         ? "Your copy stays in this browser. You can save it to your device."
@@ -147,7 +155,11 @@ function closedSendCover(
     children: lines.join(" "),
     primary: actions.download
       ? {
-          label: actions.downloaded ? "Save it again" : "Save my recording",
+          label: actions.limited
+            ? AVAILABLE_AUDIO
+            : actions.downloaded
+              ? "Save it again"
+              : "Save my recording",
           onClick: actions.download,
           busy: actions.busy,
           busyLabel: runningLabel(actions, "download"),

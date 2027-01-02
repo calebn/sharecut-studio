@@ -289,3 +289,16 @@ describe("recording exclusion transport", () => {
     expect(put).toHaveBeenCalledBefore(exclude);
   });
 });
+
+it("does not replace a confirmed recording on a stale exclusion retry", async () => {
+  const { sink } = await fixture();
+  await reserveExclusion(sink, path, marker);
+  await seedKeeper(sink);
+  const snapshot = new Map(
+    Array.from(sink.files, ([key, bytes]) => [key, bytes.slice()] as const),
+  );
+  await expect(reserveExclusion(sink, path, marker)).rejects.toThrow(
+    "confirmed",
+  );
+  expect(sink.files).toEqual(snapshot);
+});

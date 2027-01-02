@@ -105,6 +105,90 @@
     );
   }
 
+  // The cold page cannot fetch the room clock. Match the keeper writer's
+  // confirmation and the legacy partial-file format, never a waiting journal.
+  async function audioMarker({ participantHandle, segmentIndex }) {
+    const handle = await orMissing(
+      participantHandle.getFileHandle(`${segmentIndex}.json`),
+    );
+    return handle ? (await handle.getFile()).text() : null;
+  }
+
+  // Match parseKeeperMeta, including optional clipping data in completed files.
+  function validClipRegions(regions) {
+    if (regions === undefined) return true;
+    if (!Array.isArray(regions) || regions.length > 100) return false;
+    let end = 0;
+    for (const span of regions) {
+      if (
+        !isCount(span?.startMs) ||
+        !isCount(span?.endMs) ||
+        span.startMs < end ||
+        span.startMs >= span.endMs
+      ) return false;
+      end = span.endMs;
+    }
+    return true;
+  }
+
+  async function audioCopy(slot) {
+    try {
+      // Reconciliation replaces the WAV before publishing its new metadata.
+      // A snapshot of the old, longer WAV must never inherit that approval.
+      const before = await audioMarker(slot);
+      const file = await slot.entryHandle.getFile();
+      if (file.size <= WAV_HEADER_BYTES) return { state: "empty" };
+      const meta = before && JSON.parse(before);
+      if (
+        !meta ||
+        meta.sessionId !== slot.sessionId ||
+        meta.participantId !== slot.participantId ||
+        meta.takeIndex !== slot.takeIndex ||
+        meta.segmentIndex !== slot.segmentIndex ||
+        before !== (await audioMarker(slot))
+      ) return { state: "unknown" };
+      if (
+        meta.excluded === true &&
+        !("complete" in meta) &&
+        isCount(meta.start_wall_ms) &&
+        isCount(meta.end_wall_ms) &&
+        meta.start_wall_ms < meta.end_wall_ms
+      ) return { state: "excluded" };
+      if (
+        meta.waiting === true &&
+        !("complete" in meta) &&
+        !("excluded" in meta) &&
+        meta.sampleRate === 48000 &&
+        isCount(meta.wallMs) &&
+        isCount(meta.samplesWritten) &&
+        (meta.upperWall == null ||
+          (Number.isFinite(meta.upperWall) && meta.upperWall >= meta.wallMs))
+      ) return { state: "waiting" };
+      if (
+        "waiting" in meta ||
+        "excluded" in meta ||
+        "parts" in meta ||
+        typeof meta.complete !== "boolean" ||
+        meta.sampleRate !== 48000 ||
+        !isCount(meta.samplesWritten) ||
+        !Number.isFinite(meta.joinOffsetMs) ||
+        meta.joinOffsetMs < 0 ||
+        !validClipRegions(meta.clippingRegions) ||
+        (meta.clippingTruncated !== undefined &&
+          typeof meta.clippingTruncated !== "boolean") ||
+        (meta.byteLength !== undefined && meta.byteLength !== file.size) ||
+        (meta.fileSha256 !== undefined &&
+          (typeof meta.fileSha256 !== "string" ||
+            !/^[a-f0-9]{64}$/.test(meta.fileSha256))) ||
+        file.size < WAV_HEADER_BYTES + 2
+      ) return { state: "unknown" };
+      return { state: "available", file, marker: before };
+    } catch {
+      // A torn or unreadable sidecar must not block other confirmed files.
+      return { state: "unknown" };
+    }
+  }
+
   async function scanOpfsKeepers() {
     if (!navigator.storage || typeof navigator.storage.getDirectory !== "function") {
       return { unreadable: true, files: [] };
@@ -126,6 +210,8 @@
     }
 
     const files = [];
+    let waiting = false;
+    let unknown = false;
     try {
       for await (const [sessionId, sessionHandle] of keeperRoot.entries()) {
         if (sessionHandle.kind !== "directory" || sessionId.startsWith(".")) {
@@ -145,14 +231,26 @@
               if (!segMatch) continue;
               const segmentIndex = Number(segMatch[1]);
               if (segmentIndex < 0 || segmentIndex >= MAX_SEGMENTS) continue;
-              const file = await entryHandle.getFile();
-              if (!file || file.size <= WAV_HEADER_BYTES) continue;
-              files.push({
+              // Do not apply 1.json to 01.wav or another noncanonical alias.
+              if (entryName !== `${segmentIndex}.wav` || takeName !== String(takeIndex)) {
+                unknown = true;
+                continue;
+              }
+              const slot = {
                 sessionId,
                 takeIndex,
                 participantId,
                 segmentIndex,
-                file,
+                entryHandle,
+                participantHandle,
+              };
+              const copy = await audioCopy(slot);
+              if (copy.state === "waiting") waiting = true;
+              if (copy.state === "unknown") unknown = true;
+              if (copy.state !== "available") continue;
+              files.push({
+                ...slot,
+                ...copy,
                 filename: `full-quality-take-${takeIndex + 1}-segment-${segmentIndex + 1}.wav`,
               });
             }
@@ -170,7 +268,7 @@
         a.participantId.localeCompare(b.participantId) ||
         a.segmentIndex - b.segmentIndex,
     );
-    return { unreadable: false, files };
+    return { unreadable: false, files, waiting, unknown };
   }
 
   async function orMissing(work) {
@@ -701,21 +799,24 @@
     clearContainer();
     container.hidden = false;
 
+    const unverified =
+      "We couldn't verify a recording on this device. Open this link in the browser and profile you recorded with on the original device.";
     if (result.unreadable) {
       const heading = document.createElement("h2");
-      heading.textContent = "Recordings to send";
+      heading.textContent = "Check this browser";
       const status = document.createElement("p");
       status.className = "offline-recovery-status";
       status.setAttribute("role", "status");
       status.textContent = "Waiting for host to come online";
       const copy = document.createElement("p");
       copy.textContent =
-        "Browser storage couldn't be read in this browser or profile. Open this link in the browser and device you recorded on, or check browser storage permissions, and keep this tab open while waiting for the host to come online.";
+        `${unverified} Browser storage couldn't be read. Check this browser's storage permissions and reopen the link.`;
       container.append(heading, status, copy);
       return;
     }
 
-    if (result.files.length > 0) {
+    const partial = result.waiting || result.unknown;
+    if (result.files.length > 0 || partial) {
       const totalBytes = result.files.reduce(
         (sum, entry) => sum + entry.file.size,
         0,
@@ -727,6 +828,29 @@
       status.className = "offline-recovery-status";
       status.setAttribute("role", "status");
       status.textContent = "Waiting for host to come online";
+      container.append(heading, status);
+      if (result.waiting) {
+        const held = count
+          ? "More audio is saved on this device, waiting for room confirmation."
+          : "No audio is available to download yet. Your audio is saved on this device, waiting for room confirmation.";
+        container.append(
+          element(
+            "p",
+            "",
+            `${held} Reopen the link in this browser when the host is online. Without confirmation, that audio can't be played.`,
+          ),
+        );
+      }
+      if (result.unknown) {
+        container.append(
+          element(
+            "p",
+            "",
+            "Some audio on this device has missing or unreadable recording details. It can't be downloaded. Don't clear this browser's storage.",
+          ),
+        );
+      }
+      if (!count) return;
       const detail = document.createElement("p");
       detail.textContent = `${count} full-quality audio ${count === 1 ? "file" : "files"} (${formatMb(totalBytes)} MB) ${count === 1 ? "is" : "are"} on this device. Keep this tab open: if this link still works, sending starts when the host is online. Or ${count === 1 ? "save a local copy now" : "choose a file to save now"}.`;
       if (count > 1) {
@@ -738,7 +862,9 @@
         const saveBtn = document.createElement("button");
         saveBtn.type = "button";
         let filename = entry.filename;
-        saveBtn.textContent = "Save a local copy";
+        saveBtn.textContent = partial
+          ? "Download available audio"
+          : "Save a local copy";
         if (count > 1) {
           const modified = new Date(entry.file.lastModified);
           const modifiedLabel = Number.isNaN(modified.getTime())
@@ -747,15 +873,31 @@
           saveBtn.textContent = `Save file ${index + 1} · Take ${entry.takeIndex + 1} segment ${entry.segmentIndex + 1} (${formatMb(entry.file.size)} MB) · ${modifiedLabel}`;
           filename = `file-${index + 1}-${entry.filename}`;
         }
-        saveBtn.addEventListener("click", () => {
-          void (async () => {
-            const exportBlob = await playableWavBlob(entry.file);
-            downloadFile(exportBlob, filename);
-          })();
+        saveBtn.addEventListener("click", async () => {
+          saveBtn.disabled = true;
+          try {
+            const copy = await audioCopy(entry);
+            if (
+              copy.state === "available" &&
+              copy.marker === entry.marker &&
+              copy.file.size === entry.file.size &&
+              copy.file.lastModified === entry.file.lastModified
+            ) {
+              const blob = await playableWavBlob(copy.file);
+              if ((await audioMarker(entry)) === copy.marker) {
+                downloadFile(blob, filename);
+                saveBtn.disabled = false;
+                return;
+              }
+            }
+          } catch {
+            // Another tab may have replaced or removed this recording.
+          }
+          status.textContent = "This file couldn't be confirmed. Reopen this link to check which audio is available.";
         });
         actions.append(saveBtn);
       }
-      container.append(heading, status, detail, actions);
+      container.append(detail, actions);
       return;
     }
 
@@ -767,7 +909,7 @@
     note.className = "offline-auto-open";
     note.textContent =
       "This page will open automatically as soon as the host comes back online while this tab stays open.";
-    container.append(status, note);
+    container.append(status, element("p", "", unverified), note);
   }
 
   function startBootstrapPolling(token, video) {

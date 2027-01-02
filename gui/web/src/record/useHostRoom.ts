@@ -41,6 +41,7 @@ import {
   shouldApplyRecordSnapshot,
 } from "./types";
 import { useKeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
+import { acksRecheckKey } from "./upload/useLocalKeeper";
 import {
   keeperCaptureSettled,
   useHostUploadPoll,
@@ -258,6 +259,7 @@ export function useHostRoom(
     takeIndex: snapshot?.take_index ?? null,
     recoverAllowed: state === "stopped" && captureSettled,
     localSegments: null,
+    recheck: acksRecheckKey(upload.takes),
     captureSettled,
     uploadAvailable: uploadTransport !== null,
     onRecovered: () => setUploadRetryNonce((value) => value + 1),

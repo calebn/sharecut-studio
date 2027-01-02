@@ -8,7 +8,12 @@ import {
 } from "../../test/inbox/keeperRig";
 import { ApiError } from "../../utils/apiError";
 import { ROOM_TONE_TAKE_INDEX } from "../inbox/wire";
-import { type ByteSink, MemorySink, roomToneWavPath } from "../keeper/store";
+import {
+  type ByteSink,
+  keeperMetaPath,
+  MemorySink,
+  roomToneWavPath,
+} from "../keeper/store";
 import type { RecordRecoveryBootstrap } from "../recordBootstrap";
 import { memoryUploadTransport, type RecordUploadTransport } from "./transport";
 import { useRecoveryUpload } from "./useRecoveryUpload";
@@ -47,6 +52,46 @@ const keeper = { takeIndex: 0, segmentIndex: 0 };
 const tone = { takeIndex: ROOM_TONE_TAKE_INDEX, segmentIndex: 0 };
 
 describe("useRecoveryUpload local files", () => {
+  it("counts pending audio locally but never offers it to the inbox or calls it saved", async () => {
+    const sink = new MemorySink();
+    const { wavPath } = await seedKeeper(sink);
+    const file = keeperMetaPath(wavPath);
+    await sink.write(
+      file,
+      new TextEncoder().encode(
+        JSON.stringify({
+          sessionId: SESSION,
+          participantId: PARTICIPANT,
+          takeIndex: 0,
+          segmentIndex: 0,
+          waiting: true,
+          sampleRate: 48000,
+          samplesWritten: 500,
+          wallMs: 0,
+          joinOffsetMs: 0,
+        }),
+      ),
+    );
+    const initial = new Map(sink.files);
+    const transport = memoryUploadTransport();
+    const put = vi.spyOn(transport, "put");
+    const { result } = renderHook(() =>
+      useRecoveryUpload(bootstrap, "tok", {
+        sinkFactory: async () => sink,
+        transport,
+      }),
+    );
+    await waitFor(() => expect(result.current.phase).toBe("error"));
+    expect(result.current.copyLimits).toMatchObject({
+      waiting: true,
+      available: false,
+    });
+    expect(result.current.localSegments).toEqual([]);
+    expect(result.current.localSegmentCount).toBe(1);
+    expect(result.current.hasLocalCopy).toBe(true);
+    expect(put).not.toHaveBeenCalled();
+    expect(sink.files).toEqual(initial);
+  });
   it("lists complete and unrecoverable segments and room tone", async () => {
     const sink = new MemorySink();
     await seedKeeper(sink);

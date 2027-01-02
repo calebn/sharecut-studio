@@ -5,6 +5,7 @@ import { useSingleFlight } from "../hooks/useSingleFlight";
 import { VideoCopies } from "../panels/VideoCopies";
 import { loadRecordParticipant } from "../services/offlineQueue/offlineStore";
 import { errorMessage } from "../utils/apiError";
+import { AVAILABLE_AUDIO, confirmationCopy } from "./audioConfirmation";
 import { GuestCovers } from "./GuestCovers";
 import { refusedLine, removedTitle } from "./guestDeviceCovers";
 import { bootRecoveryNotice, guestCovers } from "./guestRoomModel";
@@ -39,17 +40,20 @@ function removedVideoNotice(
   };
 }
 
-export function GuestBootFailureCover({
-  token,
-  failure,
-  onRetry,
-  onlineMissed,
-}: {
+type BootCoverProps = {
   token: string;
   failure: BootFailure;
   onRetry: () => void;
   onlineMissed: () => boolean;
-}) {
+};
+
+export function GuestBootFailureCover(props: BootCoverProps) {
+  return (
+    <BootCover key={JSON.stringify([props.token, props.failure])} {...props} />
+  );
+}
+
+function BootCover({ token, failure, onRetry, onlineMissed }: BootCoverProps) {
   const mountedRef = useMountedRef();
   const { busy: downloadBusy, run: runDownload } = useSingleFlight();
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
@@ -78,17 +82,30 @@ export function GuestBootFailureCover({
   }, [token, failure]);
 
   useEffect(() => {
-    if (
-      failure !== "not-found" ||
-      typeof navigator === "undefined" ||
-      !navigator.storage?.getDirectory
-    ) {
+    if (typeof navigator === "undefined" || !navigator.storage?.getDirectory) {
       return;
     }
     let cancelled = false;
     void createOpfsSink({ verifyWritable: false })
       .then(async (sink) => {
-        const files = await scanAllOriginKeepers(sink);
+        // The expired-link fallback is an origin-wide local rescue. A live
+        // link with a transient failure can only show its own remembered seat.
+        let files: UnsentOriginKeeperFile[] = [];
+        if (failure === "not-found") files = await scanAllOriginKeepers(sink);
+        else {
+          const seat = await loadRecordParticipant(token);
+          if (
+            seat?.participant_id &&
+            seat.lease &&
+            seat.participant_id !== "p_host"
+          ) {
+            const matches = (await scanAllOriginKeepers(sink)).filter(
+              (file) => file.participantId === seat.participant_id,
+            );
+            if (new Set(matches.map((file) => file.sessionId)).size === 1)
+              files = matches;
+          }
+        }
         if (!cancelled) {
           setOpfsCheck({ sink, files, unreadable: false });
         }
@@ -101,7 +118,7 @@ export function GuestBootFailureCover({
     return () => {
       cancelled = true;
     };
-  }, [failure]);
+  }, [failure, token]);
 
   const baseCover = guestCovers({
     bootError: failure,
@@ -134,14 +151,43 @@ export function GuestBootFailureCover({
     });
   }, [opfsCheck, runDownload, mountedRef]);
 
-  const hasUnsentFiles = failure === "not-found" && opfsCheck.files.length > 0;
+  const hasUnsentFiles = opfsCheck.files.length > 0;
+  const unavailableStorage =
+    typeof navigator === "undefined" || !navigator.storage?.getDirectory;
+  const unverified =
+    !hasUnsentFiles &&
+    (opfsCheck.sink || opfsCheck.unreadable || unavailableStorage);
   const video = useOriginVideoCopies(failure === "not-found");
-  const audioNotice = bootRecoveryNotice(
-    failure,
-    hasUnsentFiles,
-    opfsCheck.unreadable,
-    removal,
-  );
+  const available =
+    hasUnsentFiles &&
+    opfsCheck.files.some((file) => !file.waiting && !file.unavailable);
+  const waiting =
+    hasUnsentFiles && opfsCheck.files.some((file) => file.waiting);
+  const unavailable =
+    hasUnsentFiles && opfsCheck.files.some((file) => file.unavailable);
+  const audioNotice =
+    waiting || unavailable
+      ? {
+          heading: waiting
+            ? "Audio waiting for room confirmation"
+            : "Audio unavailable",
+          detail: confirmationCopy(
+            { available, waiting, unavailable },
+            !!removal,
+          ),
+        }
+      : failure !== "not-found" && hasUnsentFiles
+        ? {
+            heading: "Audio available on this device",
+            detail:
+              "Download a copy now, or try again when the room is online.",
+          }
+        : bootRecoveryNotice(
+            failure,
+            hasUnsentFiles,
+            opfsCheck.unreadable,
+            removal,
+          );
   const recoveryNotice = !video.held
     ? audioNotice
     : removal
@@ -168,9 +214,15 @@ export function GuestBootFailureCover({
                 : "This link doesn't open a room any more.",
             }
           : null),
-        primary: hasUnsentFiles
+        secondary: available ? baseCover.primary : baseCover.secondary,
+        primary: available
           ? {
-              label: removal ? "Save my recording" : "Save a local copy",
+              label:
+                failure !== "not-found" || waiting || unavailable
+                  ? AVAILABLE_AUDIO
+                  : removal
+                    ? "Save my recording"
+                    : "Save a local copy",
               onClick: handleSaveLocalCopy,
               busy: downloadBusy,
               busyLabel: "Saving…",
@@ -186,7 +238,12 @@ export function GuestBootFailureCover({
     <GuestCovers
       cover={cover}
       recoveryNotice={recoveryNotice}
-      status={downloadStatus}
+      status={
+        downloadStatus ??
+        (unverified
+          ? "We can't verify a recording on this device. If you recorded, check the browser and profile you used."
+          : null)
+      }
       onOnline={failure === "network" ? onRetry : undefined}
       onlineMissed={onlineMissed}
       videoCopies={

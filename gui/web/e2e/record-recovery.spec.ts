@@ -510,7 +510,7 @@ test.describe("guest post-session recovery UX", () => {
 
     await page.goto(`/rec/${token}`);
     await expect(page.locator(".sys-recovery-status")).toHaveText(
-      "No full-quality recording found in this browser or profile",
+      "We can't verify a recording on this device",
     );
     await expect(
       page.getByText(/browser and device you recorded on/i),
@@ -877,6 +877,169 @@ test.describe("guest post-session recovery UX", () => {
       expect(downloads).toEqual(expectedDownloads);
     }
     await expect(actions).toHaveCount(4);
+  });
+
+  for (const storage of ["empty", "unreadable"]) {
+    test(`offline relay cannot verify a recording with ${storage} browser storage`, async ({
+      page,
+    }) => {
+      const token = "rec-offline-unverified";
+      await routeOfflineRelay(page, token);
+      const opened: string[] = [];
+      page.on("websocket", (socket) => opened.push(socket.url()));
+      page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (
+          path.startsWith("/api/") &&
+          path !== "/api/relay/offline-record.js" &&
+          !(
+            path === `/api/rec/${token}/bootstrap` && request.method() === "GET"
+          )
+        )
+          opened.push(path);
+      });
+      await page.addInitScript((unreadable) => {
+        if (unreadable)
+          navigator.storage.getDirectory = () =>
+            Promise.reject(new DOMException("refused", "SecurityError"));
+        navigator.mediaDevices.getUserMedia = () => {
+          document.documentElement.dataset.micRequested = "true";
+          return Promise.reject(
+            new DOMException("unexpected", "NotAllowedError"),
+          );
+        };
+      }, storage === "unreadable");
+      await page.clock.install();
+      await page.goto(`/rec/${token}`);
+      await expect(
+        page.getByText(/couldn't verify a recording on this device/i),
+      ).toBeVisible();
+      await expect(page.getByText(/on the original device/i)).toBeVisible();
+      await pollOnce(page);
+      await expect(page.locator("#offline-recovery")).not.toContainText(
+        /deleted|missing|recordings to send|audio is saved|no recording/i,
+      );
+      await expect(
+        page.getByRole("button", { name: /save|download/i }),
+      ).toHaveCount(0);
+      await expect(page.locator("html")).not.toHaveAttribute(
+        "data-mic-requested",
+        "true",
+      );
+      expect(opened).toEqual([]);
+    });
+  }
+
+  test("offline relay downloads only confirmed audio and keeps pending audio across reopen", async ({
+    page,
+    context,
+  }) => {
+    const token = "rec-offline-pending";
+    const link = `/rec/${token}`;
+    await routeOfflineRelay(page, token);
+    await page.goto(link);
+    const seed = (segmentIndex: number) =>
+      seedOpfsKeeper(page, {
+        sessionId: "sess-local",
+        takeIndex: 0,
+        participantId: "p_guest",
+        segmentIndex,
+        pcmBytes: 2880,
+        sampleMarker: 21 + segmentIndex,
+      });
+    const confirmed = await seed(0);
+    for (let i = 1; i <= 6; i++) await seed(i);
+    const change = (tab: Page, index: number, state: string) =>
+      tab.evaluate(
+        async ({ root, index, state }) => {
+          let dir = await navigator.storage.getDirectory();
+          for (const name of [root, "sess-local", "0", "p_guest"])
+            dir = await dir.getDirectoryHandle(name);
+          const name = `${index}.json`;
+          if (state === "missing") return dir.removeEntry(name);
+          const handle = await dir.getFileHandle(name);
+          const meta = JSON.parse(await (await handle.getFile()).text());
+          if (state === "wrong-size") meta.byteLength++;
+          else if (state === "invalid") meta.clippingRegions = "broken";
+          else {
+            if (state !== "conflicting") delete meta.complete;
+            if (state === "excluded")
+              Object.assign(meta, {
+                excluded: true,
+                start_wall_ms: 10,
+                end_wall_ms: 40,
+              });
+            else
+              Object.assign(meta, {
+                waiting: true,
+                wallMs: 10,
+                upperWall: null,
+              });
+          }
+          const stream = await handle.createWritable();
+          await stream.write(JSON.stringify(meta));
+          await stream.close();
+        },
+        { root: KEEPER_OPFS_ROOT, index, state },
+      );
+    await change(page, 1, "waiting");
+    await change(page, 2, "excluded");
+    await change(page, 3, "missing");
+    await change(page, 4, "conflicting");
+    await change(page, 5, "wrong-size");
+    await change(page, 6, "invalid");
+    const before = await opfsSnapshot(page);
+    await page.close();
+    const reopened = await context.newPage();
+    await routeOfflineRelay(reopened, token);
+    await reopened.goto(link);
+    await expect(
+      reopened.getByText(/waiting for room confirmation/i),
+    ).toBeVisible();
+    await expect(
+      reopened.getByText(/missing or unreadable recording details/i),
+    ).toBeVisible();
+    await expect(reopened.getByRole("button")).toHaveCount(1);
+    const available = reopened.getByRole("button", {
+      name: "Download available audio",
+    });
+    const downloads: string[] = [];
+    reopened.on("download", (d) => downloads.push(d.suggestedFilename()));
+    const next = reopened.waitForEvent("download");
+    await available.click();
+    const bytes = readFileSync((await (await next).path())!);
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(
+      confirmed.fileSha256,
+    );
+    expect(await opfsSnapshot(reopened)).toEqual(before);
+
+    // An inventory change in another tab must invalidate the displayed offer.
+    await change(reopened, 0, "waiting");
+    const pending = await opfsSnapshot(reopened);
+    await available.click();
+    await expect(
+      reopened.getByText(/reopen this link to check/i),
+    ).toBeVisible();
+    await reopened.reload();
+    await expect(
+      reopened.getByText(/no audio is available to download yet/i),
+    ).toBeVisible();
+    await expect(reopened.getByRole("button")).toHaveCount(0);
+    await expectReadingSurfaceAxeClean(reopened);
+    expect(await opfsSnapshot(reopened)).toEqual(pending);
+
+    // No room history can identify a file with a missing recording marker.
+    await change(reopened, 0, "missing");
+    await change(reopened, 1, "missing");
+    await reopened.reload();
+    await expect(
+      reopened.getByText(/missing or unreadable recording details/i),
+    ).toBeVisible();
+    await expect(
+      reopened.getByText(/waiting for room confirmation/i),
+    ).toHaveCount(0);
+    await expect(reopened.getByRole("button")).toHaveCount(0);
+    expect(downloads).toEqual(["full-quality-take-1-segment-1.wav"]);
   });
 
   test("cold-start offline relay HTML reads OPFS, exports lossless WAV, and reloads when Studio returns 200", async ({

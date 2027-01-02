@@ -614,14 +614,22 @@ describe("RecordRecoveryView", () => {
     await waitFor(() => {
       expect(
         container.querySelector('[data-phase="different-browser"]'),
-      ).toHaveTextContent(
-        "No full-quality recording found in this browser or profile",
-      );
+      ).toHaveTextContent("We can't verify a recording on this device");
     });
     expect(
       screen.getByText(/browser and device you recorded on/i),
     ).toBeInTheDocument();
-    expect(container.textContent?.toLowerCase()).not.toContain("deleted");
+    expect(container.textContent).toContain(
+      "We can't verify a recording on this device",
+    );
+    expect(container.textContent?.toLowerCase()).not.toMatch(
+      /deleted|waiting for room confirmation|is missing|safe on this device/,
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: /Save a local copy|Download available audio/,
+      }),
+    ).toBeNull();
     await expectNoA11yViolations(container);
   });
 
@@ -652,9 +660,85 @@ describe("RecordRecoveryView", () => {
     expect(
       screen.getByText(/browser storage permissions/i),
     ).toBeInTheDocument();
-    expect(container.textContent?.toLowerCase()).not.toContain("deleted");
+    expect(container.textContent).toContain(
+      "We can't verify a recording on this device",
+    );
+    expect(container.textContent?.toLowerCase()).not.toMatch(
+      /deleted|waiting for room confirmation|is missing|safe on this device/,
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: /Save a local copy|Download available audio/,
+      }),
+    ).toBeNull();
     await expectNoA11yViolations(container);
   });
+
+  it.each([false, true])(
+    "keeps pending bytes local when the host is away, confirmed=%s",
+    async (confirmed) => {
+      const sink = new MemorySink();
+      await sink.write(
+        "Sharecut Recordings/sess-1/0/p_guest/0.wav",
+        new Uint8Array(100),
+      );
+      await sink.write(
+        "Sharecut Recordings/sess-1/0/p_guest/0.json",
+        new TextEncoder().encode(
+          JSON.stringify({
+            sessionId: "sess-1",
+            participantId: "p_guest",
+            takeIndex: 0,
+            segmentIndex: 0,
+            waiting: true,
+            wallMs: 0,
+            sampleRate: 48000,
+            samplesWritten: 28,
+            joinOffsetMs: 0,
+          }),
+        ),
+      );
+      if (confirmed)
+        await seedKeeperWav(sink, { segmentIndex: 1, pcmBytes: 100 });
+      const initial = new Map(sink.files);
+      const put = vi.fn();
+      const transport: RecordUploadTransport = {
+        status: vi.fn(async () => {
+          throw new ApiError("Host offline", null, 503);
+        }),
+        put,
+      };
+      render(
+        <RecordRecoveryView
+          bootstrap={makeBootstrap()}
+          token="recover-tok"
+          uploadOptions={{
+            sinkFactory: async () => sink,
+            transport,
+            offlinePollMs: 60000,
+          }}
+        />,
+      );
+      expect(
+        await screen.findByText(
+          confirmed
+            ? /More audio is saved/
+            : /No audio is available to download yet/,
+        ),
+      ).toHaveTextContent(/waiting for room confirmation/);
+      const action = screen.queryByRole("button", {
+        name: "Download available audio",
+      });
+      if (confirmed) expect(action).toBeEnabled();
+      else expect(action).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Save a local copy" }),
+      ).toBeNull();
+      expect(screen.queryByText("Saved to project")).toBeNull();
+      expect(put).not.toHaveBeenCalled();
+      expect(sink.files).toEqual(initial);
+    },
+  );
 
   it("exports a lossless local copy when Save a local copy is pressed", async () => {
     const sink = new MemorySink();
@@ -749,9 +833,7 @@ describe("RecordRecoveryView", () => {
     await waitFor(() => {
       expect(
         container.querySelector('[data-phase="different-browser"]'),
-      ).toHaveTextContent(
-        "No full-quality recording found in this browser or profile",
-      );
+      ).toHaveTextContent("We can't verify a recording on this device");
     });
     expect(
       screen.queryByRole("heading", { name: "Saved to project" }),
@@ -827,9 +909,7 @@ describe("RecordRecoveryView", () => {
     await waitFor(() => {
       expect(
         container.querySelector('[data-phase="different-browser"]'),
-      ).toHaveTextContent(
-        "No full-quality recording found in this browser or profile",
-      );
+      ).toHaveTextContent("We can't verify a recording on this device");
     });
     expect(
       screen.queryByRole("heading", { name: "Saved to project" }),

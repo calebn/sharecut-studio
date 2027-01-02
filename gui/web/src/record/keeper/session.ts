@@ -554,7 +554,10 @@ export class KeeperSession {
         this.inFlightSamples = count;
         const offset =
           KEEPER_WAV_HEADER_BYTES + segment.samples * KEEPER_FRAME_BYTES;
-        if (segment.wallMs !== undefined) await segment.pendingMeta;
+        if (segment.wallMs !== undefined) {
+          await segment.pendingMeta;
+          if (segment.pendingMetaFailed || epoch !== this.epoch) return;
+        }
         await this.io.bounded(
           segment.stream.write(pcmBytes(chunks, count), offset),
           "write",

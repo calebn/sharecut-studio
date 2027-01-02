@@ -25,6 +25,7 @@ export function readExclusion(
     if (
       value?.excluded !== true ||
       "complete" in value ||
+      "waiting" in value ||
       !keeperMetaMatchesPath(value, path) ||
       !Number.isSafeInteger(value.start_wall_ms) ||
       !Number.isSafeInteger(value.end_wall_ms) ||
@@ -44,7 +45,11 @@ export async function exclusionAt(sink: ByteSink, path: string) {
     // another writer's replacement, even under the same index.
     const fingerprint = await keeperFileFingerprint(sink, path);
     if (fingerprint) {
-      if (fingerprint.fileSha256 !== marker.removedSha256)
+      if (
+        fingerprint.fileSha256 !== marker.removedSha256 ||
+        readExclusion(await sink.read(keeperMetaPath(path)), path)
+          ?.removedSha256 !== marker.removedSha256
+      )
         throw new Error("An excluded recording changed on this device.");
       await sink.remove(path);
     }
@@ -60,9 +65,34 @@ export async function reserveExclusion(
   if (!keeperMetaMatchesPath(marker, path))
     throw new Error("Invalid segment identity");
   const removedSha256 = (await keeperFileFingerprint(sink, path))?.fileSha256;
+  const sidecar = await sink.read(keeperMetaPath(path));
+  const existing = readExclusion(sidecar, path);
+  if (existing) {
+    if (
+      existing.start_wall_ms !== marker.start_wall_ms ||
+      existing.end_wall_ms !== marker.end_wall_ms
+    )
+      throw new Error("Conflicting exclusion.");
+    await exclusionAt(sink, path);
+    return;
+  }
+  // Neither a stale retry nor a later recovery pass owns a confirmed file.
+  // Only the pending journal can authorize removal of the provisional WAV.
+  if (sidecar || removedSha256) {
+    const raw = sidecar && JSON.parse(new TextDecoder().decode(sidecar));
+    if (
+      raw?.waiting !== true ||
+      "complete" in raw ||
+      "excluded" in raw ||
+      "parts" in raw ||
+      !keeperMetaMatchesPath(raw, path) ||
+      !removedSha256
+    )
+      throw new Error("Cannot exclude a confirmed or unknown recording.");
+  }
   await sink.write(
     keeperMetaPath(path),
     new TextEncoder().encode(JSON.stringify({ ...marker, removedSha256 })),
   );
-  await sink.remove(path);
+  if (removedSha256) await exclusionAt(sink, path);
 }

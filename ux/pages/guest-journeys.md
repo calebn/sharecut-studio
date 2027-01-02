@@ -523,10 +523,10 @@ flowchart TD
    room has ended, reopening a link that still reaches Studio shows "This link
    doesn't open a room", which lists the unsent video, and any piece marked as
    not in the project, stored for this site in this browser with the same
-   **Save a copy** and says a recovery link sends audio only. With unsent audio
-   it says to save a local copy and send it to the host first, then offers a
-   recovery link, because a browser that never heard of a removal can't tell
-   the guest the host won't make them one. Through Studio's
+   **Save a copy** and says a recovery link sends audio only. The guest can
+   download confirmed unsent audio and send it to the host. A browser that
+   never heard of a removal may suggest asking for a recovery link even
+   though the host cannot make one for a removed guest. Through Studio's
    online sharing, an ended link shows the "Studio not open yet" page instead,
    which lists the same video with **Save a copy** too. Each row
    names the take, part, times and size with **Save a copy**, which opens the
@@ -560,8 +560,8 @@ flowchart TD
    **Resume saving** and **Save a copy** ("Saving stopped.", which network trouble raises only after 30 s of failed retries, and never raises for a saved guest, including a saved guest whose device scan cannot be read), or **Finish saving**
    ("We found part of your recording."). The host's Record stage shows "Saving to
    project…" then "Saved to project" for every recorded participant and segment.
-   Download produces one ZIP containing all
-   retained segments, plus `room-tone.wav` when this device still holds
+   The ZIP contains only confirmed segments still on this device,
+   plus `room-tone.wav` when this device still holds
    your room-tone bed. This device's copy stays in browser storage
    (`Sharecut Recordings/`) until a fresh host status confirms the segment is
    on the timeline.
@@ -575,14 +575,14 @@ flowchart TD
    landing fails, the guest sees "Saved to project, but not on the timeline
    yet." and keeps this device's copy while the host uses **Retry** on the take row. The Join sheet and the host Record stage warn when browser storage
    headroom is low or cannot be estimated; this advisory never blocks recording.
-   If a rejoin finds a readable pending PCM segment, the room also offers
-   **Finish saving** before saving and announces what it recovered;
-   zero-byte or malformed files explain that uncommitted PCM cannot be
-   reconstructed and remain available for export.
+   If a rejoin finds a readable partial segment with confirmed timing,
+   the room also offers **Finish saving** and announces what it recovered.
+   The page explains when a file is empty or unreadable. It cannot
+   reconstruct samples that never reached storage.
 9. If the host laptop drops during REC: reconnect the same link (lease reuse);
    the full-quality recording keeps growing ("Host offline: still recording
    locally.") and segments that already closed retry saving to the project; the
-   open segment saves once it closes. If the host is gone for **10 s or more**, the take is forced
+   open segment can be sent once it closes and its timing is confirmed. If the host is gone for **10 s or more**, the take is forced
    **PAUSED** when they return (host must Resume; guests see the usual PAUSED
    indicator). A shorter blip stays REC and does not restart the host's full-quality
    recording. A
@@ -610,18 +610,15 @@ flowchart TD
    a Pause or a Stop goes whole), and the page then reads "Saved to project,
    except the end of your video, which is still on this device. You can close
    this page." with the copies to save. The server accepts only what was recorded
-   before the removal, and the files on the device are never changed. **Save my
-   recording** saves audio, so a removed guest whose device holds only video is
+   before the removal. **Save my recording** saves confirmed audio, so a
+   removed guest whose device holds only video is
    not offered it: the page says their video is on this device and to save a
    copy of each part below and send the files to the host (only save them, once
    the host refused them). Where browser storage can't be read, the page says
-   so. While the
-   send runs or something is unsent, closing the page asks first. Each take has an explicit
-   consent roster. A guest can save a full-quality recording only for a take
-   whose roster includes them. Time between a guest's Not now and their next
-   Join recording in the same take is theirs, not missing audio, so it never
-   makes a take read as partly saved. Once a guest agrees to record, they can
-   leave the room. A guest who leaves or is removed must join again to record.
+   so. While the send runs or something is unsent, closing the page asks first.
+   A guest agrees to recording at Join. Their only way to end that consent
+   is to leave. After Leave or removal, recording requires a valid new Join.
+   Time outside their participation does not count as missing audio.
    If the recorder detects a gap, even a short one, the open room warns the
    guest, for example, "Part of your audio is missing from take 1." After Stop,
    **Part missing** distinguishes a partial take from a complete save. The
@@ -636,12 +633,12 @@ flowchart TD
    When it cannot, the Cover reads
    "Your recording didn't finish saving" for the full-quality recording kept on this
    device, with **Save my recording** and **Try saving again** once capture has
-   settled and the device holds something to save, and no Join again (a guest
+   settled and the device holds confirmed audio, and no Join again (a guest
    removed while away reaches this Cover only after pressing Join again on the
    Cover they left on). A naturally expired lease can start a fresh
    guest identity in the still-open room, unless someone who joined through the
    same link was removed; then the guest sees "Invite link closed" and needs a
-   fresh link from the host. When that guest still holds a finished take on this
+   fresh link from the host. When that guest still holds a confirmed take on this
    device, the same Cover offers **Save my recording** and **Try saving again**
    (again only once capture has settled). The Join lease check and host removal
    use one room decision so removal cannot look like ordinary lease expiry.
@@ -665,7 +662,8 @@ flowchart TD
    The host resumes or starts a take before Retry when needed. Retry starts a
    new segment only after the failed writable closes or its bounded close
    deadline passes, so the leave guard holds until then; a failed open segment
-   is not treated as durable and exports as a `-partial` WAV. A storage stall
+   can export as a `-partial` WAV only when its audio is readable and the
+   room has confirmed its timing. A storage stall
    says this device's storage couldn't keep up.
    Retry places the new segment at the current recording clock. After Stop, an incomplete segment stays on this device
    for recovery but does not hold Leave once complete segments are saved.
@@ -679,6 +677,20 @@ flowchart TD
    Pending metadata and finalized WAVs follow their separate recovery and
    landed-file rules.
 
+**Getting a local copy while Studio is offline.** Open the link in the
+browser and on the device used to record. Even after a crash the guest can
+download [confirmed audio](../../docs/recording-session.md#decision-local-copies-contain-only-confirmed-audio)
+right away. If the device missed a Pause or Stop and part of the recording
+is confirmed, **Download available audio** saves that portion. The page explains that
+more audio is saved on this device, waiting for room confirmation. If
+everything is waiting, there is no audio download yet.
+
+Keep this browser's data. If the link is still valid, keep the page open
+or reopen the link in that browser when the host is back.
+The room checks which parts were on the record before making them available.
+If the room never comes back, those pending parts may remain unplayable.
+Downloading a copy does not send anything to the host.
+
 **Not in shipped builds:** sending from a recovery page while the host is away
 (temporary storage) is built but dormant; the rules are in
 `docs/guest-inbox.md`.
@@ -687,9 +699,10 @@ flowchart TD
 the mix-minus, records a full-quality recording on their device, and sees
 "Saving to project…" turn into "Saved to project" for each segment. Timeline
 landing copies the saved recordings into `raw/`, places them on the timeline and
-reports landed or land-failed state. Audio a disconnected guest recorded during a
-pause is left off the timeline but kept in the file. Only the landed state lets this device
-clear its copy; a segment whose staged host copy went missing before reaching
+reports landed or land-failed state. When a disconnected guest misses a
+pause, the confirmed audio before and after it can be saved separately.
+Only the landed state lets this device clear a confirmed copy. A segment
+whose staged host copy went missing before reaching
 raw/ reports land-failed (never landed), so the guest keeps the copy; `land_failed_ns`
 remains in the existing upload manifest across reconnects, and Retry does not
 discard staged parts. Landing also compares

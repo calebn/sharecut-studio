@@ -71,6 +71,7 @@ export function pending(
     if (
       value?.waiting !== true ||
       "complete" in value ||
+      "excluded" in value ||
       !keeperMetaMatchesPath(value, path) ||
       !Number.isSafeInteger(value.wallMs) ||
       value.wallMs < 0 ||
