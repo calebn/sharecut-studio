@@ -620,7 +620,14 @@ flowchart TD
    consent roster. A guest can save a full-quality recording only for a take
    whose roster includes them. Time between a guest's Not now and their next
    Join recording in the same take is theirs, not missing audio, so it never
-   makes a take read as partly saved. When more than one take came up short,
+   makes a take read as partly saved. Once a guest agrees to record, they can
+   leave the room. A guest who leaves or is removed must join again to record.
+   If the recorder detects a gap, even a short one, the open room warns the
+   guest, for example, "Part of your audio is missing from take 1." After Stop,
+   **Part missing** distinguishes a partial take from a complete save. The
+   guest can keep recording in the same take when capture timing is reliable
+   again and the room still permits recording. The warning stays on this page.
+   When more than one take came up short,
    the dock line and tab title speak for all of them, naming the takes in
    the dock line, not only the worst one. The pill and own tile keep the
    worst take's word, so they agree with each other. The host should wait for
