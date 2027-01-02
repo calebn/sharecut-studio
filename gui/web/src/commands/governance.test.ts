@@ -52,7 +52,7 @@ const KEYDOWN_LISTENER_ALLOWLIST = new Set([
   "ui/Toast.test.tsx",
   // A clip drag in progress takes Escape from the document, wherever focus is, so the cancel does not depend on the clip holding focus.
   "system/Clip.tsx",
-  "timeline/ClipBlock.tsx",
+  "timeline/clipBodyHandlers.ts",
   // Keyboard input cancels a pending focus return to Find without handling the key.
   "stage/edit/useViewAnchor.ts",
   "ui/useDialogModal.ts",
@@ -130,7 +130,7 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   // Escape cancels only this region's active pointer gesture.
   "timeline/PendingEditOverlayView.tsx",
   // Focused clip handles route key edits locally; Escape cancels their preview.
-  "timeline/ClipBlockView.tsx",
+  "timeline/ClipEdgeHandles.tsx",
   "transcript/TranscriptWordbar.tsx",
   // Escape in the comment panel (a thread popover or a new comment) keeps a typed reply draft and moves to Close; a second Escape closes.
   "stage/edit/CommentPanel.tsx",
