@@ -165,7 +165,8 @@ or policy decision:
    and the evidence.
 3. Keep the PR unmerged if the answer could change it. Otherwise proceed on the
    default and say so in the comment.
-4. Move to other work.
+4. If blocked, [hand the PR back to the coordinator](git-workflow.md#pause-and-resume).
+   The coordinator can dispatch other work to fresh lanes.
 
 The next coordinator or agent pass removes `needs-user-input` once the owner
 answers, applies the answer, and records it.

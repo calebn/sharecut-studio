@@ -4,6 +4,52 @@ Read the active checkout's `AGENTS.md` and `docs/contributing.md`. Keep engineer
 security, UI, product, and CSS approval rules in force throughout native Poteto work.
 Do not commit or push directly to `main` unless the user explicitly overrides.
 
+## One implementation PR per lane
+
+A lane is a worker conversation and its disposable worktree. Give each primary
+implementation PR a fresh cloud lane, including each PR in an epic and each
+separately scoped prerequisite. Never reuse the conversation for a different
+issue or PR. This keeps old decisions out of new work. Token savings vary with
+caching, compaction, and setup costs.
+
+In Autopilot Full, the coordinator can keep the queue across PRs. Send each
+worker only the issue or brief, current constraints and dependencies, links to
+the relevant guidance and evidence, and the pinned setup. Start the worktree
+from the freshly fetched base as described below. Keep worker transcripts out
+of the queue and new conversations.
+
+Keep the same worker through implementation, review, required fixes, rebases,
+qualification, and authorized merge or safe handoff. Native review agents stay
+independent. Return control to the coordinator after this PR or handoff.
+Only the coordinator dispatches the next item to a fresh lane.
+
+### Pause and resume
+
+If context or resources prevent safe progress, stop writes and preserve the
+source and artifacts. Record the branch, PR, head and base SHAs, checks and
+failures, holds, claim state, and next action in a short handoff. Follow
+[release on every exit](issue-claims.md#release-on-every-exit) and record the
+outcome. An open linked PR still counts as taken.
+
+Even for a stuck worker, confirm the old worker and its agents have stopped
+writing before starting a fresh successor. Resume the same work only with
+authorization. For issue-backed work, repeat the
+[taken check and claim race](issue-claims.md#check-whether-an-issue-is-taken)
+before any changes or gates. Never retire a paused or unmerged lane because
+its context is old.
+
+### Retire a completed lane
+
+Archive the lane only after all of these steps pass.
+
+1. Verify the merged state and target branch on the forge. Record the PR link,
+   final head SHA, base SHA, merge SHA, and test, CI, and review evidence.
+2. [Close fixed issues](issue-claims.md#close-issues) and release owned claims
+   and stage labels. Keep the lane open while any owner check remains.
+3. Preserve source, artifacts, and failure evidence outside disposable storage.
+   Clean up only this run's scratch and disposable worktree. Report any cleanup
+   failure to the coordinator and keep the lane open until resolved.
+
 ## Prepare and deliver a change
 
 1. Fetch the fresh base branch from `origin` (the base branch in `config/branches.json`, `develop`). Create an isolated implementation worktree from that

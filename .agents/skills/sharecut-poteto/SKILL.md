@@ -8,7 +8,8 @@ description: Use for Sharecut repository contributor work, issue implementation,
 1. Resolve the active checkout with `git rev-parse --show-toplevel`. Read its
    `AGENTS.md` and the applicable engineering, UI, security, and product rules.
    Resolve repository paths from that checkout, including after a global skill install.
-2. Read [Git policy](references/git-workflow.md) and
+2. Read [Git policy](references/git-workflow.md), including the
+   [one-PR lane lifecycle](references/git-workflow.md#one-implementation-pr-per-lane), and
    [issue claims](references/issue-claims.md) from this companion.
 3. Discover the installed native `poteto-mode` through the harness skill catalog.
    If the catalog exposes filesystem skills, check the active harness's user-skill

@@ -401,6 +401,9 @@ Use [sharecut-poteto](../.agents/skills/sharecut-poteto/SKILL.md) for contributo
 work. It discovers the installed native `poteto-mode` skill and reads it in full.
 Native Poteto owns request routing, playbooks, delegation, review, and Shipping.
 The companion supplies repository policy and keeps the episode and product skills active.
+In Autopilot Full, the coordinator keeps the queue. Each worker follows the
+[one-PR lane lifecycle](../.agents/skills/sharecut-poteto/references/git-workflow.md#one-implementation-pr-per-lane)
+and returns control after merge or safe handoff.
 Install native Poteto separately if it is absent. `podcast setup --global-skills`
 exports the repository companion, not its upstream dependency.
 
