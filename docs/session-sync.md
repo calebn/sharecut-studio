@@ -379,6 +379,22 @@ Snapshots carry two opaque history ids: `head_id` (the current entry for Undo / 
 
 `SetClipFade.expected` is required: `fade_in_ms`, `fade_out_ms` (nonnegative integers), `fade_in_curve`, `fade_out_curve` (`linear`, `equal_power`, `s`; a left-out curve means `linear`), captured from saved values when drafting starts. All are compared before history; a changed or missing clip is HTTP 409 with `X-Sharecut-Error-Code: clip_fade_changed` and nothing changes. Offline queues replay the original baseline and identity; a refused replay goes to **Needs attention**, and an already accepted identity returns its acceptance without checking the baseline. The refusal triggers a reload of the project so both live and replayed commands see the current fades; the rejected payload is never repaired or resent. The local host MCP `set_clip_fade_tool` sets both fades without a baseline.
 
+#### Decision: Offline guest replay conflicts stay in the authoring guest's Needs attention queue
+
+<!-- decision
+id: D-offline-guest-conflict-stays-with-author
+status: accepted
+date: 2026-12-04
+decided-by: calebn
+evidence:
+- #3891 (2026-12-04): keep offline guest replay conflicts in the authoring guest's Needs attention queue so the author can hear, re-suggest, or dismiss them without pushing rejected, never-applied drafts to the host or other participants
+enforced-by:
+- gui/web/src/stages/guest/GuestReview.test.tsx::offers Hear, Suggest again and Drop it in Tab order on a conflict
+- gui/web/src/stages/guest/GuestReview.test.tsx::drops the clocks after reconnecting and keeps the conflict
+- gui/web/src/services/offlineQueue/drainOfflineQueue.integration.test.ts::records one Needs attention entry when a refused live edit overlaps a reconnect drain
+- gui/web/src/stage/hosts/ReviewHost.attention.test.tsx::lists active conflicts for a share key and wires Dismiss all
+-->
+
 A refused offline command keeps the server's error `code` beside its reason. A guest's queued `EditSelectedRange` cut refused with `range_changed` reads "Your cut at 12:04 overlaps a newer edit"; any other refusal is a generic **Needs attention** row. That row's buttons look the conflict up by command id when pressed:
 
 - **Hear** plays the current timeline over the cut's seconds (2 s pad), which is not the old audio; disabled with its reason without play capability.

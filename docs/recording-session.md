@@ -444,6 +444,21 @@ The alert clears on unmute, take stop, or after 4 s of quiet.
 
 ## Progressive upload and recovery
 
+### Decision: Long recordings roll sample-exact segments transparently with no fixed duration cap
+
+<!-- decision
+id: D-long-recording-rolling-segments
+status: accepted
+date: 2026-12-05
+decided-by: calebn
+evidence:
+- #4458 (2026-12-05): no 2-hour cap and no manual Pause/Resume required; keeper rolls sample-exact 20-minute segments behind the scenes under the 512 MiB per-segment upload cap with zero-gap landing (2 hours is the minimum automated proof floor; longer takes are bounded only by disk)
+enforced-by:
+- gui/web/src/record/keeper/rollingCapture.test.ts::seals an exact full segment while still recording without reserving an empty tail
+- gui/web/src/record/keeper/rollingCapture.test.ts::rolls exact resampled samples, keeps the take and uploads an immutable prefix before Stop
+- tests/test_benchmark_record_session.py::test_two_hour_plan_uses_normal_keeper_limits_and_recording_clock
+-->
+
 Relay never stores audio, but keeper chunks may transit the tunnel. The full-quality recording lives on each device until chunked upload and host ingest **ACK** (sha256 + byte length per chunk, then per file) and confirmed timeline landing. Audio upload is progressive per **segment**, not per sample: an audio segment's chunks are sent only after its writable closes and its metadata says `complete: true`. During an uninterrupted take the keeper rolls every 20 minutes (115,200,044 bytes including the header), without a pause or microphone restart; a full segment is eligible for upload before Stop. While capture may still write an open segment, only its durable bytes may be read or uploaded ([Decision: The durable bytes of an open segment may upload during the take](#decision-the-durable-bytes-of-an-open-segment-may-upload-during-the-take)). The audio keeper still uploads a segment only after it closes; the video keeper uploads complete 16 MiB durable parts of its open segment during the take. The assembled WAV waits in `artifacts/record/acked/` until landing copies it into `raw/` and registers clips.
 
 A Pause, Stop, lost microphone or full length hands its file to one background finish, so the next stretch opens its file at once. Stop, Leave and the close warning wait until every file is complete. A failed finish shows its error but does not stop the file that is recording.

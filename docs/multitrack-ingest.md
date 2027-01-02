@@ -520,6 +520,26 @@ The tool does not guess speaker names. List **one speaker per person** in `inges
 
 ## Split one recording by speaker
 
+### Decision: No blind automatic multi-speaker-count detection; Speaker Split stays user-initiated
+
+<!-- decision
+id: D-no-blind-multi-speaker-count
+status: accepted
+date: 2026-12-12
+decided-by: calebn
+evidence:
+- #5693 (closed NOT_PLANNED, 2026-12-12): four empirical rounds across three corpora (AMI meetings, four Zoom sets, and the shipped split engine) showed blind speaker counting (0.19 to 0.80 exact) and count verification (0% to 24% undercount catch, 14% to 35% false warnings) fail reliability bars
+- #5839: cross-track topology (`contains_peer`, `duplicate`, and loud `bleed`) runs only where peer tracks supply acoustic evidence, with a 10 s listen preview
+- #5840: Split Speakers remains user-initiated where the user provides the speaker count
+enforced-by:
+- tests/test_track_topology.py::test_each_topology_is_recognised
+- tests/test_speaker_split.py::test_a_split_needs_two_or_more_speakers
+- gui/web/src/stages/prepare/TopologyCard.test.tsx::plays and stops preview audio with solo restore and dispatches Replace / Extract / Mute actions cleanly
+- docs-sync: decision-alignment
+-->
+
+ShareCut does not guess how many speakers sit on an unreferenced single track (`#5693`). Cross-track topology (`TrackTopologyService`) flags combined or duplicate tracks only when peer tracks provide acoustic evidence (`#5839`), while splitting a single recording into per-speaker lanes stays user-initiated with an explicit speaker count (`#5840`).
+
 A room mic or a phone recorder puts several people on one file. `podcast speaker split`
 (`SpeakerService.split_speakers`; MCP `speaker_split_tool`, see **Agents** below) turns that lane into one
 lane per speaker, so each can be levelled, EQ'd and processed like a multitrack

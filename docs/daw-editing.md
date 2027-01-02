@@ -32,6 +32,21 @@ Current is the window of `premix.wav` while the premix is what the mix plays now
 
 ## Transcript in DAW
 
+### Decision: After a Script words cut, Tab steps to the next occurrence without extra after-cut seam chrome
+
+<!-- decision
+id: D-script-after-cut-tab-next-occurrence
+status: accepted
+date: 2026-12-03
+decided-by: calebn
+evidence:
+- #3608 (2026-12-03): approved keeping the shipped after-cut next-occurrence Tab / Shift+Tab walk (`ScriptHost.aftercut.test.tsx`, `afterCutNav.test.ts`) and selection/focus at the cut seam without extra after-cut seam-caret chrome (click-to-place-caret is governed separately by `D-script-caret-click`)
+enforced-by:
+- gui/web/src/stage/edit/script/ScriptHost.aftercut.test.tsx::steps through the other occurrences and ends when none are left
+- gui/web/src/stage/edit/script/ScriptHost.aftercut.test.tsx::goes back with Shift+Tab and wraps past the first
+- gui/web/src/stage/edit/script/afterCutNav.test.ts::picks the next hit in script order, skipping cut words and words already cut away
+-->
+
 Word actions retain the exact source identity `(track_id, source_id, word_index)` through selection, presence, correction, ignore/restore and source-scoped timing. Two takes on the same lane may both have word zero at source time zero; actions on one take affect only that transcript. Ignore mutes audio at render without a cut; Fix text is text-only (audio and timing unchanged).
 
 ## Tighten review
