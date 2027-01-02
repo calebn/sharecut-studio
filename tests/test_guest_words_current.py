@@ -8,7 +8,6 @@ import pytest
 
 from aligned_share_world import UNCLE, AlignedShareWorld, build_aligned_share_world
 from podcast_mcp.engines.transcript_sync import rebuild_combined
-from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -29,6 +28,9 @@ from podcast_mcp.services.collaboration.guest_transcript_rows import guest_trans
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document import LaneRecordings
+from podcast_mcp.services.document_sync.projection_mapper import (
+    map_transcript_utterances_to_timeline,
+)
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from test_guest_mix_current import _get, _pause, _publish, _undo
 from test_share_frozen_timeline import _cut

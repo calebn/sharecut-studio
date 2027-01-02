@@ -43,7 +43,6 @@ from podcast_mcp.edits.source_removals import cut_label
 from podcast_mcp.edits.tighten_hits import why_line
 from podcast_mcp.edits.timeline_follow import follow_opened_time
 from podcast_mcp.engines.envelope_fades import fade_point_id
-from podcast_mcp.gui.mapper import map_pending_edits_to_timeline
 from podcast_mcp.models import (
     AutomationEnvelope,
     AutomationPoint,
@@ -64,7 +63,7 @@ from podcast_mcp.models import (
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import EditService, HistoryService
+from podcast_mcp.services.document import EditService, HistoryService, map_pending_edits_to_timeline
 from podcast_mcp.util.coded_error import CodedValueError
 
 

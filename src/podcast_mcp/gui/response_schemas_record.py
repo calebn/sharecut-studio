@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from podcast_mcp.gui.response_schemas import RecordLandResultSummary
 from podcast_mcp.gui.response_schemas_record_inbox import RecordInboxItemResponse
 from podcast_mcp.gui.response_schemas_record_removed_send import RecordRemovedSendResponse
-from podcast_mcp.gui.schemas import ProjectView
+from podcast_mcp.services.document_sync import ProjectView
 from podcast_mcp.services.record import (
     CLIPPING_PARAM_MAX_CHARS,
     RecordedUntil,

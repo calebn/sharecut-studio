@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.models import EditDecisionType, Transcript, TranscriptWord, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
+from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 from source_review_helpers import _cut, _project
 
 pytestmark = pytest.mark.unscoped_ok

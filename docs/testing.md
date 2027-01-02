@@ -1028,7 +1028,10 @@ The word-boundary benchmark and the #715 shipped pass results are in [test-resul
 use their declared facades. The check rejects external imports of context
 internals and service imports from `gui.routes`; `services/app/` owns the
 runtime bind and static-root primitives (`gui_bind.py`, `gui_assets.py`) so app
-GUI launch imports no `gui` modules. Synthetic nested and
+GUI launch imports no `gui` modules, and `services/document_sync/` owns
+projection assembly, mapping, and view models (`projection_assembler.py`,
+`projection_mapper.py`, `projection_types.py`) so `_ADAPTER_EXCEPTIONS` is empty
+(`{}`). Synthetic nested and
 relative imports verify the guard. Focused pipeline tests live in
 `test_pipeline_config.py`, `test_pipeline_run_result.py`, and
 `test_bootstrap_gui.py`; support tests live in `test_diagnostics.py`,

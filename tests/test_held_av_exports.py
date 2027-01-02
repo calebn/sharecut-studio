@@ -20,7 +20,6 @@ from hold_support import held_items, host, host_reply
 from podcast_mcp.export import episode as episode_export
 from podcast_mcp.export.held_exports import NAMES_CHANGED
 from podcast_mcp.export.names import sanitize_export_stem
-from podcast_mcp.gui.assembler import projection_dependencies
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
     ChapterMarker,
@@ -39,6 +38,7 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
 from podcast_mcp.services.document_sync import DocumentSyncService, submit_system_mutation
+from podcast_mcp.services.document_sync.projection_assembler import projection_dependencies
 from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.jobs.job import Job

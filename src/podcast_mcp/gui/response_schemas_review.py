@@ -28,7 +28,6 @@ from podcast_mcp.gui.response_schemas_record import (
     DocumentReviewResultResponse,
     DocumentSplitOutcomeResponse,
 )
-from podcast_mcp.gui.schemas import ProjectView, TrackView
 from podcast_mcp.models.editorial import TimelineComment
 from podcast_mcp.models.proxy_basis import ProxyProjectBasis
 from podcast_mcp.services.document import (
@@ -41,6 +40,7 @@ from podcast_mcp.services.document import (
     WaveformSnapWindow,
     WordTimingContext,
 )
+from podcast_mcp.services.document_sync import ProjectView, TrackView
 from podcast_mcp.services.jobs import GuestJob, GuestJobsStatus
 from podcast_mcp.services.media import WaveformStatusResult
 

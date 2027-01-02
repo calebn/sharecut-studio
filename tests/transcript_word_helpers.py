@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.services.collaboration import transcript_words as tw
 from podcast_mcp.services.collaboration.timeline_format import upgrade_timeline_snapshot
+from podcast_mcp.services.document_sync.projection_mapper import (
+    map_transcript_utterances_to_timeline,
+)
 
 
 def seated(transcript: Mapping[str, Any]) -> dict[str, Any]:

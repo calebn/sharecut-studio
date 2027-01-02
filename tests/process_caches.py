@@ -148,7 +148,7 @@ ISOLATED: dict[str, str] = {
         "Keyed by resolved snapshot path, file_stamp and workspace; tests rewrite or remove "
         "snapshot files within one clock tick and must start empty."
     ),
-    "podcast_mcp.gui.mapper:_MAPPED_RECORDING_CACHE": (
+    "podcast_mcp.services.document_sync.projection_mapper:_MAPPED_RECORDING_CACHE": (
         "Keyed by recording words, clip clocks, heard spans and utterances; tests patch "
         "mapper/row helpers and must start empty."
     ),

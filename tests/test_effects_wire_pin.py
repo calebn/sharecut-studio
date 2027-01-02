@@ -12,11 +12,11 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from podcast_mcp.gui.assembler import _effects_by_track
 from podcast_mcp.mcp.tools import timeline as tools
 from podcast_mcp.models import ProcessingChain, ProcessingEffect, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService, EpisodeService
+from podcast_mcp.services.document_sync.projection_assembler import _effects_by_track
 from podcast_mcp.services.document_sync.registry import apply_command
 from podcast_mcp.util.coded_error import CodedValueError
 

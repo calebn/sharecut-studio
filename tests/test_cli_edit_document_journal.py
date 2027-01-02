@@ -200,7 +200,7 @@ def _recording_secret(monkeypatch):
 @pytest.mark.parametrize("initialized", [False, True])
 @pytest.mark.parametrize("command", ["approve", "apply-suggested"])
 def test_zero_accepted_cli_hold_publishes_changed_visible_history(episode, initialized, command):
-    from podcast_mcp.gui.assembler import build_project_view
+    from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
     ws = ProjectWorkspace.open(episode)
     ws.project.edit_decisions = [

@@ -4,18 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from podcast_mcp.gui.assembler import build_project_view, dump_project_projection
-from podcast_mcp.services.document import map_pending_edits_to_timeline
-
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-__all__ = [
-    "build_project_view",
-    "create_app",
-    "dump_project_projection",
-    "map_pending_edits_to_timeline",
-]
+__all__ = ["create_app"]
 
 
 def create_app(*args: Any, **kwargs: Any) -> FastAPI:

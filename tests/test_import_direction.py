@@ -88,6 +88,17 @@ def test_gui_launch_has_no_gui_imports() -> None:
     assert not found, f"{rel} must stay GUI-free, found: {found}"
 
 
+def test_document_sync_projection_modules_have_no_gui_imports() -> None:
+    for rel in (
+        "services/document_sync/service.py",
+        "services/document_sync/projection_assembler.py",
+        "services/document_sync/projection_mapper.py",
+        "services/document_sync/projection_types.py",
+    ):
+        found = _all_gui_imports(_SRC / rel)
+        assert not found, f"{rel} must stay GUI-free, found: {found}"
+
+
 def _cut_stack_modules() -> tuple[str, ...]:
     edits_dir = _SRC / "edits"
     cut_modules = sorted(f"podcast_mcp.edits.{path.stem}" for path in edits_dir.glob("cut_*.py"))

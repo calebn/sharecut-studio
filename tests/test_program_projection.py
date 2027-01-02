@@ -22,8 +22,6 @@ from fixtures.command_samples import SAMPLES, build_fixture_project
 from pause_policy_public_helpers import room, write_wav
 from podcast_mcp.edits.transcript_replace import plan_transcript_replacement
 from podcast_mcp.edits.transcript_timing import WordTimingTarget, word_timing_context
-from podcast_mcp.gui.assembler import dump_project_projection
-from podcast_mcp.gui.schemas import ProjectView
 from podcast_mcp.models import (
     Clip,
     DebleedSpan,
@@ -46,7 +44,11 @@ from podcast_mcp.services.collaboration.share_sanitize import (
 from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed
 from podcast_mcp.services.document.transcript_timing import word_timing_media
 from podcast_mcp.services.document.video_probe import program_view
-from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync import (
+    DocumentSyncService,
+    ProjectView,
+    dump_project_projection,
+)
 from podcast_mcp.services.document_sync.applied_snapshots import (
     _delta_snapshot,
     build_applied_snapshots,

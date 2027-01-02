@@ -1121,7 +1121,7 @@ def test_origin_resolver_edge_cases_and_per_source_answers(tmp_path):
 
 
 def test_a_view_build_runs_inside_a_batch_scope(tmp_path, monkeypatch):
-    from podcast_mcp.gui import assembler
+    from podcast_mcp.services.document_sync import projection_assembler as assembler
     from podcast_mcp.util.batch_scope import _scope
 
     seen: list[bool] = []

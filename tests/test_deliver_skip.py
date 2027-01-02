@@ -11,7 +11,6 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.export.render_record import write_export_render
-from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.deliver import deliver_status_tool
 from podcast_mcp.models import (
@@ -31,6 +30,7 @@ from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_pro
 from podcast_mcp.services.document import DeliverService
 from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.services.document_sync.capabilities import authorize_document_payload
+from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 

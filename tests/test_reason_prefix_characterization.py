@@ -24,9 +24,9 @@ from podcast_mcp.edits.tighten_hits import (
     is_listen_one_by_one_hit,
     is_tighten_reason,
 )
-from podcast_mcp.gui.mapper import map_pending_edits_to_timeline
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import EditDecision, EditDecisionType, load_project, save_project
+from podcast_mcp.services.document import map_pending_edits_to_timeline
 
 TIGHTEN_REASONS = [
     "filler:um",

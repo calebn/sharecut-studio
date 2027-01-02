@@ -1,10 +1,10 @@
-"""Row-level timeline and word-flag mapping helpers for ``gui/mapper.py``."""
+"""Row-level timeline and word-flag mapping helpers for ``projection_mapper.py``."""
 
 from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, MutableMapping, Sequence
 from typing import Any
 from zlib import crc32
 
@@ -30,7 +30,10 @@ def word_split(words: Sequence[Any], ordinals: Iterable[int]) -> int:
 
 
 def attach_word_splits(
-    row: dict[str, Any], words: Sequence[Any], ordinals: Sequence[int], unheard: Collection[int]
+    row: MutableMapping[str, Any],
+    words: Sequence[Any],
+    ordinals: Sequence[int],
+    unheard: Collection[int],
 ) -> None:
     """The row's ``word_split``, and those of what a guest's text shows, where it hides words."""
     shown = [i for i in ordinals if not (words[i].suppressed or words[i].ignored)]
@@ -43,7 +46,7 @@ def attach_word_splits(
 
 
 def attach_row_word_flags(
-    row: dict[str, Any],
+    row: MutableMapping[str, Any],
     words: Sequence[Any],
     summary: TrackWordSummary,
     extra_indices: Sequence[int],
@@ -108,7 +111,7 @@ def attach_row_word_flags(
 
 
 def attach_row_heard_text(
-    row: dict[str, Any],
+    row: MutableMapping[str, Any],
     words: Sequence[Any],
     intervals: HalfOpenIntervalIndex,
     recording: LaneRecording,
@@ -240,7 +243,7 @@ def utterance_group_key(utterances: Sequence[dict[str, Any]]) -> tuple[Any, ...]
 
 
 def finalize_recording_rows(
-    rows: list[dict[str, Any]],
+    rows: Sequence[MutableMapping[str, Any]],
     row_recordings: Sequence[LaneRecording],
     row_spans: Sequence[tuple[SourceSec, SourceSec]],
     words: Sequence[Any],

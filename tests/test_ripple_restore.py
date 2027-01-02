@@ -476,10 +476,10 @@ def test_a_cut_on_an_edited_non_dialogue_track_with_a_pad_restores(tmp_path, mon
 def test_the_inverse_and_the_comment_bodies_in_it_stay_out_of_listings_views_and_diffs(
     tmp_path, monkeypatch
 ):
-    from podcast_mcp.gui.mapper import map_applied_edits_to_timeline
     from podcast_mcp.models.history import ProjectStateSnapshot
     from podcast_mcp.project.history.diff import diff_snapshots
     from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
+    from podcast_mcp.services.document_sync.projection_mapper import map_applied_edits_to_timeline
 
     secret = "HOST-ONLY-COMMENT-BODY"
     project = build(tmp_path)

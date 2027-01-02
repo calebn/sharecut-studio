@@ -828,11 +828,11 @@ def test_guest_detail_http_does_not_build_words(
         raise AssertionError("guest DETAIL must not map transcript words")
 
     monkeypatch.setattr(
-        "podcast_mcp.gui.assembler.map_transcript_utterances_to_timeline",
+        "podcast_mcp.services.document_sync.projection_assembler.map_transcript_utterances_to_timeline",
         _boom,
     )
     monkeypatch.setattr(
-        "podcast_mcp.gui.assembler.HistoryService.list_entries",
+        "podcast_mcp.services.document_sync.projection_assembler.HistoryService.list_entries",
         _boom,
     )
     body = share_daw_project_view(share["token"], phase="detail")

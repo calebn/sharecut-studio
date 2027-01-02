@@ -16,7 +16,6 @@ from podcast_mcp.edits.speaker_split import (
     split_track_by_speaker,
 )
 from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
-from podcast_mcp.gui.mapper import social_clips_for_view
 from podcast_mcp.models import (
     EpisodeProject,
     SocialClipCandidate,
@@ -29,6 +28,7 @@ from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.collaboration.guest_insight_ops import guest_social_clip_view
 from podcast_mcp.services.document import ClipService
 from podcast_mcp.services.document.feed import FeedService
+from podcast_mcp.services.document_sync.projection_mapper import social_clips_for_view
 from test_speaker_split_restore import _split, project
 
 __all__ = ["project"]

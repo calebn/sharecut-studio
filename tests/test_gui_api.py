@@ -10,11 +10,6 @@ from context_helpers import write_files
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.tighten_hits import is_tighten_reason, join_risk_from_decision
 from podcast_mcp.engines.transcribe import TranscriptionEngine
-from podcast_mcp.gui.mapper import (
-    map_applied_edits_to_timeline,
-    map_pending_edits_to_timeline,
-    social_clips_for_view,
-)
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -27,6 +22,11 @@ from podcast_mcp.models import (
     TrackRole,
     Transcript,
     TranscriptWord,
+)
+from podcast_mcp.services.document import map_pending_edits_to_timeline
+from podcast_mcp.services.document_sync.projection_mapper import (
+    map_applied_edits_to_timeline,
+    social_clips_for_view,
 )
 from podcast_mcp.services.pipeline import AudioExportResult, PipelineRunResult
 from podcast_mcp.util.project_state import ProjectBusyError, RenderBusyError
@@ -700,7 +700,7 @@ def test_map_transcript_edge_suppressed_word_next_to_cut_away_utterance() -> Non
 
 def test_edge_suppressed_word_indices_helper() -> None:
     """Unit-tests _edge_suppressed_word_indices: ties, other tracks, no-utterance tracks (#752)."""
-    from podcast_mcp.gui.mapper import _edge_suppressed_word_indices
+    from podcast_mcp.services.document_sync.projection_mapper import _edge_suppressed_word_indices
 
     host_words = [
         TranscriptWord(text="in-window", start=0.1, end=0.3, suppressed=True),
@@ -726,7 +726,7 @@ def test_edge_suppressed_word_indices_helper() -> None:
 
 def test_edge_suppressed_word_indices_never_duplicates_a_covered_word() -> None:
     """A word inside any same-track window is not attached, even if windows overlap (#752)."""
-    from podcast_mcp.gui.mapper import _edge_suppressed_word_indices
+    from podcast_mcp.services.document_sync.projection_mapper import _edge_suppressed_word_indices
 
     words = [TranscriptWord(text="inside-long", start=2.0, end=2.1, suppressed=True)]
     utterances = [
@@ -738,7 +738,7 @@ def test_edge_suppressed_word_indices_never_duplicates_a_covered_word() -> None:
 
 def test_edge_suppressed_word_indices_zero_length_window_is_a_candidate() -> None:
     """A zero-length utterance window still receives a nearby edge-suppressed word (#752)."""
-    from podcast_mcp.gui.mapper import _edge_suppressed_word_indices
+    from podcast_mcp.services.document_sync.projection_mapper import _edge_suppressed_word_indices
 
     words = [TranscriptWord(text="x", start=1.5, end=1.6, suppressed=True)]
     utterances = [{"track_id": "host", "start": 1.0, "end": 1.0}]
@@ -851,7 +851,7 @@ def test_indexed_word_paths_match_brute_force_on_random_layouts() -> None:
     """
     from podcast_mcp.engines.session_timeline import word_source_span
     from podcast_mcp.engines.utterance_runs import covered_word_ordinals, word_in_source_window
-    from podcast_mcp.gui.mapper import (
+    from podcast_mcp.services.document_sync.projection_mapper import (
         _edge_suppressed_word_indices,
         _ignored_word_indices_for_utterance,
     )
@@ -4112,7 +4112,7 @@ def test_cli_gui_non_loopback_session_token(minimal_project) -> None:
 def test_build_project_view_aligned_fixture() -> None:
     from pathlib import Path
 
-    from podcast_mcp.gui.assembler import build_project_view
+    from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
     fixture = (
         Path(__file__).resolve().parents[0] / "fixtures" / "aligned_dialogue" / "episode.sharecut"
@@ -4125,7 +4125,6 @@ def test_build_project_view_aligned_fixture() -> None:
 
 
 def test_build_project_view_with_track_and_transcript(minimal_project) -> None:
-    from podcast_mcp.gui.assembler import build_project_view
     from podcast_mcp.models import (
         Clip,
         CombinedTranscript,
@@ -4138,6 +4137,7 @@ def test_build_project_view_with_track_and_transcript(minimal_project) -> None:
         load_project,
         save_project,
     )
+    from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
     project = load_project(minimal_project)
     project.combined_transcript = CombinedTranscript(
@@ -4188,7 +4188,6 @@ def test_build_project_view_with_track_and_transcript(minimal_project) -> None:
 
 
 def test_track_view_reports_source_presence_without_duration(minimal_project) -> None:
-    from podcast_mcp.gui.assembler import build_project_view
     from podcast_mcp.models import (
         Clip,
         MediaAsset,
@@ -4199,6 +4198,7 @@ def test_track_view_reports_source_presence_without_duration(minimal_project) ->
         save_project,
     )
     from podcast_mcp.models.timeline import SegmentRef
+    from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
     project = load_project(minimal_project)
     project.timeline.tracks = [
@@ -4235,7 +4235,6 @@ def test_track_view_reports_source_presence_without_duration(minimal_project) ->
 
 
 def test_build_project_view_transcripts_without_combined(minimal_project) -> None:
-    from podcast_mcp.gui.assembler import build_project_view
     from podcast_mcp.models import (
         MediaAsset,
         Track,
@@ -4245,6 +4244,7 @@ def test_build_project_view_transcripts_without_combined(minimal_project) -> Non
         load_project,
         save_project,
     )
+    from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
     project = load_project(minimal_project)
     project.combined_transcript = None
@@ -4269,7 +4269,7 @@ def test_build_project_view_transcripts_without_combined(minimal_project) -> Non
 
 
 def test_build_project_view_minimal(minimal_project) -> None:
-    from podcast_mcp.gui.assembler import build_project_view
+    from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
     view = build_project_view(minimal_project)
     assert view.meta["name"]

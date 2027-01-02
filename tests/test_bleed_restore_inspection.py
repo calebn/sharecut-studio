@@ -388,7 +388,7 @@ def test_explicit_inspection_and_restore_do_not_render_full_fx(workspace, monkey
 
 
 def test_ordinary_project_projection_does_not_inspect_or_hash_recordings(workspace, monkeypatch):
-    from podcast_mcp.gui.assembler import build_project_view
+    from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
     def forbidden(*_args, **_kwargs):
         pytest.fail("ordinary projection performed acoustic inspection")

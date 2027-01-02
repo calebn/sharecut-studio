@@ -15,9 +15,6 @@ import pytest
 from podcast_mcp.edits.unsure_words import unsure_predicate
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.utterance_runs import merge_project_transcripts
-from podcast_mcp.gui import assembler
-from podcast_mcp.gui import mapper as mapper_mod
-from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,
@@ -44,6 +41,11 @@ from podcast_mcp.services.document import (
     is_off_record,
 )
 from podcast_mcp.services.document.mapper_rows import utterance_group_key
+from podcast_mcp.services.document_sync import projection_assembler as assembler
+from podcast_mcp.services.document_sync import projection_mapper as mapper_mod
+from podcast_mcp.services.document_sync.projection_mapper import (
+    map_transcript_utterances_to_timeline,
+)
 from podcast_mcp.services.document_sync.word_views import (
     _reused_or_built,
     words_inputs,

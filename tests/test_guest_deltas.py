@@ -27,7 +27,6 @@ from actors import HOST_AGENT, HOST_PERSON
 from aligned_share_world import MOODY, UNCLE, AlignedShareWorld, build_aligned_share_world
 from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.engines.transcript_sync import rebuild_combined
-from podcast_mcp.gui import mapper
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.editorial import RangeInterval
@@ -40,6 +39,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
 )
 from podcast_mcp.services.document_sync import DocumentSyncService, submit_system_mutation
+from podcast_mcp.services.document_sync import projection_mapper as mapper
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.guest_deltas import GuestDeltas, filtered_views
 from podcast_mcp.services.document_sync.page_views import page_views

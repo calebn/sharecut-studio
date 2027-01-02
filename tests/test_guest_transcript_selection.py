@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.engines.transcript_sync import rebuild_combined
-from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Clip,
@@ -42,6 +41,7 @@ from podcast_mcp.services.collaboration.share_sanitize import (
 )
 from podcast_mcp.services.collaboration.share_views import share_project_view
 from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
 from transcript_word_helpers import seated
 

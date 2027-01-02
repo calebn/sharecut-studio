@@ -113,7 +113,7 @@ def share_daw_project_view(token: str, *, phase: str | None = None) -> Mapping[s
 
 def _frozen_project_view(
     row: Mapping[str, Any], ws: ProjectWorkspace, frozen: Mapping[str, Any], projection: Any
-) -> tuple[dict[str, Any], StepOwners]:
+) -> tuple[Mapping[str, Any], StepOwners]:
     """The frozen slice for *projection*, plus the live comments and history head it keeps."""
     from podcast_mcp.services.document import HistoryService
     from podcast_mcp.services.document_sync import document_submit_lock

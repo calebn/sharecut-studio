@@ -10,7 +10,6 @@ import pytest
 from actors import HOST_PERSON
 from podcast_mcp.edits.clip_range_seal import UNSENT_CLIP_FIELDS, clip_range_seal
 from podcast_mcp.edits.range_target import RangeChangedError, resolve_range, selected_ranges
-from podcast_mcp.gui.assembler import build_track_views
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -30,6 +29,7 @@ from podcast_mcp.services.document_sync import (
     DocumentSyncService,
 )
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.services.document_sync.projection_assembler import build_track_views
 from podcast_mcp.services.media.bounce import BounceRequest, BounceService
 
 # What ``makeRangeTarget`` (gui/web/src/edit/rangeSelection.ts) puts in each clip.

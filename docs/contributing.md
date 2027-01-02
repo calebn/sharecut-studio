@@ -150,7 +150,7 @@ Studio components use semantic `--color-*` roles directly. `tokens.css` owns
 Studio scales, layout values, motion values, and composite paint recipes; it
 does not define short color aliases.
 
-Request and view shapes from `src/podcast_mcp/gui/schemas.py` and the `DocumentCommandType` union reach the web app as `gui/web/src/types/project.generated.ts` and `documentCommands.generated.ts`. Change the Pydantic model, run `make schema-export`, and commit the regenerated files; `make generated-check` (and the `frontend` CI job) fails when they are stale. Never hand-copy a server shape into `types/project.ts`, which keeps only client-only shapes and narrows `dict[str, Any]` fields. Call sites name a command as `DocumentCommand.MoveClips`, never `"MoveClips"`.
+Request and view shapes from `src/podcast_mcp/gui/schemas.py` (plus `ProjectView` and `TrackView` in `src/podcast_mcp/services/document_sync/projection_types.py`) and the `DocumentCommandType` union reach the web app as `gui/web/src/types/project.generated.ts` and `documentCommands.generated.ts`. Change the Pydantic model, run `make schema-export`, and commit the regenerated files; `make generated-check` (and the `frontend` CI job) fails when they are stale. Never hand-copy a server shape into `types/project.ts`, which keeps only client-only shapes and narrows `dict[str, Any]` fields. Call sites name a command as `DocumentCommand.MoveClips`, never `"MoveClips"`.
 
 Positive z-index values in timeline and mixer partials use the named roles in
 [`docs/design-tokens.md`](design-tokens.md#elevation); the focused Stylelint

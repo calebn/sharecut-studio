@@ -12,13 +12,12 @@ from pydantic import (
 )
 
 from podcast_mcp.export.daw_format import DawFormat
-from podcast_mcp.models.deliver_skip import DeliverSkipOutput
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.models.feed import PinAuthor
 from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.project.transcript_context import GLOSSARY_TEXT_MAX_CHARS, VOCABULARY_MAX_ENTRIES
 from podcast_mcp.services.collaboration import DEFAULT_TRANSCRIPT_EXPORT_FORMATS, ReviewRole
-from podcast_mcp.services.document import FeedEdit, ProgramView
+from podcast_mcp.services.document import FeedEdit
 from podcast_mcp.services.document_sync import (
     COMMENT_BODY_MAX,
     DocumentCommandBody,
@@ -378,65 +377,6 @@ class SessionCommandRequest(BaseModel):
     command_id: str | None = None
     causation_id: str | None = None
     label: str | None = None
-
-
-class TrackView(BaseModel):
-    range_media_seal: str = ""
-    timeline_empty: bool = False
-    id: str
-    label: str
-    role: str
-    speaker: str | None = None
-    gain_db: float = 0.0
-    balance_stale: bool | None = None
-    balance_ungated: bool | None = None
-    balance_measured_lufs: float | None = None
-    fader_db: float = 0.0
-    muted: bool = False
-    duration_sec: float | None = None
-    fx_count: int = 0
-    stem_is_fresh: bool | None = None
-    has_source_audio: bool = False
-    transcribed: bool = False
-    # Its words were said in another file: its audio was replaced, and not transcribed since.
-    transcript_stale: bool = False
-    media_path: str | None = None
-    # Id of the speaker split this track is a lane of (editorial.speaker_splits), else null.
-    speaker_split_id: str | None = None
-    speaker_audio_sec: float | None = None
-    # Whose room-tone bed the track holds: none, one recorded or assigned, or one the pipeline
-    # cut from the track's own audio (the only kind Clear removes).
-    room_tone_kind: Literal["none", "recorded", "extracted"] = "none"
-    # Cleaning that is on, but whose file is gone, so the raw recording plays.
-    missing_cleaned_files: list[Literal["debleed", "gate_fill"]] = Field(default_factory=list)
-
-
-class ProjectView(BaseModel):
-    project_path: str
-    meta: dict[str, Any]
-    timeline_duration_sec: float
-    tracks: list[TrackView]
-    clips: dict[str, Any]
-    chapters: list[dict[str, Any]]
-    pending_edits: list[dict[str, Any]]
-    # Pending staged record sessions (insert/replace); host payload only, never a share guest's.
-    session_suggestions: list[dict[str, Any]] = Field(default_factory=list)
-    edit_boundaries: list[dict[str, Any]] = Field(default_factory=list)
-    applied_edits: dict[str, Any]
-    effects_by_track: dict[str, list[dict[str, Any]]]
-    envelopes: list[dict[str, Any]]
-    social_clips: list[dict[str, Any]] = Field(default_factory=list)
-    comments: list[dict[str, Any]] = Field(default_factory=list)
-    render_status: dict[str, Any]
-    edit_impact: dict[str, Any]
-    history: dict[str, Any]
-    transcript: dict[str, Any] | None = None
-    deliver_skip: list[DeliverSkipOutput] = Field(default_factory=list)
-    deliver_empty: dict[DeliverSkipOutput, bool] = Field(default_factory=dict)
-    video: ProgramView | None = Field(
-        default=None,
-        description="The camera Program. Host only: never sent to a share guest, null with no cameras.",
-    )
 
 
 class CommentCreateRequest(BaseModel):

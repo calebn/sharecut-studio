@@ -142,7 +142,7 @@ def test_cli_flag_adds_the_step_list(timed_project: Path) -> None:
 
 
 def test_gui_view_clips_carry_the_step_list(timed_project: Path) -> None:
-    from podcast_mcp.gui.assembler import build_project_view
+    from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
     view = build_project_view(ProjectWorkspace.open(timed_project))
     row = view.clips["tracks"]["host"][0]
@@ -166,7 +166,7 @@ def _first_row(payload: dict) -> dict:
 
 @pytest.mark.parametrize("projection", ["clips", "transcript_audio"])
 def test_gui_patches_carry_the_step_list_for_the_host(timed_project: Path, projection: str) -> None:
-    from podcast_mcp.gui.assembler import dump_project_projection
+    from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
 
     row = _first_row(dump_project_projection(timed_project, projection=projection))
     assert row["timing"]["steps"][0] == {"at": 20, "delta_sec": 0.12}
@@ -176,7 +176,7 @@ def test_gui_patches_carry_the_step_list_for_the_host(timed_project: Path, proje
 def test_guest_payloads_carry_the_step_list_without_quiet_spans_or_evidence(
     timed_project: Path, projection: str
 ) -> None:
-    from podcast_mcp.gui.assembler import dump_project_projection
+    from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
 
     payload = dump_project_projection(timed_project, projection=projection, audience="guest")
     row = _first_row(payload)
@@ -188,11 +188,11 @@ def test_guest_payloads_carry_the_step_list_without_quiet_spans_or_evidence(
 
 
 def test_guest_sanitizer_keeps_the_step_list_of_any_clip_row(timed_project: Path) -> None:
-    from podcast_mcp.gui.assembler import dump_project_projection
     from podcast_mcp.services.collaboration.share_sanitize import (
         sanitize_guest_document_event,
         sanitize_guest_project_view,
     )
+    from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
 
     host_view = dump_project_projection(timed_project, projection="clips")
     shown = sanitize_guest_project_view(host_view)

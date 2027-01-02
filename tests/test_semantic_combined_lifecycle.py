@@ -11,10 +11,10 @@ from combined_contract_helpers import (
     open_workspace,
     saved_combined,
 )
-from podcast_mcp.gui.assembler import _raw_transcript
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.document import TimelineService, TranscriptService
+from podcast_mcp.services.document_sync.projection_assembler import _raw_transcript
 
 
 @pytest.mark.parametrize("state", [State.STALE, State.NONE])

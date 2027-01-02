@@ -24,7 +24,6 @@ from tests.video_fixtures import (
 from podcast_mcp.edits.align_reuse import _audio_revisions
 from podcast_mcp.engines.ffmpeg import AudioProbe
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files
-from podcast_mcp.gui.assembler import dump_project_projection
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Camera,
@@ -60,6 +59,7 @@ from podcast_mcp.project.merge import ProjectMergeConflict, merged_project, proj
 from podcast_mcp.project.object_store import MemoryObjects
 from podcast_mcp.project.transcript_objects import take_migrated_objects
 from podcast_mcp.project.upgrade import upgrade_workspace
+from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = json.loads((ROOT / "schemas/episode.project.schema.json").read_text(encoding="utf-8"))

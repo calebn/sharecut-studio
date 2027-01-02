@@ -9,7 +9,6 @@ import pytest
 from actors import HOST_PERSON
 from gated_track import transcribed_gate_project
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.gui.assembler import build_project_view, dump_project_projection
 from podcast_mcp.models import (
     Clip,
     CombinedTranscript,
@@ -23,6 +22,10 @@ from podcast_mcp.models import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.projection_assembler import (
+    build_project_view,
+    dump_project_projection,
+)
 from podcast_mcp.services.document_sync.projection_types import (
     VIEW_PROJECTION_QUERY_DESCRIPTION,
     ViewProjection,
@@ -130,11 +133,11 @@ def test_guest_detail_skips_words_and_history_groups(
         raise AssertionError("guest DETAIL must not list history groups")
 
     monkeypatch.setattr(
-        "podcast_mcp.gui.assembler.map_transcript_utterances_to_timeline",
+        "podcast_mcp.services.document_sync.projection_assembler.map_transcript_utterances_to_timeline",
         _boom_transcript,
     )
     monkeypatch.setattr(
-        "podcast_mcp.gui.assembler.HistoryService.list_entries",
+        "podcast_mcp.services.document_sync.projection_assembler.HistoryService.list_entries",
         _boom_history,
     )
     detail = dump_project_projection(ws, projection=ViewProjection.DETAIL, audience="guest")
@@ -519,8 +522,8 @@ def test_document_server_seq_never_raises_on_a_real_symlink_loop(tmp_path) -> No
 
 
 def test_track_views_send_no_fade_cap(minimal_project, monkeypatch) -> None:
-    from podcast_mcp.gui.assembler import build_track_views
     from podcast_mcp.models import MediaAsset, Track, TrackRole
+    from podcast_mcp.services.document_sync.projection_assembler import build_track_views
 
     ws = ProjectWorkspace.open(minimal_project)
     ws.project.timeline.tracks = [

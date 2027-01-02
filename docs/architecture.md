@@ -73,12 +73,13 @@ implementation modules or optional integrations.
 nested and relative imports. It rejects external imports of implementation
 modules in every service context and names absent from each facade's `__all__`.
 It requires the root `services/__init__.py` to stay empty, forbids flat service
-modules, and requires every context directory to be registered. All services
-are barred from `gui.routes` imports.
-The current narrow GUI dependency is document sync projection to `gui.assembler`.
-`services/app/` (`gui_bind.py`, `gui_assets.py`) owns the sidecar socket/token/port
-primitives and web-bundle path discovery used by both `gui_launch` and `gui/`.
-Other service imports of CLI, MCP, or GUI adapters are rejected.
+modules, and requires every context directory to be registered. All services are barred from `gui.routes` imports.
+`services/document_sync/` owns projection assembly (`projection_assembler.py`),
+mapping (`projection_mapper.py`), and view models (`projection_types.py`) directly,
+and `services/app/` (`gui_bind.py`, `gui_assets.py`) owns the sidecar
+socket/token/port primitives and web-bundle path discovery used by both
+`gui_launch` and `gui/`. `_ADAPTER_EXCEPTIONS` in `tests/test_service_boundaries.py`
+is empty (`{}`), and service imports of CLI, MCP, or GUI adapters are rejected.
 
 The collaboration context owns the share and review stores: the sqlite share
 registry (`share_registry.py`), review share lifecycle and sidecars
@@ -292,7 +293,7 @@ Any operation that can change what the listener hears must keep per-track transc
 | [`PipelineRunner`](../src/podcast_mcp/pipeline/runner.py) | Audio-affecting pipeline steps | Marks stale; full pipeline runs `reconcile_transcript` after `render_dialogue_stems` (pass 1) and after `assemble_timeline` (pass 2) |
 | [`reconcile_transcript`](../src/podcast_mcp/pipeline/steps.py) pipeline step | Pass 1 and pass 2 in ordered pipeline | Same engine as `reconcile_transcript_tool` |
 
-Cut synchronization lives in `engines/transcript_sync.py`. It maps pre-edit clip overlaps to the selected recording transcript, retains removed word metadata in `Transcript.archived_words`, and restores a word once a trim, a roll, a paste or Restore plays more than half of it again. A trim, a roll or a paste over other audio also takes the words of which half or less still plays (`words_follow_clips`). A word stays while a copy of its audio elsewhere still plays all of it. A cut that only takes an edge of a word on a track it does not name (`RippleRemoval.edited_track_ids`) leaves the word in the transcript while more than half of it still plays, because it is still heard. On a track the cut names, a word stays while 90% of it plays: the cut only touched its edge. `gui/mapper.py` projects these archived words for preview; it does not load history or mutate transcripts. Project and history serialization carry the archive with the transcript.
+Cut synchronization lives in `engines/transcript_sync.py`. It maps pre-edit clip overlaps to the selected recording transcript, retains removed word metadata in `Transcript.archived_words`, and restores a word once a trim, a roll, a paste or Restore plays more than half of it again. A trim, a roll or a paste over other audio also takes the words of which half or less still plays (`words_follow_clips`). A word stays while a copy of its audio elsewhere still plays all of it. A cut that only takes an edge of a word on a track it does not name (`RippleRemoval.edited_track_ids`) leaves the word in the transcript while more than half of it still plays, because it is still heard. On a track the cut names, a word stays while 90% of it plays: the cut only touched its edge. `services/document_sync/projection_mapper.py` projects these archived words for preview; it does not load history or mutate transcripts. Project and history serialization carry the archive with the transcript.
 
 Implementation entry point: `maybe_auto_reconcile()` in [`edits/transcript_reconcile.py`](../src/podcast_mcp/edits/transcript_reconcile.py).
 
@@ -360,7 +361,7 @@ can deliberately set both fades unconditionally through the same service.
 
 ### Document projection authority
 
-`services/document_sync/projection_delta.py` compares projections built by `gui/assembler.py`. A delta starts from what the host's open pages hold (`services/document_sync/page_views.py`). A guest's is both sides run through the guest read filter (`services/document_sync/guest_deltas.py`). It emits closed section operations with bounded row, word, and text splices. It does not persist another document model. The assembler owns the dependency census for the process-local immutable snapshot cache. The cache holds at most four entries and 16 MiB, and command admission follows SQLite commit while project ownership is held.
+`services/document_sync/projection_delta.py` compares projections built by `services/document_sync/projection_assembler.py`. A delta starts from what the host's open pages hold (`services/document_sync/page_views.py`). A guest's is both sides run through the guest read filter (`services/document_sync/guest_deltas.py`). It emits closed section operations with bounded row, word, and text splices. It does not persist another document model. The assembler owns the dependency census for the process-local immutable snapshot cache. The cache holds at most four entries and 16 MiB, and command admission follows SQLite commit while project ownership is held.
 
 Document ownership uses ctime-inclusive file certificates and can force a workspace reload when the ordinary `FileRevision` signature is unchanged. The opaque state token combines those certificates with the journal head and assembler dependencies. It is independent of projection scope. The atomic state endpoint and every delta expose this token, so equal sequence numbers alone never certify an unjournaled predecessor.
 

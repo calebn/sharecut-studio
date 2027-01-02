@@ -13,7 +13,6 @@ import pytest
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
-from podcast_mcp.gui.assembler import build_project_view, dump_project_projection
 from podcast_mcp.mcp.tools.timeline import list_clips_tool
 from podcast_mcp.models import (
     Clip,
@@ -32,6 +31,10 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document import TimelineService
+from podcast_mcp.services.document_sync.projection_assembler import (
+    build_project_view,
+    dump_project_projection,
+)
 
 pytestmark = pytest.mark.unscoped_ok
 

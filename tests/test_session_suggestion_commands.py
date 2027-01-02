@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from actors import HOST_PERSON
-from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 from podcast_mcp.services.document import HistoryService
@@ -16,6 +15,7 @@ from podcast_mcp.services.document_sync.capabilities import (
     document_command_types_for_caps,
 )
 from podcast_mcp.services.document_sync.payloads import DOCUMENT_COMMAND_ADAPTER
+from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 from podcast_mcp.services.document_sync.registry import apply_command
 from podcast_mcp.util.coded_error import CodedValueError
 from test_record_replace_accept import SID, _seed_two_speakers, _stage_replace, _words

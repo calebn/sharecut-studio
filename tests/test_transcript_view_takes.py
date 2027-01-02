@@ -361,11 +361,11 @@ def test_host_detail_rebuilds_take_rows_from_stale_combined_transcript(
 ) -> None:
     from collections import Counter
 
-    from podcast_mcp.gui import assembler
     from podcast_mcp.models import CombinedTranscript, CombinedUtterance
     from podcast_mcp.services.app import ProjectWorkspace
     from podcast_mcp.services.document import HistoryListResult
     from podcast_mcp.services.document_sync import ViewProjection
+    from podcast_mcp.services.document_sync import projection_assembler as assembler
     from podcast_mcp.util import workspace_paths
     from podcast_mcp.util.batch_scope import _scope
 

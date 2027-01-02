@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 
 from aligned_share_world import UNCLE, AlignedShareWorld, build_aligned_share_world
-from podcast_mcp.gui import assembler
 from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -22,6 +21,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
 )
 from podcast_mcp.services.collaboration.share_pause import paused_snapshot_dir, set_share_paused
 from podcast_mcp.services.collaboration.share_sanitize import guest_words
+from podcast_mcp.services.document_sync import projection_assembler as assembler
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from test_share_frozen_timeline import _api, _frames_until, _is_document
 

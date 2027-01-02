@@ -18,7 +18,6 @@ from podcast_mcp.edits.transcript_search import search_transcript
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.export.transcript import combined_transcript_markdown
-from podcast_mcp.gui.mapper import map_pending_edits_to_timeline
 from podcast_mcp.models import (
     Clip,
     EditDecision,
@@ -34,7 +33,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import EditService
+from podcast_mcp.services.document import EditService, map_pending_edits_to_timeline
 
 
 def _two_take_project(tmp_path) -> EpisodeProject:

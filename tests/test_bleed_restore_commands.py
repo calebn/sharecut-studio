@@ -189,7 +189,7 @@ def test_document_restore_retry_and_new_id_stale_replay(restore_project):
 
 def test_document_retry_journal_with_projection_stub(restore_project, monkeypatch):
     monkeypatch.setattr(
-        "podcast_mcp.gui.assembler.dump_project_projection",
+        "podcast_mcp.services.document_sync.projection_assembler.dump_project_projection",
         lambda ws, **_kwargs: {"history": {"head_id": ws.project.history.head_id()}},
     )
     _exercise_retry(restore_project)
@@ -197,7 +197,7 @@ def test_document_retry_journal_with_projection_stub(restore_project, monkeypatc
 
 def test_saved_restore_recovers_journal_without_reapplying(restore_project, monkeypatch):
     monkeypatch.setattr(
-        "podcast_mcp.gui.assembler.dump_project_projection",
+        "podcast_mcp.services.document_sync.projection_assembler.dump_project_projection",
         lambda ws, **_kwargs: {"history": {"head_id": ws.project.history.head_id()}},
     )
     svc = DocumentSyncService.open(restore_project)

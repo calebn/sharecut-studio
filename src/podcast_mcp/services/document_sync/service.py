@@ -183,10 +183,10 @@ def dump_projection_locked(
     *,
     projection: str,
     audience: str = "host",
-) -> tuple[dict[str, Any], StepOwners]:
+) -> tuple[Mapping[str, Any], StepOwners]:
     """Dump a ProjectView slice and its history ownership from one saved revision."""
 
-    from podcast_mcp.gui.assembler import dump_project_projection
+    from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
 
     guest_or_host: Literal["host", "guest"] = "guest" if audience == "guest" else "host"
     with operation(project_ref(ws.project)), document_submit_lock(ws.project):
@@ -211,7 +211,7 @@ def dump_projection_in_place(
     this same ``ws.project`` (review publication): ``ws.project`` stays the same object
     and nothing is written. Pass *history* to skip reading the history index.
     """
-    from podcast_mcp.gui.assembler import dump_project_projection
+    from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
 
     guest_or_host: Literal["host", "guest"] = "guest" if audience == "guest" else "host"
     return dump_project_projection(
@@ -293,7 +293,7 @@ class DocumentSyncService:
                 yield
 
     def _snapshot_key(self, projection: str) -> SnapshotKey:
-        from podcast_mcp.gui.assembler import projection_dependencies
+        from podcast_mcp.services.document_sync.projection_assembler import projection_dependencies
 
         proj = parse_view_projection(str(projection), default=ViewProjection.SHELL).value
         return SnapshotKey(
@@ -314,7 +314,10 @@ class DocumentSyncService:
 
     def document_snapshot(self, *, projection: str = "shell") -> sr.DocumentSnapshot:
         """Comments + history groups + projected ProjectView / patch for peer DAW merge."""
-        from podcast_mcp.gui.assembler import comments_patch, dump_project_projection
+        from podcast_mcp.services.document_sync.projection_assembler import (
+            comments_patch,
+            dump_project_projection,
+        )
 
         with self._project_ownership():
             if not self._writing and self.project.document_sync.last_command is not None:

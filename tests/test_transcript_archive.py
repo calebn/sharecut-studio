@@ -17,7 +17,6 @@ from podcast_mcp.engines.transcript_sync import (
     apply_source_transcript_removes,
     words_follow_clips,
 )
-from podcast_mcp.gui.mapper import map_edit_boundaries
 from podcast_mcp.models import (
     Clip,
     EditMode,
@@ -37,6 +36,7 @@ from podcast_mcp.services.document import (
     TimelineService,
     TrimBoundaryTarget,
 )
+from podcast_mcp.services.document_sync.projection_mapper import map_edit_boundaries
 from ripple_helpers import ripple_cut, ripple_cut_spans, trim
 
 

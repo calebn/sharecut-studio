@@ -38,7 +38,6 @@ from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.feed.writer import plan_write
-from podcast_mcp.gui.assembler import dump_project_projection
 from podcast_mcp.models import (
     Clip,
     DebleedSpan,
@@ -83,6 +82,7 @@ from podcast_mcp.services.document.boundary import (
 from podcast_mcp.services.document_sync import DocumentSyncService, held_runs, proposals
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.handlers import proposals as proposal_handlers
+from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
 from podcast_mcp.services.document_sync.projection_delta import split
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.services.media import (
