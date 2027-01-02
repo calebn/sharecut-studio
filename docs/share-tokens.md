@@ -264,6 +264,50 @@ Only a **pinned** Viewer or Commenter link (a share row with `follow_latest=Fals
 minted with `freeze: true` or a `review_version_id` pin) and a Deliver Listen
 link get the frozen published snapshot. An **unpinned** (`follow_latest=True`) Viewer, Commenter or Editor link is live: the live project and document state, live WebSocket deltas, live host and peer presence (including the calm `"Being edited"` region indicator while the host holds an active edit selection/range, cleared on idle/blur/pause/disconnect), and live audio through `ProxyEngine`. The host can temporarily **Pause sharing** (`POST /api/shares/{token}/pause`, CLI `podcast review pause-share`, MCP `set_review_share_paused_tool`) to hold the link at a frozen timeline/proxy snapshot (`"Updates paused"`) without revoking or rotating it while keeping live comments open; **Resume sharing** restores live sync without reloading. While it is paused, the web page offers its guest no edit, cut or suggestion, closes an Editor's Deliver, and says why (`utils/pausedShares.ts`), because the server refuses them. A paused link never serves live audio. Pause builds the proxy manifest and copies every piece into the snapshot, and it fails with `share_pause_audio_unavailable` when it cannot (a damaged or missing piece, an edit that lands during the build, a full disk). When a recording is missing from the host's computer or freed to a bucket, so the live link cannot build its audio either, the link pauses with no saved proxy audio, so the web timeline does not play: it answers `409 paused_review_view_unavailable` for proxy requests, also after the recording returns, and pausing fetches nothing from the bucket. A current premix saved at pause is still served. Restore the recording, resume and pause again to save the proxy audio. An episode with no recording pauses with an empty manifest. A link paused by an earlier version with no saved manifest answers `409 paused_review_view_unavailable` for proxy requests; resume it and pause again. An unpinned Commenter can **Suggest a cut** again while live; a Viewer stays listen-only. A pinned Viewer or Commenter link keeps `frozen_review_view` (`403`) on document commands, `?v=` exact-version audio, no host presence (never showing `"Being edited"`) and live comments, and refuses Pause sharing (`409 share_pause_not_live`). See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
+### Decision: Commenters can select a range of Script words
+
+<!-- decision
+id: D-commenter-range-select
+status: accepted
+date: 2026-11-04
+decided-by: calebn
+evidence:
+- Owner approved range selection for commenters
+- #3151, #3157
+manual-review: the reviewer of a Script selection change checks a Commenter link
+-->
+
+A Commenter on a live link can select a range of Script words and suggest Cut or Mute on it.
+
+### Decision: Editor links keep the Deliver stage
+
+<!-- decision
+id: D-editor-keeps-deliver
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- Owner: "Keep it" when asked whether Editor-link guests keep the Deliver tab
+manual-review: the reviewer of stage access checks that an Editor still has Deliver
+-->
+
+A guest on an Editor link can open Deliver.
+
+### Decision: The share sheet names MCP and shows one line per role
+
+<!-- decision
+id: D-share-sheet-mcp-roles
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- Owner: "I think we should reference MCP so users can more easily identify what it is for and how to use it"
+- #5620
+manual-review: the reviewer of the share sheet checks these on desktop and phone
+-->
+
+The assistant link entries name MCP. The sheet shows one line per role, and a made link keeps its role until sharing stops. It goes full screen at large text, links to the online sharing guide, and on a phone Copy offers the system share sheet.
+
 ### Episode approval
 
 Review links other than the Deliver Listen link carry an approval state per share `id`, kept in
@@ -273,6 +317,22 @@ link's approval turns `changed_since_approved` when the heard audio changes, not
 notes, chapters or track labels. Approval is informational and never blocks host edits or delivery.
 At either agent review setting an assistant's `clear_review_approval_tool` call waits for the host.
 A paused link refuses approving.
+
+#### Decision: Comment links can approve the episode without blocking
+
+<!-- decision
+id: D-episode-approval-sign-off
+status: accepted
+date: 2026-12-16
+decided-by: calebn
+evidence:
+- Owner: "it doesn't actually have an immediate affect, just gives a sign off, that sounds fine"
+- #3127, #5998
+enforced-by:
+- tests/test_live_approval.py::test_live_approval_lifecycle_non_audio_vs_audio_and_undo
+-->
+
+A person on a comment link can approve the episode. It is a sign-off only and never blocks the host's edits or delivery.
 
 ### Guest proxy audio
 

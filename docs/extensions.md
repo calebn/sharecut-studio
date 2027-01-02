@@ -133,6 +133,22 @@ manual-review: any new paid gate is checked in review; only hosting services suc
 Nothing the app does on the user's own machine is paid. Only services that
 host something for the user, such as storing files, are paid.
 
+### Decision: Paid features sit behind an account
+
+<!-- decision
+id: D-paid-features-account-gated
+status: accepted
+date: 2026-12-30
+decided-by: calebn
+evidence:
+- #6119
+- Owner: "the paid features should all be account gated"
+enforcement: pending #6119
+-->
+
+This is not built yet. Every paid feature needs an account, and there must be
+a way to test the product as each kind of user: no account, free and paid.
+
 ## Feature / slot IDs (stable)
 
 | ID | Purpose |

@@ -229,6 +229,23 @@ manual-review: calebn at the weekly beta review samples the week's new issues fo
 The same rules, in imperative form for agents, are in
 [issue claims](../.agents/skills/sharecut-poteto/references/issue-claims.md).
 
+### Decision: Fix in-scope findings in the same pull request and keep the issue count falling
+
+<!-- decision
+id: D-review-findings-fixed-in-scope
+status: accepted
+date: 2026-11-10
+decided-by: calebn
+evidence:
+- PR #3545
+- owner, 2026-10-28: "in scope issues get fixed unless a PR has taken too long"
+- owner, 2026-11-02: tweak existing rules so each issue spawns fewer than one new issue on average
+- owner, 2026-11-10: "Yes" to the finding triage rule
+manual-review: calebn at the weekly beta review compares issues opened with issues closed
+-->
+
+An in-scope finding is fixed in the pull request that found it unless that pull request has already run long, and nits are dropped. Real out-of-scope harm is filed after checking for a duplicate, and new issues stay below one per issue closed ([issue claims](../.agents/skills/sharecut-poteto/references/issue-claims.md#file-follow-ups)).
+
 ## Pick work
 
 1. Any open issue without a `v1` or `deferred-v1` label is eligible. Skip `v1`

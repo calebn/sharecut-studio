@@ -20,15 +20,70 @@ Select a clip and open its inspector: scrub **Start** to move it in time, or tap
 
 Comments on a moved clip go with it, and so does a social clip whose speaker's audio is all in the clips that moved. On another person's lane a clip keeps the words and the cleaned (de-bled) recording of the lane it was recorded on, and takes the gain, volume curve and effects of the lane it sits on; a lane whose last clip leaves is silent.
 
+### Decision: Intro and outro segments are quick to insert and reuse
+
+<!-- decision
+id: D-show-kit-intro-outro
+status: accepted
+date: 2026-10-19
+decided-by: calebn
+evidence:
+- #1777
+- Owner: "One tap works"
+enforced-by:
+- tests/test_kits.py::test_cli_applies_two_saved_start_entries_in_order
+- tests/test_kits.py::test_export_import_round_trip_and_reimport_is_a_no_op
+manual-review: a change to the show kit is checked to keep the one-tap offer on a new episode
+-->
+
+Inserting an intro or outro at the start moves the existing audio later by
+default. A new episode offers the show kit in one tap, and recurring segments
+can be exported and imported.
+
 ## Known cut limits
 
 **Restore limits:** Restore puts back one applied edit only for some kinds of edit ([history.md § Individual Restore](history.md#individual-restore-and-whole-action-undo)). For any other, use History Undo, which also undoes the other edits in that action; you may need to undo later actions first. Seam clocks identify numeric cut edges for display, not removed recordings or clip occurrences. A Local MUTE Restore that a later overlapping mute covers is blocked with `overlapped_by_later` (or `overlapped_by_unrestorable_mute` when that later mute has no inverse). Restoring a ripple cut returns the audio, words, comments, chapters, saved social clips and picture; it does not rejoin a clip the cut split (the pieces stay separate, source-contiguous clips) and does not bring back the pending suggestion the cut consumed.
 
 A ripple insert (Insert gap, ripple paste) splits the clip at the insert point, so audio that used to fade out over the clip's long fade-out into the new gap now stops on the micro fade.
 
+### Decision: Replacing over another speaker's words warns first
+
+<!-- decision
+id: D-replace-warns-other-speakers
+status: accepted
+date: 2026-10-26
+decided-by: calebn
+evidence:
+- Owner: "The warning sounds good if it says which track(s) the word belongs to"
+enforced-by:
+- tests/test_record_replace_accept.py::test_another_speakers_words_in_the_range_hold_the_accept_until_it_is_confirmed
+- tests/test_record_replace_accept.py::test_replace_hold_names_one_track_and_quotes_its_words
+-->
+
+Accepting a replacement recording that would remove another speaker's words
+warns first, with before and after playback on the review card. The warning
+should say the speaker and the words; Studio names only the speakers so far,
+while the command-line reply quotes the words too.
+
 ## Listen-first pending preview
 
 Current is the window of `premix.wav` while the premix is what the mix plays now; otherwise it renders from the project as it is. Suggested approves the edit on a snapshot (`approve_edits`, so the same ripple, `replace_gap_sec` paced pad, fades and mute) and renders that window, so it plays the audio approval would ship. Rendered sides mix per-track segments at the headroom trim the premix gets for the current mix (`PlayService.mix_trim_db`: the trim `premix.hash` records while the premix is fresh, else measured from the current stems), so the sides play at the same level and neither waits on a premix re-mix. Does not mutate the project. See [gui-integration.md § A/B audition window](gui-integration.md#ab-audition-window-pending-preview).
+
+### Decision: Approve on a "leave" suggestion keeps the audio
+
+<!-- decision
+id: D-approve-leave-keeps-audio
+status: accepted
+date: 2026-11-24
+decided-by: calebn
+evidence:
+- Owner: "do the best practice/UX"
+enforced-by:
+- gui/web/src/review/reviewQueueModel.test.ts::words a kept leave as left alone and any other kept as kept
+-->
+
+Approving a suggestion to leave a sound keeps the audio, the same as
+Backspace.
 
 ## Transcript in DAW
 
@@ -49,9 +104,79 @@ enforced-by:
 
 Word actions retain the exact source identity `(track_id, source_id, word_index)` through selection, presence, correction, ignore/restore and source-scoped timing. Two takes on the same lane may both have word zero at source time zero; actions on one take affect only that transcript. Ignore mutes audio at render without a cut; Fix text is text-only (audio and timing unchanged).
 
+### Decision: Fixing script text starts only on purpose
+
+<!-- decision
+id: D-script-fix-text-explicit-entry
+status: accepted
+date: 2026-10-27
+decided-by: calebn
+evidence:
+- #2294
+- Owner approved the proposed defaults: "go"
+enforced-by:
+- gui/web/src/system/ScriptPane.gestures.test.tsx::F2 starts Fix text on the selection when the word is in it, else on that word, and is the pane's key
+-->
+
+Editing words in the script starts only with Enter, F2, or a double click or
+tap. Typing alone never edits, so every letter stays a shortcut.
+
 ## Tighten review
 
 Each pending edit carries a server `kind`; the Queue groups on `kind`, never on the reason text. `ProjectView.pending_edits[].join_risk` is the propose-time assessment (`:risky` / `:join_review`) — not a live `join_quality` sweep on every snapshot. Live scoring stays MCP `join_quality_tool`. See [gui-viewer.md § Find more and Cut all](gui-viewer.md#review-stage-find-more-and-cut-all).
+
+### Decision: Needing review is not harshness, and groups can always be approved
+
+<!-- decision
+id: D-tighten-group-approve-any-quality
+status: accepted
+date: 2026-11-02
+decided-by: calebn
+evidence:
+- #2575
+- Owner: "we should always have the option to group approve, no matter the cut quality"
+enforced-by:
+- gui/web/src/review/reviewQueueModel.test.ts::batches the clean cuts of every kind in time order
+- gui/web/src/stage/hosts/ReviewHost.test.tsx::offers Cut all for harsh, listen-one-by-one and join-risk fillers alike, and sends skip_unsure
+-->
+
+An edit that needs review is not the same as a harsh one. Group approval is
+offered whatever the cut quality, because editing is non-destructive, and
+clean low-risk edits can be approved in one step.
+
+### Decision: Tighten edits are reviewed in the Review queue
+
+<!-- decision
+id: D-tighten-review-queue
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- #2650
+- #2279
+- Owner: "Don't we want a way to review tightens?"
+enforced-by:
+- gui/web/src/review/ReviewStage.test.tsx::calls onHold once with the group count for Cut all N
+- gui/web/src/review/ReviewQueue.test.tsx::filters by speaker only when two people have edits
+-->
+
+The Review queue has speaker filter chips, a low-risk batch approve and "Cut
+all N" for a group, which is one Undo step.
+
+### Decision: There is no "Just applied" list
+
+<!-- decision
+id: D-no-just-applied-list
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- #2650
+- Owner: "the history can serve that function"
+manual-review: the reviewer of a Review queue change checks that no second list of applied edits is added
+-->
+
+History and each edit's Restore serve this need.
 
 ## Transcript find and replace
 
@@ -232,6 +357,44 @@ and another lane dims the span it loses; the clips slide there when the trim
 saves. One component draws the ripple mark (a
 wave, sound carrying on, and the word "Ripple"), so the trim-mode icon set
 (#1138) swaps in there. The Edges switch and the full icon set are #1138.
+
+### Decision: A trim made offline stays where you put it
+
+<!-- decision
+id: D-offline-trim-stays
+status: accepted
+date: 2026-11-24
+decided-by: calebn
+evidence:
+- Owner: "do the best practice/UX"
+enforced-by:
+- gui/web/src/timeline/useClipEdgeHandles.queuedTrim.test.tsx::a trim that queues offline stays where the handle left it
+-->
+
+A clip trim made offline stays where the handle left it until it syncs.
+
+### Decision: Crossfades keep one clock and show their real overlap
+
+<!-- decision
+id: D-crossfade-one-clock
+status: accepted
+date: 2026-11-30
+decided-by: calebn
+evidence:
+- #1888
+- #2014
+- #4876
+- #4885
+- Owner: "It makes no sense to skip tracks with crossfades, those will be very common"
+enforced-by:
+- tests/test_timeline_render.py::test_a_400_ms_crossfade_join_keeps_the_stem_length
+- tests/test_guest_proxy_mask.py::test_crossfade_keeps_the_audio_it_borrows_past_a_cut_edge
+manual-review: a crossfade change is checked for a matching preview and export, overlapping waveforms, and no check that skips the track
+-->
+
+A crossfade moves no later clip; it borrows audio from past each clip edge.
+The preview plays it as the export does, it draws as two overlapping
+translucent waveforms, and checks never skip a track because it has one.
 
 ## Near-term non-goals
 

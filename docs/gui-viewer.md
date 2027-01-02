@@ -67,6 +67,36 @@ needed and license.
 Offer a retry after a failure. Only offer downloads the device can use.
 The [model inventory](model-inventory.md) lists current coverage.
 
+#### Decision: Get ready includes the word aligner
+
+<!-- decision
+id: D-setup-includes-aligner
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- #2279 owner, asked whether Get ready should include the word aligner: "Yes, include it"
+enforced-by:
+- gui/web/src/stages/home/homeModel.test.ts::lists every model still to fetch, the word aligner and speaker model included
+-->
+
+The one-step setup downloads the word aligner along with the other models, where the host supports it.
+
+#### Decision: Episodes imported during setup process by themselves
+
+<!-- decision
+id: D-setup-queues-imports
+status: accepted
+date: 2026-11-20
+decided-by: calebn
+evidence:
+- Owner, 2026-11-20: "Yes" to queuing imported episodes until the models arrive
+enforced-by:
+- tests/test_setup_runs.py::test_import_intent_stays_pending_until_ready_and_starts_without_a_page
+-->
+
+An episode imported while setup is pending is queued and processed, including transcription, once the models arrive, without an open page.
+
 ### Models sheet
 
 `ModelsSheet` is a 420 px side sheet on desktop and a full-height bottom sheet on a phone, with one row per capability (Transcription, Word timing, Speaker split, Noise reduction, and Face framing when video is on). Each row shows size and state, with **Get**, a progress bar with Cancel, or a **More** menu (**Update** and **Remove** for out-of-date models, **Remove** for installed ones). There is no Apply; rows act as they change (**Update** is sent with `force`). Open it from the Setup card, the **Models** row of **Settings** (always there, also after **Not now**) or the **Manage models…** command (`models.open`, in a project, host only). Opening or closing never starts a download.
@@ -85,6 +115,21 @@ On **loopback**, `--project` is optional; without it the server shows **home** (
 - **Import audio** (or a drop anywhere on Home) creates an episode named after the first file in the default folder (`~/ShareCut/<name>`, `PODCAST_WORKSPACE_ROOT`), uploads and opens Prepare, which starts processing. A file whose ending the server does not take (`AUDIO_MEDIA_EXTENSIONS`, the same list as `ingest/dropLabels.ts`) is refused by name before anything is made; **Record** creates "Untitled episode" and opens Record.
 - The Setup card appears when audio tools or a required model are unavailable.
 - **Help** opens (a 320 px popover under the menu button on desktop, a sheet on phone or tablet) with: **Commands and shortcuts**; **Report a problem** (a step in the same sheet to the diagnostics report, with **Back**; offers explicit opt-in **Send when online** when offline or the report service is unreachable); **Reports** (pending count badge only when pending > 0; saved offline reports and recent receipts with retry, cancel, download, discard, delete and copy; step changes announced politely); **Guides** (documentation site, new tab). The **Report a problem…** command (from Commands and shortcuts) opens the sheet directly on the report step.
+
+#### Decision: The ShareCut wordmark is the app menu
+
+<!-- decision
+id: D-wordmark-app-menu
+status: accepted
+date: 2026-11-10
+decided-by: calebn
+evidence:
+- #6507 owner approval on 2026-11-10; on 2026-12-31, for phones: "Yes update them"
+enforced-by:
+- gui/web/src/stages/home/HomeScreen.test.tsx::has no Help or More button: the wordmark is the app menu
+-->
+
+The ShareCut wordmark opens the app menu, which holds Help. There are no separate Help or More buttons, on desktop or on phones.
 
 ### Settings
 
@@ -143,6 +188,20 @@ Every served Studio app calls glibc's `malloc_trim(0)` every 30 s (`gui/heap_tri
 Share and recording-invite delivery needs no link from the launch, so it goes ahead when the Studio answers at the delivery's host. A foreground `podcast gui` on a network address whose port is taken opens no browser, prints the links it can get, or only the message when it can get none, and exits 1.
 
 **From an agent (MCP):** `open_gui_tool(project_path=…)` starts the viewer in the background (or reuses a healthy server on `:8765`), opens the browser and returns the URL. CLI: `podcast gui --project … --background`. `tls=True` (CLI `--tls`, GUI `POST /api/shares/network-viewer {..., "tls": true}`) serves HTTPS with a self-signed certificate under `cache_dir()/tls` (required for iPhone Safari AudioWorklet playback on a LAN IP). Loopback binds run immediately. Non-loopback binds share one delegated-sharing authorization across GUI (`POST /api/shares/network-viewer`), CLI (`podcast gui --project … --host …`) and MCP: they run directly for the host or under an active scoped host approval, and otherwise, at either `agent_review` setting, wait for host approval in Studio's Review Queue (`OpenNetworkViewer`), where approval resumes the launch without rerunning commands. For verified role-scoped HTTPS editor delivery with live reachability checks, truthful relay-capacity reporting and QR codes, use `deliver_review_share_tool` (MCP), `podcast review deliver` (CLI), or `POST /api/shares/deliver` / `GET /api/shares/{token}/qr` and **Show QR code** in the Invite sheet. Skill: `podcast-open-gui`.
+
+#### Decision: The Connect agent dialog names no AI apps
+
+<!-- decision
+id: D-connect-agent-generic
+status: accepted
+date: 2026-11-26
+decided-by: calebn
+evidence:
+- PR 4688 owner: naming two apps "seems weird"; on showing last used: "Yeah last used is fine"
+manual-review: Reviewers of the Connect agent dialog check its wording and status line
+-->
+
+The Connect agent dialog gives generic steps and one setup guide link without naming AI apps. It shows when an app last used the address, because a live connection cannot be known.
 
 ### Embedded entry
 
@@ -241,6 +300,20 @@ The last 20 episodes opened or created here, newest first, as cards `{path, name
 
 Speaker labels in the transcript open a name editor for hosts and shares with the `edit` capability. Enter a new name or choose an existing speaker, then **Save speaker** or Enter. It applies to every turn on that track through the same `SetTrackMeta` command as the Track inspector, preserving source audio, word timing and track identity. **Cancel** or Escape discards; History Undo restores. The adjacent timecode seeks the turn. A queued save updates the labels at once and announces that delivery is pending; a rejected save restores the previous view only if the same project and optimistic snapshot are still active.
 
+### Decision: A speaker has one name everywhere
+
+<!-- decision
+id: D-one-speaker-name
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- #5061 owner: "Yes"
+manual-review: Reviewers of any surface that shows speaker names check it reads the same name
+-->
+
+Renaming a speaker in one place shows that name everywhere.
+
 ## Transcript refine recovery
 
 Host-only routes: `POST /api/transcript/refine/done` (`{path, notes?, expected_fingerprint?}`) marks the transcript checked, `GET /api/transcript/refine/status?path=` reads the gate (see [gui-integration.md](gui-integration.md#transcript-check-routes); the Review queue's Check row calls both), and `POST /api/transcript/refine/waive` (`{path, reason}`) records a waiver with source `user` through `TranscriptRefineService`. The waiver route is host-origin protected and serializes its save with document commands.
@@ -277,6 +350,20 @@ Studio and the CLI both write the project file. While a Studio is serving a proj
 **When it breaks.** A defined pre-execution refusal keeps its direct-write behavior; other defined authorization or capacity refusals print Studio's reason. A lost reply, an unexpected HTTP refusal or a lost output stream after the command was POSTed warns that it may have run and changed the project (after Studio confirmed the start, the warning says so), and stops without writing. So does a run request Studio does not answer in time, or a Studio that disappears after a successful ping but before the reply. Check the project before retrying. The ping is 5 s, tried twice; a retry that fails after a timed-out first ping stops the command whatever the failure.
 
 **Stdio MCP.** The stdio `podcast-mcp` server does the same for tool calls (installed only by its `main()`, so Studio's own tools never forward to themselves). For a tool taking `project_path` (explicit, or `PODCAST_MCP_PROJECT`), if a Studio serves that project and mounts `/mcp`, the same tool is called on it and its result returned unchanged; with none, the call runs in the stdio process. A Studio that does not mount `/mcp` (non-loopback bind; a wildcard bind still announces on loopback), is bound to `127.0.0.2` or a LAN address, answers non-200, invalidly or with an unsupported protocol, accepts the ping but stays silent, or cannot be reached before the call is sent, is not bypassed: the tool returns an error and nothing runs. If Studio stops answering after the call was sent, the error says the call may already have changed the project, and it is not repeated. With a `progressToken`, Studio's progress notifications are forwarded (a client that stops listening never fails the call). A forwarded call may run as long as needed while Studio answers MCP pings; after about 75 s without one it ends with the "may have changed the project" error (a tool wedged on a thread of a Studio that still answers is not detected). An agent using Studio's own `/mcp` URL already goes through Studio. `PODCAST_NO_STUDIO_HANDOFF=1` opts out.
+
+### Decision: The CLI hands edits to a running Studio
+
+<!-- decision
+id: D-cli-hands-off-to-studio
+status: accepted
+date: 2026-10-18
+decided-by: calebn
+evidence:
+- #1733 owner, on the recommendation to hand commands to the running Studio: "I like that"
+manual-review: Reviewers of CLI handoff changes check that Studio stays the only writer
+-->
+
+While a Studio serves a project, CLI project commands run through it, so there is one writer and the screen updates live.
 
 ## Host file not private (500)
 
@@ -362,11 +449,41 @@ and **Comment** when available. Let the labels wrap.
 
 Opening Record by any route stops playback and any Hear preview with the playhead kept. There is no Play or Stop; Space does nothing; J, K and L say "Record has no player." in the status line (no toast); Hear and Play range do nothing; Follow starts nothing and says "Leave Record to follow."; leaving Record never resumes playback.
 
+#### Decision: Playback keys cannot start or stop a recording
+
+<!-- decision
+id: D-record-no-player-keys
+status: accepted
+date: 2026-12-02
+decided-by: calebn
+evidence:
+- #5061 owner asked for the best practice and said to go with it
+enforced-by:
+- gui/web/src/keymap/listener.test.tsx::says %s has no player on Record in the status line without a toast
+-->
+
+On the Record stage Space does nothing and J, K and L say 'Record has no player.', so no playback key starts or stops a recording.
+
 ### Role control and hints
 
 The role control's automatic hint shows on visits until dismissed for that browser role. If it is still visible at first activation, that activation dismisses it and the next opens the explanation dialog; after dismissal, the first opens it directly. Close and Escape return focus to the trigger; an outside pointer closes the dialog leaving the outside control's behavior intact (an uncommitted scrub-field draft included), and dismissing an automatic hint leaves focus there. A press on the hint closes it without moving focus; any click outside closes it (with or without a pointer press), and any key pressed with focus outside the tip and Role button closes it and still does its job (Shift, Ctrl, Alt, Meta, Tab alone do not). With focus on the Role button or X, letter and arrow keys leave it up; Escape closes it (unless a toast is up and focus is not in a field, since that Escape closes the toast). A wheel leaves it up. It is announced once.
 
 An Editor link also raises the bubble a second time after the first edit the host applies for that Editor (never for a held, refused or queued edit, or for Undo/Redo), and after every applied edit until dismissed once for that link in that browser: "You changed the host's episode, and everyone sees it. Undo takes back only your own step." It waits behind the first-visit sentence; while either is up joins and leaves are not announced. It is 44 px tall on touch at default text size, shows no hint on a saved copy opened offline (role unknown), and returns on the next load in private windows or with storage blocked. The dismissal is remembered as a digest of the link token, never the token.
+
+#### Decision: Commands a role can never use are hidden
+
+<!-- decision
+id: D-palette-hides-role-rows
+status: accepted
+date: 2026-11-19
+decided-by: calebn
+evidence:
+- #4019 owner, to hiding rows a guest role can never use: "Great, let's do that."
+enforced-by:
+- gui/web/src/stage/dialogs/guestPaletteRows.test.ts::lists a Viewer only what it can use, with a reason on the two that need a range
+-->
+
+The command palette leaves out rows a guest's role can never use. Rows that only wait on state stay greyed with a reason.
 
 ### Track headers
 
@@ -406,9 +523,81 @@ only on that speaker's track. The host and Editor see the same highlight.
 Viewers and Commenters keep the transcript and episode overview in Review,
 without speaker lanes.
 
+#### Decision: The Script does not follow or highlight muted or bleed words
+
+<!-- decision
+id: D-script-follow-skips-muted
+status: accepted
+date: 2026-10-18
+decided-by: calebn
+evidence:
+- #1754 owner: "muted words or bleed shouldn't have the transcript follow/highlight it"
+manual-review: Reviewers of Script playback changes check this, because no single test proves the whole rule
+-->
+
+While playing, the Script's current-word highlight and follow skip words that are muted, including words muted as bleed, and words on a silent track.
+
+#### Decision: A selection that crosses tracks covers both tracks
+
+<!-- decision
+id: D-cross-track-selection
+status: accepted
+date: 2026-10-27
+decided-by: calebn
+evidence:
+- #2294 owner: "go" to the Edit stage defaults
+enforced-by:
+- gui/web/src/stage/edit/script/scriptModel.test.ts::is a time range over both tracks when the words cross tracks
+-->
+
+A word selection or Find Select all that crosses tracks selects the range on both tracks.
+
+#### Decision: There is no Blade tool
+
+<!-- decision
+id: D-no-blade-tool
+status: accepted
+date: 2026-10-27
+decided-by: calebn
+evidence:
+- #2294 owner: "go" to the Edit stage defaults
+enforced-by:
+- gui/web/src/timeline/TimelineView.test.tsx::splits at the pointer time on an Alt-click of empty lane
+-->
+
+Splitting needs no tool mode: Alt-click splits at the pointer, the Split button and the S key split at the playhead or selection, and touch uses the button or the create menu.
+
+#### Decision: Selecting transcript text selects that speaker's timeline section
+
+<!-- decision
+id: D-transcript-selects-timeline
+status: accepted
+date: 2026-11-11
+decided-by: calebn
+evidence:
+- #3770 owner: "selections in the transcript select the correlated section of the timeline"
+manual-review: Reviewers of Script selection changes check this, because no single test proves the whole rule
+-->
+
+Selecting Script words highlights the matching time in that speaker's lane, when the words resolve to one placement.
+
 ### History sheet
 
 An Edit sheet, opened by right-clicking header Undo or from Commands and shortcuts. Each step is named in plain words from its operation and params ("Muted track Reference", `Cut "uncle"`, "Cut 1:02–1:05" without words, "Started the episode" for the root; unknown operations in sentence case, never `pipeline:` or engine names). Mix renders are not listed or counted; "N steps" excludes the root. Rows show relative time (full local time in the title, refreshed every minute); a step the head moved back past reads **Undone** (muted), the newest done step **You are here** (`aria-current="step"`); the header Undo tooltip names the step it takes back. Click a mutation for a prose summary and optional raw JSON. For the host, every row is a button that previews that point; "Viewing: …" lists differences and what going back clears, with **Go back to this** (one undoable `RestoreHistory`, toast with Undo) and **Return to now** (sends nothing); meanwhile every mutating command is disabled: "You're viewing an earlier point. Go back to this, or Return to now." **Snapshots** above the steps lists the host's named points (Save, Rename, Delete with Undo toast, Go back to this); Editors see neither snapshots nor previews. A selected step that leaves the list clears its selection and diff. Lists of 200+ steps virtualize (back off below 150), keeping selected and focused steps mounted with `aria-setsize`/`aria-posinset`; fast Tab bursts can outrun the mounted window and move focus out of the list.
+
+### Decision: Studio is organised into stages that can be revisited
+
+<!-- decision
+id: D-studio-stages
+status: accepted
+date: 2026-10-25
+decided-by: calebn
+evidence:
+- #2168, #2279 owner: "I think C is a strong choice"; users should be able to go between any of the stages as needed, including Record
+manual-review: Reviewers of stage layout changes check this, because no single test proves the whole rule
+-->
+
+Studio is organised into Record, Prepare, Edit, Review and Deliver stages that the user can move between freely. Record is a shared room that can be returned to at any point in the process.
 
 ## Responsive shells
 
@@ -435,6 +624,22 @@ After rotation, the iPhone Home Screen app keeps the Player and stage tabs align
 
 Shared dialog close buttons and Share actions/checkbox labels keep the 44px touch floor; reading forms also enlarge shared actions and labels without changing dense editor controls ([component consistency audit](design-system-audit.md)). `StageFrame` is a memoized live adapter over the props-only `StageFrameView` (catalog fixtures use bounded regions; see [shell chrome](design-system.md#shell-chrome)).
 
+#### Decision: The Inspector opens only on request
+
+<!-- decision
+id: D-inspector-on-request
+status: accepted
+date: 2026-10-27
+decided-by: calebn
+evidence:
+- #2294 owner: "go" to the Edit stage defaults
+enforced-by:
+- gui/web/src/stage/edit/useInspectorOpen.test.tsx::stays shut for a selection alone and opens on Inspect
+- gui/web/src/stage/edit/EditWorkspace.test.tsx::opens the Inspector card on Inspect, never because something is selected
+-->
+
+Selecting something does not open the Inspector; Inspect (the I key, a button or double-click) does. The one exception described above is an armed range on phone and tablet.
+
 ### Offline and attention
 
 **Needs attention** is a group at the top of the Review queue (under All and Checks) for host and guest, so no stage reserves a row: waiting edits (**N edits waiting to send**, **Send now**), 409 conflicts (dismissible; **Inspect History** when the outcome may have applied; **Cut anyway** on a refine refusal) and an unreadable queue (**Retry**). A guest's group also counts kept comments and replies ("1 comment waiting to send", "2 comments and 1 reply waiting to send") and lists each the host refused for good with its reason and words, **Copy**, **Dismiss** and, for a comment while the field is empty, **Put it back**. The host's pending-only summary waits one poll interval plus 1.5 s without another announcement before speaking (silent if it clears first); conflicts, warnings and guest announcements are immediate. The guest Role chip stays guest-only.
@@ -442,6 +647,21 @@ Shared dialog close buttons and Share actions/checkbox labels keep the 44px touc
 At 32 px root text the Listen dock wraps Comment under the transport and grows; sheets and toasts rest on its measured height. **Dismiss all** is 44 px for mouse and finger. The offline screens (SCR-GUEST-OFFLINE) are `GuestPageCover`, `LoadFailureCover`, the Needs attention group and `SaveIndicator`, with stories under `Stages/Frame/StatusCover`, `Stages/Review/Queue` and `System/SaveIndicator`.
 
 **A device that keeps nothing.** `state/storageHealth.ts` is the one place that records what this device refused to keep (`snapshot`, `queue`, `prefs`) and reports only changes; a read reports only when it throws (a missing record cannot tell absent from blocked). Full (`QuotaExceededError`, `NS_ERROR_DOM_QUOTA_REACHED`, code 22 or 1014) and blocked (`SecurityError`, `InvalidStateError`, no database) surface on the first failure, other errors on the second in a row; one success clears. A guest's queue read retries a closed IndexedDB transaction once on a fresh connection before reporting blocked. A guest whose queue read is blocked or full is `ready` with no rows; a host keeps `unreadable`, "Save failed" and **Retry**. For a guest the light shows "Not kept on this device" (ahead of the saved copy, waiting and saved; after away and busy), no alert or Retry, spoken once. A reload with the host away shows the blocked sentence on the cover only when the database itself is refused.
+
+#### Decision: A guest's saved copy opens offline for seven days
+
+<!-- decision
+id: D-guest-offline-saved-copy
+status: accepted
+date: 2026-11-20
+decided-by: calebn
+evidence:
+- #3891 owner, on the offline cover and saved copy behaviour: "sounds good"
+enforced-by:
+- gui/web/src/utils/savedCopyAge.test.ts::permits reopening before seven days and refuses it at the boundary
+-->
+
+A guest who loses their own connection is told so. The share link's saved copy opens offline, shows when it was saved, expires seven days after that, and is cleared once the host answers that the link no longer exists.
 
 ## Project save state
 
@@ -488,6 +708,22 @@ A missing project file (404 `project_not_found`) or damaged one (500 `project_un
 ### Frame landmarks and palette
 
 The frame's grid areas are `header / banners / alerts / body inspector / player / tabs` (tabs on phones only); banner rows are always `auto` (0 when empty), so a banner never shifts another child. The header holds the page's one hidden `h1`, "<Stage> - <episode>". The player is a landmark "Playback controls" and the phone tab bar a navigation landmark "Stages"; on stages with a Player a "Skip to player" link is the first Tab stop (revealed on focus; it keeps `location.hash` empty, focuses the region and activates timeline focus so Space plays). Stages switch by the Stage bar, `Mod+1`–`5` and Commands and shortcuts, which lists **Recent** when search is empty (kept per browser), then commands by category, **Stages** (five Go to commands, gated and explained like the Stage bar), **Projects** (host only), **People** (Follow), **Chapters** and **Help** (Report a problem… disabled with a reason for guests); a search lists commands flat and keeps the entry groups. On a touch device a non-interactive **Gestures** list follows Help. Script is toggled with `T` and focused with `Shift+T`.
+
+### Decision: A save problem is always visible and recoverable
+
+<!-- decision
+id: D-save-problem-visible
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- #2157 owner, 2026-10-22: "if files are saved, we should not show the red light"
+- #5061 owner, 2026-12-06: show "Save failed" in words on the phone header, and offer Retry and a copy from the light
+enforced-by:
+- gui/web/src/stage/frame/saveState.test.ts::is a failed save when the project file is missing or damaged
+-->
+
+The light turns red only when something was not saved. A failed save is named in words, with Retry where retrying helps and Download a copy for the host.
 
 ## Live project reload
 
@@ -625,6 +861,81 @@ enforced-by:
 
 A hole is typically the aligner's lag, milliseconds to about 2 s, so the preview and the export differ there only by the room tone the export lays in.
 
+### Decision: The mix is pre-measured so the first Play around is instant
+
+<!-- decision
+id: D-play-around-premeasure
+status: accepted
+date: 2026-10-14
+decided-by: calebn
+evidence:
+- #1489, #1551 owner: "it should be instant and not require any notification"
+enforced-by:
+- gui/web/src/hooks/usePendingMixWarm.test.tsx::measures the mix alone once the project with pending edits settles
+-->
+
+Studio measures the mix in the background when a project has edits waiting for review, so the first Play around starts without a progress indicator. The owner accepts the background CPU this costs.
+
+### Decision: Reverse playback mirrors forward, for hosts and guests
+
+<!-- decision
+id: D-reverse-mirrors-forward
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- #3234 owner: "We should only be limiting things for very good reasons."
+enforced-by:
+- gui/web/src/commands/transportShuttle.test.ts::J plays a paused or forward transport at -1x, then steps -2x, -4x and stays at -4x
+-->
+
+J steps reverse through -1x, -2x and -4x for hosts and guests, as L does forward. The exception is a published copy, which cannot play in reverse.
+
+### Decision: One real-time engine plays forward and reverse
+
+<!-- decision
+id: D-real-time-transport-engine
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- #3234 owner: "I'd love a real time engine, that really needs to the the goal"
+manual-review: Reviewers of transport engine changes check that no pre-rendered reverse path is added
+-->
+
+Forward and reverse playback come from one real-time engine, not from pre-rendered reversed audio.
+
+### Decision: Playback speed can be raised wherever audio plays
+
+<!-- decision
+id: D-playback-speed-everywhere
+status: accepted
+date: 2026-11-13
+decided-by: calebn
+evidence:
+- #3816 owner: "allow increased playback speed wherever there is playback"
+enforced-by:
+- gui/web/src/stage/frame/usePlayerProps.speed.test.tsx::pressing it cycles the stored speed and announces it
+- gui/web/src/stage/frame/usePlayerProps.speed.test.tsx::is absent on the phone bar and present on the phone dock and expanded card
+-->
+
+Players offer faster playback. Where speed cannot apply, such as while following someone, the control stays visible and says why.
+
+### Decision: A playhead in view is followed during playback
+
+<!-- decision
+id: D-follow-playhead-paging
+status: accepted
+date: 2026-11-25
+decided-by: calebn
+evidence:
+- #3771 owner, also asked on 2026-11-11: "Ok, let's go with your recommendations."
+enforced-by:
+- gui/web/src/timeline/useTimelineFollow.test.tsx::pages the view when a playing playhead reaches the right margin
+-->
+
+Follow is on by default and the desktop timeline pages one screen at a time with the playhead. Scrolling or zooming turns it off and Back to playhead turns it on again. The accepted recommendation also had a visible off switch, which the timeline does not have; the Script has a follow pin.
+
 ## Waveforms (pyramid tiles)
 
 Clip waveforms come from a min/max/RMS peak pyramid per media file (`.wfpk`, [waveform.md](waveform.md)), built by the host when tracks are added, re-pointed, ingested or landed, and when stems render. Knobs are the `waveform` block of [`contracts/timeline-zoom.json`](../contracts/timeline-zoom.json). Waveforms never block play, seek, edit, scroll or `add_track`.
@@ -719,7 +1030,7 @@ The transport **avatar stack** (max three plus overflow; the phone **More** list
 
 On the timeline: remote playheads, clip selection boxes and, on unpinned live review shares, a calm `"Being edited"` band while the host selects or edits a span (cleared on idle, blur, pause or disconnect; never on pinned or paused links). Presence flags have a 44 px press area on touch-capable devices (24 px on fine-pointer only). Pointer cursors appear over controls with a presence anchor and over lanes, placed by time at this viewer's zoom and the same share of the track row (hidden when the track has no row or the point is under the ruler, a header or a sheet). Settings › **Show other people's pointers** (a guest has it under **Collaboration** in the Appearance menu; on by default, `localStorage` `daw_show_presence_pointers`) hides all remote pointers, while the Script's named carets then follow only word selections; your own is still shared. Overlays are `aria-hidden` and take no pointer except playhead flags. Names come from `meta.display_name` and server `role`. The followed person sees only a follower count; while you follow, playhead and viewport are not broadcast (a lagging playhead would draw a second needle) and the overlay ignores leftover playheads from followers. Guests adopt the server `client_id` before ghosts show. Remote playheads advance between frames from stamped transport and rate (paused ones hold; invalid transport falls back to a finite `playhead_sec`, clamped to the session).
 
-**Playhead flags** are a 16 px pill with the person's initial on the ruler beside their line (pinned under vertical scroll; ruler labels it touches fade). Overlapping press areas share a `+N` pill (99+). A flag is a button, out of the tab order: a tap runs `presence.goTo`; a `+N` tap opens a menu of its people, which closes on Escape, outside press, choice, scroll or zoom, or when under two remain. Where your link cannot open a person's place the flag is plain. A press in a flag's area goes to the flag, not scrub; on a phone the box reaches 20 px into the marker row, never into the first lane, and stops at the ruler on a short sideways screen ([touch-editor-decisions.md](touch-editor-decisions.md#proposed-decision-the-presence-flag-is-a-button-as-big-as-a-finger)). The header people list stays the keyboard and screen-reader route.
+**Playhead flags** are a 16 px pill with the person's initial on the ruler beside their line (pinned under vertical scroll; ruler labels it touches fade). Overlapping press areas share a `+N` pill (99+). A flag is a button, out of the tab order: a tap runs `presence.goTo`; a `+N` tap opens a menu of its people, which closes on Escape, outside press, choice, scroll or zoom, or when under two remain. Where your link cannot open a person's place the flag is plain. A press in a flag's area goes to the flag, not scrub; on a phone the box reaches 20 px into the marker row, never into the first lane, and stops at the ruler on a short sideways screen ([touch-editor-decisions.md](touch-editor-decisions.md#decision-the-presence-flag-is-a-button-as-big-as-a-finger)). The header people list stays the keyboard and screen-reader route.
 
 ## Follow mode
 
@@ -742,6 +1053,35 @@ Comments (`review.comments[]`, session clock) show as always-on pins and range b
 - **Who gets a field.** A tablet or desktop Commenter or Editor always sees it above the card; a phone Editor docks it at the foot (inline when the layout is 30rem tall or less); a phone Commenter opens it from the Player dock's or selection bar's Comment button; a Viewer has none. A Commenter or Viewer never sees Cut, Keep, Find more or Deliver. After Post a toast confirms, with no selection or Inspector sheet; a tablet or desktop field, and a phone Editor's, stays, empty and unfocused (a phone Commenter's closes to the Comment button).
 - **Opening.** For the host, C, the card's Comment button or an Edit comment verb opens a focused field pinned at the selection, else playhead (Enter posts on a fine pointer; on coarse, Return adds a line; Escape closes). From Edit, C, Player Comment, create menu, Action bar or range Comment keep the host or Editor on Edit with a "New comment" popover (desktop, tablet) or dock (phone), returning focus to the opener; Escape and Close keep nonblank text there, while Review's Escape discards it.
 - **Items.** Open ones are undecided, resolved ones under Decided: thread, anchor (press to play), action items, replies, reply field (R), and host-only Resolve (Enter, Undo toast) or Reopen. A comment on a still-pending cut (`edit_decision_id`) opens the pending inspector (Ask thread). A phone Viewer or Commenter holds the queue in the Comments sheet.
+
+### Decision: Guest review is the guest mode of the normal editor
+
+<!-- decision
+id: D-guest-review-is-guest-mode
+status: accepted
+date: 2026-11-03
+decided-by: calebn
+evidence:
+- #2452 owner, on deleting the separate GuestReview prototype: "Ok, we can delete it then."
+manual-review: Reviewers of guest surface changes check that no second review screen is added
+-->
+
+There is no separate guest review screen. Guests review in the normal editor in guest mode, and gaps are filled there.
+
+### Decision: Commenting from the Player stays in Edit
+
+<!-- decision
+id: D-comment-stays-in-edit
+status: accepted
+date: 2026-12-03
+decided-by: calebn
+evidence:
+- #5061 owner: "let's proceed with those"
+enforced-by:
+- gui/web/src/stage/frame/PlayerBar.test.tsx::starts a draft at the playhead and stays on Edit
+-->
+
+Comment on the Player opens the comment box where you are and does not switch to Review.
 
 ## Review stage: Live episode approval (#5998, #6019)
 
@@ -817,6 +1157,34 @@ Deliver has a wide rail + bench layout when space allows and list-to-page on pho
 - **Rail verbs:** Add chapter, Find clips, Copy notes, Try again (listing), and Listen's Copy link, Try again, Refresh mix. A feed finding's Edit chapters opens Chapters focused on its untitled field.
 
 The Podcast listing is read once per project above the body. With agent-proposed grounded copy (`artifacts/deliver/grounded_copy.json`), the host's feed bench adds a tray with timestamps, Link badges, grounding-issue flags, Accept/Reject and Copy post, never overwriting pinned show notes (`GET /api/feed/grounded-copy`, `POST …/decide`, `POST …/check`; covered by `e2e/deliver-*.spec.ts`).
+
+### Decision: Invite has its own sheet; Deliver keeps only the Listen link
+
+<!-- decision
+id: D-invite-sheet
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- #2279 owner: "Yes" to giving Invite its own sheet
+manual-review: Reviewers of Invite and Deliver changes check this, because no single test proves the whole rule
+-->
+
+Invite is a sheet opened from the header and from Record. Deliver offers only the Listen link.
+
+### Decision: Deliver is an outbox that shows one output at a time
+
+<!-- decision
+id: D-deliver-outbox
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- #3787, PR 5645 owner: asked to surface only related information at a time, then "let's do it"
+manual-review: Reviewers of Deliver layout changes check this, because no single test proves the whole rule
+-->
+
+Deliver shows a list of outputs, one open output and a fixed Export, so only related information is on screen.
 
 ## Prepare stage (orchestration)
 
@@ -926,9 +1294,38 @@ In the host's **Episode file** section, **Project default** omits the target; **
 - While running, Deliver shows the job's steps, elapsed and **Cancel** (cooperative: stops before mastering, before or during encoding; during mastering takes effect when ready). SRT, Markdown (when transcripts exist), chapters JSON (when chapters exist) and audio are staged and replace `export/` only after all finish, so a failure or early cancel leaves earlier files (not crash-atomic across files). Failures offer **Try again** with current choices; cancel says "Export cancelled. Files from an earlier export are unchanged."; a late cancel "Cancel came too late. Exported N files to export/".
 - While the automatic mix refresh runs, the POST waits (up to 120 s) as "Starting export…", then fails "The mix is still updating. Try again when it finishes." A second start gets 409; reopening or switching projects stops following (server job continues) and resets to Project default.
 
+#### Decision: A finished export says where the file went
+
+<!-- decision
+id: D-export-says-where
+status: accepted
+date: 2026-11-30
+decided-by: calebn
+evidence:
+- Owner, 2026-11-30: "Yes, go ahead"
+enforced-by:
+- gui/web/src/stages/deliver/DeliverStage.test.tsx::offers Reveal in the app and Download in a browser, for the file clicked
+-->
+
+A finished export offers Reveal in the desktop app and Download in the browser and on phones.
+
 ### Bounce
 
 `POST /api/export/bounce` body `{ path, track_ids?, start_s?, end_s?, formats? }` starts a `kind=bounce` job into `export/bounces/`, returns `{ job_id, job }` (400 validation; 409 busy). A range starting before the show is `bounce_range_invalid`; a format that FFmpeg can't write is `bounce_format_unknown`, before anything renders (an extension that no export has, such as `aiff`, is tried on a moment of silence, and its file is in the folder but not listed); mixed sample rates bounce at the mix's. `result.paths` and `result.file_ids` (`bounces/<name>`) name files; cancel between phases is cooperative and keeps written paths. Edit's **Export** (`export.bounce`, **Mod+E** with one range, or Range actions) bounces a range, the selected tracks or, with nothing selected, the episode; no stage opens. It toasts "Exporting <subject>…" with **Cancel**, then **Download** / **Show in folder**, or "Couldn't export <subject>. Try Export again." / "Export cancelled."; a lost connection says "Lost track of the export. It may still finish; check Deliver." A project switch cancels it. Options (Full mix, Selected or Soloed tracks; WAV default, MP3, M4A) persist (`sharecut.exportRange`); muted tracks are excluded client-side since the server does not filter explicit ids.
+
+#### Decision: Export with nothing selected exports the whole episode
+
+<!-- decision
+id: D-export-nothing-selected
+status: accepted
+date: 2026-11-10
+decided-by: calebn
+evidence:
+- #3638 owner: "exporting the whole episode when nothing is selected is standard"
+manual-review: Reviewers of export scope changes check the empty, track and range selection cases
+-->
+
+Edit's Export with nothing selected exports the whole episode; with tracks or a range selected it exports just those.
 
 ### Speaker routes
 
@@ -962,6 +1359,22 @@ enforced-by:
 **`GET`/`HEAD /api/export/archive`:** one stored zip (`<project>-export.zip`) of those current rows, named by id, exact `Content-Length`, `no-store`, no Range, ETag or resume; entries over 1 GiB are zip64. Errors: 409 `export_running` (including a CLI or stdio MCP export writing in another process), 404 `export_file_gone`, 410 `export_file_changed`, ticket errors as below. A member that changes mid-stream ends the download short of `Content-Length` (over a relay it can look complete and not unzip). Info-ZIP under a non-UTF-8 locale warns on non-ASCII names.
 
 **`GET /api/export/files/{id}`:** one listed file (the id is looked up in the listing, never joined to a path) as an attachment with Range, ETag (304) and `nosniff`; unlisted is 404 `export_file_gone`, 409 `export_running` during an export. `?ticket=` stands in for the session token for that file or archive only (tickets die with the process: 403 `export_ticket_invalid`; expired 410 `export_ticket_expired`; rewritten 410 `export_file_changed`). Without one the normal host check applies (`X-Podcast-Token` or owner cookie, not `?token=`).
+
+#### Decision: A Part export has its own name and never overwrites silently
+
+<!-- decision
+id: D-part-export-names
+status: accepted
+date: 2026-12-01
+decided-by: calebn
+evidence:
+- #2455 owner: "give it a unique name but let the user choose to change it"
+enforced-by:
+- gui/web/src/stage/hosts/exportFlow.test.tsx::keeps the existing files when the replacement question is declined
+- gui/web/src/stage/hosts/exportFlow.test.tsx::sends the same Part only once after affirmative replacement
+-->
+
+A Part export defaults to a unique '<Episode> - Part N' name the user can change, asks before replacing existing files, and is listed apart from the whole-episode export.
 
 ### Decision: The mix rebuilds itself
 

@@ -19,6 +19,20 @@ decision below:
 - **Video never puts audio at risk.** Video steps down before it stops, and it
   stops before audio is at risk. Every step down is visible.
 
+## Decision: Video editing is best in class on desktop and mobile
+
+<!-- decision
+id: D-video-desktop-and-mobile
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+evidence:
+- #6026 owner: "desktop and mobile as first class"; also asked for robust local recording and large-file handling
+enforcement: pending #6026
+-->
+
+The aim for video is best-in-class editing with desktop and phone both first class, robust local recording, large-file handling and 4K. The epic is still open, so not all of this is built.
+
 ## Terms
 
 - **Camera.** One video angle. A camera follows one dialogue track and holds no
@@ -84,6 +98,22 @@ whether video controls show, not a setting: on a project without cameras, Edit
 shows no picture, camera rows or video keys, and the Record room asks guests for
 a camera only after the host turned on **Record video**. The Video studio entry
 stays, since cameras are added there.
+
+### Decision: Audio-only projects show no video UI
+
+<!-- decision
+id: D-video-ui-needs-camera
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+evidence:
+- #6026 owner: "can the video specific UI not be shown for audio only podcasts"
+enforced-by:
+- docs-sync: decision-video
+- gui/web/src/keymap/listener.video.test.tsx::does nothing on an audio-only project
+-->
+
+Video controls appear only once a project has a camera or video recording is on.
 
 ## Cameras and the picture
 
@@ -669,6 +699,20 @@ one keeps those that a review link shows and those that can't be made again,
 because the camera file is gone or replaced
 (`services/media/video_other_episodes.py`). **Play cameras at 1080p** costs about
 2.7 GB for each hour of camera video.
+
+### Decision: Video editing is non-destructive and cheap to share
+
+<!-- decision
+id: D-video-cheap-sharing
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+evidence:
+- #6026 owner, after asking whether editing is non-destructive and cheap to share: "great, let's file the issue and get started"
+enforcement: pending #6026
+-->
+
+Video edits never change the originals, and links send previews, never originals. The plan also had links open audio-only until the picture is asked for; that is not built, since a link that shows picture loads a small preview, with Save data and Off as choices.
 
 ## Host HTTP routes (`contracts/route-inventory.json`)
 

@@ -52,6 +52,22 @@ When an existing timing map keeps an estimated move from being applied, the step
 lists the clip as kept. The alignment artifact records the plan's offset and the
 clip's resulting relative drift for review and export checks.
 
+### Decision: Ingest does not guess the session start
+
+<!-- decision
+id: D-no-onset-start-guess
+status: accepted
+date: 2026-10-14
+decided-by: calebn
+evidence:
+- Owner chose to remove the guess
+- #1533
+enforced-by:
+- tests/test_ingest_recorder_import_e2e.py::test_recorder_folder_import_places_tracks_on_session_clock
+-->
+
+Ingest does not guess when the session started from speech onsets. The start comes from the manifest.
+
 ### A recording that arrives after the episode was cut
 
 A dialogue track that is added after ripple cuts still plays its whole file in one piece, so one

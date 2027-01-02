@@ -261,6 +261,21 @@ Why this matters: Surface 2's audit found users confusing producer
 (a record-room link) with the review-role dropdown — the table above
 is the fix, enforced in copy review.
 
+### Decision: ShareCut is the wordmark and ShareCut Studio the product name
+
+<!-- decision
+id: D-sharecut-names
+status: accepted
+date: 2026-10-21
+decided-by: calebn
+evidence:
+- Owner: "We settled on ShareCut for the visual wordmark and ShareCut Studio as the full product name"
+- #1923
+manual-review: the reviewer of user-facing copy checks the name used
+-->
+
+The visual wordmark reads ShareCut. The full product name is ShareCut Studio.
+
 ## Control placement rules
 
 - **Bottom zone is for doing; top zone is for knowing.** Primary and

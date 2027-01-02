@@ -20,6 +20,21 @@ The current point-array domain also supports coincident times as explicit steps.
 
 **A clip moved on its own takes the points over it along** (`MoveClips`: a drag, a nudge, `move_clips_tool`; `edits/envelope_follow.py`), as automation follows a region in other editors, and it sounds as it did. Clips dragged together with no other clip between them, before or after, take the points of the pause too. Every clip that stays keeps its points and its level, with `seam:` points where it needs them: beside where the clip was, beside where it lands, and where two clips touch, whose shared point stays with the one that stays. Where a clip lies on another, that one's points and level count, and the dragged clip takes none of them along. The points it had there itself are gone (Undo has them): when it leaves, that part plays on at the level beside it, or at the loudest one it had there. On another track it brings its level too, unless its old track has no points at all: then the new track's curve stays as it is. A mix's fades belong to the ends of the track, so they are placed again right away at its first clip and its last one, as the next mix would, also after a trim or a lengthened clip (`TrimClipEdge`, both modes). A fade point that shapes your line stays there as a `seam:` point of yours, and your own points stay on the audio under them. Dips belong to the speech. They are laid again right away for the words that are under the clip now, with the depth and the times that the points tell, so a bed that is dragged or trimmed away from some speech and back is ducked there again. Only dips that you edited, or that a cut went through, are a part of the line and go along. A waiting volume change moves with the curve, and a clip dragged back plays as it did.
 
+## Decision: A muted stretch of a track is always visible
+
+<!-- decision
+id: D-muted-stretch-visible
+status: accepted
+date: 2026-10-18
+decided-by: calebn
+evidence:
+- Owner: "the volume envelope should be showing me when a track is muted for portions of it"
+- #1737
+manual-review: the reviewer of a new mute path checks that the timeline shows it
+-->
+
+A muted stretch of a track is always shown, as a visible edit or as a dip on the volume envelope.
+
 ## Ducking
 
 `ApplyDucking` (`podcast edit duck`, and the host's Studio) writes the dip of a bed under dialogue as ordinary volume points, so every point stays editable and undoable. `apply_ducking_tool` submits `ProposeDucking` instead, a reviewable pending proposal the host approves by default; when the host lets assistants apply directly it applies at once. `engines/ducking.py` holds the pure engine; `services/document_sync/ducking.py` picks the tracks and plans.
@@ -48,6 +63,23 @@ The current point-array domain also supports coincident times as explicit steps.
 
 **Mix and duck in either order.** A `mix_with_music` run keeps explicit `ApplyDucking` dips (`duck:g:` / `duck:b:`) and stages that track's unducked unity `gain_db` to `dialogue_lufs` regardless of `mix.duck_db` or run order, so default `-18 dB` dips land at `dialogue_lufs + music_under_vo_db` and custom `depth_db` dips land at `dialogue_lufs + depth_db` without double-attenuating ([Mix fades](#mix-fades)). Each run lays the dips over the fades, so both orders give the same curve. Running `ApplyDucking` after `mix_with_music` cleanly supersedes automatic `mix:duck:g:` / `mix:duck:b:` dips without stacking. A cut does not move the fade or dip points of a music track it leaves in place; only a mix rerun re-places them, with the fades over a changed stem. Ducking has no guest role, and an agent's `ApplyDucking` is held for the host by default (unless the host lets assistants apply directly (agent review off)). Rendered stems go stale with the reason "envelope" after an apply. The sound of the result (the bed's level under speech, the first word not clipped, no pumping) needs a listen on a render; unit tests prove the points.
 
+### Decision: Ducking writes editable volume points
+
+<!-- decision
+id: D-ducking-is-keyframes
+status: accepted
+date: 2026-11-24
+decided-by: calebn
+evidence:
+- Owner asked for the best practice and user experience choice
+- #1777
+enforced-by:
+- tests/test_ducking.py::test_one_apply_is_one_history_entry_and_one_undo_for_every_track
+manual-review: the reviewer rejects ducking applied only inside a render
+-->
+
+Music ducking is written as volume points the user can edit and undo, never as a hidden render filter.
+
 ## Mix fades
 
 `mix_with_music` fades each music, intro and outro track that has a recording in from its first clip and out to its last one's end (`mix.fade_in_sec`, `mix.fade_out_sec`; an outro at 45 s fades in from 45 s, and clips in between get no fades of their own), stages its `gain_db` to `mix.music_under_vo_db` and `mix.duck_db` relative to audible dialogue LUFS, and writes automatic speech-ducking dips (`mix:duck:g:` / `mix:duck:b:`) when `mix.duck_db < 0` and no explicit `ApplyDucking` dips (`duck:g:` / `duck:b:`) exist. It writes the fade into the track's volume envelope as four points, ids `mix:fade:in0`, `in1`, `out0`, `out1` followed by a hash of the point's time and value, and keeps every other point. The fade in ends on the level your own line has there, and the fade out starts from it (`1` without points of yours), so a volume line dragged down as a whole keeps the music down. Where you added points around the fades of an earlier mix, those fades are part of your line, so the curve keeps the shape you see. The `pan` envelope is no longer deleted. An unchanged Refresh reuses each fresh music, intro and outro stem (the stem hash is read after envelope composition and gain staging, so a changed fade, `mix.music_under_vo_db`, `mix.duck_db`, or envelope edit still re-renders) and, when no stem was re-rendered, the premix too.
@@ -63,6 +95,23 @@ The current point-array domain also supports coincident times as explicit steps.
 The host track renderer evaluates envelope gain once per FFmpeg audio frame after track assembly; a track with an envelope is cut into 256-sample frames first, so the gain steps at most about 5 ms late at 48 kHz. The expression is a balanced tree of `if` tests, so an envelope of thousands of points stays within FFmpeg's nesting limit. Frame evaluation approximates a continuously varying curve at frame boundaries; it does not promise sample-by-sample interpolation. Segment rendering adds the destination window’s start to its local filter clock, so a segment beginning at 4 seconds evaluates the same destination curve as the full track. Processing-effect filter ordering is unchanged.
 
 Renderer semantics revision 11 was the change that invalidated stems and host play-segment cache keys generated under the earlier envelope behavior. The revision in force is `RENDER_SEMANTICS_REV` in `engines/timeline_render.py`, and the track render hash (`track_render_hash` in `engines/play_audit.py`) includes it. The pending-preview window key has its own `render_rev` (`services/document/play_pending.py`), and the play-side mix caches use `MIX_SEMANTICS_REV`. Existing guest source-clock proxies do not evaluate volume envelopes; this change does not alter that route or guest permissions. Offline rendered PCM evidence does not establish physical playback, heard quality, or guest playback parity.
+
+### Decision: Clip fades stay on clips and show on the envelope
+
+<!-- decision
+id: D-clip-fades-on-envelope
+status: accepted
+date: 2026-10-15
+decided-by: calebn
+evidence:
+- Owner: "Can/should the fades start at the volume envelope level and return to it when they go in/out?"
+- #1649
+enforced-by:
+- gui/web/src/timeline/ClipGainDips.test.tsx::draws a clip's fade-in dashed, read-only, with the first dip labelled
+manual-review: the reviewer of a fade render change checks that fades scale the envelope level
+-->
+
+Clip fades and dips belong to the clip and are drawn read-only on the volume envelope. In preview and export a fade starts from the envelope level and returns to it.
 
 ## Concurrent edits
 

@@ -35,6 +35,21 @@ Report: `tests/fixtures/aligned_dialogue/artifacts/transcribe_benchmark.json` (g
 
 Measured before #801 on the old tone fixture; word counts there are not meaningful.
 
+### Decision: Loose word times do not rule a backend out
+
+<!-- decision
+id: D-cut-timing-not-from-transcription
+status: accepted
+date: 2026-10-31
+decided-by: calebn
+evidence:
+- #2248
+- owner, 2026-10-31: "We can never really cut from the transcription alone"
+manual-review: calebn reviews a backend choice; cut quality is judged by listening
+-->
+
+Cut placement is not meant to rest on transcription times, so forced alignment and the audio supply them and a backend is not rejected for loose word times. Where no word aligner runs, including on iPhone, words keep Whisper's times.
+
 ## Accuracy (WER)
 
 The benchmark script also computes **word error rate** when ground truth is available:
@@ -121,6 +136,22 @@ The scorecard requires an explicit report path outside the fixture; it creates a
 - **Vocabulary:** normalized phrase occurrence counts for configured terms and guest names in the reference and hypothesis. An absent reference term is distinct from a missed occurrence.
 
 WER is a fraction, so 0.1 represents 10%; there is no pass/fail accuracy threshold. An incomplete run (including missing transcripts, model failure, or a requested alignment that did not successfully align any words on a track) reports the error and exits nonzero, rather than scoring Whisper's fallback as forced alignment. Reports contain transcript text; keep private lab inputs and reports outside the repository. The existing side-by-side backend benchmark and its flags remain unchanged.
+
+### Decision: Accuracy is judged against an owner-proofread reference
+
+<!-- decision
+id: D-transcript-accuracy-proofread-reference
+status: accepted
+date: 2026-12-17
+decided-by: calebn
+evidence:
+- #4455
+- owner, 2026-12-17: "Ok, we should do this then"; he also chose a 5-minute proofread reference to pick the short-word voice-detector setting
+enforced-by:
+- tests/test_transcript_reference_fixture.py::test_reference_words_are_the_proofread_text
+-->
+
+Transcript accuracy and the voice-detector setting for short words are judged against a reference the owner proofread. The accuracy target itself is not set yet.
 
 ## Silence hallucinations
 

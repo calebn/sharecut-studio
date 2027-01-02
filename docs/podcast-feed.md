@@ -106,6 +106,21 @@ Chapters, transcripts, soundbites and people are edited where they live: the Cha
 
 Show rows (scope `show`) are saved in the show's file, not in the episode ([Shows](#shows)). `channel.mediaUrl` and `channel.person[Name]...` are stored as the show's hosting address and host list rather than as pins. A `channel.mediaUrl` written by hand into the show's pins is used instead of the hosting address when it is text, and is checked the same way. An optional row is absent from the view and the feed until it is set, and never raises a finding for being absent ([Optional elements](#optional-elements)).
 
+### Decision: The listing supports what the podcast feed standards support
+
+<!-- decision
+id: D-feed-full-standards
+status: accepted
+date: 2026-10-31
+decided-by: calebn
+evidence:
+- #1777 owner, 2026-10-29: "basically anything that is supported, we should support"
+- #2684 owner picks, 2026-10-31: agents draft episode text, not in-app AI
+manual-review: Reviewers of feed changes check that a new field reaches Studio, CLI and MCP and adds no in-app AI
+-->
+
+The aim is to support everything RSS, iTunes and Podcasting 2.0 support, through the same fields in Studio, the CLI and MCP. Episode prose is drafted by agents, not by AI built into the app.
+
 ## Shows
 
 A show holds what every episode of a podcast shares, so a weekly episode never copies it. Each show is one YAML file, `PODCAST_CONFIG_DIR/shows/<id>.yaml` (default `~/.config/podcast_mcp/shows/`), written by `ShowStore` (`feed/show_store.py`). It holds:

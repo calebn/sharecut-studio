@@ -7,6 +7,21 @@
 - [uv](https://github.com/astral-sh/uv) (recommended; `install.sh` falls back to a plain `.venv` + `pip` if not present)
 - For the ShareCut Studio viewer only: Node.js 24+ (npm) to build `gui/web`
 
+### Decision: ShareCut is licensed AGPL-3.0-or-later
+
+<!-- decision
+id: D-licence-agpl
+status: accepted
+date: 2026-11-11
+decided-by: calebn
+evidence:
+- #3772
+- Owner: "Yes, let’s do it."
+manual-review: a change to the licence files or package metadata needs the owner
+-->
+
+The project is licensed AGPL-3.0-or-later.
+
 ## Full local install
 
 Recommended contributor path (tests + GUI API + relay + prosody):

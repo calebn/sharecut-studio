@@ -503,6 +503,24 @@ A share token, and the secret that keys recording identities, live only in the s
 
 The private-directory walk for the share registry (`util/registry_backup_posix.py`) stops at the row's `trust_root`: nothing above it is checked on iOS, where the ancestors of the container belong to the OS. Every directory from the container down is still checked. Desktop rows have no trust root, so the walk runs to `/` as before.
 
+### Decision: Freeing local space is the user's action, and freed audio comes back by itself
+
+<!-- decision
+id: D-free-local-space-on-request
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+evidence:
+- #6124
+- owner, 2026-12-18: "yes to all three", which approved freeing local space
+enforced-by:
+- tests/test_storage_release.py::test_apply_frees_only_the_verified_files_and_records_them_first
+- tests/test_storage_release.py::test_restore_brings_a_freed_file_back_and_clears_the_flag
+- tests/test_storage_restore_on_demand.py::test_transcribe_fetches_the_freed_original_before_reading_it
+-->
+
+Local originals are removed only when the user asks, and each freed source is recorded. When the audio is needed again it is fetched back and checked against its checksum. Previews stay local.
+
 ## When to extend which store
 
 | Need | Prefer |

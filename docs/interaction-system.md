@@ -228,6 +228,23 @@ queue still decides it through `rejectEdits`, which keeps the audio).
 5. **Menus hold choices, not state.** A menu does not host inputs or
    long-lived toggles. Those are a sheet or a panel.
 
+### Decision: Disabled Undo and Redo say why
+
+<!-- decision
+id: D-disabled-undo-redo-explain
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+evidence:
+- #6150
+- Owner: "What's the best UX?"
+enforced-by:
+- gui/web/src/system/HistoryButtons.test.tsx::keeps an unavailable Undo and Redo focusable, described by their reason, and inert
+-->
+
+Disabled Undo and Redo stay focusable, so keyboard and touch users can learn
+why they are off.
+
 ## Dialogs, sheets and confirms
 
 There are three overlay primitives.
@@ -285,6 +302,24 @@ There are three overlay primitives.
    `window.confirm` fails lint (`no-alert`). When the action can also do
    one related thing, `askConfirmWithOption` adds one unticked checkbox with its
    consequence under it (removing a person from a recording room).
+
+### Decision: Save-as-you-go sheets close with Done
+
+<!-- decision
+id: D-sheets-close-with-done
+status: accepted
+date: 2026-11-10
+decided-by: calebn
+evidence:
+- #3611
+- Owner: "better/more descriptive is the real goal"
+manual-review: the reviewer of a sheet or dialog change checks the close button's label
+-->
+
+A sheet or Inspector that saves as you go closes with Done, a confirm offers
+Cancel and a verb, X appears only where nothing is edited, and a more
+descriptive label wins. Studio does not yet follow this everywhere: the
+full-screen Inspector says Done, while other sheets still show Close.
 
 ## Feedback
 
@@ -504,6 +539,25 @@ partial walk-back drops the merged toast instead of offering a stale
 `Undo all`. The live region speaks the new edit's own message; the visible text
 is the count.
 
+### Decision: Toasts last about 6 seconds, or 10 with Undo
+
+<!-- decision
+id: D-toast-timing
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- #2279
+- Owner asked for the common toast pattern: "Whatever the answer is, that is my answer"
+enforced-by:
+- gui/web/src/ui/Toast.test.tsx::lasts six seconds plain and ten with Undo
+- gui/web/src/ui/Toast.test.tsx::holds on hover and resumes with the time that was left
+- gui/web/src/ui/Toast.test.tsx::pauses the timer while focused and resumes after blur
+-->
+
+A toast lasts about 6 seconds, or 10 when it offers Undo, and the timer pauses
+on hover or focus.
+
 ## Keyboard and touch equivalents
 
 1. **Every command reachable by a gesture is reachable by a key or a visible
@@ -530,6 +584,25 @@ is the count.
   control when its list contains that person.
 6. **Targets are 44 px** on coarse pointers. The dense-target exceptions are the
    ones `gui/web/e2e/touch-floor.spec.ts` names and no others.
+
+### Decision: Keys follow common editor convention
+
+<!-- decision
+id: D-editor-convention-keys
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- #2279
+- #3217
+- Owner: "all those sound good"
+enforced-by:
+- gui/web/src/keymap/registry.test.ts::binds J and L to shuttle, K to Pause and return, and bare Z to zoom to selection
+manual-review: a key change is checked against common editor keys and browser-reserved chords
+-->
+
+S splits, Shift+S solos, Mod+E exports and J, K, L shuttle. Home uses Mod+I, R
+and Mod+O because browsers reserve the usual chords.
 
 ## Names
 

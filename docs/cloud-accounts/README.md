@@ -35,6 +35,55 @@ available to collaborators while the host is offline could qualify. Neither is
 a beta commitment. People on a paid plan can still work locally. Studio
 charges no fee and requires no account for using your own storage bucket.
 
+## Decision: The account and billing service has its own private repository
+
+<!-- decision
+id: D-account-service-private-repo
+status: accepted
+date: 2026-12-29
+decided-by: calebn
+evidence:
+- #6119
+- Owner chose a new private repository
+manual-review: the reviewer of a change here checks that account and billing service code is not added
+-->
+
+The account and billing service is kept out of this public repository.
+
+## Decision: Sign-in, storage and billing providers
+
+<!-- decision
+id: D-cloud-providers
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+evidence:
+- #6119
+- Owner: "Yes, let's go with those defaults"
+enforcement: pending #6119
+-->
+
+This is not built yet. Sign-in uses WorkOS AuthKit with passkeys, video
+originals go to Backblaze with hot files on R2, and overage is billed by usage
+through Stripe.
+
+## Decision: Accounts and cloud storage are optional
+
+<!-- decision
+id: D-cloud-accounts-optional
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+evidence:
+- #6119
+- #6124
+- Owner: paid users should be able to "still host locally or use the cloud"
+enforcement: pending #6119
+-->
+
+This is not built yet. Paid users can still host locally, bringing your own
+bucket is free, and cloud storage is split into tiers chosen for economy.
+
 ## Design changes these findings force
 
 - The guest inbox prefix must not get an age-based lifecycle rule
