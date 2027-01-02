@@ -44,7 +44,7 @@ Owner `rough_cut.mp3` and `full_episode.mp3` bounces were not scored (content cu
 ## Method
 
 - **Environment:** Worktree provisioned via `make worktree-setup`; `faster-whisper` 1.2.1 (`large-v3-turbo`), FFmpeg 9.0.2, macOS arm64 shared host (`nice -n 10`, load average 10–70 in Slice 1, 5–27 in Slice 2; wall times omitted except whole shipped runs and stalled steps).
-- **Shipped pipeline:** `podcast pipeline run --unattended` with defaults from [pipeline.yaml](../.agents/defaults/pipeline.yaml) (`tighten.enabled: false`). Slice 1 ran at `fe8e143dc8f5f16eaf05d87b714b87ea437ef0b2` (ingest, ASR with forced aligner, align, `fill_gate_holes`, merge, stems, reconcile, precorrect, prosody, FX, balance, master, export); on current `develop`, `ORDERED_STEP_NAMES` in `src/podcast_mcp/pipeline/runner.py` also includes `debleed_tracks`, `extract_room_tone_beds`, `require_align_accept`, `require_transcript_refine`, `analyze_focus_cuts`/`focus_from_transcript` (off by default), `analyze_fillers_pauses`/`tighten_from_transcript` (`tighten.enabled: false`), `apply_sound_actions`, `clean_audio`, `compress_tracks`, and `assemble_timeline`.
+- **Shipped pipeline:** `podcast pipeline run --unattended` with defaults from [pipeline.yaml](../.agents/defaults/pipeline.yaml) (`tighten.enabled: false`). At the `fe8e143dc` Slice 1 SHA, `fill_gate_holes` ran after `analyze_prosody` / `tighten_from_transcript` and before `clean_audio` / `compress_tracks` (`apply_sound_actions` was added by `d5380ee7a`). On current `develop`, `src/podcast_mcp/pipeline/runner.py::ORDERED_STEP_NAMES` moves `fill_gate_holes` before `merge_transcript` and adds `debleed_tracks` (two passes) and `extract_room_tone_beds`.
 - **Tighten proposals:** `propose_tighten_edits` (`podcast_mcp.edits.tighten`) after `merge_transcript`, `render_dialogue_stems`, `reconcile_transcript`, and `precorrect_transcript` with align and refine gates waived (`podcast align waive`, `podcast transcript refine-waive`), medium intensity, ripple mode, shipped defaults. Matches compare proposals of the same kind on the same track by overlap.
 - **Seeded transcript:** First ASR (with forced aligner) is saved and seeded into every variant via `podcast fixture seed-transcript`, isolating audio transforms from ASR nondeterminism. Each variant clones the freshly ingested seeded project, transforms `raw/`, reruns the four prep steps, and re-runs `propose_tighten_edits`.
 - **Transforms** (tolerances fixed pre-run, except format controls added after float shifted edges):
@@ -302,7 +302,7 @@ Not covered in Slice 2: native 48 kHz audio, ≥3 speakers, non-English speech, 
 podcast episode init --dir $R --name holdout
 podcast ingest consolidate --audio-dir $H/podcast_111 --manifest ingest.yaml --project $P
 podcast pipeline run --project $P --unattended                          # 111 stopped at fill_gate_holes (#1451)
-podcast pipeline run --project $P --unattended --from analyze_prosody --skip fill_gate_holes
+podcast pipeline run --project $P --unattended --from analyze_prosody --skip fill_gate_holes   # valid at fe8e143dc (fill_gate_holes followed analyze_prosody); on develop fill_gate_holes sits before merge_transcript
 
 # Variant: clone seeded ingest, transform raw/, prep, propose
 podcast fixture seed-transcript --project $P --from seed.json
