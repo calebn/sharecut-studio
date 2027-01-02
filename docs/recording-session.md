@@ -556,7 +556,7 @@ via host-gated `/api/record/sessions/{session_id}/host-video` (1080p30 fMP4,
 2 s fragments, 5-min segments; ≤ 64 MiB in-memory retry buffer, synced every
 16 MiB and on close; Safari/Chromium H.264 MP4 via `MediaRecorder.isTypeSupported`,
 audio-only on Firefox). Incomplete segments cut after the last whole fragment
-once idle 20 s; segments > 15 min between frames split. Requires ≥ 2 GiB free
+once idle 20 s; a ledger segment spans at most 15 min from first to last frame (so a long timestamp jump splits it). Requires ≥ 2 GiB free
 disk (`disk_full`, exempt from guest quotas); discard marks `discarded` until
 explicit delete. Unproven on real cameras, packaged Tauri apps, and slow disks.
 
@@ -1455,14 +1455,16 @@ enforced-by:
 - gui/web/e2e/record-guest-leave.spec.ts::laptop: a mic that returns after a gap reads part of the take missing, not Saved to project
 -->
 
-**Take outcome & coverage invariants (`guestTakeOutcome.ts`, `takeCoverage.ts`, `roomAdapters.ts`):**
+**Take outcome & coverage invariants (`guestTakeOutcome.ts`, `takeCoverage.ts`, `takeInputs.ts`):**
 
 - `ownTakeOutcome` reports the worst rostered take (`failed < not_recorded < partly_saved < saved`);
   unrostered takes are ignored, and a guest removed from every roster by consent
   revocation resolves from acknowledged host audio.
-- Header-only (≤ 44 B) WAVs and finalized WAVs truncated shorter than their
-  metadata are lost on both client and host (never `saved` or `not_recorded` when
-  a nonzero report lacks acknowledged rows).
+- Header-only (≤ 44 B) WAVs (including legacy header-only host rows) and finalized
+  WAVs truncated shorter than their metadata carry no usable audio and resolve as
+  `not_recorded` when no audio remains; a nonzero segment report with no acknowledged
+  rows and no local audio resolves as lost/failed (never `saving`, `saved`, or
+  `not_recorded`).
 - Coverage compares active recording-clock spans (pauses excluded, clamped to take
   length) using `TakeState.consent_windows` (`take_consent_bounds` / `consentBounds`,
   falling back to `consented_wall_ms` for older takes, with lead never exceeding
@@ -1655,7 +1657,7 @@ the room** until a new room is created.
 first tester build):** (1) finish/land all live takes before upgrading (legacy
 rooms lack lease rows, though local OPFS download remains available); (2) open
 each such project post-upgrade and create a new room to revoke old links;
-(3) optionally `DROP TABLE IF EXISTS record_participants; DELETE FROM clients; VACUUM;`
+(3) optionally `DROP TABLE IF EXISTS record_participants; DELETE FROM clients; PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);`
 on `artifacts/session/sync.db` with all processes closed (never delete `sync.db`
 while a room is live).
 
