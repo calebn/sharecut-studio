@@ -297,6 +297,21 @@ a follow-up or weaken a check to finish. Finish work that is close. Use native
 premise reassessment for repeated failed approaches, without an arbitrary time
 limit or universal review-round cap.
 
+#### Decision: Build the best option regardless of build cost
+
+<!-- decision
+id: D-build-cost-not-a-factor
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- Owner: "I don't care about build cost, just UX and best in class, best performance, best practice"
+manual-review: the reviewer of a design or proposal checks that build effort did not pick a weaker option
+-->
+
+Choose the option with the best user experience, performance and practice. A
+cheaper staged version is not a reason to pick less.
+
 ### Choose recurring tests deliberately
 
 In the existing PR verification notes, explain the choice for each proposed
@@ -423,6 +438,21 @@ to inspect the receipt and give the final merge instruction. Follow the
 [Git policy failure-path qualification](../.agents/skills/sharecut-poteto/references/git-workflow.md#verify-an-authorized-merge)
 with a harmless stand-in and retain the proof on the PR.
 
+### Decision: Agents take only issues the owner created
+
+<!-- decision
+id: D-agents-take-owner-issues
+status: accepted
+date: 2026-12-22
+decided-by: calebn
+evidence:
+- Owner: "We should only be taken issues I created without approval"
+manual-review: whoever claims an issue checks its author; another author needs the owner's approval first
+-->
+
+An agent claims an issue on its own only when the owner's account created it.
+Any other issue needs the owner's approval first.
+
 ## Docs in sync
 
 Update a doc only if a reader would now be misled, and rewrite the sentence instead of appending to it. Doc bodies carry no history, issue numbers or past fixes (decision blocks keep their evidence).
@@ -459,6 +489,38 @@ owner's approval makes it accepted. A later decision supersedes it in place,
 next to the old block. Run `make decisions-index` after adding or editing a
 block. The format, lifecycle and generated index are in
 [decisions/README.md](decisions/README.md).
+
+#### Decision: Decisions made in chat go in the decision record
+
+<!-- decision
+id: D-chat-decisions-recorded
+status: accepted
+date: 2027-01-01
+decided-by: calebn
+evidence:
+- Owner asked for chat decisions to be recorded, not permission checks
+manual-review: the PR that builds a decision is checked for its block
+-->
+
+A product, design or lasting process decision the owner makes in chat gets a
+decision block, in the pull request that builds it. One-off permission to
+merge, push or deploy is not a decision.
+
+### Decision: Only the owner approves a stage spec edit
+
+<!-- decision
+id: D-stage-spec-owner-approved
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- Owner rejected a stage spec edit made without approval: "I didn't approve that"
+enforced-by:
+- tests/test_stage_spec_frozen.py::test_stage_spec_edit_fails
+-->
+
+Stage specs are never edited to match the code. An edit records an explicit
+owner decision; otherwise build the spec or report the gap.
 
 ## MCP tool names
 

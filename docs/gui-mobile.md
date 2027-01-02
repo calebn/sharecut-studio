@@ -342,6 +342,21 @@ A guest on a share link can lock the phone and keep listening. Host pages regist
 
 If lock-screen Play shows Pause over silence, move the `isPlaying`-to-element mirror onto a synchronous store subscription. If sound stops at lock on an iOS version with the background audio-context regression (WebKit bug 261554, fixed in iOS 17.5), route the context into a `MediaStreamAudioDestinationNode` played by the element. Neither ships until a device shows the failure.
 
+### Decision: Share-link audio keeps playing on a locked phone
+
+<!-- decision
+id: D-share-audio-plays-locked
+status: accepted
+date: 2026-11-12
+decided-by: calebn
+evidence:
+- Owner report: the listener should be able to keep listening and play or pause on a locked device
+manual-review: lock screen controls need a check on a real phone
+-->
+
+A listener on a share link can lock the phone, keep listening, and play or
+pause from the lock screen.
+
 ## iPhone model downloads: trust roots and the failure cause (#4195)
 
 The iPhone app downloads models with `urllib` inside the embedded Python, which has no OpenSSL trust roots and cannot see Apple's, so a default context verifies nothing and every download ends `CERTIFICATE_VERIFY_FAILED`.
