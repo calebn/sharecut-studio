@@ -285,6 +285,7 @@ SEND_ROUTES = [
     ("DELETE", "/api/rec/{t}/upload"),
     ("POST", "/api/rec/{t}/upload/presign"),
     ("POST", "/api/rec/{t}/upload/commit"),
+    ("POST", "/api/rec/{t}/upload/exclude"),
     ("GET", "/api/rec/{t}/video/segments"),
     ("POST", "/api/rec/{t}/video/segments/presign"),
     ("POST", "/api/rec/{t}/video/segments/complete"),

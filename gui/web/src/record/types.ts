@@ -82,6 +82,8 @@ export type TakeState = {
   consented_participant_ids: string[];
   /** Segment counts each participant reported for this take, by participant id. */
   segment_reports?: Record<string, number>;
+  /** Reported indices the room confirmed contain no eligible audio. */
+  excluded_segments?: Record<string, number[]>;
   /**
    * How much camera video of this take each guest's page still has to send, by participant id: 0
    * once all of it is sent, null while the amount isn't known. Nobody without video has an entry.

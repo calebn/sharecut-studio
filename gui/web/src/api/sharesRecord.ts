@@ -8,11 +8,6 @@ import type {
   RecordSnapshot,
   RecoveryLink,
 } from "../record/types";
-import {
-  copyUploadBody,
-  recordUploadSearchParams,
-} from "../record/upload/params";
-import type { RecordUploadTransport } from "../record/upload/transport";
 import { isShareProjectKey } from "../shareMode";
 import type {
   RoomRevokeResponse,
@@ -597,52 +592,7 @@ export async function postHostRecordCommand(
   return res.json() as Promise<RecordSnapshot>;
 }
 
-export function hostRecordUploadTransport(
-  projectPath: string,
-): RecordUploadTransport {
-  return {
-    async status(signal) {
-      const res = await apiFetch(
-        HOST_KEY,
-        { host: `/api/record/upload?path=${encodeURIComponent(projectPath)}` },
-        // Chromium's HTTP cache sends identical GETs one at a time, so this
-        // page's other status reader would wait behind this one.
-        { signal, cache: "no-store" },
-      );
-      return res.json();
-    },
-    async put(args) {
-      const q = recordUploadSearchParams({
-        ...args,
-        extra: { path: projectPath },
-      });
-      const res = await apiFetch(
-        HOST_KEY,
-        { host: `/api/record/upload?${q.toString()}` },
-        {
-          method: "POST",
-          body: copyUploadBody(args.data),
-          signal: args.signal,
-        },
-      );
-      return res.json();
-    },
-    async revokeRoomTone(signal) {
-      const q = new URLSearchParams({
-        path: projectPath,
-        kind: "room_tone",
-      });
-      await apiFetch(
-        HOST_KEY,
-        { host: `/api/record/upload?${q.toString()}` },
-        {
-          method: "DELETE",
-          signal,
-        },
-      );
-    },
-  };
-}
+export { hostRecordUploadTransport } from "./hostRecordUpload";
 
 export async function hostLandRecord(projectPath: string): Promise<{
   clips: unknown[];

@@ -1,7 +1,12 @@
 import type { ShortTake } from "../system/roomPhase";
 import type { RoomSaving } from "../system/roomTileModel";
 import type { TakeShortfall } from "./recoveryShortfall";
-import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
+import {
+  expectedSegments,
+  noFileExpected,
+  type SegmentAckRow,
+  segmentCoverage,
+} from "./saveStatus";
 import {
   consentBounds,
   type Span,
@@ -50,19 +55,27 @@ export type ServerTake =
 export function serverTake(
   remote: readonly SegmentAckRow[],
   take: TakeState,
-  participantId: string,
+  me: RecordParticipant,
 ): ServerTake {
+  const participantId = me.participant_id;
   const rows = remote.filter(
     (row) =>
       row.take_index === take.take_index &&
       row.participant_id === participantId,
   );
-  const reported = take.segment_reports?.[participantId] ?? 0;
+  const reported = expectedSegments(take, participantId, me) ?? 0;
   const fileAcked = rows.filter((row) => row.file_ack).length;
   if (rows.length === 0) {
-    return reported > 0 ? { kind: "arriving", fileAcked } : { kind: "none" };
+    return (reported > 0 || take.excluded_segments?.[participantId]?.length) &&
+      !noFileExpected(take, participantId, me)
+      ? { kind: "arriving", fileAcked }
+      : { kind: "none" };
   }
-  return segmentCoverage(rows, reported).fileAck
+  return segmentCoverage(
+    rows,
+    reported,
+    take.excluded_segments?.[participantId],
+  ).fileAck
     ? { kind: "held", spans: spansFromRows(rows) }
     : { kind: "arriving", fileAcked };
 }
@@ -245,7 +258,7 @@ export function ownTakeOutcome(input: {
       return accessEnded ? { kind: "failed" } : PENDING;
     }
     const server = state
-      ? serverTake(upload.remote, state, me.participant_id)
+      ? serverTake(upload.remote, state, me)
       : ({ kind: "none" } as const);
     if (server.kind === "held") {
       return coverageOutcome(server.spans, state, snapshot, me, takeIndex);
@@ -269,7 +282,7 @@ export function ownTakeOutcome(input: {
         return { kind: "saved" };
       }
       if (
-        state?.segment_reports?.[me.participant_id] === 0 &&
+        noFileExpected(state, me.participant_id, me) &&
         !upload.takes.has(takeIndex)
       ) {
         return { kind: "not-recorded", take: takeIndex + 1 };

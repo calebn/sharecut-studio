@@ -16,13 +16,13 @@ import {
 import { useScreenWakeLock } from "../useScreenWakeLock";
 import { type TakeClipping, takeRelativeMs } from "./clipRegions";
 import { dropPendingOpen, type KeeperTap, subscribeMicPcm } from "./graph";
+import { captureNow, receiptTime } from "./receipt";
 import { type KeeperClipEvent, KeeperSession } from "./session";
 import { SILENT_PCM_TICK_MS, SilentPcmWatchdog } from "./silenceWatchdog";
 import { type ByteSink, createOpfsSink } from "./store";
 import { setRecordedMic } from "./syncSound";
 import { openTrackReader } from "./trackReader";
 
-const captureNow = () => performance.timeOrigin + performance.now();
 const TAP_OPEN_ALARM_MS = 10_000;
 
 type Args = {
@@ -195,9 +195,9 @@ export function useKeeperCapture({
     },
     [sendReport],
   );
-  const clockRef = useRef({ snapshot, receivedAt: captureNow() });
+  const clockRef = useRef({ snapshot, receivedAt: receiptTime(snapshot) });
   if (clockRef.current.snapshot !== snapshot) {
-    clockRef.current = { snapshot, receivedAt: captureNow() };
+    clockRef.current = { snapshot, receivedAt: receiptTime(snapshot) };
   }
   const gateRef = useRef<CapturedGate>({
     role,
@@ -270,7 +270,9 @@ export function useKeeperCapture({
           sessionId: gate.snapshot.session_id,
           participantId: gate.participantId,
         },
-        captureNow(),
+        gate.snapshot.state === "stopped" || gate.snapshot.state === "paused"
+          ? clockRef.current.receivedAt
+          : captureNow(),
       );
       if (sessionRef.current !== session) {
         return;
@@ -509,14 +511,15 @@ export function useKeeperCapture({
             setMicCheckFailed(false);
           }
         };
+        const gap = (from?: number, until?: number) =>
+          session.captureGap(
+            Math.max(from ?? -Infinity, earliest),
+            Math.min(until ?? Infinity, cutoff),
+          );
         const reader = await openTrackReader(
           stream,
           receive,
-          (from, until) =>
-            session.captureGap(
-              Math.max(from ?? -Infinity, earliest),
-              Math.min(until ?? Infinity, cutoff),
-            ),
+          gap,
           controller.signal,
           (drain) => {
             probing = true;
@@ -526,7 +529,7 @@ export function useKeeperCapture({
         // A detached probe is still draining up to cutoff. Its release aborts it.
         if (cancelled) return;
         probing = false;
-        const gap = () => session.captureGap(earliest, cutoff);
+
         const tap: KeeperTap =
           reader ?? (await subscribeMicPcm(stream, receive, "keeper", gap));
         if (cancelled) {

@@ -25,6 +25,7 @@ type GraphListener = (
   chunk: PcmMessage,
   rate: number,
   keeperAt: number | null,
+  resumed: boolean,
 ) => void;
 type Subscriber = "keeper" | "room-tone";
 
@@ -56,7 +57,12 @@ function openShared(
       signal.addEventListener("abort", () => {
         void opened.close().catch(() => undefined);
       });
+      const clock = () => performance.timeOrigin + performance.now();
+      let interruptedAt = Infinity;
       opened.onstatechange = () => {
+        if (opened.state !== "running" && opened.state !== "closed") {
+          interruptedAt = Math.min(interruptedAt, clock());
+        }
         logMicEvent({
           event: "ctx-statechange",
           track: micTrack(stream),
@@ -84,7 +90,6 @@ function openShared(
       // Date.now() in the worklet survives a busy page. Translate that stamp,
       // never delivery time, into the keeper gate's monotonic clock. A rollback
       // can make queued stamps indistinguishable from new ones until a FIFO reply.
-      const clock = () => performance.timeOrigin + performance.now();
       let offset = Math.floor(clock()) - Date.now();
       let fence = 0;
       let acknowledged = 0;
@@ -107,9 +112,16 @@ function openShared(
           acknowledged === fence && Number.isFinite(at) && at <= after + 2
             ? at
             : null;
+        // A state event may overtake queued PCM. Let that tail through
+        // before ending the file at the first block after the interruption.
+        const resumed =
+          opened.state === "running" &&
+          keeperAt !== null &&
+          keeperAt > interruptedAt;
+        if (resumed) interruptedAt = Infinity;
         for (const listener of [...listeners]) {
           try {
-            listener(ev.data, opened.sampleRate, keeperAt);
+            listener(ev.data, opened.sampleRate, keeperAt, resumed);
           } catch {
             // One subscriber's failure must not starve the keeper's PCM.
           }
@@ -181,8 +193,9 @@ export async function subscribeMicPcm(
   stream: MediaStream,
   onPcm: PcmListener,
   who: Subscriber,
-  onGap?: () => void,
+  onGap?: (from?: number, until?: number) => void,
 ): Promise<KeeperTap> {
+  const requestedAt = performance.timeOrigin + performance.now();
   let shared = sharedTaps.get(stream);
   if (!shared) {
     const listeners = new Set<GraphListener>();
@@ -217,7 +230,12 @@ export async function subscribeMicPcm(
     for (const check of drains) check();
   }
   let missing = false;
-  const listener: GraphListener = ({ pcm, capturedAt }, rate, keeperAt) => {
+  const listener: GraphListener = (
+    { pcm, capturedAt },
+    rate,
+    keeperAt,
+    resumed,
+  ) => {
     const at = who === "keeper" ? keeperAt : capturedAt;
     if (at === null || (who === "keeper" && at < through)) {
       if (!missing) onGap?.();
@@ -228,6 +246,13 @@ export async function subscribeMicPcm(
     // The worklet posts an already captured block. No sample can belong
     // to an unmute or a new take that happens after the callback.
     const start = who === "keeper" ? at - (pcm.length * 1000) / rate : at;
+    if (who === "keeper") {
+      if (through === -Infinity && start > requestedAt + 1) {
+        onGap?.(requestedAt, start);
+      } else if (resumed && Number.isFinite(through) && start > through) {
+        onGap?.(through, start);
+      }
+    }
     onPcm(pcm, rate, start);
     through = at;
     checkDrains();

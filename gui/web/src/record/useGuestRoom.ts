@@ -435,6 +435,7 @@ export function useGuestRoom(
   );
   const captureSettled = keeperCaptureSettled(keeper);
   const upload = useRecordUpload({
+    takes: snapshot?.takes,
     enabled:
       !!bootstrap?.build.upload &&
       !producer &&

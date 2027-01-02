@@ -1,17 +1,13 @@
-import {
-  useCallback,
-  useEffect,
-  useInsertionEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useInsertionEffect, useRef, useState } from "react";
 import type { UploadOutages } from "../alertGates";
+import { type Exclusion, exclusionAt } from "../keeper/exclusion";
 import {
   canReclaimKeeperSegment,
   createKeeperReclaimTracker,
   keeperReclaimStuck,
   reclaimKeeperWav,
 } from "../keeper/reclaim";
+import { reconcileInventory } from "../keeper/reconcile";
 import {
   type ByteSink,
   keeperSegmentPaths,
@@ -22,7 +18,7 @@ import {
   type SegmentAckRow,
   type SegmentSave,
 } from "../saveStatus";
-import { UPLOAD_STALLED_COPY } from "../types";
+import { type TakeState, UPLOAD_STALLED_COPY } from "../types";
 import { isDiscardedRefusal, isSegmentRefusal } from "./http";
 import {
   afterFailure,
@@ -31,9 +27,10 @@ import {
   readStatus,
   useOutageGate,
 } from "./outage";
+import { publishExclusions } from "./publishExclusions";
 import { uploadKeeperWav } from "./pump";
 import { finalizedSegmentHoldsAudio, inspectKeeperRecovery } from "./recovery";
-import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
+import type { RecordUploadTransport } from "./transport";
 
 /** What the last pass saw of one take: its segments with audio, and whether the host holds all of them. */
 export type TakeAck = { segments: number; acked: boolean; landed: boolean };
@@ -131,6 +128,7 @@ const EMPTY: RecordUploadProgress = {
 export type UploadArgs = {
   enabled: boolean;
   roomState?: string;
+  takes?: readonly TakeState[];
   captureSettled?: boolean;
   sessionId: string | null;
   takeIndex: number;
@@ -209,6 +207,7 @@ class UploadPoller {
     let refreshAfterCleanup = false;
     /** Takes refused as discarded before the room's word of it reached this page. */
     const refusedTakes = new Set<number>();
+    const confirmed = new Set<string>();
     const abort = new AbortController();
     const { retryNonce } = readCommitted();
     this.observe({ kind: "active", retried: retryNonce !== this.retryNonce });
@@ -268,6 +267,13 @@ class UploadPoller {
               cleanupInFlight = false;
             });
         }
+        if (settled)
+          await reconcileInventory(
+            sink,
+            sessionId,
+            participantId,
+            current.takes,
+          );
         const remote = await readStatus(transport, abort.signal);
         quietSinceMs = Date.now();
         let acked = 0;
@@ -292,6 +298,7 @@ class UploadPoller {
         const segments: SegmentSave[] = [];
         const lossReasons = new Set<string>();
         let firstRefusal: unknown = null;
+        const markers: Exclusion[] = [];
         for await (const {
           takeIndex: take,
           segmentIndex,
@@ -311,6 +318,11 @@ class UploadPoller {
           ) {
             // The file stays here, but there is nothing left to save or wait on.
             tally(take).segments += 1;
+            continue;
+          }
+          const marker = await exclusionAt(sink, wavPath);
+          if (marker) {
+            if (settled && !remoteSeg) markers.push(marker);
             continue;
           }
           const recovery = await inspectKeeperRecovery(sink, wavPath, {
@@ -480,6 +492,13 @@ class UploadPoller {
           landFailed = landFailed || result.landFailed;
         }
         if (firstRefusal) throw firstRefusal;
+        await publishExclusions(
+          markers,
+          current.takes,
+          transport,
+          confirmed,
+          abort.signal,
+        );
         if (!cancelled) {
           if (!stopped || acked !== lastAcked || total !== lastTotal) {
             stalledTicks = 0;
@@ -718,82 +737,4 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
   return useOutageGate(progress);
 }
 
-export type HostUploadPoll = {
-  segments: RecordUploadStatus["segments"];
-  /** The number of the poll whose answer `segments` holds; 0 before any has answered. */
-  answeredSeq: number;
-  /** Starts a poll now and returns its number: once `answeredSeq` reaches it, the rows are no older than this call. Null when no poll can run. */
-  refresh: () => number | null;
-  /** Changes when the poll stops, starts or moves to another transport, so a wait can tell its poll is gone. */
-  owner: object;
-};
-
-/** The host's status rows, polled every 2 s, with a way to ask for a poll that postdates an event. */
-export function useHostUploadPoll(
-  transport: RecordUploadTransport | null,
-  enabled: boolean,
-): HostUploadPoll {
-  const [view, setView] = useState<{
-    owner: { enabled: boolean; transport: RecordUploadTransport | null };
-    segments: RecordUploadStatus["segments"];
-    answeredSeq: number;
-  }>(() => ({ owner: { enabled, transport }, segments: [], answeredSeq: 0 }));
-  if (view.owner.enabled !== enabled || view.owner.transport !== transport) {
-    setView({
-      owner: { enabled, transport },
-      segments: enabled && transport ? view.segments : [],
-      answeredSeq: view.answeredSeq,
-    });
-  }
-  const owner = view.owner;
-  const issued = useRef(0);
-  const pollNow = useRef<(() => number) | null>(null);
-  useEffect(() => {
-    if (!enabled || !transport) {
-      pollNow.current = null;
-      return;
-    }
-    let cancelled = false;
-    let unanswered = 0;
-    const abort = new AbortController();
-    const tick = (): number => {
-      const seq = ++issued.current;
-      unanswered += 1;
-      void (async () => {
-        try {
-          const remote = await readStatus(transport, abort.signal);
-          if (!cancelled) {
-            setView((current) =>
-              current.owner === owner && seq > current.answeredSeq
-                ? { owner, segments: remote.segments, answeredSeq: seq }
-                : current,
-            );
-          }
-        } catch {
-          // A failed poll keeps the last good snapshot; the next tick retries.
-        } finally {
-          unanswered -= 1;
-        }
-      })();
-      return seq;
-    };
-    pollNow.current = tick;
-    tick();
-    const timer = window.setInterval(() => {
-      if (unanswered === 0) tick();
-    }, 2000);
-    return () => {
-      cancelled = true;
-      abort.abort();
-      pollNow.current = null;
-      window.clearInterval(timer);
-    };
-  }, [enabled, transport, owner]);
-  const refresh = useCallback(() => pollNow.current?.() ?? null, []);
-  return {
-    segments: view.segments,
-    answeredSeq: view.answeredSeq,
-    refresh,
-    owner,
-  };
-}
+export { type HostUploadPoll, useHostUploadPoll } from "./useHostUploadPoll";

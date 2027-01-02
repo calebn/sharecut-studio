@@ -238,6 +238,7 @@ export function useHostRoom(
   if (recordingLocally && takeKey) keeperTake.current = takeKey;
   const keeperRanTake = takeKey !== null && keeperTake.current === takeKey;
   const upload = useRecordUpload({
+    takes: snapshot?.takes,
     enabled: !!snapshot,
     roomState: snapshot?.state,
     captureSettled,

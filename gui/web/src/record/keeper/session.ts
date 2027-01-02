@@ -1,7 +1,7 @@
 import type { RecordSnapshot } from "../types";
 import { CaptureGap } from "./captureGap";
 import { CaptureWindow } from "./captureWindow";
-import { ClipRegionTracker, type KeeperClipRegion } from "./clipRegions";
+import { type KeeperClipRegion } from "./clipRegions";
 import {
   KEEPER_WAV_HEADER_BYTES,
   type KeeperFileLimits,
@@ -9,6 +9,7 @@ import {
   KeeperStallError,
   type SegmentWriter,
 } from "./keeperFiles";
+import { limitCapturedAudio } from "./limitCapturedAudio";
 import {
   encodeKeeperPcm,
   KEEPER_FRAME_BYTES,
@@ -16,6 +17,7 @@ import {
   pcmBytes,
   resampleLinear,
 } from "./pcm";
+import { fromNetwork, upperOffset } from "./receipt";
 import { RoomStart, type RoomWord } from "./roomStart";
 import {
   canWriteKeeper,
@@ -24,7 +26,7 @@ import {
   type OpenSegment,
   planKeeperSegment,
 } from "./segments";
-import { type ByteSink, type KeeperMeta, keeperWavPath } from "./store";
+import { type ByteSink, type KeeperMeta } from "./store";
 
 /**
  * Ceiling for PCM waiting on OPFS: five minutes, 28.8 MB. All that a blocked
@@ -35,8 +37,6 @@ export const KEEPER_MAX_QUEUED_SAMPLES = KEEPER_SAMPLE_RATE * 60 * 5;
 /** Most PCM in one write (2.9 MB), so a slow disk gets through it in time. */
 const KEEPER_WRITE_SAMPLES = KEEPER_SAMPLE_RATE * 30;
 const KEEPER_SEGMENT_SAMPLES = KEEPER_SAMPLE_RATE * 60 * 20;
-/** What stays (1 ms) of a file that is wholly off the record: the room counts it already. */
-const KEEPER_TRACE_SAMPLES = KEEPER_SAMPLE_RATE / 1000;
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
@@ -317,6 +317,8 @@ export class KeeperSession {
       ) {
         this.emitClipping(segment);
       }
+      if (capturedAt !== undefined)
+        segment.endAt = capturedAt + samplesMs(at + count);
       segment.accepted += count;
       segment.ended = segment.accepted === this.maxSegmentSamples;
       segment.pending.push(int16);
@@ -400,6 +402,13 @@ export class KeeperSession {
 
   private placeAtStart(segment: SegmentWriter): void {
     if (!segment.start) return;
+    segment.wallMs = segment.start.pendingWallMs;
+    const at = segment.start.captureTime;
+    const bound = upperOffset(segment.sessionId, at);
+    if (bound !== undefined)
+      segment.upperWall = Math.max(segment.wallMs, at + bound);
+    else if (this.room && fromNetwork(this.room.snapshot))
+      segment.upperWall = null;
     const { joinOffsetMs } = segment.start;
     segment.open = { ...segment.open, joinOffsetMs };
   }
@@ -433,12 +442,10 @@ export class KeeperSession {
     if (start) {
       const soundMs = samplesMs(accepted);
       if (!last && !start.settled(soundMs)) return;
-      const kept = Math.round(
-        (start.onRecordMs(soundMs) * KEEPER_SAMPLE_RATE) / 1000,
+
+      limitCapturedAudio(segment, start, () =>
+        this.onIncomplete?.(segment.open.takeIndex),
       );
-      if (kept < accepted) {
-        segment.keep = Math.min(accepted, Math.max(KEEPER_TRACE_SAMPLES, kept));
-      }
       segment.start = null;
     }
     if (segment.drained) this.finish(segment);
@@ -449,37 +456,7 @@ export class KeeperSession {
     sessionId: string,
     participantId: string,
   ): SegmentWriter {
-    let settle = () => {};
-    const done = new Promise<void>((resolve) => {
-      settle = resolve;
-    });
-    const segment: SegmentWriter = {
-      open,
-      sessionId,
-      participantId,
-      wavPath: keeperWavPath({
-        sessionId,
-        participantId,
-        takeIndex: open.takeIndex,
-        segmentIndex: open.segmentIndex,
-      }),
-      clipping: new ClipRegionTracker(),
-      accepted: 0,
-      samples: 0,
-      pending: [],
-      pendingSamples: 0,
-      openTried: false,
-      stream: null,
-      pendingMeta: null,
-      pendingMetaFailed: false,
-      metaJoinOffsetMs: null,
-      ended: false,
-      keep: null,
-      start: null,
-      drained: false,
-      done,
-      settle,
-    };
+    const segment = this.io.create(open, sessionId, participantId);
     this.segments.push(segment);
     this.unfinished.add(segment);
     this.tail = segment;
@@ -577,6 +554,7 @@ export class KeeperSession {
         this.inFlightSamples = count;
         const offset =
           KEEPER_WAV_HEADER_BYTES + segment.samples * KEEPER_FRAME_BYTES;
+        if (segment.wallMs !== undefined) await segment.pendingMeta;
         await this.io.bounded(
           segment.stream.write(pcmBytes(chunks, count), offset),
           "write",
@@ -649,10 +627,14 @@ export class KeeperSession {
     if (
       !segment.stream ||
       segment.pendingMetaFailed ||
-      segment.metaJoinOffsetMs === joinOffsetMs
+      (segment.metaJoinOffsetMs === joinOffsetMs &&
+        segment.metaWall === segment.wallMs &&
+        segment.metaUpper === segment.upperWall)
     ) {
       return;
     }
+    segment.metaWall = segment.wallMs;
+    segment.metaUpper = segment.upperWall;
     segment.metaJoinOffsetMs = joinOffsetMs;
     segment.pendingMeta = this.writePendingMeta(segment);
   }

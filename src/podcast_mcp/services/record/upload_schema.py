@@ -76,6 +76,17 @@ CREATE TABLE IF NOT EXISTS record_land_rollbacks (
   PRIMARY KEY (session_id, take_index, participant_id, segment_index, file_sha256)
 );
 
+-- An authenticated statement that an index has no on-record audio. Never a file ACK.
+CREATE TABLE IF NOT EXISTS record_segment_exclusions (
+  session_id TEXT NOT NULL,
+  take_index INTEGER NOT NULL,
+  participant_id TEXT NOT NULL,
+  segment_index INTEGER NOT NULL,
+  start_wall_ms INTEGER NOT NULL,
+  end_wall_ms INTEGER NOT NULL,
+  PRIMARY KEY (session_id, take_index, participant_id, segment_index)
+);
+
 CREATE TABLE IF NOT EXISTS record_take_tombstones (
   session_id TEXT NOT NULL,
   take_index INTEGER NOT NULL,

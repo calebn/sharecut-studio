@@ -26,7 +26,9 @@ async function room(startState: State = "recording") {
     },
   );
   const track = { readyState: "live", getSettings: () => ({ groupId: "mic" }) };
-  const stream = { getAudioTracks: () => [track] } as unknown as MediaStream;
+  const newStream = () =>
+    ({ getAudioTracks: () => [track] }) as unknown as MediaStream;
+  const stream = newStream();
   const sink = new MemorySink();
   const snap = recordSnapshot({ session_id: "room1", recording_ms: 0 });
   const hook = renderHook(
@@ -78,7 +80,7 @@ async function room(startState: State = "recording") {
       hook.rerender({
         muted: false,
         state: "recording",
-        stream: { ...stream } as MediaStream,
+        stream: newStream(),
       });
       await waitFor(() => expect(inputs).toHaveLength(2));
     },
@@ -157,4 +159,44 @@ it("keeps the incoming microphone's pre-switch prefix out of the earlier file", 
     [720, 0],
     [720, 720],
   ]);
+});
+
+it.each([10, 300])(
+  "marks %i ms missing before the first microphone packet and keeps that packet",
+  async (delay) => {
+    const r = await room();
+    await r.at(delay + 10);
+    await r.packet(delay);
+    await r.gate(delay + 10, "stopped");
+    await waitFor(() =>
+      expect(r.hook.result.current.recordingLocally).toBe(false),
+    );
+    expect(r.files(8192)).toEqual([[480, 480]]);
+    expect(r.hook.result.current.incompleteTakes).toEqual([0]);
+  },
+);
+
+it("does not warn when only paused time preceded the first packet", async () => {
+  const r = await room("paused");
+  await r.gate(300);
+  await r.at(310);
+  await r.packet(300);
+  await r.gate(310, "stopped");
+  await waitFor(() =>
+    expect(r.hook.result.current.recordingLocally).toBe(false),
+  );
+  expect(r.files(8192)).toEqual([[480, 480]]);
+  expect(r.hook.result.current.incompleteTakes).toBeUndefined();
+});
+
+it("does not warn for a late first delivery that still covers the gate", async () => {
+  const r = await room();
+  await r.gate(10, "stopped");
+  await r.at(310);
+  await r.packet(0);
+  await waitFor(() =>
+    expect(r.hook.result.current.recordingLocally).toBe(false),
+  );
+  expect(r.files(8192)).toEqual([[480, 480]]);
+  expect(r.hook.result.current.incompleteTakes).toBeUndefined();
 });

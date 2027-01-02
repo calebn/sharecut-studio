@@ -1,4 +1,5 @@
-import type { SegmentAckRow } from "../saveStatus";
+import type { RecordRecoveryTake } from "../recordBootstrap";
+import { type SegmentAckRow, segmentCoverage } from "../saveStatus";
 import {
   RECORD_UPLOAD_PART_PCM_BYTES,
   RECORD_UPLOAD_WAV_HEADER,
@@ -27,28 +28,29 @@ export function ackedBytesForSegment(
   return Math.min(bytes, pcmBytes);
 }
 
-export function allRemoteTakesAcked(
-  takes: readonly { take_index: number; owed_segments?: number }[],
+/** An excluded index settles inventory without contributing a file ACK. */
+export function remoteSavePhase(
+  takes: readonly RecordRecoveryTake[],
   remoteSegments: readonly SegmentAckRow[],
   participantId: string,
-): boolean {
-  if (takes.length === 0) return false;
-  return takes.every((take) => {
-    const expectedCount = Math.max(1, take.owed_segments ?? 1);
+): "saved" | "no-takes" | null {
+  if (takes.length === 0) return null;
+  let hasAudio = false;
+  for (const take of takes) {
     const rows = remoteSegments.filter(
       (row) =>
         row.take_index === take.take_index &&
         row.participant_id === participantId,
     );
-    if (rows.length === 0 || !rows.every((row) => row.file_ack === true)) {
-      return false;
-    }
-    const ackedIndices = new Set(rows.map((row) => row.segment_index));
-    for (let segIdx = 0; segIdx < expectedCount; segIdx += 1) {
-      if (!ackedIndices.has(segIdx)) return false;
-    }
-    return true;
-  });
+    const coverage = segmentCoverage(
+      rows,
+      Math.max(1, take.owed_segments ?? 1),
+      take.owed_segments ? take.excluded_segments : undefined,
+    );
+    if (!coverage.complete || (rows.length && !coverage.fileAck)) return null;
+    hasAudio ||= coverage.fileAck;
+  }
+  return hasAudio ? "saved" : "no-takes";
 }
 
 export function findRemoteRow(

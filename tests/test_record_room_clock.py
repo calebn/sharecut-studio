@@ -301,3 +301,34 @@ def test_a_removal_is_told_in_the_computers_time_too(minimal_project, tmp_worksp
 def test_time_since_boot_moves_on() -> None:
     first = room_clock._elapsed_ns()
     assert room_clock._elapsed_ns() >= first > 0
+
+
+def test_upload_arrival_survives_same_boot_reload_but_not_a_reset(
+    minimal_project, tmp_workspace, computer
+):
+    svc = _room(minimal_project)
+    _host(svc, "Start")
+    computer.run(3)
+    arrival = room_clock.upload_arrival_ns()
+    expected = svc.snapshot()["server_time_ns"]
+    computer.run(0.026)
+    computer.set_clock(600)
+    _studio_restarts()
+    assert svc.upload_clock_ns(arrival) == expected
+    assert svc.snapshot()["server_time_ns"] == expected + 26_000_000
+    computer.boot = "new boot"
+    _studio_restarts()
+    assert svc.upload_clock_ns(arrival) is None
+    computer.run(1)
+    assert svc.upload_clock_ns(room_clock.upload_arrival_ns()) == svc.snapshot()["server_time_ns"]
+
+
+def test_do_not_project_a_new_room_clock_back_to_an_old_request(
+    minimal_project, tmp_workspace, computer
+):
+    svc = _room(minimal_project)
+    computer.run(1)
+    arrival = room_clock.upload_arrival_ns()
+    computer.run(0.026)
+    computer.set_clock(300)
+    assert svc.upload_clock_ns(arrival) is None

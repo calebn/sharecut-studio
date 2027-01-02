@@ -20,6 +20,7 @@ import { documentClientId } from "../utils/documentClient";
 import { nextSeq } from "../utils/monotonicSeq";
 import { useStableCallback } from "../utils/useStableCallback";
 import { isTerminalWsClose } from "../utils/wsClose";
+import { received } from "./keeper/receipt";
 import { emitRecordE2ee, isRecordE2ee } from "./monitor/e2eeBus";
 import { emitRecordLive, isRecordLiveFrame } from "./monitor/liveBus";
 import { isLiveRefusal } from "./monitor/liveChannel";
@@ -406,7 +407,7 @@ export function useRecordSync(
             if (modeRef.current === "watch") {
               ctx.markHealthy();
             }
-            const incoming = msg.snapshot;
+            const incoming = received(msg.snapshot);
             setSnapshot((current) =>
               shouldApplyRecordSnapshot(incoming, current) ? incoming : current,
             );

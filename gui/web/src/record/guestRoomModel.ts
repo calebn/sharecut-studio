@@ -39,6 +39,7 @@ import {
   roomAlerts,
 } from "./roomAlerts";
 import {
+  expectedSegments,
   ownTakeSaveLine,
   type SegmentAckRow,
   type SegmentSave,
@@ -147,7 +148,7 @@ export function guestTakes(
     const open =
       take.take_index === snapshot.take_index && snapshot.state !== "stopped";
     const clipped = clipping !== undefined && clipping.regions.length > 0;
-    const server = serverTake(remote, take, me.participant_id);
+    const server = serverTake(remote, take, me);
     const notRecorded =
       local.kind === "read" &&
       local.settled &&
@@ -204,7 +205,8 @@ export function guestTakes(
                 } as const)
               : ownTakeSaveLine(
                   saves.filter((save) => save.take === take.take_index),
-                  take.segment_reports?.[me.participant_id],
+                  expectedSegments(take, me.participant_id, me),
+                  take.excluded_segments?.[me.participant_id],
                 ),
           ...(clipped
             ? {

@@ -122,6 +122,10 @@ export function useRecoveryUpload(
   );
 
   const openSink = useKeeperSink(sinkFactory);
+  const inventory = useMemo(
+    () => ({ bootstrap, confirmedExclusions: new Set<string>() }),
+    [bootstrap],
+  );
 
   useEffect(() => {
     if (bootstrap.takes.length === 0) {
@@ -216,7 +220,7 @@ export function useRecoveryUpload(
     );
 
     void runRecoveryUploadPass({
-      bootstrap,
+      ...inventory,
       bootstrapMaxTake,
       transport,
       openSink,
@@ -242,7 +246,15 @@ export function useRecoveryUpload(
       window.clearTimeout(pollTimer);
       window.removeEventListener("online", onWindowOnline);
     };
-  }, [bootstrap, transport, openSink, offlinePollMs, verifyPollMs, runNonce]);
+  }, [
+    bootstrap,
+    inventory,
+    transport,
+    openSink,
+    offlinePollMs,
+    verifyPollMs,
+    runNonce,
+  ]);
 
   const pause = useCallback(() => {
     pausedRef.current = true;

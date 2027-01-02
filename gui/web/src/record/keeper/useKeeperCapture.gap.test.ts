@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { recordSnapshot } from "../../test/fixtures";
 import type { RecordRoomState, RecordSnapshot, TakeState } from "../types";
 import { KEEPER_SAMPLE_RATE } from "./pcm";
+import { reconcileInventory } from "./reconcile";
 import { createOpfsSink, type KeeperMeta, MemorySink } from "./store";
 import { useKeeperCapture } from "./useKeeperCapture";
 
@@ -86,6 +87,8 @@ async function room() {
     });
   return {
     word,
+    reconcile: () =>
+      reconcileInventory(sink, props.snapshot.session_id, "p_g", [take]),
     settle,
     hear: async (snapshot = word()) => {
       props = { ...props, snapshot };
@@ -146,7 +149,11 @@ async function room() {
         .map((m) => [
           m.segmentIndex,
           m.joinOffsetMs / 1000,
-          m.complete ? m.samplesWritten / KEEPER_SAMPLE_RATE : "open",
+          "excluded" in m
+            ? "excluded"
+            : m.complete
+              ? m.samplesWritten / KEEPER_SAMPLE_RATE
+              : "open",
         ]);
     },
   };
@@ -252,7 +259,7 @@ describe("where a file starts after a gap", () => {
     ]);
   });
 
-  it("keeps a trace of each file from the middle of a pause, as the room counts it already", async () => {
+  it("keeps counted indices without any audio from the middle of a pause", async () => {
     const r = await room();
     r.speak(10);
     r.sleep(10);
@@ -266,8 +273,8 @@ describe("where a file starts after a gap", () => {
     await r.hear();
     expect(r.files()).toEqual([
       [0, 0, 10],
-      [1, 20, 0.001],
-      [2, 20, 0.001],
+      [1, 20, "excluded"],
+      [2, 20, "excluded"],
     ]);
     r.stop();
     await r.hear();
@@ -337,9 +344,10 @@ describe("where a file starts after a gap", () => {
     r.speak(20);
     r.stop();
     await r.hear();
+    await r.reconcile();
     expect(r.files()).toEqual([
       [0, 0, 10],
-      [1, 20, 7],
+      [1, 20, 2],
       [2, 22, 20],
     ]);
   });
@@ -355,10 +363,11 @@ describe("where a file starts after a gap", () => {
     r.speak(5);
     r.stop();
     await r.hear();
-    // All of the first stays: some of it was said after Resume.
+    await r.reconcile();
     expect(r.files()).toEqual([
-      [0, 0, 35],
+      [0, 0, 10],
       [1, 15, 5],
+      [2, 10, 5],
     ]);
   });
 
@@ -393,7 +402,7 @@ describe("where a file starts after a gap", () => {
             ]
           : [
               [0, 0, 10],
-              [1, 10, 0.001],
+              [1, 10, "excluded"],
               [2, 10, 3],
             ],
       );
@@ -436,7 +445,14 @@ describe("where a file starts after a gap", () => {
     await r.hear(resume);
     r.speak(1);
     await r.hear();
-    expect(r.files()[0]).toEqual([0, 0, 20]);
+    r.stop();
+    await r.hear();
+    await r.reconcile();
+    expect(r.files()).toEqual([
+      [0, 0, 10],
+      [1, 18, 1],
+      [2, 10, 8],
+    ]);
   });
 
   it("waits for the next word to cut a take that is paused at once", async () => {
@@ -487,9 +503,12 @@ describe("where a file starts after a gap", () => {
     r.speak(3);
     await r.hear(old);
     await r.unmount();
+    expect(r.files()[1]).toEqual([1, 12, "open"]);
+    r.stop();
+    await r.reconcile();
     expect(r.files()).toEqual([
       [0, 0, 10],
-      [1, 12, 3],
+      [1, 42, 3],
     ]);
   });
 

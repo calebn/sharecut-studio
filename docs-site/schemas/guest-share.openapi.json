@@ -17610,6 +17610,63 @@
         "title": "RecordBootstrapRoomCapsResponse",
         "type": "object"
       },
+      "RecordExclusionRequest": {
+        "additionalProperties": false,
+        "description": "One local index and its half-open capture interval on the room's clock.",
+        "properties": {
+          "end_wall_ms": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "End Wall Ms",
+            "type": "integer"
+          },
+          "segment_index": {
+            "exclusiveMaximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Segment Index",
+            "type": "integer"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "start_wall_ms": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Start Wall Ms",
+            "type": "integer"
+          },
+          "take_index": {
+            "minimum": 0.0,
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id",
+          "take_index",
+          "segment_index",
+          "start_wall_ms",
+          "end_wall_ms"
+        ],
+        "title": "RecordExclusionRequest",
+        "type": "object"
+      },
+      "RecordExclusionResponse": {
+        "description": "Confirmed no-audio index, never a file acknowledgement.",
+        "properties": {
+          "excluded": {
+            "const": true,
+            "title": "Excluded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "excluded"
+        ],
+        "title": "RecordExclusionResponse",
+        "type": "object"
+      },
       "RecordIceServersResponse": {
         "description": "Wire payload for ``GET /api/record/ice-servers`` and ``GET /api/rec/{token}/ice-servers``.",
         "properties": {
@@ -17652,6 +17709,48 @@
         "title": "RecordIceServersResponse",
         "type": "object"
       },
+      "RecordPauseEntryResponse": {
+        "description": "Pause/resume interval inside a recording take.",
+        "properties": {
+          "pause_reason": {
+            "anyOf": [
+              {
+                "const": "host_reconnect",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Reason"
+          },
+          "pause_wall_ms": {
+            "title": "Pause Wall Ms",
+            "type": "integer"
+          },
+          "resume_wall_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Wall Ms"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "pause_wall_ms"
+        ],
+        "title": "RecordPauseEntryResponse",
+        "type": "object"
+      },
       "RecordRecoveryBootstrapTakeResponse": {
         "description": "Take metadata exposed to recovery guests on bootstrap.",
         "properties": {
@@ -17673,12 +17772,30 @@
             "title": "Declined Spans",
             "type": "array"
           },
+          "excluded_segments": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Excluded Segments",
+            "type": "array"
+          },
           "owed_segments": {
             "title": "Owed Segments",
             "type": "integer"
           },
+          "pauses": {
+            "items": {
+              "$ref": "#/components/schemas/RecordPauseEntryResponse"
+            },
+            "title": "Pauses",
+            "type": "array"
+          },
           "recording_ms": {
             "title": "Recording Ms",
+            "type": "integer"
+          },
+          "session_start_wall_ms": {
+            "title": "Session Start Wall Ms",
             "type": "integer"
           },
           "stopped_wall_ms": {
@@ -17701,6 +17818,7 @@
           "take_index",
           "recording_ms",
           "stopped_wall_ms",
+          "session_start_wall_ms",
           "owed_segments",
           "consent_lead_ms"
         ],
@@ -18447,6 +18565,17 @@
             },
             "title": "Segments",
             "type": "array"
+          },
+          "server_time_ns": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Time Ns"
           },
           "session_id": {
             "title": "Session Id",
@@ -33920,6 +34049,78 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecordUploadPartResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
+    "/api/rec/{token}/upload/exclude": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Participant",
+            "required": true,
+            "schema": {
+              "title": "X-Record-Participant",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Lease",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Record-Lease"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordExclusionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordExclusionResponse"
                 }
               }
             },

@@ -6,7 +6,12 @@ import {
   preRollLeftMs,
   preRollNumeral,
 } from "./preRollClock";
-import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
+import {
+  expectedSegments,
+  noFileExpected,
+  type SegmentAckRow,
+  segmentCoverage,
+} from "./saveStatus";
 import { partialCoverage, rowsHoldNoAudio } from "./takeCoverage";
 import { discardedTakes, type RecordSnapshot } from "./types";
 
@@ -32,8 +37,15 @@ function takeSaveFold(
   const people = new Set(rows.map((row) => row.participant_id));
   const rowsOf = (id: string) =>
     rows.filter((row) => row.participant_id === id);
+  const personOf = (id: string) =>
+    snapshot.participants.find((person) => person.participant_id === id);
   const acked = [...people].filter(
-    (id) => segmentCoverage(rowsOf(id), take?.segment_reports?.[id]).fileAck,
+    (id) =>
+      segmentCoverage(
+        rowsOf(id),
+        expectedSegments(take, id, personOf(id)),
+        take?.excluded_segments?.[id],
+      ).fileAck,
   );
   const silent = acked.filter((id) => rowsHoldNoAudio(rowsOf(id)));
   const done = new Set(acked.filter((id) => !silent.includes(id)));
@@ -51,7 +63,7 @@ function takeSaveFold(
       : [],
   );
   const empty = [...roster].filter(
-    (id) => !people.has(id) && take?.segment_reports?.[id] === 0,
+    (id) => !people.has(id) && noFileExpected(take, id, personOf(id)),
   );
   return {
     saved: done.size - partial.size,

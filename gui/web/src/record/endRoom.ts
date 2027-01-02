@@ -10,6 +10,7 @@ import {
 } from "./hostControls";
 import { participantName } from "./participantName";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
+import { excludedIndices, inferredGuestSegments } from "./saveStatus";
 import {
   discardedTakes,
   type RecordParticipant,
@@ -175,14 +176,7 @@ function segmentsOwed(
   if (reported !== undefined) return Math.max(reported, have + 1);
   if (!take) return Math.max(1, have + 1);
   if (person?.role !== "guest") return Math.max(hostRan ? 1 : 0, have + 1);
-  const since = person.consented_wall_ms ?? 0;
-  const resumes = take.pauses.filter(
-    (entry) =>
-      entry.resume_wall_ms != null &&
-      entry.resume_wall_ms !== take.stopped_wall_ms &&
-      entry.resume_wall_ms >= since,
-  ).length;
-  return 1 + resumes;
+  return Math.max(inferredGuestSegments(take, person), have + 1);
 }
 
 function shortfall(
@@ -197,15 +191,22 @@ function shortfall(
   const mine = rows.filter(
     (row) => row.take_index === index && row.participant_id === id,
   );
-  return Math.max(
-    0,
+  const settled = excludedIndices(take?.excluded_segments?.[id]);
+  const owed = Math.max(
     segmentsOwed(
       take,
       person,
       mine,
       hostRan && id === HOST_PARTICIPANT_ID && index === snapshot.take_index,
-    ) - mine.filter(landed).length,
+    ),
+    Math.max(-1, ...settled) + 1,
   );
+  // An upload can be newer than the snapshot. Its own status wins.
+  for (const row of mine) {
+    if (landed(row)) settled.add(row.segment_index);
+    else settled.delete(row.segment_index);
+  }
+  return Math.max(0, owed - settled.size);
 }
 
 /**

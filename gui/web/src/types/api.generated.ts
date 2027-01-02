@@ -2973,6 +2973,11 @@ export interface RecordEndTargetResponse {
   kind: "end";
 }
 
+/** Confirmed no-audio index, never a file acknowledgement. */
+export interface RecordExclusionResponse {
+  excluded: true;
+}
+
 /** Wire payload for ``GET /api/record/ice-servers`` and ``GET /api/rec/{token}/ice-servers``. */
 export interface RecordIceServersResponse {
   ice_servers: Array<IceServerResponse>;
@@ -3111,6 +3116,9 @@ export interface RecordRecoveryBootstrapTakeResponse {
   take_index: number;
   recording_ms: number;
   stopped_wall_ms: number | null;
+  session_start_wall_ms: number;
+  pauses?: Array<RecordPauseEntryResponse>;
+  excluded_segments?: Array<number>;
   owed_segments: number;
   consent_lead_ms: number | null;
   declined_spans?: Array<RecordRecoveryDeclinedSpanResponse>;
@@ -3382,6 +3390,7 @@ export interface RecordTakeStateResponse {
   pauses?: Array<RecordPauseEntryResponse>;
   consented_participant_ids: Array<string>;
   segment_reports?: Record<string, number>;
+  excluded_segments?: Record<string, Array<number>>;
   video_left?: Record<string, number | null>;
   consent_windows?: Record<string, Array<RecordConsentWindowResponse>>;
   discarded?: boolean;
@@ -3466,6 +3475,7 @@ export interface RecordUploadStatusResponse {
   segments: Array<RecordUploadSegmentStatusResponse>;
   room_tone_status: Array<RecordRoomToneStatusResponse>;
   removed_send?: RecordRemovedSendResponse | null;
+  server_time_ns?: number | null;
 }
 
 /** Wire payload for ``POST /api/record/sessions/{session_id}/video/add``. */
@@ -5309,6 +5319,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/projects/recent/reveal": ProjectRevealResponse;
   readonly "POST /api/rec/{token}/upload": RecordUploadPartResponse;
   readonly "POST /api/rec/{token}/upload/commit": RecordUploadPartResponse;
+  readonly "POST /api/rec/{token}/upload/exclude": RecordExclusionResponse;
   readonly "POST /api/rec/{token}/upload/presign": RecordUploadPresignResponse;
   readonly "POST /api/rec/{token}/video/segments/complete": VideoCompleteResponse;
   readonly "POST /api/rec/{token}/video/segments/presign":
@@ -5328,6 +5339,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/record/sessions/{session_id}/video/delete": RecordVideoDeleteResponse;
   readonly "POST /api/record/sessions/{session_id}/video/reveal": RecordVideoRevealResponse;
   readonly "POST /api/record/upload": RecordUploadPartResponse;
+  readonly "POST /api/record/upload/exclude": RecordExclusionResponse;
   readonly "POST /api/review/{token}/approval": GuestLiveApprovalResponse;
   readonly "POST /api/review/{token}/comments": CommentResponse;
   readonly "POST /api/review/{token}/comments/{comment_id}/actions/{action_id}/done": CommentActionItemResult;

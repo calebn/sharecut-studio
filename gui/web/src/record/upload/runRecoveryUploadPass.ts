@@ -5,6 +5,7 @@ import {
   type KeeperReclaimTracker,
   reclaimKeeperWav,
 } from "../keeper/reclaim";
+import { reconcileInventory } from "../keeper/reconcile";
 import type { ByteSink } from "../keeper/store";
 import type { RecordRecoveryBootstrap } from "../recordBootstrap";
 import type { SegmentAckRow } from "../saveStatus";
@@ -14,6 +15,7 @@ import {
   isHostOfflineError,
   isPermanentUploadRefusal,
 } from "./http";
+import { confirmRecoveryInventory } from "./publishExclusions";
 import { uploadKeeperWav } from "./pump";
 import {
   recoverKeeperSegment,
@@ -27,9 +29,9 @@ import {
 } from "./recoveryEvidence";
 import {
   ackedBytesForSegment,
-  allRemoteTakesAcked,
   computeEtaSeconds,
   findRemoteRow,
+  remoteSavePhase,
   segmentPcmBytes,
 } from "./recoveryRows";
 import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
@@ -71,6 +73,7 @@ type LocalFlags = ReturnType<typeof computeLocalFlags>;
 export type RunRecoveryUploadPassArgs = {
   bootstrap: RecordRecoveryBootstrap;
   bootstrapMaxTake: number;
+  confirmedExclusions: Set<string>;
   transport: RecordUploadTransport;
   openSink: () => Promise<ByteSink>;
   offlinePollMs: number;
@@ -91,14 +94,14 @@ export type RunRecoveryUploadPassArgs = {
 
 function reportStorageFallback(ctx: RunRecoveryUploadPassArgs): void {
   if (ctx.isCancelled()) return;
-  const alreadySaved = allRemoteTakesAcked(
+  const remotePhase = remoteSavePhase(
     ctx.bootstrap.takes,
     ctx.bootstrap.uploads.segments,
     ctx.bootstrap.participant_id,
   );
   ctx.report((prev) => ({
     ...prev,
-    phase: alreadySaved ? "saved" : "unreadable-storage",
+    phase: remotePhase ?? "unreadable-storage",
     etaSeconds: null,
     errorDetail: null,
   }));
@@ -172,23 +175,23 @@ async function fetchRemoteStatus(
       return null;
     }
     if (isHostOfflineError(err)) {
-      const alreadySaved =
-        !local.hasLocalCopy &&
-        allRemoteTakesAcked(
-          ctx.bootstrap.takes,
-          ctx.bootstrap.uploads.segments,
-          ctx.bootstrap.participant_id,
-        );
+      const remotePhase = local.hasLocalCopy
+        ? null
+        : remoteSavePhase(
+            ctx.bootstrap.takes,
+            ctx.bootstrap.uploads.segments,
+            ctx.bootstrap.participant_id,
+          );
       ctx.report((prev) => ({
         ...prev,
-        phase: alreadySaved ? "saved" : "host-offline",
+        phase: remotePhase ?? "host-offline",
         hasLocalCopy: local.hasLocalCopy,
         localSegmentCount: local.localSegmentCount,
         localSegments: local.localSegments,
         etaSeconds: null,
         errorDetail: null,
       }));
-      if (!alreadySaved) {
+      if (!remotePhase) {
         ctx.scheduleNext(ctx.offlinePollMs);
       }
       return null;
@@ -242,13 +245,16 @@ async function reclaimLandedSegments(
 
 function handleUnsentComplete(
   local: LocalFlags,
-  remoteAllDone: boolean,
+  remoteAllDone: ReturnType<typeof remoteSavePhase>,
   report: RecoveryReportFn,
 ): void {
   if (local.unrecoverable.length > 0 || local.pruned.length > 0) {
-    if (remoteAllDone) {
+    if (
+      remoteAllDone === "saved" ||
+      (remoteAllDone === "no-takes" && !local.hasLocalCopy)
+    ) {
       report({
-        phase: "saved",
+        phase: remoteAllDone,
         sentBytes: 0,
         totalBytes: 0,
         etaSeconds: null,
@@ -285,7 +291,7 @@ function handleUnsentComplete(
       0,
     );
     report({
-      phase: "saved",
+      phase: remoteAllDone,
       sentBytes: allLocalBytes,
       totalBytes: allLocalBytes,
       etaSeconds: null,
@@ -448,12 +454,13 @@ async function verifyRemoteUploads(
 
     /* Files may be gone by now: a pause does not keep that unsaid. */
     if (ctx.isCancelled()) return;
-    const verifiedAllRemote = allRemoteTakesAcked(
-      ctx.bootstrap.takes,
+    const verifiedAllRemote = await confirmRecoveryInventory(
+      ctx,
+      sink,
       verified.segments,
-      ctx.bootstrap.participant_id,
     );
-    if (allVerified && verifiedAllRemote) {
+    if (ctx.isCancelled()) return;
+    if (allVerified && verifiedAllRemote === "saved") {
       ctx.report({
         phase: "saved",
         sentBytes: totalBytes,
@@ -498,6 +505,12 @@ export async function runRecoveryUploadPass(
 
   let scan: Awaited<ReturnType<typeof scanParticipantKeepers>>;
   try {
+    await reconcileInventory(
+      sink,
+      ctx.bootstrap.session_id,
+      ctx.bootstrap.participant_id,
+      ctx.bootstrap.takes,
+    );
     scan = await scanParticipantKeepers(
       sink,
       ctx.bootstrap.session_id,
@@ -562,12 +575,17 @@ export async function runRecoveryUploadPass(
   });
 
   if (unsentComplete.length === 0) {
-    const remoteAllDone = allRemoteTakesAcked(
-      ctx.bootstrap.takes,
-      remote.segments,
-      ctx.bootstrap.participant_id,
-    );
-    handleUnsentComplete(local, remoteAllDone, ctx.report);
+    try {
+      const remoteAllDone = await confirmRecoveryInventory(
+        ctx,
+        sink,
+        remote.segments,
+      );
+      if (ctx.isCancelled()) return;
+      handleUnsentComplete(local, remoteAllDone, ctx.report);
+    } catch (error) {
+      ctx.failRun(error);
+    }
     return;
   }
 

@@ -87,6 +87,9 @@ for (const mode of [
       if (delayed) middle();
       at(35);
       capture(3)();
+      // Confirm the final marker on the room clock before disposing.
+      at(45);
+      session.hear({ ...snap, server_time_ns: Date.now() * 1e6 }, Date.now());
       await session.dispose();
       expect(session.error).toBeNull();
       const blocks = session.files.map(({ takeIndex, segmentIndex }) => {

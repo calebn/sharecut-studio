@@ -1,8 +1,10 @@
 import { pcmWavHeader } from "../../audio/wavHeader";
 import { raceTimeout } from "../../utils/raceTimeout";
-import type { ClipRegionTracker } from "./clipRegions";
+import { ClipRegionTracker } from "./clipRegions";
+import { exclusionAt, reserveExclusion } from "./exclusion";
 import { keeperFileFingerprint } from "./fingerprint";
 import { KEEPER_FRAME_BYTES, KEEPER_SAMPLE_RATE } from "./pcm";
+import { pending, writeWaiting } from "./reconcile";
 import type { RoomStart } from "./roomStart";
 import type { KeeperCursor, OpenSegment } from "./segments";
 import {
@@ -59,6 +61,13 @@ export type SegmentWriter = {
   ended: boolean;
   /** Samples to keep of an ended file when a pause or Stop cuts it; null keeps all. */
   keep: number | null;
+  excludedAt?: number;
+  endAt?: number;
+  wallMs?: number;
+  metaWall?: number;
+  upperWall?: number | null;
+  metaUpper?: number | null;
+  waiting?: boolean;
   /** From the first sample until no word from the room can change the file's place or cut. */
   start: RoomStart | null;
   /** All it took is on disk and it takes no more. */
@@ -86,6 +95,43 @@ export class KeeperFiles {
     this.closeBytesPerMs = limits.closeBytesPerMs ?? KEEPER_CLOSE_BYTES_PER_MS;
   }
 
+  create(
+    open: OpenSegment,
+    sessionId: string,
+    participantId: string,
+  ): SegmentWriter {
+    let settle = () => {};
+    const done = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    return {
+      open,
+      sessionId,
+      participantId,
+      wavPath: keeperWavPath({
+        sessionId,
+        participantId,
+        takeIndex: open.takeIndex,
+        segmentIndex: open.segmentIndex,
+      }),
+      clipping: new ClipRegionTracker(),
+      accepted: 0,
+      samples: 0,
+      pending: [],
+      pendingSamples: 0,
+      openTried: false,
+      stream: null,
+      pendingMeta: null,
+      pendingMetaFailed: false,
+      metaJoinOffsetMs: null,
+      ended: false,
+      keep: null,
+      start: null,
+      drained: false,
+      done,
+      settle,
+    };
+  }
   async restoreCursor(
     sessionId: string,
     takeIndex: number,
@@ -126,12 +172,14 @@ export class KeeperFiles {
       participantId,
       segmentIndex,
     });
-    const meta = parseKeeperMeta(
-      await this.bounded(
-        this.sink.read(keeperMetaPath(wavPath)),
-        "segment scan",
-      ),
+    if (await this.bounded(exclusionAt(this.sink, wavPath), "segment scan"))
+      return false;
+    const bytes = await this.bounded(
+      this.sink.read(keeperMetaPath(wavPath)),
+      "segment scan",
     );
+    if (pending(bytes, wavPath)) return false;
+    const meta = parseKeeperMeta(bytes);
     if (meta && (meta.complete || meta.samplesWritten !== 0)) {
       return false;
     }
@@ -200,6 +248,30 @@ export class KeeperFiles {
     }
     if (samplesWritten === 0) return this.discardEmpty(stream, wavPath, fail);
     const keptSamples = segment.keep ?? samplesWritten;
+    if (segment.waiting) {
+      if (await this.closeWhole(stream, samplesWritten, fail))
+        await this.writeMeta(segment, samplesWritten, false);
+      return null;
+    }
+    if (segment.excludedAt !== undefined) {
+      if (!(await this.closeWhole(stream, samplesWritten, fail))) return null;
+      const { participantId, sessionId, open, excludedAt } = segment;
+      await this.bounded(
+        reserveExclusion(this.sink, wavPath, {
+          ...open,
+          sessionId,
+          participantId,
+          excluded: true,
+          start_wall_ms: excludedAt,
+          end_wall_ms: Math.ceil(
+            excludedAt + (samplesWritten * 1000) / KEEPER_SAMPLE_RATE,
+          ),
+        }),
+        "reserve excluded index",
+      );
+      if (segment.clipping.truncateToSamples(0)) onCut();
+      return null;
+    }
     const header = pcmWavHeader(
       keptSamples * KEEPER_FRAME_BYTES,
       KEEPER_SAMPLE_RATE,
@@ -313,7 +385,15 @@ export class KeeperFiles {
         : {}),
     };
     await this.bounded(
-      writeKeeperMeta(this.sink, wavPath, meta),
+      !complete && segment.wallMs !== undefined
+        ? writeWaiting(
+            this.sink,
+            wavPath,
+            meta,
+            segment.wallMs,
+            segment.upperWall,
+          )
+        : writeKeeperMeta(this.sink, wavPath, meta),
       complete ? "metadata write" : "pending metadata write",
     );
     return meta;

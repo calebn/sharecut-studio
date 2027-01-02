@@ -1,7 +1,11 @@
 import type { TakeClipping } from "./keeper/clipRegions";
 import { participantName } from "./participantName";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
-import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
+import {
+  expectedSegments,
+  type SegmentAckRow,
+  segmentCoverage,
+} from "./saveStatus";
 import { clippingFromRows } from "./takeClippingRows";
 import { partialCoverage, rowsHoldNoAudio, takeLengthMs } from "./takeCoverage";
 import type { RecordSnapshot } from "./types";
@@ -35,14 +39,17 @@ function statusOf(
   rows: readonly SegmentAckRow[],
   reportedCount: number | undefined,
   stopped: boolean,
+  excluded?: readonly number[],
 ): TakePersonStatus {
   if (rows.some((row) => row.land_failed)) {
     return "failed";
   }
-  const coverage = segmentCoverage(rows, reportedCount);
+  const coverage = segmentCoverage(rows, reportedCount, excluded);
   if (!coverage.complete) return "saving-indeterminate";
   if (rows.length === 0) {
-    return stopped && reportedCount === 0 ? "not-recorded" : "waiting";
+    return stopped && (reportedCount !== undefined || excluded?.length)
+      ? "not-recorded"
+      : "waiting";
   }
   if (!coverage.fileAck) return "saving";
   return rowsHoldNoAudio(rows) ? "not-recorded" : "saved";
@@ -76,7 +83,12 @@ export function takeInputs(
       const found = own ?? clippingFromRows(segments, take.take_index, id);
       const person = roster.get(id);
       const ownRows = rowsOf(id);
-      const status = statusOf(ownRows, take.segment_reports?.[id], !open);
+      const status = statusOf(
+        ownRows,
+        expectedSegments(take, id, roster.get(id)),
+        !open,
+        take.excluded_segments?.[id],
+      );
       const partial =
         status === "saved"
           ? partialCoverage(ownRows, take, snapshot, id)
@@ -103,7 +115,11 @@ export function takeInputs(
         rows.length > 0 &&
         [...participantIds].every((id) => {
           const ownRows = rowsOf(id);
-          const coverage = segmentCoverage(ownRows, take.segment_reports?.[id]);
+          const coverage = segmentCoverage(
+            ownRows,
+            expectedSegments(take, id, roster.get(id)),
+            take.excluded_segments?.[id],
+          );
           return coverage.complete && (ownRows.length === 0 || coverage.landed);
         }),
     };

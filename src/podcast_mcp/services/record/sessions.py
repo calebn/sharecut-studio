@@ -10,7 +10,6 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.edits.session_suggestions import session_suggestion_for
 from podcast_mcp.models import EpisodeProject, workspace_artifacts_dir
 from podcast_mcp.services.collaboration import (
     SHARE_KIND_RECORD,
@@ -38,6 +37,7 @@ from podcast_mcp.services.record.sessions_room_tone import (
 )
 from podcast_mcp.services.record.sessions_uploads import (
     classify_upload_rows,
+    landed_segments_in_project,
     recovery_status,
     sort_takes,
 )
@@ -115,26 +115,6 @@ def _landed_tracks(project: EpisodeProject, session_id: str, participant_id: str
         if (clip.source_id or "").startswith(prefix)
         and re.match(rf"\d+-{re.escape(participant_id)}-", (clip.source_id or "")[len(prefix) :])
     }
-
-
-def _landed_segments_in_project(
-    project: EpisodeProject, session_id: str, participant_id: str
-) -> set[tuple[int, int]]:
-    """``(take_index, segment_index)`` pairs present as clips or staged takes for this participant."""
-    prefix = record_source_prefix(session_id)
-    pat = re.compile(rf"^(\d+)-{re.escape(participant_id)}-(\d+)(?:-|$)")
-    found: set[tuple[int, int]] = set()
-    for clip in project.clips:
-        src = clip.source_id or ""
-        if src.startswith(prefix) and (match := pat.match(src[len(prefix) :])):
-            found.add((int(match.group(1)), int(match.group(2))))
-    suggestion = session_suggestion_for(project, session_id)
-    if suggestion is not None:
-        for staged in suggestion.takes:
-            src = staged.source_id or ""
-            if src.startswith(prefix) and (match := pat.match(src[len(prefix) :])):
-                found.add((int(match.group(1)), int(match.group(2))))
-    return found
 
 
 def _track_of(
@@ -429,7 +409,11 @@ def load_session_recovery_state(
     saved = _load_summaries(project.workspace_path()).get(sid)
     if saved is None:
         return None
-    return _snapshot_from_summary(sid, saved)
+    snap_model, saved_choices = _snapshot_from_summary(sid, saved)
+    exclusions = RecordUploadService(project).exclusions(sid)
+    for take in snap_model.takes:
+        take.excluded_segments = exclusions.get(take.take_index, {})
+    return snap_model, saved_choices
 
 
 def saved_session_snapshot(project: EpisodeProject, session_id: str) -> RecordSnapshot | None:
@@ -614,7 +598,7 @@ def _attach_recovery_fields(
         rows = by_pid_rows.get(pid, [])
         project_landed_segs = {
             (t_idx, s_idx)
-            for t_idx, s_idx in _landed_segments_in_project(project, session_id, pid)
+            for t_idx, s_idx in landed_segments_in_project(project, session_id, pid)
             if t_idx not in tombstoned
         }
 
@@ -662,8 +646,13 @@ def _attach_recovery_fields(
             )
             if (take_idx, seg_idx) in rowset.landed
         }
-        takes = sort_takes(rowset, landed_segs, consented, owed, reported_none, undone)
-        inbox.person(pid, rows, landed_segs, rowset.held | land_failed_segs | sending_segs, owed)
+        excluded = {
+            (idx, s) for idx, t in takes_by_index.items() for s in t.excluded_segments.get(pid, ())
+        }
+        takes = sort_takes(rowset, landed_segs, consented, owed, reported_none, undone, excluded)
+        inbox.person(
+            pid, rows, landed_segs, rowset.held | land_failed_segs | sending_segs, owed, excluded
+        )
 
         status = recovery_status(
             takes.land_failed, takes.sending, takes.missing, takes.undone, takes.not_recorded
@@ -736,6 +725,10 @@ def list_record_sessions(
             )
         elif saved:
             typed_snap, _ = _snapshot_from_summary(sid, saved)
+        if typed_snap is not None:
+            exclusions = uploader.exclusions(sid)
+            for take in typed_snap.takes:
+                take.excluded_segments = exclusions.get(take.take_index, {})
         base_people = with_labels(base_people, typed_snap)
         consented_by_pid = _consented_takes_by_participant(snap, saved, tombstoned)
         refused = session_refused_people(uploader, sid)

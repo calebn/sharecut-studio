@@ -166,7 +166,7 @@ Caps: `join` (be recorded), `monitor` (hear the room), `comment` (live comments,
 
 **End room** lives in the Record stage header. It stops a running take after the host confirms, waits until every recording owed for the take has landed and no live comment is pending, then revokes the links with the same restorable revoke as Invite ([share-tokens.md § Restorable revoke](share-tokens.md#restorable-revoke)): the links die at once, the end-of-session work waits 10 s, and Undo brings the same links back unless another room went live (409 `record_room_conflict`). If the room can't be read the room stays open. The Invite sheet ends only an earlier room, without checking guests or unsaved takes. The server does not enforce this gate, so CLI and MCP revoke are unchanged.
 
-Each open keeper segment writes a small metadata record before capture with its `join_offset_ms` and `complete: false`, set to `true` only after the WAV header and file close; upload never infers completion from a WAV alone. On rejoin the client scans the directory before choosing the next segment number and stops capture if the scan fails, so it never reuses a path that may hold audio. A readable partial WAV can be recovered explicitly (**Recover partial take**); unusable files are kept for export with an explicit loss message. While a keeper writes, and after Stop until it finishes, the browser asks before an accidental reload or close (best effort; the browser controls the wording).
+Each open keeper segment writes metadata before capture. A file waiting for room timing carries `waiting: true` and no completion flag. A partial file cleared for explicit recovery carries `complete: false`. Only a finalized WAV can have `complete: true`; upload never infers completion from a WAV alone. On rejoin the client scans the directory before choosing the next segment number and stops capture if the scan fails, so it never reuses a path that may hold audio. A readable partial WAV can be recovered explicitly (**Recover partial take**); unusable files are kept for export with an explicit loss message. While a keeper writes, and after Stop until it finishes, the browser asks before an accidental reload or close (best effort; the browser controls the wording).
 
 | | Review | Record |
 |--|--------|------------------|
@@ -402,9 +402,27 @@ continuous run. The local participant sees a missing-audio warning in the
 open room even for a short detected gap. This notice is local to that page.
 The worklet cannot identify every upstream loss before its callback.
 Once timing is reliable and the same participant is eligible, the next segment
-starts at its
-room offset. The recorder never fills a gap with invented sound. An upload
+starts at its room offset. The recorder never fills a gap with invented sound. An upload
 can save the surviving files without making the recording complete.
+
+**Room timing.** The keeper dates a room update at receipt, before rendering.
+An authenticated uncached upload-status response can supply the other clock
+bound. Its server timestamp follows the request leaving the browser. A packet
+near Pause or Stop may therefore have an uncertain tail. The keeper limits
+the saved audio to the permitted interval and reports a shortfall. A file
+that still needs the final pause history waits for reconciliation. If it
+spans a missed Pause and Resume, each surviving run has its own file and
+recording-clock position. This prevents a second cut at landing.
+
+**Counted segments with no eligible audio.** The browser keeps the index
+reserved and retries a metadata-only `POST` to the participant's
+`/upload/exclude` route. After Stop the host checks the participant, session,
+take, index and entire interval against the final pause and Stop times. An
+accepted exclusion accounts for that index without creating a file ACK or
+a clip. A real upload takes precedence in either order. The local marker
+survives a lost reply. An older host without this capability cannot confirm
+the exclusion. The page keeps it available for retry. An unresolved or
+damaged recording cannot be treated as an exclusion.
 
 ## Mute semantics
 
@@ -598,7 +616,7 @@ session/presence WS. Each keeper is tagged `session_start`, `join_offset_ms`,
 the session origin, see below), **without** `ingest suggest`. A segment normally
 lands as one clip of `samples_written / sample_rate` seconds.
 
-**Audio recorded during a pause, or after Stop.** A guest or host who was cut
+**Legacy files containing audio recorded during a pause, or after Stop.** A guest or host who was cut
 off when the host paused or stopped keeps recording on their own device. Landing
 checks each segment against the take's pause log (`on_record_spans`): audio a
 disconnected guest recorded during a pause is left off the timeline but kept in

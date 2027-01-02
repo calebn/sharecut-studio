@@ -286,3 +286,114 @@ describe("Pause while a saved file is being reclaimed", () => {
     expect(result.current.errorDetail).not.toContain("Commands and shortcuts");
   });
 });
+
+describe("confirmed no-audio recovery segments", () => {
+  function load(
+    indices: number[],
+    withFile: boolean,
+    storage: "ok" | "unreadable" | "offline" = "ok",
+  ) {
+    const sink = new MemorySink();
+    const link: RecordRecoveryBootstrap = {
+      ...bootstrap,
+      takes: [
+        {
+          take_index: 0,
+          recording_ms: 65_000,
+          stopped_wall_ms: 1000,
+          owed_segments: 2,
+          excluded_segments: indices,
+        },
+      ],
+      uploads: {
+        segments: withFile
+          ? [
+              {
+                participant_id: PARTICIPANT,
+                take_index: 0,
+                segment_index: 1,
+                acked_parts: [0],
+                file_ack: true,
+              },
+            ]
+          : [],
+      },
+    };
+    const put = vi.fn();
+    const options = {
+      sinkFactory: async () => {
+        if (storage === "unreadable") throw new Error("unreadable");
+        return sink;
+      },
+      transport: {
+        status:
+          storage === "offline"
+            ? () => hostAway.status()
+            : async () => link.uploads,
+        put,
+      },
+    };
+    return {
+      ...renderHook(() => useRecoveryUpload(link, "tok", options)),
+      put,
+    };
+  }
+  for (const mode of ["ok", "offline", "unreadable"] as const) {
+    it(
+      "does not claim a saved WAV for exclusions alone with storage " + mode,
+      async () => {
+        const { result, put } = load([1, 0, 1], false, mode);
+        await waitFor(() => expect(result.current.phase).toBe("no-takes"));
+        expect(put).not.toHaveBeenCalled();
+      },
+    );
+    it(
+      "recognizes a verified file with a preceding exclusion with storage " +
+        mode,
+      async () => {
+        const { result, put } = load([0], true, mode);
+        await waitFor(() => expect(result.current.phase).toBe("saved"));
+        expect(put).not.toHaveBeenCalled();
+      },
+    );
+  }
+  it("keeps a genuinely missing index outstanding despite duplicate exclusions", async () => {
+    const { result } = load([1, 1], true);
+    await waitFor(() => expect(result.current.phase).toBe("different-browser"));
+  });
+
+  it("still sends a complete local file when the host snapshot has a stale exclusion", async () => {
+    const sink = new MemorySink();
+    const { fileSha256 } = await seedKeeper(sink, { segmentIndex: 1 });
+    const host = memoryUploadTransport();
+    const transport: RecordUploadTransport = {
+      status: async () => ({
+        segments: (await host.status()).segments.map((row) => ({
+          ...row,
+          participant_id: PARTICIPANT,
+        })),
+      }),
+      put: (args) => host.put(args),
+    };
+    const link: RecordRecoveryBootstrap = {
+      ...bootstrap,
+      takes: [
+        {
+          take_index: 0,
+          recording_ms: 65_000,
+          stopped_wall_ms: 1000,
+          owed_segments: 2,
+          excluded_segments: [0, 1],
+        },
+      ],
+    };
+    const options = { sinkFactory: async () => sink, transport };
+    const { result } = renderHook(() =>
+      useRecoveryUpload(link, "tok", options),
+    );
+    await waitFor(() => expect(result.current.phase).toBe("saved"));
+    expect((await host.status()).segments).toMatchObject([
+      { segment_index: 1, file_sha256: fileSha256, file_ack: true },
+    ]);
+  });
+});

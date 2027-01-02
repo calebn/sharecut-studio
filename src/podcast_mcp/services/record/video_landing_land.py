@@ -134,7 +134,13 @@ def _find_lead(
     spans = audio_spans(project, uploads, row.session_id, row.participant_id, verdict.take)
     have_max = max((span.segment_index for span in spans), default=-1)
     owed = owed_segments(verdict.take, verdict.person, have_max)
-    lead = choose_lead(start_sec=verdict.start_sec, length_sec=length, spans=spans, owed=owed)
+    lead = choose_lead(
+        start_sec=verdict.start_sec,
+        length_sec=length,
+        spans=spans,
+        owed=owed,
+        excluded=verdict.take.excluded_segments.get(row.participant_id, []),
+    )
     if lead is None:
         return None
     track_id = _lead_track(project, row, lead, verdict.start_sec - lead.start_sec, length)

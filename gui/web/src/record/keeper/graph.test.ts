@@ -410,27 +410,28 @@ describe("subscribeMicPcm", () => {
   });
 });
 
+const gate = {
+  role: "guest",
+  sessionId: "room",
+  participantId: "p_g",
+  takeIndex: 0,
+  streamAvailable: true,
+  consented: true,
+  recordingMs: 0,
+  muted: false,
+  roomState: "recording",
+} as const;
+
 it("never moves a completed muted worklet packet past unmute when delivery stalls", async () => {
   install(0);
   vi.setSystemTime(9990);
   const sink = new MemorySink();
   const session = new KeeperSession(sink);
-  const gate = {
-    role: "guest",
-    sessionId: "room",
-    participantId: "p_g",
-    takeIndex: 0,
-    streamAvailable: true,
-    consented: true,
-    recordingMs: 0,
-    muted: false,
-    roomState: "recording",
-  } as const;
   const tap = await subscribeMicPcm(
     stream,
     (p, r, t) => session.push(p, r, t),
     "keeper",
-    () => session.captureGap(),
+    (from, until) => session.captureGap(from, until),
   );
   session.attachDrain(tap.drain);
   await session.apply({ ...gate, muted: true }, 9990);
@@ -446,4 +447,78 @@ it("never moves a completed muted worklet packet past unmute when delivery stall
   const h = parseWavHeader(wav.buffer);
   const samples = new Int16Array(wav.buffer, h.dataOffset, h.dataSize / 2);
   expect(samples).toEqual(new Int16Array(256).fill(16384, 128));
+});
+
+it.each(["suspended", "interrupted"])(
+  "splits at a short %s interval after draining queued keeper audio, leaving room tone alone",
+  async (state) => {
+    install(0);
+    vi.setSystemTime(9990);
+    const sink = new MemorySink();
+    const missing = vi.fn();
+    const session = new KeeperSession(sink, undefined, {
+      onIncomplete: missing,
+    });
+    const gap = vi.fn((from?: number, until?: number) =>
+      session.captureGap(from, until),
+    );
+    const tap = await subscribeMicPcm(
+      stream,
+      (p, r, t) => session.push(p, r, t),
+      "keeper",
+      gap,
+    );
+    const tone = vi.fn();
+    const toneGap = vi.fn();
+    const other = await subscribeMicPcm(stream, tone, "room-tone", toneGap);
+    session.attachDrain(tap.drain);
+    await session.apply(gate, 9990);
+    const ctx = opened[0]!;
+    const block = new Float32Array(128).fill(0.25);
+    vi.setSystemTime(10000);
+    emit(nodes[0], block, 9993);
+    ctx.state = state;
+    ctx.onstatechange?.();
+    vi.setSystemTime(10300);
+    ctx.state = "running";
+    ctx.onstatechange?.();
+    emit(nodes[0], new Float32Array(128).fill(0.375), 10000);
+    expect(missing).not.toHaveBeenCalled();
+    vi.setSystemTime(10303);
+    const resumed = new Float32Array(128).fill(0.5);
+    emit(nodes[0], resumed, 10303);
+    await session.dispose(10303);
+    tap.stop();
+    other.stop();
+    expect(gap).toHaveBeenCalledExactlyOnceWith(10000, 10303 - 128 / 48);
+    expect(missing).toHaveBeenCalledExactlyOnceWith(0);
+    expect(session.files.map((f) => f.samplesWritten)).toEqual([256, 128]);
+    const wavs = [...sink.files]
+      .filter(([path]) => path.endsWith(".wav"))
+      .map(([, bytes]) => {
+        const h = parseWavHeader(bytes.buffer);
+        return new Int16Array(bytes.buffer, h.dataOffset, h.dataSize / 2);
+      });
+    expect(wavs).toEqual([
+      new Int16Array(256).fill(8192).fill(12288, 128),
+      new Int16Array(128).fill(16384),
+    ]);
+    expect(tone).toHaveBeenCalledTimes(3);
+    expect(tone).toHaveBeenLastCalledWith(resumed, 48000, 10303);
+    expect(toneGap).not.toHaveBeenCalled();
+  },
+);
+
+it("bounds an absent first worklet block by the subscription and the next block start", async () => {
+  install(0);
+  vi.setSystemTime(10000);
+  const gap = vi.fn();
+  const onPcm = vi.fn();
+  const tap = await subscribeMicPcm(stream, onPcm, "keeper", gap);
+  vi.setSystemTime(10303);
+  const pcm = new Float32Array(128).fill(0.25);
+  emit(nodes[0], pcm, 10303);
+  expect(gap).toHaveBeenCalledExactlyOnceWith(10000, 10303 - 128 / 48);
+  expect(onPcm).toHaveBeenCalledWith(pcm, 48000, 10303 - 128 / 48);
+  tap.stop();
 });

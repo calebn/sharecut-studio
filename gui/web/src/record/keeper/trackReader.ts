@@ -81,7 +81,8 @@ export async function openTrackReader(
   onProbe?: (drain: TrackReader["drain"]) => void,
 ): Promise<TrackReader | null> {
   signal.throwIfAborted();
-  const earliest = Math.max(0, performance.now() - 100);
+  const requestedAt = performance.now();
+  const earliest = Math.max(0, requestedAt - 100);
   const origin = performance.timeOrigin;
   const connection = connect(stream);
   if (!connection) return null;
@@ -183,6 +184,11 @@ export async function openTrackReader(
         } else {
           const { pcm, rate, at } = chunk;
           if (
+            through === -Infinity &&
+            at > origin + requestedAt + CLOCK_JITTER_MS
+          ) {
+            onGap(origin + requestedAt, at);
+          } else if (
             through !== -Infinity &&
             (missing || at > through + CLOCK_JITTER_MS || rate !== lastRate)
           ) {

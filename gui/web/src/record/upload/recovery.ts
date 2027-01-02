@@ -7,6 +7,7 @@ import {
 import { errorMessage } from "../../utils/apiError";
 import { plural } from "../../utils/format";
 import type { KeeperClipRegion } from "../keeper/clipRegions";
+import { exclusionAt } from "../keeper/exclusion";
 import { sha256Hex } from "../keeper/fingerprint";
 import { KEEPER_OPFS_ROOT, keeperSegmentIndex } from "../keeper/opfsPath";
 import {
@@ -387,6 +388,7 @@ export async function scanParticipantKeepers(
         participantId,
         segmentIndex,
       });
+      if (await exclusionAt(sink, wavPath)) continue;
       const status = await inspectKeeperRecovery(sink, wavPath, {
         inspectPending: true,
       });
@@ -677,6 +679,7 @@ export async function scanLocalTakes(
     participantId,
     lastTakeIndex,
   )) {
+    if (await exclusionAt(sink, wavPath)) continue;
     const meta = parseKeeperMeta(await sink.read(keeperMetaPath(wavPath)));
     const blob = await keeperBlob(sink, wavPath);
     const holdsAudio = meta?.complete
@@ -724,6 +727,7 @@ export async function downloadLocalKeepers(
       participantId,
       lastTakeIndex,
     )) {
+      if (await exclusionAt(sink, wavPath)) continue;
       const blob = await keeperBlob(sink, wavPath);
       if (blob) {
         // A WAV whose metadata is missing or still `complete: false` stopped

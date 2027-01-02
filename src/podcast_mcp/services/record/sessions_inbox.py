@@ -71,6 +71,7 @@ class InboxFacts:
     refused: frozenset[str] = frozenset()
     refusable: frozenset[str] = frozenset()
     """Removed people who could still send audio the host has not seen."""
+    excluded: Mapping[str, frozenset[Segment]] = field(default_factory=dict)
 
 
 @dataclass
@@ -86,6 +87,7 @@ class InboxFactsBuilder:
     _digests: dict[tuple[str, int, int], str] = field(default_factory=dict)
     _owed: dict[str, Mapping[int, int]] = field(default_factory=dict)
     _arrived: dict[str, frozenset[Segment]] = field(default_factory=dict)
+    _excluded: dict[str, frozenset[Segment]] = field(default_factory=dict)
 
     def person(
         self,
@@ -94,6 +96,7 @@ class InboxFactsBuilder:
         landed: set[Segment],
         arrived: set[Segment],
         owed: Mapping[int, int],
+        excluded: set[Segment] | None = None,
     ) -> None:
         for row in rows:
             key = (participant_id, int(row["take_index"]), int(row["segment_index"]))
@@ -101,6 +104,7 @@ class InboxFactsBuilder:
                 self._digests[key] = str(row["file_sha256"])
         self._arrived[participant_id] = frozenset(landed | arrived)
         self._owed[participant_id] = dict(owed)
+        self._excluded[participant_id] = frozenset(excluded or ())
 
     def facts(self) -> InboxFacts:
         beds = {
@@ -126,6 +130,7 @@ class InboxFactsBuilder:
             tombstoned=frozenset(self.tombstoned),
             owed=self._owed,
             arrived=self._arrived,
+            excluded=self._excluded,
             refused=self.refused,
             refusable=self.refusable,
         )
@@ -194,10 +199,11 @@ def _absent_takes(
 ) -> tuple[list[int], list[int]]:
     """Takes with segments neither here nor on a line: none of the take arrived, or some did."""
     here = facts.arrived.get(participant_id, frozenset()) | stored
+    accounted = here | facts.excluded.get(participant_id, frozenset())
     left = {
         take
         for take, count in facts.owed.get(participant_id, {}).items()
-        if sum(1 for t, segment in here if t == take and segment < count) < count
+        if sum(1 for t, segment in accounted if t == take and segment < count) < count
     }
     some = {take for take, _ in here}
     return sorted(left - some), sorted(left & some)

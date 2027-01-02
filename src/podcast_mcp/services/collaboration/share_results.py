@@ -111,6 +111,9 @@ class RecordRecoveryBootstrapTake(TypedDict):
     take_index: int
     recording_ms: int
     stopped_wall_ms: int | None
+    session_start_wall_ms: int
+    pauses: list[dict[str, Any]]
+    excluded_segments: list[int]
     owed_segments: int
     consent_lead_ms: int | None
     declined_spans: list[RecordRecoveryDeclinedSpan]
