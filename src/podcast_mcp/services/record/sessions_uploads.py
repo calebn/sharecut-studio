@@ -2,11 +2,35 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from podcast_mcp.edits.session_suggestions import session_suggestion_for
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.record.landing_math import record_source_prefix
 from podcast_mcp.services.record.recovery_results import RecoveryStatus
+
+
+def landed_segments_in_project(
+    project: EpisodeProject, session_id: str, participant_id: str
+) -> set[tuple[int, int]]:
+    """``(take_index, segment_index)`` pairs present as clips or staged takes for this participant."""
+    prefix = record_source_prefix(session_id)
+    pat = re.compile(rf"^(\d+)-{re.escape(participant_id)}-(\d+)(?:-|$)")
+    found: set[tuple[int, int]] = set()
+    for clip in project.clips:
+        src = clip.source_id or ""
+        if src.startswith(prefix) and (match := pat.match(src[len(prefix) :])):
+            found.add((int(match.group(1)), int(match.group(2))))
+    suggestion = session_suggestion_for(project, session_id)
+    if suggestion is not None:
+        for staged in suggestion.takes:
+            src = staged.source_id or ""
+            if src.startswith(prefix) and (match := pat.match(src[len(prefix) :])):
+                found.add((int(match.group(1)), int(match.group(2))))
+    return found
 
 
 @dataclass
@@ -61,6 +85,7 @@ def sort_takes(
     owed: Mapping[int, int],
     reported_none: set[int],
     undone: Collection[int] = (),
+    excluded: Collection[tuple[int, int]] = (),
 ) -> TakeLists:
     """Put each of one participant's takes in its list.
 
@@ -77,6 +102,8 @@ def sort_takes(
     for take in sorted(set(consented) | {t for t, _ in landed_segs} | failed | sending | held):
         have = {s for t, s in landed_segs if t == take}
         count = owed.get(take, 0)
+        have_audio = bool(have)
+        have.update(s for t, s in excluded if t == take)
         if take in failed or take in sending:
             (out.land_failed if take in failed else out.sending).append(take)
             if take in consented or take in held:
@@ -89,7 +116,10 @@ def sort_takes(
                 out.missing.append(take)
         elif count > 0:
             complete = all(seg in have for seg in range(count))
-            (out.landed if complete else out.missing).append(take)
+            if complete and not have_audio:
+                out.not_recorded.append(take)
+            else:
+                (out.landed if complete else out.missing).append(take)
         elif have:
             out.landed.append(take)
         elif take in reported_none:

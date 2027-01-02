@@ -247,12 +247,13 @@ MCP_PREFLIGHT = Site(
 RANGE = {"intervals": [{"start": 0, "end": 1}], "track_ids": ["t"], "clips": [], "media_seals": {}}
 UPLOAD = "/api/rec/{token}/upload"
 UPLOAD_PRESIGN = "/api/rec/{token}/upload/presign"
+UPLOAD_EXCLUDE = "/api/rec/{token}/upload/exclude"
 UPLOAD_COMMIT = "/api/rec/{token}/upload/commit"
 VIDEO = "/api/rec/{token}/video/segments"
 VIDEO_PRESIGN = f"{VIDEO}/presign"
 VIDEO_COMPLETE = f"{VIDEO}/complete"
 RECORD_HEADER_ROUTES = frozenset(
-    {UPLOAD, UPLOAD_PRESIGN, UPLOAD_COMMIT, VIDEO, VIDEO_PRESIGN, VIDEO_COMPLETE}
+    {UPLOAD, UPLOAD_PRESIGN, UPLOAD_COMMIT, UPLOAD_EXCLUDE, VIDEO, VIDEO_PRESIGN, VIDEO_COMPLETE}
 )
 WORD_NOT_FOUND = guest_message_for_code("word_not_found")
 PROBES: dict[tuple[str, str], Probe] = {
@@ -490,6 +491,18 @@ PROBES: dict[tuple[str, str], Probe] = {
                 "part_seq": 0,
                 "byte_length": 64,
                 "sha256": "0" * 64,
+            }
+        },
+    ),
+    ("POST", UPLOAD_EXCLUDE): Probe(
+        Site(record_share, "authorize_guest_record_upload"),
+        {
+            "json": {
+                "session_id": "test",
+                "take_index": 0,
+                "segment_index": 0,
+                "start_wall_ms": 1,
+                "end_wall_ms": 2,
             }
         },
     ),

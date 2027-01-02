@@ -6,6 +6,7 @@ import { type KeeperClipRegion, parseClipRegions } from "./clipRegions";
 import { openGuardedKeeperStream } from "./deletionGuard";
 import {
   assertSafePart,
+  KEEPER_JOURNAL_SUFFIX,
   KEEPER_OPFS_ROOT,
   keeperSegmentIndex,
 } from "./opfsPath";
@@ -33,7 +34,7 @@ export type KeeperMeta = PendingKeeperMeta | FinalizedKeeperMeta;
 
 /** Upper bounds for OPFS keeper enumeration; guards stray or hostile names. */
 export { MAX_KEEPER_SEGMENTS, MAX_KEEPER_TAKES };
-/** Incomplete WAVs without metadata remain available for manual export. */
+/** Keep metadata-free orphans for seven days. Any sidecar protects pending audio. */
 export const ORPHAN_KEEPER_RETENTION_MS = 7 * 24 * 60 * 60_000;
 
 export type ByteStream = {
@@ -76,7 +77,10 @@ export type ByteSink = {
    * access handle) so a hard tab kill keeps committed PCM; `createWritable()`
    * is the fallback.
    */
-  open(path: string): Promise<ByteStream>;
+  open(path: string, provisional?: boolean): Promise<ByteStream>;
+  hasKeeperJournal?(wavPath: string): Promise<boolean>;
+  isProvisional?(path: string): Promise<boolean>;
+  publishConfirmed?(path: string): Promise<void>;
   nextSegmentIndex(
     sessionId: string,
     takeIndex: number,
@@ -210,6 +214,9 @@ export function parseKeeperMeta(bytes: Uint8Array | null): KeeperMeta | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
   if (
+    "parts" in raw ||
+    "waiting" in raw ||
+    "excluded" in raw ||
     typeof raw.sessionId !== "string" ||
     typeof raw.participantId !== "string" ||
     !isIndex(raw.takeIndex) ||
@@ -266,6 +273,12 @@ export async function writeKeeperMeta(
     keeperMetaPath(wavPath),
     new TextEncoder().encode(`${JSON.stringify(meta, null, 2)}\n`),
   );
+  if (
+    meta.fileSha256 &&
+    meta.byteLength &&
+    keeperMetaMatchesPath(meta, wavPath)
+  )
+    await sink.publishConfirmed?.(wavPath).catch(() => undefined);
 }
 
 /** Rewrite the WAV header and truncate `wavPath` to `byteLength` bytes. */
@@ -460,6 +473,12 @@ export class MemorySink implements ByteSink {
   async write(path: string, bytes: Uint8Array): Promise<void> {
     this.files.set(path, bytes);
     this.modified.set(path, Date.now());
+  }
+
+  async hasKeeperJournal(wavPath: string): Promise<boolean> {
+    return [wavPath, keeperMetaPath(wavPath)].some((p) =>
+      this.files.has(p + KEEPER_JOURNAL_SUFFIX),
+    );
   }
 
   async modifiedAt(path: string): Promise<number | null> {

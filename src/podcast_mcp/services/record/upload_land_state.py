@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.services.record.upload_errors import RecordUploadError
@@ -26,6 +27,13 @@ def _valid_rollback_key(key: LandRollbackKey) -> LandRollbackKey:
 
 class UploadLandState:
     _store: RecordUploadStore
+
+    def record_exclusion(self, key: tuple[str, int, str, int], start_ms: int, end_ms: int) -> None:
+        if not self._store.exclude_segment(key, start_ms, end_ms):
+            raise RecordUploadError("segment already present or discarded")
+
+    def exclusions(self, session_id: str) -> Mapping[int, dict[str, list[int]]]:
+        return self._store.exclusions(parse_session_id(session_id))
 
     def mark_landed(
         self,

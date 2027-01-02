@@ -50,6 +50,7 @@ class RecordTakeStateResponse(BaseModel):
     pauses: list[RecordPauseEntryResponse] = Field(default_factory=list)
     consented_participant_ids: list[str]
     segment_reports: dict[str, int] = Field(default_factory=dict)
+    excluded_segments: dict[str, list[int]] = Field(default_factory=dict)
     video_left: dict[str, int | None] = Field(default_factory=dict)
     consent_windows: dict[str, list[RecordConsentWindowResponse]] = Field(default_factory=dict)
     discarded: bool = False
@@ -342,6 +343,7 @@ class RecordUploadStatusResponse(BaseModel):
     segments: list[RecordUploadSegmentStatusResponse]
     room_tone_status: list[RecordRoomToneStatusResponse]
     removed_send: RecordRemovedSendResponse | None = None
+    server_time_ns: int | None = None
 
 
 class RecordUploadPartResponse(BaseModel):
@@ -482,6 +484,9 @@ class RecordRecoveryBootstrapTakeResponse(BaseModel):
     take_index: int
     recording_ms: int
     stopped_wall_ms: int | None
+    session_start_wall_ms: int
+    pauses: list[RecordPauseEntryResponse] = Field(default_factory=list)
+    excluded_segments: list[int] = Field(default_factory=list)
     owed_segments: int
     consent_lead_ms: int | None
     declined_spans: list[RecordRecoveryDeclinedSpanResponse] = Field(default_factory=list)

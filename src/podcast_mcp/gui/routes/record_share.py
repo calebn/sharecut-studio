@@ -26,10 +26,12 @@ from podcast_mcp.gui.routes.guest_ws_common import (
     guest_ws_share_row,
 )
 from podcast_mcp.gui.routes.record_upload_http import (
+    RecordExclusionResponse,
     RecordUploadQuery,
     UploadKindParam,
     authorize_guest_record_upload,
     ingest_record_upload_request,
+    status_arrival,
 )
 from podcast_mcp.gui.routes.record_upload_http import (
     guest_upload_ctx as _guest_upload_ctx,
@@ -81,9 +83,11 @@ from podcast_mcp.services.collaboration import (
 from podcast_mcp.services.record import (
     UPLOAD_KIND_ROOM_TONE,
     GuestRecordAttachment,
+    RecordExclusionRequest,
     RecordRole,
     RecordSessionService,
     RecordUploadService,
+    exclude_segment,
     parse_upload_kind,
 )
 from podcast_mcp.services.session_sync import get_hub
@@ -245,6 +249,8 @@ async def record_ws(
 )
 def get_record_upload_status(
     token: str,
+    response: Response,
+    arrival: Annotated[int, Depends(status_arrival)],
     x_record_participant: str = Header(..., alias="X-Record-Participant"),
     x_record_lease: str | None = Header(None, alias="X-Record-Lease"),
 ) -> dict[str, Any]:
@@ -269,7 +275,12 @@ def get_record_upload_status(
                 session, share_id, x_record_participant, x_record_lease
             )
         rate_limit_record_person(token, pid, "read")
+        response.headers["Cache-Control"] = "no-store"
+        # A recovery link may point at an older room. Never give it a new room's clock.
+        stamp = None if is_recovery or send is not None else session.upload_clock_ns(arrival)
         status = dict(uploader.status(session_id=session_id, participant_id=pid))
+        if stamp is not None:
+            status["server_time_ns"] = stamp
         if send is not None:
             status["removed_send"] = {
                 "expires_wall_ms": send.expires_wall_ms,
@@ -279,6 +290,7 @@ def get_record_upload_status(
                         "limit_ms": cut.end_ms,
                         "total_ms": cut.total_ms,
                         "cut_running": cut.cut_running,
+                        "timing": send.timing[index],
                         "pauses": [pause._asdict() for pause in send.pauses[index]],
                     }
                     for index, cut in sorted(send.limits.items())
@@ -322,6 +334,28 @@ async def post_record_upload(
             ),
             before_ingest=before_ingest,
         )
+
+
+@router.post("/api/rec/{token}/upload/exclude", response_model=RecordExclusionResponse)
+def post_record_exclusion(
+    token: str,
+    body: RecordExclusionRequest,
+    x_record_participant: str = Header(..., alias="X-Record-Participant"),
+    x_record_lease: str | None = Header(None, alias="X-Record-Lease"),
+) -> RecordExclusionResponse:
+    check_share_token(token, kind=SHARE_KIND_RECORD)
+    rate_limit_record_link(token, "mutate")
+    with guest_boundary(log, "record exclusion"):
+        ws, session_id, pid, recheck = authorize_guest_record_upload(
+            token=token,
+            participant_id=x_record_participant,
+            lease=x_record_lease,
+            kind="keeper",
+            take_index=body.take_index,
+        )
+        rate_limit_record_person(token, pid, "mutate")
+        exclude_segment(ws.project, session_id, pid, body, recheck=recheck)
+        return RecordExclusionResponse(excluded=True)
 
 
 @router.delete("/api/rec/{token}/upload", response_model=RecordUploadRevokedResponse)

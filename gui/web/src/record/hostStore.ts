@@ -14,6 +14,7 @@ import {
 } from "./hostVideoWriter";
 import type { TakeClipping } from "./keeper/clipRegions";
 import type { PressureReason } from "./keeper/pressureLadder";
+import { received } from "./keeper/receipt";
 import type { ByteSink } from "./keeper/store";
 import type { CantHearReason } from "./monitor/e2eeBus";
 import { startPromptFor } from "./startPrompt";
@@ -278,6 +279,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
       if (snapshot && snapshot.session_id === state.endedSessionId) {
         return state;
       }
+      if (snapshot) received(snapshot);
       const cleared =
         snapshot && state.endedSessionId !== null
           ? { endedSessionId: null }

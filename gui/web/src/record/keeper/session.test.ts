@@ -7,6 +7,7 @@ import { ClipRegionTracker } from "./clipRegions";
 import { sha256Hex } from "./fingerprint";
 import { KEEPER_STALL_MESSAGE, KeeperStallError } from "./keeperFiles";
 import { KEEPER_SAMPLE_RATE, toKeeperPcm } from "./pcm";
+import { pending } from "./reconcile";
 import type { KeeperGate } from "./segments";
 import { type KeeperClipEvent, KeeperSession } from "./session";
 import {
@@ -170,15 +171,17 @@ describe("KeeperSession", () => {
   });
 
   it("reloads clean after a tab dies with an empty pending segment", async () => {
-    const sink = new MemorySink();
-    const session = new KeeperSession(sink);
+    const active = new MemorySink();
+    const session = new KeeperSession(active);
     await session.apply(recordingGate());
     session.push(tone(440, 0.1), KEEPER_SAMPLE_RATE);
     await session.flush();
     await session.apply(recordingGate({ roomState: "paused" }));
     await session.apply(recordingGate());
     await session.flush();
-    expect(sink.files.has(segmentPath(1))).toBe(true);
+    expect(active.files.has(segmentPath(1))).toBe(true);
+    const sink = new MemorySink();
+    for (const [path, bytes] of active.files) await sink.write(path, bytes);
     const reloaded = new KeeperSession(sink);
     await reloaded.restoreCursor(ids.sessionId, 0, ids.participantId);
     expect(reloaded.segmentsOpened(0)).toBe(1);
@@ -210,16 +213,18 @@ describe("KeeperSession", () => {
   });
 
   it("drops a header-only WAV with no metadata on reload", async () => {
-    const sink = new MemorySink();
-    const session = new KeeperSession(sink);
+    const active = new MemorySink();
+    const session = new KeeperSession(active);
     await session.apply(recordingGate());
     session.push(tone(440, 0.1), KEEPER_SAMPLE_RATE);
     await session.flush();
     await session.apply(recordingGate({ roomState: "paused" }));
     await session.apply(recordingGate());
     await session.flush();
-    sink.files.delete(keeperMetaPath(segmentPath(1)));
-    expect(sink.files.has(segmentPath(1))).toBe(true);
+    active.files.delete(keeperMetaPath(segmentPath(1)));
+    expect(active.files.has(segmentPath(1))).toBe(true);
+    const sink = new MemorySink();
+    for (const [path, bytes] of active.files) await sink.write(path, bytes);
     const reloaded = new KeeperSession(sink);
     await reloaded.restoreCursor(ids.sessionId, 0, ids.participantId);
     expect(reloaded.segmentsOpened(0)).toBe(1);
@@ -1259,10 +1264,11 @@ describe("KeeperSession cut at a late pause", () => {
     expect(session.files[0]?.samplesWritten).toBe(expectedSamples);
   });
 
-  it("keeps a trace of a segment that starts after the pause, as the room counts it already", async () => {
+  it("reserves the reported index without retaining any paused audio or clipping", async () => {
     const opened: number[] = [];
     const events: KeeperClipEvent[] = [];
-    const session = new KeeperSession(new MemorySink(), undefined, {
+    const sink = new MemorySink();
+    const session = new KeeperSession(sink, undefined, {
       onClipping: (e) => events.push(e),
       onSegmentOpen: (_take, segments) => opened.push(segments),
     });
@@ -1271,10 +1277,12 @@ describe("KeeperSession cut at a late pause", () => {
     await pauseLate(session, 400);
     expect(opened).toEqual([1]);
     expect(session.segmentsOpened(0)).toBe(1);
-    expect(session.files).toMatchObject([
-      { segmentIndex: 0, joinOffsetMs: 400, samplesWritten: rate / 1000 },
-    ]);
-    expect(events.at(-1)?.regions).toEqual([{ startMs: 0, endMs: 1 }]);
+    expect(session.files).toEqual([]);
+    expect(sink.files.has(segmentPath(0))).toBe(false);
+    expect(
+      await sink.nextSegmentIndex(ids.sessionId, 0, ids.participantId),
+    ).toBe(1);
+    expect(events.at(-1)?.regions).toEqual([]);
   });
 
   it("truncates cleanly when sink.rewriteHeader is absent", async () => {
@@ -1353,7 +1361,11 @@ describe("KeeperSession cut at a late pause", () => {
     const meta = parseKeeperMeta(
       await sink.read(keeperMetaPath(segmentPath(0))),
     );
-    expect(meta?.complete).toBe(false);
+    expect(meta).toBeNull();
+    expect(
+      pending(await sink.read(keeperMetaPath(segmentPath(0))), segmentPath(0))
+        ?.samplesWritten,
+    ).toBe(0);
     expect(session.files).toEqual([]);
   });
 
@@ -1368,13 +1380,15 @@ describe("KeeperSession cut at a late pause", () => {
     await session.apply(recordingGate({ recordingMs: 0 }));
     session.push(new Float32Array(480).fill(0.95), KEEPER_SAMPLE_RATE, 5_000);
     await session.flush();
-    const pendingMeta = parseKeeperMeta(
+    const pendingMeta = pending(
       await sink.read(keeperMetaPath(segmentPath(0))),
+      segmentPath(0),
     );
     expect(pendingMeta?.joinOffsetMs).toBe(5_000);
 
     // Subsequent pushes later in the same segment must not shift joinOffsetMs again.
     session.push(tone(440, 0.1), KEEPER_SAMPLE_RATE, 5_010);
+    session.hear(roomWord(ids.sessionId, 5110), 5110);
     await session.dispose();
     expect(session.files[0]?.joinOffsetMs).toBe(5_000);
     expect(clippingEvents.at(-1)?.joinOffsetMs).toBe(5_000);

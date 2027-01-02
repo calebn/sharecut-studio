@@ -16,6 +16,7 @@ ROUTES = [
     ("POST", "/api/record/command"),
     ("GET", "/api/record/upload"),
     ("POST", "/api/record/upload"),
+    ("POST", "/api/record/upload/exclude"),
     ("DELETE", "/api/record/upload"),
     ("POST", "/api/record/land"),
     ("POST", "/api/record/discard-take"),

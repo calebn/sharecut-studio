@@ -1,5 +1,6 @@
+import { MAX_KEEPER_SEGMENTS } from "../types/limits.generated";
 import { capitalize, plural } from "../utils/format";
-import type { RecordSegmentAck } from "./types";
+import type { RecordParticipant, RecordSegmentAck, TakeState } from "./types";
 
 /**
  * Where one segment of a participant's full-quality recording stands. A
@@ -30,26 +31,82 @@ export type SegmentAckRow = RecordSegmentAck & {
   segment_index: number;
 };
 
-export function coversAllSegments(
+export function excludedIndices(excluded?: readonly number[]): Set<number> {
+  return new Set(
+    Array.isArray(excluded)
+      ? excluded.filter(
+          (index) =>
+            Number.isSafeInteger(index) &&
+            index >= 0 &&
+            index < MAX_KEEPER_SEGMENTS,
+        )
+      : [],
+  );
+}
+
+export function inferredGuestSegments(
+  take: TakeState,
+  person: RecordParticipant,
+): number {
+  const since = person.consented_wall_ms ?? 0;
+  const resumes = take.pauses.filter(
+    (entry) =>
+      entry.resume_wall_ms != null &&
+      entry.resume_wall_ms !== take.stopped_wall_ms &&
+      entry.resume_wall_ms >= since,
+  );
+  return Math.min(MAX_KEEPER_SEGMENTS, 1 + resumes.length);
+}
+
+/** A late exclusion must not close the slot a guest still owes after Resume. */
+export function expectedSegments(
+  take: TakeState | undefined,
+  id: string,
+  person: RecordParticipant | undefined,
+) {
+  return (
+    take?.segment_reports?.[id] ??
+    (take?.excluded_segments?.[id]?.length && person?.role === "guest"
+      ? inferredGuestSegments(take, person)
+      : undefined)
+  );
+}
+
+export function noFileExpected(
+  take: TakeState | undefined,
+  id: string,
+  person: RecordParticipant | undefined,
+): boolean {
+  const count = expectedSegments(take, id, person);
+  const excluded = take?.excluded_segments?.[id];
+  return (
+    (count !== undefined || excludedIndices(excluded).size > 0) &&
+    coversAllSegments([], count, excluded)
+  );
+}
+
+function coversAllSegments(
   indices: readonly number[],
   reportedCount = 0,
+  excluded?: readonly number[],
 ): boolean {
-  const observed = new Set<number>();
+  // An upload or exclusion can arrive before the segment report.
+  const observed = excludedIndices(excluded);
+  for (const index of indices) observed.add(index);
   let expected = reportedCount;
-  for (const index of indices) {
-    observed.add(index);
-    expected = Math.max(expected, index + 1);
-  }
+  for (const index of observed) expected = Math.max(expected, index + 1);
   return observed.size === expected;
 }
 
 export function segmentCoverage(
   rows: readonly SegmentAckRow[],
   reportedCount = 0,
+  excluded?: readonly number[],
 ) {
   const complete = coversAllSegments(
     rows.map((row) => row.segment_index),
     reportedCount,
+    excluded,
   );
   const hasAllRows = complete && rows.length > 0;
   return {
@@ -67,11 +124,13 @@ type OwnTakeSaveLine =
 export function ownTakeSaveLine(
   saves: readonly SegmentSave[],
   reportedCount?: number,
+  excluded?: readonly number[],
 ): OwnTakeSaveLine {
   if (
     !coversAllSegments(
       saves.map((save) => save.segment),
       reportedCount,
+      excluded,
     )
   ) {
     return { kind: "saving-indeterminate" };

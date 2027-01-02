@@ -321,6 +321,10 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "join or recover",
         "Mint a short-lived presigned PUT URL for direct-to-object-storage recording part upload, or relay fallback",
     ),
+    ("POST", "/api/rec/{token}/upload/exclude"): (
+        "join or recover",
+        "Account for an index wholly in a pause or after Stop without uploading any audio",
+    ),
     ("POST", "/api/rec/{token}/upload/commit"): (
         "join or recover",
         "Pull, verify, ACK, and land a recording part uploaded directly to object storage, then delete the transient object",
@@ -487,6 +491,10 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
         "POST",
         "/api/rec/{token}/upload/presign",
     ): "http-only: presigned direct-to-object-storage recording upload URL",
+    (
+        "POST",
+        "/api/rec/{token}/upload/exclude",
+    ): "http-only: settle an off-record segment without uploading a file",
     (
         "POST",
         "/api/rec/{token}/upload/commit",

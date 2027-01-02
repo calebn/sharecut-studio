@@ -132,7 +132,9 @@ def build_record_snapshot_wire(
     if snap.takes:
         upload_store = cached_record_upload_store(db_path, workspace_ref=workspace)
         tombstoned = upload_store.tombstoned_takes(parse_session_id(session_id))
+        exclusions = upload_store.exclusions(session_id)
         for take in out["takes"]:
+            take["excluded_segments"] = exclusions.get(take["take_index"], {})
             take["discarded"] = take["take_index"] in tombstoned
         if snap.state in ("recording", "paused"):
             out["timeline_start_sec"] = live_take_start_s(

@@ -15,7 +15,10 @@ export function recordingClockMs(
  * The take's recording clock at `wallMs` of the room's wall clock: active time since
  * Start, pauses excluded. Mirrors the server's `recording_ms_at`.
  */
-export function recordingMsAt(take: TakeState, wallMs: number): number {
+export function recordingMsAt(
+  take: Pick<TakeState, "session_start_wall_ms" | "stopped_wall_ms" | "pauses">,
+  wallMs: number,
+): number {
   const end = take.stopped_wall_ms ?? wallMs;
   const clamped = Math.min(Math.max(wallMs, take.session_start_wall_ms), end);
   const paused = take.pauses.reduce((sum, pause) => {

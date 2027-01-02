@@ -41,6 +41,7 @@ import {
   shouldApplyRecordSnapshot,
 } from "./types";
 import { useKeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
+import { acksRecheckKey } from "./upload/useLocalKeeper";
 import {
   keeperCaptureSettled,
   useHostUploadPoll,
@@ -84,6 +85,7 @@ export type HostRoomCapture = {
   recordingLocally?: boolean;
   keeperFinalizing?: boolean;
   keeperError?: string | null;
+  incompleteTakes?: readonly number[];
   onRetryKeeper?: () => void;
   micError?: string | null;
   micPending?: boolean;
@@ -113,6 +115,7 @@ export function useHostRoom(
     recordingLocally = false,
     keeperFinalizing = false,
     keeperError = null,
+    incompleteTakes,
     onRetryKeeper,
     micError = null,
     micPending = false,
@@ -236,6 +239,7 @@ export function useHostRoom(
   if (recordingLocally && takeKey) keeperTake.current = takeKey;
   const keeperRanTake = takeKey !== null && keeperTake.current === takeKey;
   const upload = useRecordUpload({
+    takes: snapshot?.takes,
     enabled: !!snapshot,
     roomState: snapshot?.state,
     captureSettled,
@@ -255,6 +259,7 @@ export function useHostRoom(
     takeIndex: snapshot?.take_index ?? null,
     recoverAllowed: state === "stopped" && captureSettled,
     localSegments: null,
+    recheck: acksRecheckKey(upload.takes),
     captureSettled,
     uploadAvailable: uploadTransport !== null,
     onRecovered: () => setUploadRetryNonce((value) => value + 1),
@@ -519,6 +524,7 @@ export function useHostRoom(
       recordingLocally,
       keeperFinalizing,
       keeperError,
+      incompleteTakes,
       onRetryKeeper,
       micError,
       micPending,

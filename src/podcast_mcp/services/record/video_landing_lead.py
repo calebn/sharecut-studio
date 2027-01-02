@@ -51,15 +51,20 @@ def _closest(start: float, length: float, spans: Sequence[AudioSpan]) -> AudioSp
 
 
 def choose_lead(
-    *, start_sec: float, length_sec: float, spans: Sequence[AudioSpan], owed: int
+    *,
+    start_sec: float,
+    length_sec: float,
+    spans: Sequence[AudioSpan],
+    owed: int,
+    excluded: Sequence[int] = (),
 ) -> Lead | None:
     landed = [span for span in spans if span.landed and span.length_sec is not None]
     if landed:
         best = _closest(start_sec, length_sec, landed)
         if _overlap(start_sec, length_sec, best) > length_sec * _HALF:
             return _lead(best)
-    acked = {span.segment_index for span in spans}
-    if any(index not in acked for index in range(owed)):
+    accounted = {span.segment_index for span in spans} | set(excluded)
+    if any(index not in accounted for index in range(owed)):
         return None
     if len(landed) != len(spans) or not landed:
         return None

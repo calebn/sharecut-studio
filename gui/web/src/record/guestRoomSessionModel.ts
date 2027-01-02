@@ -1,10 +1,11 @@
 import type { CoverProps } from "../system/Cover";
 import type { JoinBlocker } from "../system/joinSheetModel";
 import type { RoomAlertInput } from "../system/roomAlertModel";
-import type { RoomPhase } from "../system/roomPhase";
+import { type RoomPhase, withCaptureGaps } from "../system/roomPhase";
 import { lookingInCount, type RoomPerson } from "../system/roomViewModel";
 import { dbToFraction } from "../ui/metering";
 import { clippingGate } from "./alertGates";
+import { AVAILABLE_AUDIO } from "./audioConfirmation";
 import type { GuestCoverRecoveryNotice } from "./GuestCovers";
 import {
   guestCoverProps,
@@ -175,6 +176,7 @@ export function buildGuestRoomAlerts(
       state,
       captureHealth: options.captureHealth,
       keeperError: room.keeper.error,
+      incompleteTakes: room.keeper.incompleteTakes,
       micLost: options.micNeedsAttention,
       sinkError:
         options.sheetOpen || !options.recorded || options.savedUnreadable
@@ -208,7 +210,13 @@ export function buildGuestRoomAlerts(
     },
   ).map((alert) =>
     alert.kind === "saving-failed" && room.keeperActions.download
-      ? { ...alert, onSecondaryAction: room.keeperActions.download }
+      ? {
+          ...alert,
+          onSecondaryAction: room.keeperActions.download,
+          ...(room.keeperActions.limited
+            ? { secondaryLabel: AVAILABLE_AUDIO }
+            : {}),
+        }
       : alert,
   );
   if (options.lateRoomTone) {
@@ -326,6 +334,7 @@ export function buildEndedRecoveryNotice(
     room.producer ||
     saved ||
     room.keeperActions.downloaded ||
+    room.keeperActions.limited ||
     !(room.localRecording || room.upload.recoverable || room.localUnreadable)
   ) {
     return null;
@@ -353,7 +362,9 @@ export function buildGuestRoomCoverState(
   cover: CoverProps | null;
   showCoverVideoCopies: boolean;
 } {
+  const { incompleteTakes } = room.keeper;
   const recordingSaved =
+    incompleteTakes === undefined &&
     options.outcome?.kind === "saved" &&
     !room.snapshot?.takes?.some((take) => take.discarded) &&
     room.captureSettled &&
@@ -365,8 +376,10 @@ export function buildGuestRoomCoverState(
     phase: options.phase,
     outcome: options.outcome,
     recordingSaved,
+    incompleteTakes,
   });
   const audioSaved =
+    incompleteTakes === undefined &&
     options.outcome?.kind === "saved" &&
     room.captureSettled &&
     !room.inviteClosed;
@@ -480,7 +493,11 @@ export function buildGuestRoomSessionView(
     videoSummary: inputs.videoSummary,
     host,
   });
-  const lostTake = producer ? null : lostTakeDockLine(phase, host);
+  const roomPhase = withCaptureGaps(
+    videoState.roomPhase,
+    keeper.incompleteTakes,
+  );
+  const lostTake = producer ? null : lostTakeDockLine(roomPhase, host);
   const alerts = buildGuestRoomAlerts(room, {
     captureHealth,
     micNeedsAttention,
@@ -499,7 +516,7 @@ export function buildGuestRoomSessionView(
     clipped,
     outcome: inputs.outcome,
     phase,
-    roomPhase: videoState.roomPhase,
+    roomPhase,
     videoPercent: inputs.videoSummary.percent,
   });
   const leaveAsk = buildLeaveAsk(room, {
@@ -526,13 +543,14 @@ export function buildGuestRoomSessionView(
       : room.consented === false || (producer && room.producerDismissed)
         ? "declined"
         : "in",
-    phase: videoState.roomPhase,
+    phase: roomPhase,
     episode: room.episodeName,
   });
   return {
     host,
     phase,
     ...videoState,
+    roomPhase,
     lostTake,
     alerts,
     people,

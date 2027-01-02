@@ -1,9 +1,13 @@
-import type { RecordRemovedSendResponse } from "../../types/api.generated";
+import type {
+  RecordExclusionResponse,
+  RecordRemovedSendResponse,
+} from "../../types/api.generated";
 import type { KeeperClipRegion } from "../keeper/clipRegions";
 import { ROOM_TONE_HELD_REASON } from "../roomToneReasons";
 import type { SegmentAckRow } from "../saveStatus";
 
 export type RecordUploadStatus = {
+  server_time_ns?: number;
   session_id?: string;
   /** Present for a removed guest who may still send what came before the removal. */
   removed_send?: RecordRemovedSendResponse | null;
@@ -49,7 +53,19 @@ export type RecordUploadPutArgs = {
   signal?: AbortSignal;
 };
 
+export type RecordExclusionRequest = {
+  session_id: string;
+  take_index: number;
+  segment_index: number;
+  start_wall_ms: number;
+  end_wall_ms: number;
+};
+
 export type RecordUploadTransport = {
+  exclude?(
+    request: RecordExclusionRequest,
+    signal: AbortSignal,
+  ): Promise<RecordExclusionResponse>;
   status(signal?: AbortSignal): Promise<RecordUploadStatus>;
   put(args: RecordUploadPutArgs): Promise<RecordUploadAck>;
   revokeRoomTone?(signal?: AbortSignal): Promise<void>;

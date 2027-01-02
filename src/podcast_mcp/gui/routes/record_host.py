@@ -33,9 +33,11 @@ from podcast_mcp.gui.routes.deps import (
     resolve_project,
 )
 from podcast_mcp.gui.routes.record_upload_http import (
+    RecordExclusionResponse,
     RecordUploadQuery,
     UploadKindParam,
     ingest_record_upload_request,
+    status_arrival,
 )
 from podcast_mcp.gui.routes.record_video_upload import wake_video_landing
 from podcast_mcp.models import record_artifacts_dir
@@ -53,6 +55,7 @@ from podcast_mcp.services.record import (
     LandConflictMode,
     RecordAuthzError,
     RecordControlService,
+    RecordExclusionRequest,
     RecordLandingError,
     RecordLandingService,
     RecordSessionService,
@@ -62,6 +65,7 @@ from podcast_mcp.services.record import (
     RecordUploadService,
     RoomFullError,
     SessionLandResult,
+    exclude_segment,
     list_record_sessions,
     parse_upload_kind,
     read_view,
@@ -280,10 +284,17 @@ def _host_upload(request: Request, path: str) -> tuple[RecordUploadService, str,
 )
 def get_host_record_upload(
     request: Request,
+    response: Response,
+    arrival: Annotated[int, Depends(status_arrival)],
     path: str = Query(..., description="Path to episode.sharecut"),
 ) -> dict[str, Any]:
-    uploader, session_id, _ws = _host_upload(request, path)
-    return dict(uploader.status(session_id=session_id))
+    uploader, session_id, ws = _host_upload(request, path)
+    response.headers["Cache-Control"] = "no-store"
+    stamp = RecordSessionService(ws.project, session_id=session_id).upload_clock_ns(arrival)
+    status = dict(uploader.status(session_id=session_id))
+    if stamp is not None:
+        status["server_time_ns"] = stamp
+    return status
 
 
 @router.post(
@@ -309,6 +320,20 @@ async def post_host_record_upload(
         )
     except RecordUploadError as exc:
         raise coded_exception_error(400, exc, code="record_upload_refused") from exc
+
+
+@router.post("/api/record/upload/exclude", response_model=RecordExclusionResponse)
+def post_host_record_exclusion(
+    request: Request,
+    body: RecordExclusionRequest,
+    path: Annotated[str, Query(description="Path to episode.sharecut")],
+) -> RecordExclusionResponse:
+    _uploader, session_id, ws = _host_upload(request, path)
+    try:
+        exclude_segment(ws.project, session_id, HOST_PARTICIPANT_ID, body)
+    except (RecordUploadError, CodedKeyError, CodedPermissionError) as exc:
+        raise coded_exception_error(400, exc, code="record_upload_refused") from exc
+    return RecordExclusionResponse(excluded=True)
 
 
 @router.delete("/api/record/upload", response_model=RecordUploadRevokedResponse)

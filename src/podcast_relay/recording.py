@@ -25,6 +25,7 @@ _SEND_ROUTES = frozenset(
         ("DELETE", "api/rec/upload"),
         ("POST", "api/rec/upload/presign"),
         ("POST", "api/rec/upload/commit"),
+        ("POST", "api/rec/upload/exclude"),
         ("GET", "api/rec/video/segments"),
         ("POST", "api/rec/video/segments/presign"),
         ("POST", "api/rec/video/segments/complete"),

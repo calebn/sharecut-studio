@@ -75,6 +75,9 @@ def unsaved_takes(project: EpisodeProject, *, now_wall_ms: int | None = None) ->
     room_clock.keep(record_hub_key(project), snap)
     now = _now_ms(project) if now_wall_ms is None else now_wall_ms
     uploads = RecordUploadService(project)
+    exclusions = uploads.exclusions(session_id)
+    for take in snap.takes:
+        take.excluded_segments = exclusions.get(take.take_index, {})
     rows = uploads.status(session_id=session_id)["segments"]
     tombstoned = uploads.tombstoned_takes(session_id)
     refused = refused_people(uploads, session_id)
@@ -145,7 +148,7 @@ def unsaved_takes(project: EpisodeProject, *, now_wall_ms: int | None = None) ->
                 take.stopped_wall_ms,
             )
             for segment in range(_owed_segments(take, person, have_max.get((index, pid), -1))):
-                if (index, pid, segment) in have:
+                if (index, pid, segment) in have or segment in take.excluded_segments.get(pid, ()):
                     continue
                 if quiet is None or quiet > UPLOAD_GRACE_MS:
                     stalled.add((index, pid, segment))

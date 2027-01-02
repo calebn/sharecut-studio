@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi import Response
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
@@ -291,6 +292,8 @@ def test_host_route_json_matches_the_service(
     res = TestClient(create_app()).get("/api/record/upload", params={"path": str(minimal_project)})
     assert res.status_code == 200, res.text
     body = res.json()
+    assert res.headers["cache-control"] == "no-store"
+    assert body.pop("server_time_ns") > 0
     assert body == expected
     assert list(body) == list(expected)
     assert [list(seg) for seg in body["segments"]] == [list(seg) for seg in expected["segments"]]
@@ -304,9 +307,14 @@ class _StatusUploader:
 @pytest.mark.parametrize("who", ["host", "guest"])
 def test_status_routes_copy(monkeypatch, who):
     fake = _StatusUploader()
+    session = SimpleNamespace(upload_clock_ns=lambda _arrival: None)
+    response = Response()
     if who == "host":
-        monkeypatch.setattr(record_host, "_host_upload", lambda *a, **k: (fake, "s", object()))
-        out = record_host.get_host_record_upload(None, path="x")
+        monkeypatch.setattr(record_host, "RecordSessionService", lambda *a, **k: session)
+        monkeypatch.setattr(
+            record_host, "_host_upload", lambda *a, **k: (fake, "s", SimpleNamespace(project=None))
+        )
+        out = record_host.get_host_record_upload(None, response, 1, path="x")
     else:
         monkeypatch.setattr(record_share, "check_share_token", lambda *a, **k: None)
         monkeypatch.setattr(record_share, "rate_limit_share", lambda *a, **k: None)
@@ -314,13 +322,13 @@ def test_status_routes_copy(monkeypatch, who):
             record_share, "guest_boundary", lambda *a, **k: contextlib.nullcontext()
         )
         monkeypatch.setattr(
-            record_share, "_guest_upload_ctx", lambda *a, **k: (fake, object(), "s", "sh", object())
+            record_share, "_guest_upload_ctx", lambda *a, **k: (fake, session, "s", "sh", object())
         )
         monkeypatch.setattr(
             record_share, "_require_guest_or_removed_sender", lambda *a, **k: ("p_aa", None)
         )
         out = record_share.get_record_upload_status(
-            "t", x_record_participant="p_aa", x_record_lease="l"
+            "t", response, 1, x_record_participant="p_aa", x_record_lease="l"
         )
     assert type(out) is dict
     assert out == SENT

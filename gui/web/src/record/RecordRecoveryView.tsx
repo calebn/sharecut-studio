@@ -4,6 +4,7 @@ import { VideoCopies } from "../panels/VideoCopies";
 import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
 import { BrandSymbol, Button } from "../ui";
+import { AVAILABLE_AUDIO, confirmationCopy } from "./audioConfirmation";
 import { GuestInboxPanel } from "./GuestInboxPanel";
 import type { InboxBroker } from "./inbox/broker";
 import { inboxBroker as shippedBroker } from "./inbox/brokerSource";
@@ -31,7 +32,7 @@ import { type RecoveryVideo, useRecoveryVideo } from "./useRecoveryVideo";
 const AUDIO_ONLY = "This page sends audio only. It doesn't send your video.";
 const AUDIO_SAVED = "Audio saved to project";
 const AUDIO_UNREAD = "Couldn't check this device for unsent audio";
-const NO_UNSENT_AUDIO = "No unsent audio found in this browser or profile";
+const NO_UNSENT_AUDIO = "We can't verify local audio on this device";
 
 function savedTitle(video: RecoveryVideo): string {
   return video === "none" ? "Saved to project" : AUDIO_SAVED;
@@ -82,7 +83,7 @@ function statusLineText(
     case "different-browser":
       return video === "held"
         ? NO_UNSENT_AUDIO
-        : "No full-quality recording found in this browser or profile";
+        : "We can't verify a recording on this device";
     case "unreadable-storage":
       return video === "held"
         ? AUDIO_UNREAD
@@ -116,7 +117,7 @@ function phaseAnnouncementText(
     case "different-browser":
       return video === "held"
         ? NO_UNSENT_AUDIO
-        : "No full-quality recording found in this browser or profile";
+        : "We can't verify a recording on this device";
     case "unreadable-storage":
       return video === "held"
         ? AUDIO_UNREAD
@@ -184,12 +185,12 @@ function phaseBody(
       if (video === "held") {
         return "If you also recorded in another browser or on another device, open this link there to send that audio.";
       }
-      return "No full-quality recording files were found in this browser or profile. Open this same link in the browser and device you recorded on to finish sending.";
+      return "If you recorded in another browser or profile, open this link in the browser and device you recorded on.";
     case "unreadable-storage":
       if (video === "held") {
         return "If this recording is open in another tab, let that tab finish first. Then retry, or check browser storage permissions.";
       }
-      return "Browser storage couldn't be read in this browser or profile. Open this link in the browser and device you recorded on, or check browser storage permissions, then retry.";
+      return "We can't verify a recording on this device. Check browser storage permissions, then retry in the browser and device you recorded on.";
     case "no-takes":
       return closing(
         "There are no recorded takes waiting to send for this link.",
@@ -276,6 +277,7 @@ export function RecordRecoveryView({
     etaSeconds,
     hasLocalCopy,
     errorDetail,
+    copyLimits,
     downloadBusy,
     downloadError,
     downloadNotice,
@@ -312,7 +314,7 @@ export function RecordRecoveryView({
   const unanswered =
     inbox.kind === "pending" && phase === "saved" && localSegments.length > 0;
   const surface =
-    inbox.kind === "on"
+    inbox.kind === "on" && !copyLimits
       ? surfaceOf({
           phase,
           hold: inbox.hold,
@@ -326,7 +328,10 @@ export function RecordRecoveryView({
   const away = inbox.kind === "on" && hostAway(phase, inbox.hold);
   const rows = inbox.kind === "on" ? rowsFor(phase, inbox.snapshot.items) : [];
   const prompt =
-    inbox.kind === "on" && away && hasLocalCopy
+    inbox.kind === "on" &&
+    away &&
+    hasLocalCopy &&
+    (!copyLimits || copyLimits.available)
       ? inbox.snapshot.needsAcceptance
       : null;
   const consent =
@@ -335,7 +340,7 @@ export function RecordRecoveryView({
           linkKey: prompt.linkKey,
           keysChanged: prompt.keysChanged,
           disclosure: inbox.disclosure.text,
-          allSent: allStored(inbox.snapshot, localSegments),
+          allSent: !copyLimits && allStored(inbox.snapshot, localSegments),
         }
       : null;
   const held =
@@ -381,16 +386,26 @@ export function RecordRecoveryView({
     phase === "different-browser" ||
     phase === "unreadable-storage";
   const showLocalSave =
-    hasLocalCopy && phase !== "saved" && phase !== "no-takes";
+    (hasLocalCopy &&
+      !copyLimits &&
+      phase !== "saved" &&
+      phase !== "no-takes") ||
+    !!copyLimits?.available;
   const hasPrimaryAction = showPause || showResume || showRetry;
   const statusLine =
-    short?.statusLine ??
-    surface?.statusLine ??
-    statusLineText(phase, sentBytes, totalBytes, etaSeconds, video);
+    phase === "host-offline" && !hasLocalCopy && !surface
+      ? "We can't verify a recording on this device"
+      : copyLimits?.waiting && phase === "error" && !errorDetail
+        ? "Waiting for room confirmation"
+        : (short?.statusLine ??
+          surface?.statusLine ??
+          statusLineText(phase, sentBytes, totalBytes, etaSeconds, video));
   const announcement = useAnnouncement([
-    short?.heading ??
-      surface?.statusLine ??
-      phaseAnnouncementText(phase, video),
+    copyLimits?.waiting && phase === "error" && !errorDetail
+      ? statusLine
+      : (short?.heading ??
+        surface?.statusLine ??
+        phaseAnnouncementText(phase, video)),
     ...rows.map((row) => `${rowLabel(row, rows)}: ${row.receipt.text}`),
     ...(consent ? ["You can send without waiting for the host."] : []),
     ...(held ? [HELD_ELSEWHERE] : []),
@@ -441,10 +456,21 @@ export function RecordRecoveryView({
             ) : null}
           </div>
           <p className="sys-cover-text">
-            {surface?.body ??
-              short?.body ??
-              phaseBody(phase, hasLocalCopy, errorDetail, video)}
+            {phase === "host-offline" && !hasLocalCopy && !surface
+              ? "Try again in the original browser and profile when the host is online."
+              : copyLimits && phase === "link-ended"
+                ? "Ask the host for a fresh recovery link."
+                : copyLimits?.waiting && phase === "error" && !errorDetail
+                  ? "Keep this browser’s data so your recording can be checked."
+                  : (surface?.body ??
+                    short?.body ??
+                    phaseBody(phase, hasLocalCopy, errorDetail, video))}
           </p>
+          {copyLimits ? (
+            <p className="sys-recovery-feedback" role="status">
+              {confirmationCopy(copyLimits)}
+            </p>
+          ) : null}
           {downloadError ? (
             <p className="sys-recovery-feedback sys-tone-danger" role="alert">
               {downloadError}
@@ -492,7 +518,11 @@ export function RecordRecoveryView({
                   downloadBusy ? "Preparing local copy" : undefined
                 }
               >
-                {downloadBusy ? "Preparing local copy…" : "Save a local copy"}
+                {downloadBusy
+                  ? "Preparing local copy…"
+                  : copyLimits
+                    ? AVAILABLE_AUDIO
+                    : "Save a local copy"}
               </Button>
             ) : null}
           </div>

@@ -27,6 +27,7 @@ import type {
 } from "../types/shares";
 import { ApiError, isAbortError, readApiFailure } from "../utils/apiError";
 import { resolveEffectiveIceServers } from "../utils/icePolicy";
+import { hostUploadControls } from "./hostRecordUpload";
 import { apiFetch, HOST_KEY, recordProjectKey } from "./http";
 
 export async function listHostShares(
@@ -601,16 +602,7 @@ export function hostRecordUploadTransport(
   projectPath: string,
 ): RecordUploadTransport {
   return {
-    async status(signal) {
-      const res = await apiFetch(
-        HOST_KEY,
-        { host: `/api/record/upload?path=${encodeURIComponent(projectPath)}` },
-        // Chromium's HTTP cache sends identical GETs one at a time, so this
-        // page's other status reader would wait behind this one.
-        { signal, cache: "no-store" },
-      );
-      return res.json();
-    },
+    ...hostUploadControls(projectPath),
     async put(args) {
       const q = recordUploadSearchParams({
         ...args,
@@ -626,20 +618,6 @@ export function hostRecordUploadTransport(
         },
       );
       return res.json();
-    },
-    async revokeRoomTone(signal) {
-      const q = new URLSearchParams({
-        path: projectPath,
-        kind: "room_tone",
-      });
-      await apiFetch(
-        HOST_KEY,
-        { host: `/api/record/upload?${q.toString()}` },
-        {
-          method: "DELETE",
-          signal,
-        },
-      );
     },
   };
 }

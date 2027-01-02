@@ -435,6 +435,7 @@ export function useGuestRoom(
   );
   const captureSettled = keeperCaptureSettled(keeper);
   const upload = useRecordUpload({
+    takes: snapshot?.takes,
     enabled:
       !!bootstrap?.build.upload &&
       !producer &&
@@ -538,6 +539,7 @@ export function useGuestRoom(
     recoverAllowed:
       (snapshot?.state === "stopped" || accessEnded) && captureSettled,
     localSegments: localSegmentTotal(localKeeper),
+    recheck: localKeeper,
     captureSettled,
     onRecovered: () => setUploadRetryNonce((value) => value + 1),
     onRunEnd: () => setKeeperRuns((value) => value + 1),

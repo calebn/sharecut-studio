@@ -10,6 +10,7 @@ import {
   type RoomAlertInput,
   staleLinkCopy,
 } from "../system/roomAlertModel";
+import { takeNumbersText } from "../system/roomPhase";
 import {
   type CaptureHealth,
   captureAttention,
@@ -17,10 +18,19 @@ import {
   storageRetryCanHelp,
 } from "./types";
 
+export function captureGapMessage(indices: readonly number[]): string {
+  const takes = indices.map((index) => ({
+    take: index + 1,
+    notRecorded: false,
+  }));
+  return `Part of your audio is missing from ${takes.length === 1 ? "take" : "takes"} ${takeNumbersText(takes)}.`;
+}
+
 export type RoomAlertSource = {
   state: RecordRoomState | undefined;
   captureHealth: CaptureHealth;
   keeperError: string | null;
+  incompleteTakes?: readonly number[];
   micLost: boolean;
   /** The host only: Start waits for this mic, so losing it between takes is worth an alert too. */
   startNeedsMic?: boolean;
@@ -113,12 +123,13 @@ export function roomAlerts(
   if (source.uploadError) {
     alerts.push({ kind: "saving-failed", onAction: actions.resumeUpload });
   }
-  if (state === "stopped" && source.incompleteProblems?.trim()) {
-    alerts.push({
-      kind: "take-incomplete",
-      message: source.incompleteProblems.trim(),
-    });
-  }
+  const missing = [
+    source.incompleteTakes?.length && captureGapMessage(source.incompleteTakes),
+    state === "stopped" && source.incompleteProblems?.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (missing) alerts.push({ kind: "take-incomplete", message: missing });
   if (source.recoverable && actions.recover) {
     alerts.push({ kind: "recovery", onAction: actions.recover });
   }

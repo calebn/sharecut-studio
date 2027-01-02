@@ -1,3 +1,7 @@
+import { playableWavBlob } from "./playableWav";
+
+export { playableWavBlob };
+
 import {
   PCM_WAV_HEADER_BYTES,
   parseWavHeader,
@@ -7,6 +11,7 @@ import {
 import { errorMessage } from "../../utils/apiError";
 import { plural } from "../../utils/format";
 import type { KeeperClipRegion } from "../keeper/clipRegions";
+import { exclusionAt } from "../keeper/exclusion";
 import { sha256Hex } from "../keeper/fingerprint";
 import { KEEPER_OPFS_ROOT, keeperSegmentIndex } from "../keeper/opfsPath";
 import {
@@ -16,10 +21,10 @@ import {
   KEEPER_SAMPLE_RATE,
 } from "../keeper/pcm";
 import { holdKeeperReclaim } from "../keeper/reclaim";
+import { pending } from "../keeper/reconcile";
 import {
   type ByteSink,
   copyBuffer,
-  keeperMetaComplete,
   keeperMetaMatchesPath,
   keeperMetaPath,
   keeperSegmentPaths,
@@ -36,6 +41,14 @@ import {
 } from "../keeper/store";
 import { type Span, spansFromMetas } from "../takeCoverage";
 import { KEEPER_ALL_RECLAIMED_COPY } from "../types";
+import {
+  downloadEvidence,
+  downloadNotice,
+  waitingCopy,
+} from "./downloadEvidence";
+
+export { keeperDownloadAvailability } from "./downloadEvidence";
+
 import { makeKeeperArchive } from "./archive";
 
 /** Enough bytes to parse the RIFF/fmt/data chunk headers of a keeper WAV. */
@@ -125,6 +138,20 @@ export async function inspectKeeperRecovery(
   }
   const meta = parseKeeperMeta(metaBytes);
   if (!meta) {
+    const journal = pending(metaBytes, wavPath);
+    if (journal) {
+      if (options.inspectPending === false) return { kind: "pending" };
+      const copy = await downloadEvidence(sink, wavPath);
+      return {
+        kind: "unrecoverable",
+        reason:
+          copy.kind !== "waiting"
+            ? "This recording couldn't be verified on this device. Keep this browser's data."
+            : journal.upperWall === null
+              ? "Some audio is waiting for room confirmation. Its timing is uncertain, so it may stay unplayable. Keep this browser's data."
+              : "Some audio is waiting for room confirmation. Keep this browser's data.",
+      };
+    }
     return {
       kind: "unrecoverable",
       reason: "This device's copy has no readable recovery information.",
@@ -329,14 +356,19 @@ export async function downloadLocalKeeper(
   filename: string,
 ): Promise<boolean> {
   return withReclaimHeld(sink, async () => {
-    const blob = await keeperBlob(sink, path);
-    if (!blob) return false;
-    downloadBlob(blob, filename);
+    const item = await downloadEvidence(sink, path, true);
+    if (item.kind !== "available") return false;
+    downloadBlob(
+      item.complete ? item.blob : await playableWavBlob(item.blob),
+      filename,
+    );
     return true;
   });
 }
 
 export type ScannedKeeperSegment = {
+  waiting?: boolean;
+  unavailable?: boolean;
   takeIndex: number;
   segmentIndex: number;
   wavPath: string;
@@ -387,6 +419,7 @@ export async function scanParticipantKeepers(
         participantId,
         segmentIndex,
       });
+      if (await exclusionAt(sink, wavPath)) continue;
       const status = await inspectKeeperRecovery(sink, wavPath, {
         inspectPending: true,
       });
@@ -440,14 +473,24 @@ export async function scanParticipantKeepers(
         continue;
       }
       if (status.kind === "unrecoverable") {
-        const blob = await keeperBlob(sink, wavPath);
+        const item = await downloadEvidence(sink, wavPath);
         segments.push({
           takeIndex,
           segmentIndex,
           wavPath,
           state: "unrecoverable",
-          byteLength: blob?.size ?? 0,
-          reason: status.reason,
+          byteLength:
+            "size" in item
+              ? item.size
+              : item.kind === "available"
+                ? item.blob.size
+                : 0,
+          ...(item.kind === "waiting"
+            ? { waiting: true, reason: waitingCopy }
+            : {
+                reason: status.reason,
+                ...(item.kind === "unavailable" ? { unavailable: true } : {}),
+              }),
         });
       }
     }
@@ -456,6 +499,8 @@ export async function scanParticipantKeepers(
 }
 
 export type UnsentOriginKeeperFile = {
+  waiting?: boolean;
+  unavailable?: boolean;
   sessionId: string;
   takeIndex: number;
   participantId: string;
@@ -464,77 +509,6 @@ export type UnsentOriginKeeperFile = {
   byteLength: number;
   complete: boolean;
 };
-
-function readFourcc(view: DataView, offset: number): string {
-  return String.fromCharCode(
-    view.getUint8(offset),
-    view.getUint8(offset + 1),
-    view.getUint8(offset + 2),
-    view.getUint8(offset + 3),
-  );
-}
-
-/**
- * Return a playable WAV Blob without copying PCM or mutating OPFS. If an
- * interrupted keeper WAV still has zeroed or mismatched RIFF/data sizes in its
- * 44-byte PCM header, prepend a patched header over `blob.slice(44, ...)`.
- */
-export async function playableWavBlob(blob: Blob): Promise<Blob> {
-  if (blob.size <= PCM_WAV_HEADER_BYTES) return blob;
-  let headBuf: ArrayBuffer;
-  try {
-    headBuf = await blob.slice(0, PCM_WAV_HEADER_BYTES).arrayBuffer();
-  } catch {
-    return blob;
-  }
-  if (headBuf.byteLength < PCM_WAV_HEADER_BYTES) return blob;
-  const view = new DataView(headBuf);
-  if (
-    readFourcc(view, 0) !== "RIFF" ||
-    readFourcc(view, 8) !== "WAVE" ||
-    readFourcc(view, 12) !== "fmt " ||
-    readFourcc(view, 36) !== "data"
-  ) {
-    return blob;
-  }
-  const audioFormat = view.getUint16(20, true);
-  if (audioFormat !== 1) return blob;
-  const channels = view.getUint16(22, true);
-  const sampleRate = view.getUint32(24, true);
-  const bitsPerSample = view.getUint16(34, true);
-  const blockAlign =
-    view.getUint16(32, true) || Math.floor((channels * bitsPerSample) / 8);
-  if (
-    channels <= 0 ||
-    sampleRate <= 0 ||
-    bitsPerSample <= 0 ||
-    blockAlign <= 0
-  ) {
-    return blob;
-  }
-  const rawPcm = blob.size - PCM_WAV_HEADER_BYTES;
-  const alignedPcm = rawPcm - (rawPcm % blockAlign);
-  if (alignedPcm <= 0) return blob;
-  const riffSize = view.getUint32(4, true);
-  const dataSize = view.getUint32(40, true);
-  if (dataSize === alignedPcm && riffSize === 36 + alignedPcm) {
-    return blob;
-  }
-  const patched = new Uint8Array(PCM_WAV_HEADER_BYTES);
-  patched.set(new Uint8Array(headBuf, 0, PCM_WAV_HEADER_BYTES));
-  const out = new DataView(patched.buffer);
-  out.setUint32(4, 36 + alignedPcm, true);
-  out.setUint32(28, sampleRate * blockAlign, true);
-  out.setUint16(32, blockAlign, true);
-  out.setUint32(40, alignedPcm, true);
-  return new Blob(
-    [
-      patched,
-      blob.slice(PCM_WAV_HEADER_BYTES, PCM_WAV_HEADER_BYTES + alignedPcm),
-    ],
-    { type: "audio/wav" },
-  );
-}
 
 /**
  * Scan every session directory under OPFS `Sharecut Recordings/` for any local
@@ -579,19 +553,23 @@ export async function scanAllOriginKeepers(
             continue;
           }
           const wavPath = `${participantPath}/${entry.name}`;
-          const blob = await keeperBlob(sink, wavPath);
-          if (!blob || blob.size <= PCM_WAV_HEADER_BYTES) continue;
-          const complete = keeperMetaComplete(
-            await sink.read(keeperMetaPath(wavPath)),
-          );
+          const item = await downloadEvidence(sink, wavPath);
+          if (item.kind !== "available" && !("size" in item)) continue;
+          const byteLength = "size" in item ? item.size : item.blob.size;
+          if (byteLength > 0 && byteLength <= PCM_WAV_HEADER_BYTES) continue;
           files.push({
+            ...(item.kind === "waiting"
+              ? { waiting: true }
+              : item.kind === "unavailable"
+                ? { unavailable: true }
+                : {}),
             sessionId,
             takeIndex,
             participantId,
             segmentIndex,
             wavPath,
-            byteLength: blob.size,
-            complete,
+            byteLength,
+            complete: item.kind === "available" && item.complete,
           });
         }
       }
@@ -613,25 +591,38 @@ export async function downloadOriginKeepers(
 ): Promise<void> {
   return withReclaimHeld(sink, async () => {
     const entries: Array<{ filename: string; data: Blob }> = [];
+    let waiting = false;
+    let unavailable = false;
     for (const file of files) {
-      const blob = await keeperBlob(sink, file.wavPath);
-      if (!blob || blob.size <= PCM_WAV_HEADER_BYTES) continue;
-      const suffix = file.complete ? "" : "-partial";
-      const data = file.complete ? blob : await playableWavBlob(blob);
+      const item = await downloadEvidence(sink, file.wavPath, true);
+      if (item.kind === "unavailable") {
+        unavailable = true;
+        continue;
+      }
+      if (item.kind === "waiting") {
+        waiting = true;
+        continue;
+      }
+      if (item.kind !== "available") continue;
+      const suffix = item.complete ? "" : "-partial";
+      const data = item.complete ? item.blob : await playableWavBlob(item.blob);
       entries.push({
         filename: `full-quality-take-${file.takeIndex + 1}-segment-${file.segmentIndex + 1}${suffix}.wav`,
         data,
       });
     }
     if (entries.length === 0) {
+      downloadNotice(false, waiting, unavailable);
       throw new Error("No full-quality recording is available to download.");
     }
     if (entries.length === 1 && entries[0]) {
       downloadBlob(entries[0].data, entries[0].filename);
+      downloadNotice(true, waiting, unavailable);
       return;
     }
     const archive = await makeKeeperArchive(entries);
     downloadBlob(archive, "full-quality-recordings.zip");
+    downloadNotice(true, waiting, unavailable);
   });
 }
 
@@ -677,6 +668,7 @@ export async function scanLocalTakes(
     participantId,
     lastTakeIndex,
   )) {
+    if (await exclusionAt(sink, wavPath)) continue;
     const meta = parseKeeperMeta(await sink.read(keeperMetaPath(wavPath)));
     const blob = await keeperBlob(sink, wavPath);
     const holdsAudio = meta?.complete
@@ -713,6 +705,8 @@ export async function downloadLocalKeepers(
   lastTakeIndex: number,
 ): Promise<void> {
   return withReclaimHeld(sink, async () => {
+    let waiting = false;
+    let unavailable = false;
     let downloaded = 0;
     let missing = 0;
     let reclaimed = 0;
@@ -724,14 +718,18 @@ export async function downloadLocalKeepers(
       participantId,
       lastTakeIndex,
     )) {
-      const blob = await keeperBlob(sink, wavPath);
-      if (blob) {
-        // A WAV whose metadata is missing or still `complete: false` stopped
-        // mid-write (its header may still report zero data bytes); label it
-        // rather than pass it off as a finished segment.
-        const complete = keeperMetaComplete(
-          await sink.read(keeperMetaPath(wavPath)),
-        );
+      const item = await downloadEvidence(sink, wavPath, true);
+      if (item.kind === "excluded") continue;
+      if (item.kind === "unavailable") {
+        unavailable = true;
+        continue;
+      }
+      if (item.kind === "waiting") {
+        waiting = true;
+        continue;
+      }
+      if (item.kind === "available") {
+        const { complete, blob } = item;
         const suffix = complete ? "" : "-partial";
         const data = complete ? blob : await playableWavBlob(blob);
         entries.push({
@@ -751,6 +749,7 @@ export async function downloadLocalKeepers(
         }
       }
     }
+    if (!downloaded) downloadNotice(false, waiting, unavailable);
     if (downloaded === 0 && missing === 0 && pruned === 0 && reclaimed > 0) {
       throw new Error(KEEPER_ALL_RECLAIMED_COPY);
     }
@@ -776,8 +775,13 @@ export async function downloadLocalKeepers(
     }
     const archive = await makeKeeperArchive(entries);
     downloadBlob(archive, `full-quality-recordings-${participantId}.zip`);
+    if (!missing && !pruned) downloadNotice(true, waiting, unavailable);
     if (missing > 0 || pruned > 0) {
       const losses = [
+        waiting
+          ? "More audio is saved on this device, waiting for room confirmation."
+          : null,
+        unavailable ? "Some recording details could not be read." : null,
         missing > 0
           ? `${missing} missing ${plural(missing, "segment")} could not be exported`
           : null,

@@ -1,10 +1,12 @@
 import type { SetStateAction } from "react";
 import { errorMessage, isAbortError } from "../../utils/apiError";
+import type { CopyLimits } from "../audioConfirmation";
 import {
   canReclaimKeeperSegment,
   type KeeperReclaimTracker,
   reclaimKeeperWav,
 } from "../keeper/reclaim";
+import { reconcileInventory } from "../keeper/reconcile";
 import type { ByteSink } from "../keeper/store";
 import type { RecordRecoveryBootstrap } from "../recordBootstrap";
 import type { SegmentAckRow } from "../saveStatus";
@@ -14,8 +16,10 @@ import {
   isHostOfflineError,
   isPermanentUploadRefusal,
 } from "./http";
+import { confirmRecoveryInventory } from "./publishExclusions";
 import { uploadKeeperWav } from "./pump";
 import {
+  keeperDownloadAvailability,
   recoverKeeperSegment,
   type ScannedKeeperSegment,
   scanParticipantKeepers,
@@ -27,9 +31,9 @@ import {
 } from "./recoveryEvidence";
 import {
   ackedBytesForSegment,
-  allRemoteTakesAcked,
   computeEtaSeconds,
   findRemoteRow,
+  remoteSavePhase,
   segmentPcmBytes,
 } from "./recoveryRows";
 import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
@@ -53,6 +57,7 @@ export type RecoveryPassState = {
   totalBytes: number;
   etaSeconds: number | null;
   hasLocalCopy: boolean;
+  copyLimits?: CopyLimits;
   localSegmentCount: number;
   /**
    * The files here that the direct route has not confirmed, and room tone while
@@ -71,6 +76,7 @@ type LocalFlags = ReturnType<typeof computeLocalFlags>;
 export type RunRecoveryUploadPassArgs = {
   bootstrap: RecordRecoveryBootstrap;
   bootstrapMaxTake: number;
+  confirmedExclusions: Set<string>;
   transport: RecordUploadTransport;
   openSink: () => Promise<ByteSink>;
   offlinePollMs: number;
@@ -91,14 +97,14 @@ export type RunRecoveryUploadPassArgs = {
 
 function reportStorageFallback(ctx: RunRecoveryUploadPassArgs): void {
   if (ctx.isCancelled()) return;
-  const alreadySaved = allRemoteTakesAcked(
+  const remotePhase = remoteSavePhase(
     ctx.bootstrap.takes,
     ctx.bootstrap.uploads.segments,
     ctx.bootstrap.participant_id,
   );
   ctx.report((prev) => ({
     ...prev,
-    phase: alreadySaved ? "saved" : "unreadable-storage",
+    phase: remotePhase ?? "unreadable-storage",
     etaSeconds: null,
     errorDetail: null,
   }));
@@ -172,23 +178,23 @@ async function fetchRemoteStatus(
       return null;
     }
     if (isHostOfflineError(err)) {
-      const alreadySaved =
-        !local.hasLocalCopy &&
-        allRemoteTakesAcked(
-          ctx.bootstrap.takes,
-          ctx.bootstrap.uploads.segments,
-          ctx.bootstrap.participant_id,
-        );
+      const remotePhase = local.hasLocalCopy
+        ? null
+        : remoteSavePhase(
+            ctx.bootstrap.takes,
+            ctx.bootstrap.uploads.segments,
+            ctx.bootstrap.participant_id,
+          );
       ctx.report((prev) => ({
         ...prev,
-        phase: alreadySaved ? "saved" : "host-offline",
+        phase: remotePhase ?? "host-offline",
         hasLocalCopy: local.hasLocalCopy,
         localSegmentCount: local.localSegmentCount,
         localSegments: local.localSegments,
         etaSeconds: null,
         errorDetail: null,
       }));
-      if (!alreadySaved) {
+      if (!remotePhase) {
         ctx.scheduleNext(ctx.offlinePollMs);
       }
       return null;
@@ -242,13 +248,16 @@ async function reclaimLandedSegments(
 
 function handleUnsentComplete(
   local: LocalFlags,
-  remoteAllDone: boolean,
+  remoteAllDone: ReturnType<typeof remoteSavePhase>,
   report: RecoveryReportFn,
 ): void {
   if (local.unrecoverable.length > 0 || local.pruned.length > 0) {
-    if (remoteAllDone) {
+    if (
+      remoteAllDone === "saved" ||
+      (remoteAllDone === "no-takes" && !local.hasLocalCopy)
+    ) {
       report({
-        phase: "saved",
+        phase: remoteAllDone,
         sentBytes: 0,
         totalBytes: 0,
         etaSeconds: null,
@@ -265,7 +274,8 @@ function handleUnsentComplete(
         ? "An older segment expired after seven days and is no longer stored on this device."
         : null,
     ].filter(Boolean);
-    report({
+    report((prev) => ({
+      ...prev,
       phase: "error",
       sentBytes: 0,
       totalBytes: 0,
@@ -276,7 +286,7 @@ function handleUnsentComplete(
       errorDetail:
         reasons.join(" ") ||
         "Part of this device's recording couldn't be read automatically. Save a local copy and send it to the host.",
-    });
+    }));
     return;
   }
   if (remoteAllDone) {
@@ -285,7 +295,7 @@ function handleUnsentComplete(
       0,
     );
     report({
-      phase: "saved",
+      phase: remoteAllDone,
       sentBytes: allLocalBytes,
       totalBytes: allLocalBytes,
       etaSeconds: null,
@@ -348,7 +358,8 @@ async function uploadUnsentSegments(
   const startedAt = performance.now();
   let partsAckedThisRun = 0;
 
-  ctx.report({
+  ctx.report((prev) => ({
+    ...prev,
     phase: "sending",
     sentBytes: initialSentBytes,
     totalBytes,
@@ -357,7 +368,7 @@ async function uploadUnsentSegments(
     localSegmentCount: local.localSegmentCount,
     localSegments: local.localSegments,
     errorDetail: null,
-  });
+  }));
 
   try {
     for (const seg of unsentComplete) {
@@ -428,6 +439,37 @@ async function uploadUnsentSegments(
   return totalBytes;
 }
 
+async function pendingCopy(ctx: RunRecoveryUploadPassArgs, sink: ByteSink) {
+  const { session_id, participant_id } = ctx.bootstrap;
+  return keeperDownloadAvailability(
+    sink,
+    session_id,
+    participant_id,
+    ctx.maxTakeRef.current,
+  ).catch(() => ({ available: false, waiting: false, unavailable: true }));
+}
+
+// Remote acknowledgements and local markers describe different things. Even if
+// the server has every expected index, a new local recording may still be held.
+async function waitingForRoom(
+  ctx: RunRecoveryUploadPassArgs,
+  sink: ByteSink,
+  local: LocalFlags,
+) {
+  const copyLimits = await pendingCopy(ctx, sink);
+  if (ctx.isCancelled()) return;
+  ctx.report((prev) => ({
+    ...prev,
+    phase: "error",
+    hasLocalCopy: true,
+    copyLimits,
+    localSegments: local.stranded,
+    localSegmentCount: local.localSegmentCount,
+    etaSeconds: null,
+    errorDetail: null,
+  }));
+}
+
 async function verifyRemoteUploads(
   ctx: RunRecoveryUploadPassArgs,
   sink: ByteSink,
@@ -448,12 +490,15 @@ async function verifyRemoteUploads(
 
     /* Files may be gone by now: a pause does not keep that unsaid. */
     if (ctx.isCancelled()) return;
-    const verifiedAllRemote = allRemoteTakesAcked(
-      ctx.bootstrap.takes,
+    const verifiedAllRemote = await confirmRecoveryInventory(
+      ctx,
+      sink,
       verified.segments,
-      ctx.bootstrap.participant_id,
     );
-    if (allVerified && verifiedAllRemote) {
+    if (ctx.isCancelled()) return;
+    if (allVerified && local.waiting) {
+      await waitingForRoom(ctx, sink, local);
+    } else if (allVerified && verifiedAllRemote === "saved") {
       ctx.report({
         phase: "saved",
         sentBytes: totalBytes,
@@ -498,6 +543,12 @@ export async function runRecoveryUploadPass(
 
   let scan: Awaited<ReturnType<typeof scanParticipantKeepers>>;
   try {
+    await reconcileInventory(
+      sink,
+      ctx.bootstrap.session_id,
+      ctx.bootstrap.participant_id,
+      ctx.bootstrap.takes,
+    );
     scan = await scanParticipantKeepers(
       sink,
       ctx.bootstrap.session_id,
@@ -529,6 +580,22 @@ export async function runRecoveryUploadPass(
     recoveryWriteError = recovered.recoveryWriteError;
   }
 
+  if (local.waiting || local.unrecoverable.length) {
+    const copyLimits = await pendingCopy(ctx, sink);
+    if (ctx.isCancelled()) return;
+    ctx.report((prev) => ({
+      ...prev,
+      hasLocalCopy: local.hasLocalCopy,
+      copyLimits:
+        copyLimits.waiting || copyLimits.unavailable ? copyLimits : undefined,
+      localSegmentCount: local.localSegmentCount,
+      localSegments: local.localSegments,
+    }));
+  } else {
+    ctx.report((prev) =>
+      prev.copyLimits ? { ...prev, copyLimits: undefined } : prev,
+    );
+  }
   const remote = await fetchRemoteStatus(ctx, local);
   if (!remote) return;
 
@@ -562,12 +629,18 @@ export async function runRecoveryUploadPass(
   });
 
   if (unsentComplete.length === 0) {
-    const remoteAllDone = allRemoteTakesAcked(
-      ctx.bootstrap.takes,
-      remote.segments,
-      ctx.bootstrap.participant_id,
-    );
-    handleUnsentComplete(local, remoteAllDone, ctx.report);
+    try {
+      const remoteAllDone = await confirmRecoveryInventory(
+        ctx,
+        sink,
+        remote.segments,
+      );
+      if (ctx.isCancelled()) return;
+      if (local.waiting) await waitingForRoom(ctx, sink, local);
+      else handleUnsentComplete(local, remoteAllDone, ctx.report);
+    } catch (error) {
+      ctx.failRun(error);
+    }
     return;
   }
 

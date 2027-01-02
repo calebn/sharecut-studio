@@ -694,6 +694,23 @@ describe("roomAlerts", () => {
     ).toBe(retryKeeper);
   });
 
+  it("keeps both local and reported gaps in a single stopped-take alert", () => {
+    expect(
+      roomAlerts({
+        ...quiet,
+        state: "stopped",
+        incompleteTakes: [0],
+        incompleteProblems: "Jon: nothing recorded",
+      }),
+    ).toEqual([
+      {
+        kind: "take-incomplete",
+        message:
+          "Part of your audio is missing from take 1. Jon: nothing recorded",
+      },
+    ]);
+  });
+
   it("surfaces take-incomplete only when stopped with incomplete problems", () => {
     expect(
       roomAlerts({

@@ -11,6 +11,7 @@ import {
   isPermanentRejection,
 } from "../../utils/apiError";
 import { serializeClipRegions } from "../keeper/clipRegions";
+import { captureNow, observeStatus } from "../keeper/receipt";
 import { copyUploadBody, recordUploadSearchParams } from "./params";
 import type {
   RecordUploadAck,
@@ -144,12 +145,28 @@ export function guestRecordUploadTransport(
   let directStalled = false;
   return {
     async status(signal) {
+      const sent = captureNow();
       const res = await apiFetch(
         key,
         { guest: "/upload" },
-        { headers: authHeaders, signal },
+        { headers: authHeaders, signal, cache: "no-store" },
       );
-      return res.json() as Promise<RecordUploadStatus>;
+      const status: RecordUploadStatus = await res.json();
+      observeStatus(status, sent);
+      return status;
+    },
+    async exclude(request, signal) {
+      const res = await apiFetch(
+        key,
+        { guest: "/upload/exclude" },
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify(request),
+          signal,
+        },
+      );
+      return res.json();
     },
     async put(args) {
       const relayPut = async (): Promise<RecordUploadAck> => {

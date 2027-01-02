@@ -34,6 +34,8 @@ export type RoomPhase =
       /** Who and what, "Ava: nothing recorded, Ben: part missing". */
       problems: string;
     }
+  /** A confirmed local gap has no reliable whole-second duration. */
+  | { kind: "partly-saved"; take: number; shortTakes?: readonly ShortTake[] }
   /** The host holds part of the take; the mic was off for the rest. Times are whole seconds. */
   | {
       kind: "partly-saved";
@@ -51,6 +53,40 @@ export type RoomPhase =
   | { kind: "reconnecting"; paused: false; clockSec: number }
   /** This page's room socket dropped on a paused take. */
   | { kind: "reconnecting"; paused: true };
+
+/** A successful transfer cannot restore missing input. Leave pending transfers and failures alone. */
+export function withCaptureGaps(
+  phase: RoomPhase,
+  incompleteTakes?: readonly number[],
+): RoomPhase {
+  const first = incompleteTakes?.[0];
+  if (!incompleteTakes || first === undefined) return phase;
+  if (
+    phase.kind !== "saved" &&
+    phase.kind !== "partly-saved" &&
+    phase.kind !== "not-recorded"
+  )
+    return phase;
+  const merged = new Map<number, ShortTake>();
+  for (const index of incompleteTakes)
+    merged.set(index + 1, { take: index + 1, notRecorded: false });
+  if (phase.kind !== "saved") {
+    const reported = phase.shortTakes ?? [
+      { take: phase.take, notRecorded: phase.kind === "not-recorded" },
+    ];
+    for (const entry of reported) merged.set(entry.take, entry);
+  }
+  const result =
+    phase.kind === "saved"
+      ? { kind: "partly-saved" as const, take: first + 1 }
+      : phase;
+  return merged.size === 1
+    ? result
+    : {
+        ...result,
+        shortTakes: [...merged.values()].sort((a, b) => a.take - b.take),
+      };
+}
 
 export const RECORDING_ENDED_LABEL = "Recording ended.";
 

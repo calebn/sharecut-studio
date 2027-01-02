@@ -442,6 +442,14 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
     def upload_consented(self, participant_id: str, *, take_index: int | None) -> bool:
         return guest_upload_consented(self._model(), participant_id, take_index=take_index)
 
+    def upload_clock_ns(self, arrival: int) -> int | None:
+        """Date one authenticated status read on the same clock as the socket."""
+        with operation(self._workspace), self._authority_lock:
+            snap = self._model()
+            if snap.session_id != self.session_id:
+                return None
+            return room_clock.arrival_on_room_clock(self._hub_key, snap, arrival)
+
     def snapshot(self) -> RecordSnapshotWire:
         return build_record_snapshot_wire(
             project=self.project,

@@ -110,6 +110,7 @@ using MCP; REST `/comments*` is the HTTP twin for clients that do not use docume
 | `GET` | `…rec/upload` | `join or recover` | Full-quality recording chunk ACK status (own participant; recovery links omit lease) |
 | `POST` | `…rec/upload` | `join or recover` | Full-quality recording chunk upload (sha256 + resume; recovery links omit lease) |
 | `POST` | `…rec/upload/commit` | `join or recover` | Pull, verify, ACK, and land a recording part uploaded directly to object storage, then delete the transient object |
+| `POST` | `…rec/upload/exclude` | `join or recover` | Account for an index wholly in a pause or after Stop without uploading any audio |
 | `POST` | `…rec/upload/presign` | `join or recover` | Mint a short-lived presigned PUT URL for direct-to-object-storage recording part upload, or relay fallback |
 | `GET` | `…rec/video/segments` | `join + video` | Status of the caller's own video segments (PODCAST_VIDEO) |
 | `POST` | `…rec/video/segments/complete` | `join + video` | Complete a video segment upload so the host can download and land it (PODCAST_VIDEO) |

@@ -770,6 +770,12 @@
     },
     {
       "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.record_share:post_record_exclusion",
+      "method": "POST",
+      "path": "/api/rec/{token}/upload/exclude"
+    },
+    {
+      "gate": "guest",
       "handler": "podcast_mcp.gui.routes.record_upload_direct:post_record_upload_presign",
       "method": "POST",
       "path": "/api/rec/{token}/upload/presign"
@@ -935,6 +941,12 @@
       "handler": "podcast_mcp.gui.routes.record_host:post_host_record_upload",
       "method": "POST",
       "path": "/api/record/upload"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.record_host:post_host_record_exclusion",
+      "method": "POST",
+      "path": "/api/record/upload/exclude"
     },
     {
       "gate": "host",

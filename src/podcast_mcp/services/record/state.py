@@ -79,6 +79,8 @@ class TakeState(BaseModel):
     pauses: list[PauseEntry] = Field(default_factory=list)
     consented_participant_ids: list[str]
     segment_reports: dict[str, int] = Field(default_factory=dict)
+    # Read-time overlay. The upload store is authoritative even after the room closes.
+    excluded_segments: dict[str, list[int]] = Field(default_factory=dict, exclude=True)
     # Per participant, how much camera video of this take their page still has to send
     # (#6041): 0 once all of it is sent, None while the amount isn't known.
     video_left: dict[str, int | None] = Field(default_factory=dict)
@@ -564,6 +566,26 @@ class FinishedPause(NamedTuple):
     length_ms: int
 
 
+class RemovedWallPause(TypedDict):
+    seq: int
+    pause_wall_ms: int
+    resume_wall_ms: int
+
+
+class RemovedConsentWindow(TypedDict):
+    start_wall_ms: int
+    end_wall_ms: int
+
+
+class RemovedTakeTiming(TypedDict):
+    """Only this sender's recording history, cut off at Stop or removal."""
+
+    session_start_wall_ms: int
+    stopped_wall_ms: int
+    pauses: list[RemovedWallPause]
+    consent_windows: dict[str, list[RemovedConsentWindow]]
+
+
 class RemovedSend(NamedTuple):
     """A removed guest's open send: when it ends, and the cut for each take."""
 
@@ -572,6 +594,7 @@ class RemovedSend(NamedTuple):
     #: Finished pauses by take index. A page that missed one recorded through it.
     pauses: Mapping[int, list[FinishedPause]]
     discarded: frozenset[int]
+    timing: Mapping[int, RemovedTakeTiming]
 
 
 def finished_pauses(take: TakeState, *, before_wall_ms: int) -> list[FinishedPause]:
@@ -643,8 +666,11 @@ def owed_segments(take: TakeState, person: ParticipantState, have_max: int) -> i
     expected: a CLI or MCP host may run no keeper. Never more than ``MAX_KEEPER_SEGMENTS``.
     """
     report = take.segment_reports.get(person.participant_id)
-    if report is not None:
-        return min(max(report, have_max + 1), MAX_KEEPER_SEGMENTS)
+    excluded = take.excluded_segments.get(person.participant_id)
+    if excluded:
+        have_max = max(have_max, max(excluded))
+    if report is not None or (person.role != "guest" and excluded):
+        return min(max(report or 0, have_max + 1), MAX_KEEPER_SEGMENTS)
     if person.role != "guest":
         return 0
     since = person.consented_wall_ms or 0

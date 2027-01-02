@@ -16,6 +16,7 @@ if TYPE_CHECKING:
         RecordCommand,
     )
     from podcast_mcp.services.record.control import RecordControlService
+    from podcast_mcp.services.record.exclusion import RecordExclusionRequest, exclude_segment
     from podcast_mcp.services.record.guest_attach import GuestRecordAttachment
     from podcast_mcp.services.record.guest_turns import GuestRecordTurns, closing_frame
     from podcast_mcp.services.record.host_attach import HostRecordAttachment, HostRecordPorts
@@ -67,6 +68,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.record.removed_access import removed_and_refused, removed_send
     from podcast_mcp.services.record.removed_refusal import RefusedAudio, refuse_removed_audio
+    from podcast_mcp.services.record.room_clock import upload_arrival_ns
     from podcast_mcp.services.record.room_tone_replace import (
         SessionBedReplace,
         SessionBedTarget,
@@ -125,6 +127,7 @@ if TYPE_CHECKING:
         RecordSnapshot,
         RemovedCut,
         RemovedSend,
+        RemovedTakeTiming,
         find_participant,
         guest_upload_consented,
         owed_segments,
@@ -298,6 +301,7 @@ __all__ = [
     "RecordAuthzError",
     "RecordCommand",
     "RecordControlService",
+    "RecordExclusionRequest",
     "RecordLandingError",
     "RecordLandingService",
     "RecordRole",
@@ -319,6 +323,7 @@ __all__ = [
     "RemovedCut",
     "RemovedPerson",
     "RemovedSend",
+    "RemovedTakeTiming",
     "ReserveResult",
     "RoomFullError",
     "RoomToneAsk",
@@ -369,6 +374,7 @@ __all__ = [
     "direct_upload_object_key",
     "display_labels",
     "drain_workspace_runtime",
+    "exclude_segment",
     "filter_record_event_for_guest",
     "find_participant",
     "flush_pending_leaves",
@@ -435,6 +441,7 @@ __all__ = [
     "unsaved_fields",
     "unsaved_takes",
     "unused_video_path",
+    "upload_arrival_ns",
     "validate_recovery_eligibility",
     "verify_direct_upload_key",
     "verify_video_segment_key",
@@ -483,8 +490,11 @@ _MODULE_BY_NAME = {
     "RecordSnapshotComment": "service_results",
     "RecordSnapshotWire": "service_results",
     "room_in_use": "room_use",
+    "upload_arrival_ns": "room_clock",
     "RecordStateError": "reducer",
     "RecordUploadError": "upload",
+    "RecordExclusionRequest": "exclusion",
+    "exclude_segment": "exclusion",
     "RecordUploadService": "upload",
     "RoomFullError": "reducer",
     "UPLOAD_KIND_ROOM_TONE": "upload",
@@ -546,6 +556,7 @@ _MODULE_BY_NAME = {
     "RecordSnapshot": "state",
     "RemovedCut": "state",
     "RemovedSend": "state",
+    "RemovedTakeTiming": "state",
     "removed_and_refused": "removed_access",
     "removed_send": "removed_access",
     "refuse_removed_audio": "removed_refusal",

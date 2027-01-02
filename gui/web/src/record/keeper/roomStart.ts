@@ -1,6 +1,7 @@
 import { recordingMsAt } from "../clock";
 import type { TakeState } from "../types";
 import { KEEPER_GAP_MS } from "./captureGap";
+import { permitsWhole } from "./permitted";
 
 /** Words the room said closer together than this may have been held up together. */
 const WORDS_APART_MS = 3_000;
@@ -45,6 +46,12 @@ export class RoomStart {
     this.saidMs = roomMs;
     this.startMs = Math.round(roomMs + at - heardAt);
     this.words = [{ saidMs: roomMs, startMs: this.startMs }];
+  }
+
+  /** A short source gap leaves the capture clock intact. Keep the same room
+   * observations so a delayed Stop cannot move only the later file earlier. */
+  resumeAt(at: number): RoomStart {
+    return this.after(Math.round(at - this.at));
   }
 
   /** The start of the file that goes on after `soundMs` of this one. */
@@ -98,6 +105,46 @@ export class RoomStart {
     } else if (!this.sure) this.startMs = best;
   }
 
+  get captureTime() {
+    return this.at;
+  }
+  get pendingWallMs() {
+    return this.afterGap && !this.sure ? this.words[0]!.startMs : this.startMs;
+  }
+  permitted(participant: string, soundMs: number, upper = this.startMs) {
+    return permitsWhole(
+      this.take,
+      participant,
+      this.startMs,
+      Math.min(upper + soundMs, this.take.stopped_wall_ms ?? Infinity),
+    );
+  }
+  needsHistory(soundMs: number, latestMs = this.pendingWallMs) {
+    if (this.take.stopped_wall_ms == null && this.saidMs < latestMs + soundMs)
+      return true;
+    return this.take.pauses.some(
+      (p) =>
+        p.resume_wall_ms != null &&
+        p.resume_wall_ms > this.startMs &&
+        p.resume_wall_ms < latestMs + soundMs,
+    );
+  }
+  get wallMs() {
+    return this.startMs;
+  }
+  // A known room boundary takes precedence over duration drift tolerance.
+  // Leave a missed, completed pause to reconciliation with the Resume time.
+  capturedPrefix(soundMs: number, lastMs?: number) {
+    const { pauses, stopped_wall_ms: stop } = this.take;
+    const at = Math.max(this.startMs, (lastMs ?? 0) - soundMs);
+    let end = Math.min(at + soundMs, stop ?? Infinity);
+    for (const pause of pauses) {
+      if ((pause.resume_wall_ms ?? Infinity) >= end)
+        end = Math.min(end, pause.pause_wall_ms);
+    }
+    return Math.max(0, end - at);
+  }
+
   get joinOffsetMs(): number {
     return recordingMsAt(this.take, this.startMs);
   }
@@ -109,7 +156,7 @@ export class RoomStart {
   settled(soundMs: number): boolean {
     return (
       this.take.stopped_wall_ms != null ||
-      (this.sure && this.saidMs > this.startMs + soundMs - KEEPER_GAP_MS)
+      (this.sure && this.saidMs >= this.startMs + soundMs)
     );
   }
 

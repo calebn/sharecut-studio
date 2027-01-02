@@ -311,7 +311,7 @@ describe("RecordRecoveryView with video on this device", () => {
       idleTransport({ session_id: "sess-1", segments: [] }),
     );
 
-    const status = "No unsent audio found in this browser or profile";
+    const status = "We can't verify local audio on this device";
     await waitFor(() =>
       expect(container.querySelector("[data-phase]")).toHaveTextContent(status),
     );

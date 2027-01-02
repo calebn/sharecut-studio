@@ -66,7 +66,11 @@ async function opfsSinkWith(
   const createWritable = vi.fn(async () => writable);
   const root = {
     getDirectoryHandle: vi.fn(async () => root),
-    getFileHandle: vi.fn(async () => ({ createWritable })),
+    getFileHandle: vi.fn(async (name: string) => {
+      if (name.endsWith(".pending"))
+        throw new DOMException(name, "NotFoundError");
+      return { createWritable };
+    }),
     removeEntry: vi.fn(async () => undefined),
   };
   vi.stubGlobal("navigator", {

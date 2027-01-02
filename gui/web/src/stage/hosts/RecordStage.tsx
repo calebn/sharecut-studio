@@ -48,6 +48,7 @@ import {
   END_ROOM_SAVING_LABEL,
   type RoomViewProps,
 } from "../../system/RoomView";
+import { withCaptureGaps } from "../../system/roomPhase";
 import { lookingInCount, roomViewerWidth } from "../../system/roomViewModel";
 import { TakesTray } from "../../system/TakesTray";
 import { dbToFraction } from "../../ui/metering";
@@ -258,6 +259,7 @@ function RecordStageBody({
       state,
       captureHealth,
       keeperError: cap.keeperError,
+      incompleteTakes: cap.incompleteTakes,
       micLost: cap.micLost,
       startNeedsMic: room.blockers.some(
         ({ key }) => key === "nobody_recording",
@@ -403,7 +405,7 @@ function RecordStageBody({
         sessionName: sessionName ?? undefined,
         people,
         lookingIn: lookingInCount(snapshot.watchers),
-        phase,
+        phase: withCaptureGaps(phase, cap.incompleteTakes),
         viewerWidth,
         alerts,
         defaultNotesOpen: !(shell === "phone" && ourRoom),

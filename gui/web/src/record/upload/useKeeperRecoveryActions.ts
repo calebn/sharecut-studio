@@ -1,12 +1,15 @@
 import { useCallback, useState } from "react";
 import { useMountedRef } from "../../hooks/useMountedRef";
 import { useSingleFlight } from "../../hooks/useSingleFlight";
+import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import { errorMessage } from "../../utils/apiError";
 import { useStableCallback } from "../../utils/useStableCallback";
+import { type CopyLimits, confirmationCopy } from "../audioConfirmation";
 import type { ByteSink } from "../keeper/store";
 import {
   downloadLocalKeepers,
   type KeeperRecoveryResult,
+  keeperDownloadAvailability,
   recoverLocalKeepers,
   scanLocalTakes,
 } from "./recovery";
@@ -15,6 +18,8 @@ import {
 export type KeeperRecoveryActions = {
   /** Undefined until the sink, session and participant are known. */
   download?: () => void;
+  /** Local audio is awaiting room timing or unreadable. */
+  limited?: boolean;
   recover?: () => void;
   /** True while a download or recovery run is in flight. */
   busy: boolean;
@@ -67,6 +72,7 @@ export function useKeeperRecoveryActions(args: {
   recoverAllowed: boolean;
   /** Segments this device holds for the take now; null while unknown. */
   localSegments: number | null;
+  recheck?: unknown;
   captureSettled: boolean;
   uploadAvailable?: boolean;
   onRecovered: () => void;
@@ -127,6 +133,71 @@ export function useKeeperRecoveryActions(args: {
     sessionId !== null &&
     participantId !== null &&
     takeIndex !== null;
+  const [held, setHeld] = useState<{
+    sink: ByteSink;
+    sessionId: string;
+    participantId: string;
+    takeIndex: number;
+    limits: CopyLimits;
+  } | null>(null);
+  useTriggerEffect(() => {
+    if (
+      !sink ||
+      !sessionId ||
+      !participantId ||
+      takeIndex === null ||
+      !args.captureSettled ||
+      busy
+    )
+      return;
+    let live = true;
+    void keeperDownloadAvailability(
+      sink,
+      sessionId,
+      participantId,
+      takeIndex,
+    ).then(
+      (limits) => {
+        if (live)
+          setHeld(
+            limits.waiting || limits.unavailable
+              ? { sink, sessionId, participantId, takeIndex, limits }
+              : null,
+          );
+      },
+      () => {
+        if (live)
+          setHeld({
+            sink,
+            sessionId,
+            participantId,
+            takeIndex,
+            limits: { available: false, waiting: false, unavailable: true },
+          });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [
+    sink,
+    sessionId,
+    participantId,
+    takeIndex,
+    args.captureSettled,
+    args.localSegments,
+    args.recheck,
+    busy,
+  ]);
+  const pending =
+    held &&
+    held.sink === sink &&
+    held.sessionId === sessionId &&
+    held.participantId === participantId &&
+    held.takeIndex === takeIndex &&
+    args.captureSettled
+      ? held
+      : null;
   const download = useCallback(() => {
     if (!sink || !sessionId || !participantId || takeIndex === null) return;
     run("download", async () => {
@@ -188,13 +259,18 @@ export function useKeeperRecoveryActions(args: {
   ]);
 
   return {
-    download: ready ? download : undefined,
+    download:
+      ready && (!pending || pending.limits.available) ? download : undefined,
+    limited: !!pending,
     recover: ready ? recover : undefined,
     busy,
     running,
     error,
-    notice,
+    notice: pending
+      ? confirmationCopy(pending.limits, args.uploadAvailable === false)
+      : notice,
     downloaded:
+      !pending &&
       downloadedFor !== null &&
       downloadedFor.sessionId === sessionId &&
       downloadedFor.takeIndex === takeIndex &&

@@ -611,6 +611,61 @@ describe("GuestRoomApp in the room", () => {
     expect(room.monitor.retry).toHaveBeenCalledOnce();
   });
 
+  it("names both local gaps after successful uploads and on the exit screen", () => {
+    fakeRoom({
+      snapshot: { ...stopped, take_index: 1 },
+      localSegments: 1,
+      keeper: { incompleteTakes: [0, 1] },
+      upload: {
+        acked: 6,
+        total: 6,
+        fileAck: true,
+        landed: true,
+        takes: new Map([...ackedTakes(1), ...ackedTakes(1, 1)]),
+      },
+    });
+    const { rerender } = render(<GuestRoomApp token="t" />);
+    expect(
+      screen.getAllByText(
+        /Some of your recording is missing from takes 1 and 2/,
+      )[0],
+    ).toBeVisible();
+    expect(document.title).toContain("Some recording missing");
+    (current.room as { left: boolean }).left = true;
+    rerender(<GuestRoomApp token="t" />);
+    expect(
+      screen.getByText(/Part of your audio is missing from takes 1 and 2/),
+    ).toBeVisible();
+  });
+
+  it("shows Part missing after a guest's entire file arrived with a capture gap", () => {
+    fakeRoom({
+      snapshot: stopped,
+      localSegments: 1,
+      keeper: { incompleteTakes: [0] },
+      upload: {
+        acked: 3,
+        total: 3,
+        fileAck: true,
+        landed: true,
+        takes: ackedTakes(1),
+      },
+    });
+    const { rerender } = render(<GuestRoomApp token="t" />);
+    expect(screen.getAllByText("Part missing")[0]).toBeVisible();
+    expect(screen.getByRole("button", { name: "Done" })).toBeVisible();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.queryByText(/Saved to project/)).toBeNull();
+    expect(document.title).toContain("Part of take missing");
+    (current.room as { left: boolean }).left = true;
+    rerender(<GuestRoomApp token="t" />);
+    expect(screen.getByText("You left the room")).toBeVisible();
+    expect(
+      screen.getByText(/Part of your audio is missing from take 1/),
+    ).toBeVisible();
+    expect(screen.queryByText(/Your recording is saved/)).toBeNull();
+  });
+
   it("tells a saved guest they can close the page, and Done leaves", async () => {
     const room = fakeRoom({
       snapshot: stopped,
@@ -832,6 +887,18 @@ describe("GuestRoomApp in the room", () => {
     expect(copies.some((node) => node.closest("[aria-live=polite]"))).toBe(
       true,
     );
+  });
+
+  it("keeps the guest's audio gap visible after Stop without asking for a mic check", async () => {
+    fakeRoom({ keeper: { incompleteTakes: [0] } });
+    const view = render(<GuestRoomApp token="t" />);
+    const message = "Part of your audio is missing from take 1.";
+    expect(screen.getByText(message)).toBeVisible();
+    fakeRoom({ snapshot: stopped, keeper: { incompleteTakes: [0] } });
+    view.rerender(<GuestRoomApp token="t" />);
+    expect(screen.getByText(message).closest('[role="status"]')).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Check mic" })).toBeNull();
+    await expectNoA11yViolations(view.container);
   });
 
   describe("no audio", () => {

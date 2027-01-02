@@ -103,6 +103,71 @@ describe("recoveryNotice with ended upload access", () => {
 });
 
 describe("useKeeperRecoveryActions", () => {
+  it("handles a pending-only keeper and refreshes after confirmation", async () => {
+    const sink = new MemorySink();
+    const path = await seedPendingKeeper(sink, ids);
+    const meta = keeperMetaPath(path);
+    const confirmed = await sink.read(meta);
+    await sink.write(
+      meta,
+      new TextEncoder().encode(
+        JSON.stringify({
+          ...ids,
+          segmentIndex: 0,
+          waiting: true,
+          sampleRate: 48000,
+          samplesWritten: 0,
+          wallMs: 0,
+          joinOffsetMs: 0,
+        }),
+      ),
+    );
+    const { result, rerender } = renderActions(sink);
+    await waitFor(() => expect(result.current.limited).toBe(true));
+    expect(result.current.notice).toMatch(/waiting for room confirmation/);
+    expect(result.current.download).toBeUndefined();
+    expect(result.current.downloaded).toBe(false);
+    if (!confirmed) throw new Error("missing seeded metadata");
+    await sink.write(meta, confirmed);
+    rerender({
+      takeIndex: 0,
+      localSegments: 2,
+      captureSettled: true,
+      recoverAllowed: true,
+      uploadAvailable: true,
+    });
+    await waitFor(() => expect(result.current.limited).toBe(false));
+    expect(result.current.download).toBeDefined();
+  });
+  it("clears stale download and waiting status on a denied rescan", async () => {
+    const sink = new MemorySink();
+    vi.spyOn(recovery, "keeperDownloadAvailability")
+      .mockResolvedValueOnce({
+        available: true,
+        waiting: true,
+        unavailable: false,
+      })
+      .mockRejectedValueOnce(new Error("access denied"));
+    const { result, rerender } = renderActions(sink);
+    await waitFor(() =>
+      expect(result.current.notice).toContain("waiting for room confirmation"),
+    );
+    expect(result.current.download).toBeDefined();
+    rerender({
+      takeIndex: 0,
+      localSegments: 2,
+      captureSettled: true,
+      recoverAllowed: true,
+      uploadAvailable: true,
+    });
+    await waitFor(() =>
+      expect(result.current.notice).toContain("couldn't be verified"),
+    );
+    expect(result.current.notice).not.toContain(
+      "waiting for room confirmation",
+    );
+    expect(result.current.download).toBeUndefined();
+  });
   it("exposes no actions until the sink and session are known", () => {
     const { result } = renderActions(null);
     expect(result.current.download).toBeUndefined();

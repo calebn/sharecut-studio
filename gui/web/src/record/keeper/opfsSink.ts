@@ -11,6 +11,7 @@ import {
   opfsFileHandle,
   splitOpfsPath,
 } from "./opfsPath";
+import { logicalName, provisionalFiles } from "./provisional";
 import {
   type ByteSink,
   type ByteStream,
@@ -252,7 +253,11 @@ export async function createOpfsSink(
     }
     return file;
   };
+  const { pathFor, publish, hasKeeperJournal } = provisionalFiles(root);
   const sink: ByteSink = {
+    publishConfirmed: publish,
+    hasKeeperJournal,
+    isProvisional: async (path) => (await pathFor(path)) !== path,
     deletionLockName: "sharecut-keeper-deletion",
     async *entries(path) {
       let dir: FileSystemDirectoryHandle;
@@ -264,10 +269,14 @@ export async function createOpfsSink(
       }
       for await (const [name, handle] of dir.entries()) {
         if (isKeeperJournalName(name)) continue;
-        yield { name, kind: handle.kind };
+        yield {
+          name: handle.kind === "file" ? logicalName(name) : name,
+          kind: handle.kind,
+        };
       }
     },
-    async write(path: string, bytes: Uint8Array) {
+    async write(logical: string, bytes: Uint8Array) {
+      const path = await pathFor(logical);
       return routeKeeperWrite(
         syncWriter,
         (client) => client.writeFile(path, bytes),
@@ -288,7 +297,12 @@ export async function createOpfsSink(
         },
       );
     },
-    async rewriteHeader(path: string, header: Uint8Array, byteLength: number) {
+    async rewriteHeader(
+      logical: string,
+      header: Uint8Array,
+      byteLength: number,
+    ) {
+      const path = await pathFor(logical);
       return routeKeeperWrite(
         syncWriter,
         (client) => client.rewriteHeader(path, header, byteLength),
@@ -313,7 +327,7 @@ export async function createOpfsSink(
       );
     },
     async read(path: string) {
-      const resolved = await resolveKeeper(path, false);
+      const resolved = await resolveKeeper(await pathFor(path), false);
       if (!resolved) {
         return null;
       }
@@ -322,17 +336,21 @@ export async function createOpfsSink(
       );
     },
     async readBlob(path: string) {
-      return (await resolveKeeper(path, true))?.blob ?? null;
+      return (await resolveKeeper(await pathFor(path), true))?.blob ?? null;
     },
     async modifiedAt(path: string) {
-      return (await resolveKeeper(path, true))?.lastModified ?? null;
+      return (
+        (await resolveKeeper(await pathFor(path), true))?.lastModified ?? null
+      );
     },
-    async remove(path: string) {
+    async remove(logical: string) {
+      const path = await pathFor(logical);
       const { dirParts, fileName } = splitOpfsPath(path);
       await removeIn(dirParts, `${fileName}${KEEPER_JOURNAL_SUFFIX}`);
       await removeIn(dirParts, fileName);
     },
-    async open(path: string) {
+    async open(logical: string, provisional = false) {
+      const path = provisional ? await pathFor(logical, true) : logical;
       return openGuardedKeeperStream(sink, async () =>
         routeKeeperWrite(
           syncWriter,
@@ -381,7 +399,7 @@ export async function createOpfsSink(
       const names: string[] = [];
       for await (const [name, handle] of dir.entries()) {
         if (handle.kind === "file" && !isKeeperJournalName(name)) {
-          names.push(name);
+          names.push(logicalName(name));
         }
       }
       return maxWavIndex(names);

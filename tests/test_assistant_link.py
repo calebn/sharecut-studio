@@ -60,6 +60,10 @@ _READS = frozenset({"GET", "HEAD", "OPTIONS"})
 OUTSIDE_THE_TABLE = {
     ("DELETE", "/api/rec/{token}/upload"): "a recording room seat sends its own recording",
     ("POST", "/api/rec/{token}/upload"): "a recording room seat sends its own recording",
+    (
+        "POST",
+        "/api/rec/{token}/upload/exclude",
+    ): "a recording seat resolves its own off-record index",
     ("POST", "/api/rec/{token}/upload/commit"): "a recording room seat sends its own recording",
     ("POST", "/api/rec/{token}/upload/presign"): "a recording room seat sends its own recording",
     (

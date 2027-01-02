@@ -91,6 +91,9 @@ def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayloa
                     ),
                 ),
                 "stopped_wall_ms": take.stopped_wall_ms,
+                "session_start_wall_ms": take.session_start_wall_ms,
+                "pauses": [pause.model_dump() for pause in take.pauses],
+                "excluded_segments": take.excluded_segments.get(participant_id, []),
                 "owed_segments": owed_segments(
                     take, person, have_max_by_take.get(take.take_index, -1)
                 ),

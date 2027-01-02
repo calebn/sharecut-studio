@@ -8,7 +8,8 @@ import {
   type RoomAlertInput,
   roomAlertTitle,
 } from "../system/roomAlertModel";
-import { roomPillRendering } from "../system/roomPhase";
+import { roomPillRendering, withCaptureGaps } from "../system/roomPhase";
+import { lostTakeDockLine } from "../system/roomViewModel";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import {
   acked,
@@ -237,6 +238,38 @@ describe("guestRoomPhase with several short takes", () => {
     });
   });
 
+  it("merges local gaps and reported shortfalls without weakening the worst status", () => {
+    const phase = guestRoomPhase(stopped, {
+      outcome: {
+        kind: "not-recorded",
+        take: 3,
+        shortfalls: [
+          { kind: "partly-saved", take: 1, keptSec: 30, takeSec: 45 },
+          { kind: "not-recorded", take: 3 },
+        ],
+      },
+    });
+    const merged = withCaptureGaps(phase, [1, 2]);
+    expect(merged).toEqual({
+      kind: "not-recorded",
+      take: 3,
+      shortTakes: [
+        { take: 1, notRecorded: false },
+        { take: 2, notRecorded: false },
+        { take: 3, notRecorded: true },
+      ],
+    });
+    expect(lostTakeDockLine(merged, "Hana")).toContain("takes 1, 2 and 3");
+    for (const failed of [false, true]) {
+      const pending = {
+        kind: "saving" as const,
+        savedPeople: 0,
+        totalPeople: 1,
+        failed,
+      };
+      expect(withCaptureGaps(pending, [0, 1])).toEqual(pending);
+    }
+  });
   it("leaves a single short take as it was", () => {
     const phase = guestRoomPhase(stopped, {
       outcome: {
@@ -1108,6 +1141,24 @@ describe("guestCovers after leaving", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it("keeps known durations and names any extra local gap once after leaving", () => {
+    const cover = guestCovers({
+      ...coverSource,
+      left: true,
+      host: "Hana",
+      incompleteTakes: [0, 1],
+      outcome: {
+        kind: "partly-saved",
+        take: 1,
+        keptSec: 30,
+        takeSec: 45,
+        missingSec: 15,
+      },
+    });
+    expect(cover?.children).toBe(
+      "Part of take 1 is missing from Hana's project (0:30 of 0:45 is saved). Part of your audio is missing from take 2. Let Hana know.",
+    );
+  });
   it("a guest who left after a saved take is told it is saved", () => {
     expect(
       guestCovers({

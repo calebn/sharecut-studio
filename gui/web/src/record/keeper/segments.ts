@@ -34,14 +34,21 @@ export function emptyKeeperCursor(): KeeperCursor {
   return { takeIndex: -1, nextSegmentIndex: 0, open: null };
 }
 
+export function canWriteKeeper(gate: KeeperGate): boolean {
+  const recorded = gate.role === "host" || gate.role === "guest";
+  return (
+    recorded &&
+    gate.consented === true &&
+    gate.roomState === "recording" &&
+    gate.streamAvailable
+  );
+}
+
 export function planKeeperSegment(
   gate: KeeperGate,
   cursor: KeeperCursor,
 ): SegmentPlan {
-  const recorded = gate.role === "host" || gate.role === "guest";
-  const allowed = recorded && gate.consented === true;
-  const shouldWrite =
-    allowed && gate.roomState === "recording" && gate.streamAvailable;
+  const shouldWrite = canWriteKeeper(gate);
 
   let takeIndex = cursor.takeIndex;
   let nextSegmentIndex = cursor.nextSegmentIndex;

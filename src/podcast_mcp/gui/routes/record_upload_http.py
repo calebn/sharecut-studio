@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Query, Request
+from pydantic import BaseModel
 from starlette.responses import JSONResponse
 
 from podcast_mcp.services.app import ProjectWorkspace
@@ -49,6 +50,7 @@ from podcast_mcp.services.record import (
     removed_and_refused,
     removed_send,
     room_tone_waiting_reason,
+    upload_arrival_ns,
 )
 from podcast_mcp.util.body_limits import (
     BodyTooLarge,
@@ -148,6 +150,17 @@ class RecordUploadPartMeta:
     clipping_truncated: bool = False
     input_device: str | None = None
     removed_cut: RemovedCut | None = None
+
+
+async def status_arrival() -> int:
+    """Capture before worker dispatch. No client input or room lookup."""
+    return upload_arrival_ns()
+
+
+class RecordExclusionResponse(BaseModel):
+    """Confirmed no-audio index, never a file acknowledgement."""
+
+    excluded: Literal[True]
 
 
 def record_upload_body_limit(kind: str | None) -> int:

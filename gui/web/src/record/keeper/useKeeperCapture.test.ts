@@ -33,9 +33,14 @@ const graphOpen = vi.hoisted(() =>
       ) => void,
     ) => {
       graphActivity.mockImplementation(() =>
-        onPcm(new Float32Array(128), 48_000, Date.now()),
+        onPcm(
+          new Float32Array(128),
+          48_000,
+          performance.timeOrigin + performance.now(),
+        ),
       );
-      graphEmit.fn = (pcm) => onPcm(pcm, 48_000, Date.now());
+      graphEmit.fn = (pcm) =>
+        onPcm(pcm, 48_000, performance.timeOrigin + performance.now());
       return { stop: () => undefined, resume: tapResume };
     },
   ),
@@ -80,6 +85,84 @@ async function recordAudio(sink: MemorySink, path: string): Promise<void> {
 describe("useKeeperCapture", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("marks an active take when the timestamp probe fails before worklet fallback", async () => {
+    const { reader, stream } = await mockReader();
+    reader.mockImplementationOnce(async (_stream, _receive, gap) => {
+      gap();
+      return null;
+    });
+    const { result } = renderHook(() =>
+      useKeeperCapture({ ...args, enabled: true, stream }),
+    );
+    await waitFor(() =>
+      expect(result.current.incompleteTakes).toEqual([snap.take_index]),
+    );
+    expect(graphOpen).toHaveBeenCalled();
+  });
+
+  it("reports an ended reader on Resume without automatically switching sources", async () => {
+    const { reader, stream } = await mockReader();
+    const tap = {
+      ended: false,
+      stop: vi.fn(),
+      resume: vi.fn(),
+      drain: vi.fn(async () => {}),
+    };
+    reader.mockResolvedValueOnce(tap);
+    const { result, rerender } = renderHook(
+      ({ snapshot }: { snapshot: RecordSnapshot }) =>
+        useKeeperCapture({ ...args, snapshot, enabled: true, stream }),
+      { initialProps: { snapshot: snap } },
+    );
+    await waitFor(() => expect(result.current.recordingLocally).toBe(true));
+    rerender({ snapshot: { ...snap, state: "paused" } });
+    await waitFor(() => expect(result.current.recordingLocally).toBe(false));
+    tap.ended = true;
+    expect(result.current.incompleteTakes).toBeUndefined();
+    rerender({ snapshot: snap });
+    await waitFor(() =>
+      expect(result.current.incompleteTakes).toEqual([snap.take_index]),
+    );
+    expect(reader).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers each incomplete take once across stops", async () => {
+    const { reader, stream } = await mockReader();
+    let markGap!: () => void;
+    reader.mockImplementationOnce(async (_stream, _receive, gap) => {
+      markGap = gap;
+      return {
+        ended: false,
+        stop: vi.fn(),
+        resume: vi.fn(),
+        drain: vi.fn(async () => {}),
+      };
+    });
+    const { result, rerender } = renderHook(
+      ({ snapshot }: { snapshot: RecordSnapshot }) =>
+        useKeeperCapture({ ...args, snapshot, enabled: true, stream }),
+      { initialProps: { snapshot: snap } },
+    );
+    for (const take_index of [0, 1]) {
+      rerender({ snapshot: { ...snap, state: "recording", take_index } });
+      await waitFor(() => expect(result.current.recordingLocally).toBe(true));
+      await waitFor(() => expect(markGap).toBeDefined());
+      act(() => {
+        markGap();
+        markGap();
+      });
+      rerender({ snapshot: { ...snap, state: "stopped", take_index } });
+      await waitFor(() => expect(result.current.recordingLocally).toBe(false));
+    }
+    expect(result.current.incompleteTakes).toEqual([0, 1]);
+  });
+
+  async function mockReader() {
+    const tracks = await import("./trackReader");
+    const reader = vi.spyOn(tracks, "openTrackReader");
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    return { reader, stream };
+  }
   it("reports activity only after the keeper is actively writing", async () => {
     const onActivity = vi.fn();
     const stream = { getTracks: () => [] } as unknown as MediaStream;
@@ -463,6 +546,7 @@ describe("useKeeperCapture", () => {
         stream,
         expect.any(Function),
         "keeper",
+        expect.any(Function),
       );
     });
   });
@@ -604,7 +688,7 @@ describe("useKeeperCapture", () => {
     let releasePending: (() => void) | undefined;
     let blockNext = false;
     let now = 10_000;
-    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     const apply = vi
       .spyOn(KeeperSession.prototype, "apply")
       .mockImplementation(function (this: KeeperSession, gate) {
@@ -844,6 +928,7 @@ describe("useKeeperCapture", () => {
   it("uses the current recording clock when retrying a failed session", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(0);
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
     try {
       const { createOpfsSink } = await import("./store");
       const sink = new MemorySink();
@@ -879,6 +964,7 @@ describe("useKeeperCapture", () => {
       );
 
       vi.setSystemTime(3_500);
+      clock.mockReturnValue(3500);
       act(() => result.current.retry());
       await waitFor(() => expect(result.current.recordingLocally).toBe(true));
       await recordAudio(
@@ -903,6 +989,7 @@ describe("useKeeperCapture", () => {
         joinOffsetMs: 4_500,
       });
     } finally {
+      clock.mockRestore();
       vi.useRealTimers();
     }
   });
@@ -1197,7 +1284,8 @@ describe("useKeeperCapture silent PCM watchdog", () => {
       await new Promise<void>((resolve) => {
         attach = resolve;
       });
-      graphEmit.fn = (pcm) => onPcm(pcm, 48_000, Date.now());
+      graphEmit.fn = (pcm) =>
+        onPcm(pcm, 48_000, performance.timeOrigin + performance.now());
       return { stop: () => undefined, resume: tapResume };
     });
     const { result } = await setup();
@@ -1226,7 +1314,9 @@ describe("useKeeperCapture silent PCM watchdog", () => {
   it("Check mic replaces a stuck open and the abandoned one records nothing", async () => {
     const contexts: { close: ReturnType<typeof vi.fn> }[] = [];
     const ports: {
-      onmessage: ((ev: { data: Float32Array }) => void) | null;
+      onmessage:
+        | ((ev: { data: { pcm: Float32Array; capturedAt: number } }) => void)
+        | null;
     }[] = [];
     let release!: () => void;
     const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
@@ -1286,11 +1376,17 @@ describe("useKeeperCapture silent PCM watchdog", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     const data = new Float32Array(128).fill(0.1);
-    act(() => {
-      for (const port of ports) {
-        port.onmessage?.({ data });
-      }
-    });
+    const emit = () =>
+      act(() => {
+        for (const port of ports) {
+          port.onmessage?.({ data: { pcm: data, capturedAt: Date.now() } });
+        }
+      });
+    // A worklet block ending exactly at the switch belongs to the old input.
+    emit();
+    expect(push).not.toHaveBeenCalled();
+    await advance(3);
+    emit();
     expect(push).toHaveBeenCalledTimes(1);
     expect(result.current.noAudio).toBe(false);
   });
@@ -1315,7 +1411,8 @@ describe("useKeeperCapture silent PCM watchdog", () => {
       await new Promise<void>((resolve) => {
         attach = resolve;
       });
-      graphEmit.fn = (pcm) => onPcm(pcm, 48_000, Date.now());
+      graphEmit.fn = (pcm) =>
+        onPcm(pcm, 48_000, performance.timeOrigin + performance.now());
       return { stop: () => undefined, resume: tapResume };
     });
     hook.rerender({ onActivity: () => undefined }); // new onActivity reopens the tap
@@ -1703,7 +1800,7 @@ describe("useKeeperCapture segment reports", () => {
 
   it("stamps joinOffsetMs at tap attach time when the audio tap opens late", async () => {
     let now = 0;
-    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     const sink = new MemorySink();
     vi.mocked(createOpfsSink).mockResolvedValueOnce(sink);
     let attach!: () => void;
@@ -1728,7 +1825,13 @@ describe("useKeeperCapture segment reports", () => {
       await act(async () => {
         attach();
       });
-      act(() => emitPcm(new Float32Array(480).fill(0.1), 48_000, now));
+      act(() =>
+        emitPcm(
+          new Float32Array(480).fill(0.1),
+          48_000,
+          performance.timeOrigin + now,
+        ),
+      );
       now = 8_300;
       rerender({
         snapshot: {

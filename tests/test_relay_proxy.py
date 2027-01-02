@@ -131,6 +131,7 @@ def test_offline_record_script_served_with_safe_headers():
     assert resp.status_code == 200
     assert "javascript" in resp.headers.get("content-type", "")
     assert resp.headers.get("x-content-type-options") == "nosniff"
+    assert "var sharecutOfflineHash=" in resp.text
     assert "Sharecut Recordings" in resp.text
     assert "Recordings to send" in resp.text
     assert "Waiting for host to come online" in resp.text

@@ -3022,6 +3022,24 @@ describe("Record stage capture and storage", () => {
     expect(retry).toHaveBeenCalledOnce();
   });
 
+  it("keeps the host's incomplete take visible through pause and Stop", () => {
+    setRoom({ state: "recording", take_index: 1 });
+    const capture = { incompleteTakes: [1] };
+    const { rerender } = render(<Harness capture={capture} />);
+    const message = "Part of your audio is missing from take 2.";
+    expect(screen.getByText(message)).toBeVisible();
+    for (const state of ["paused", "stopped"] as const) {
+      act(() => setRoom({ state, take_index: 1 }));
+      rerender(<Harness capture={capture} />);
+      expect(
+        screen.getByText(message).closest('[role="status"]'),
+      ).toBeVisible();
+    }
+    expect(
+      screen.queryByRole("button", { name: "Retry recording" }),
+    ).toBeNull();
+  });
+
   it("releases the mic-loss alert after Stop", () => {
     setRoom({ state: "recording", take_index: 0 });
     const { rerender } = render(<Harness capture={{ micLost: true }} />);

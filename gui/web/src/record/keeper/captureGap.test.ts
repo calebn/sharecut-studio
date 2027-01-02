@@ -4,9 +4,15 @@ import { roomWord } from "../../test/roomWord";
 import { CaptureGap } from "./captureGap";
 import { KEEPER_STALL_MESSAGE } from "./keeperFiles";
 import { KEEPER_SAMPLE_RATE } from "./pcm";
+import { pending, reconcileInventory } from "./reconcile";
 import type { KeeperGate } from "./segments";
 import { KeeperSession } from "./session";
-import { MemorySink } from "./store";
+import {
+  keeperMetaPath,
+  keeperWavPath,
+  MemorySink,
+  parseKeeperMeta,
+} from "./store";
 
 const ids = { sessionId: "nap-room", participantId: "p_g" };
 const gate = (overrides: Partial<KeeperGate> = {}) => ({
@@ -115,10 +121,44 @@ describe("sound missing from a file", () => {
     };
     const session = new KeeperSession(sink);
     await session.apply(gate());
-    recorder(session).speak(100);
+    const guest = recorder(session);
+    guest.speak(100);
+    // Confirm the whole backlog with a room observation before disposal.
+    // Without this, the same samples remain on disk awaiting room history.
+    guest.hear();
     await session.dispose();
     expect(session.files[0]?.samplesWritten).toBe(100 * KEEPER_SAMPLE_RATE);
     expect(Math.max(...sizes)).toBe(30 * KEEPER_SAMPLE_RATE * 2);
+  });
+
+  it("retains a whole unconfirmed slow-disk backlog through disposal and reconciliation", async () => {
+    const sink = new MemorySink();
+    const session = new KeeperSession(sink);
+    await session.apply(gate());
+    recorder(session).speak(100);
+    await session.dispose();
+    const path = keeperWavPath({ ...ids, takeIndex: 0, segmentIndex: 0 });
+    const sidecar = keeperMetaPath(path);
+    expect(session.files).toHaveLength(0);
+    expect(pending(await sink.read(sidecar), path)?.samplesWritten).toBe(
+      100 * KEEPER_SAMPLE_RATE,
+    );
+    const wav = await sink.read(path);
+    expect(wav?.length).toBe(44 + 2 * 100 * KEEPER_SAMPLE_RATE);
+    await reconcileInventory(
+      sink,
+      ids.sessionId,
+      ids.participantId,
+      roomWord(ids.sessionId, 100001, { stopMs: 100000 }).takes,
+    );
+    expect(parseKeeperMeta(await sink.read(sidecar))?.samplesWritten).toBe(
+      100 * KEEPER_SAMPLE_RATE,
+    );
+    const after = await sink.read(path);
+    expect(after?.length).toBe(wav?.length);
+    expect(after?.subarray(44).every((byte, i) => byte === wav?.[44 + i])).toBe(
+      true,
+    );
   });
 
   it("goes on in the place a full file ended, and after a gap past it", async () => {

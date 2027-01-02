@@ -121,6 +121,35 @@ def to_store(hub_key: str, before: RecordSnapshot) -> RoomClock | None:
     return RoomClock(wall_ns=ours.wall_ns, elapsed_ns=ours.elapsed_ns, boot=_boot())
 
 
+def upload_arrival_ns() -> int:
+    """An opaque process-local instant, before identity and room lookup."""
+    return _elapsed_ns()
+
+
+def arrival_on_room_clock(hub_key: str, snap: RecordSnapshot, arrival: int) -> int | None:
+    """Date the incoming status read, without subtracting two adjustable wall clocks.
+
+    A same-boot room can reload its original mapping on any read. Otherwise only
+    trust a local anchor that already existed at arrival. A changed room, clock
+    reset or missing anchor leaves this request without a timing observation.
+    """
+    with _LOCK:
+        anchor = _ANCHORS.get(hub_key)
+        if anchor is None or anchor.session_id != snap.session_id or arrival > _elapsed_ns():
+            return None
+        dated = anchor.wall_ns + arrival - anchor.elapsed_ns
+        if anchor.elapsed_ns < arrival:
+            return dated
+        if (
+            snap.takes
+            and snap.clock is not None
+            and snap.clock.elapsed_ns < arrival
+            and _stored_now(snap, arrival) == dated
+        ):
+            return dated
+        return None
+
+
 def now_ns(hub_key: str) -> int:
     """The room's time. Everything that is compared with a time of this room comes from here."""
     with _LOCK:

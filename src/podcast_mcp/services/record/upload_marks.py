@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from podcast_mcp.services.record.state import MAX_KEEPER_SEGMENTS
@@ -35,6 +36,55 @@ class LandMarks:
     _conn: sqlite3.Connection
     _lock: threading.RLock
     _workspace_ref: WorkspaceRef | None
+
+    def exclude_segment(self, key: tuple[str, int, str, int], start_ms: int, end_ms: int) -> bool:
+        """Only settle an absent index. A real upload always has priority, in either order."""
+        with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
+            if self._conn.execute(
+                """
+                SELECT 1 FROM record_upload_parts
+                    WHERE session_id=? AND take_index=? AND participant_id=? AND segment_index=?
+                UNION ALL SELECT 1 FROM record_upload_files
+                    WHERE session_id=? AND take_index=? AND participant_id=? AND segment_index=?
+                UNION ALL SELECT 1 FROM record_inbox_segments
+                    WHERE session_id=? AND take_index=? AND participant_id=? AND segment_index=?
+                UNION ALL SELECT 1 FROM record_take_tombstones
+                    WHERE session_id=? AND take_index=? LIMIT 1
+                """,
+                (*key, *key, *key, *key[:2]),
+            ).fetchone():
+                return False
+            self._conn.execute(
+                """
+                INSERT INTO record_segment_exclusions
+                    (session_id, take_index, participant_id, segment_index, start_wall_ms, end_wall_ms)
+                VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+                """,
+                (*key, start_ms, end_ms),
+            )
+            return True
+
+    def exclusions(self, session_id: str) -> Mapping[int, dict[str, list[int]]]:
+        """Never let a previous exclusion mask a file, partial upload or inbox arrival."""
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                """
+                SELECT e.take_index, e.participant_id, e.segment_index
+                FROM record_segment_exclusions e
+                LEFT JOIN record_upload_parts p USING(session_id,take_index,participant_id,segment_index)
+                LEFT JOIN record_upload_files f USING(session_id,take_index,participant_id,segment_index)
+                LEFT JOIN record_inbox_segments i USING(session_id,take_index,participant_id,segment_index)
+                LEFT JOIN record_take_tombstones t USING(session_id,take_index)
+                WHERE e.session_id=? AND p.session_id IS NULL AND f.session_id IS NULL
+                  AND i.session_id IS NULL AND t.session_id IS NULL
+                ORDER BY e.segment_index
+                """,
+                (session_id,),
+            ).fetchall()
+        result: dict[int, dict[str, list[int]]] = {}
+        for take, pid, index in rows:
+            result.setdefault(take, {}).setdefault(pid, []).append(index)
+        return result
 
     def mark_landed(
         self,
@@ -325,8 +375,11 @@ class LandMarks:
         ]
 
     def _forget_take_leftovers(self, session_id: str, take_index: int) -> None:
-        """A discarded take's deferred rollbacks and inbox notes."""
+        """A discarded take's deferred rollbacks, inbox notes and exclusions."""
         key = (session_id, take_index)
+        self._conn.execute(
+            "DELETE FROM record_segment_exclusions WHERE session_id = ? AND take_index = ?", key
+        )
         self._conn.execute(
             "DELETE FROM record_land_rollbacks WHERE session_id = ? AND take_index = ?", key
         )

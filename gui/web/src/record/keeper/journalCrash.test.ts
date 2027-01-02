@@ -591,3 +591,92 @@ describe("rewriteHeader crash points", () => {
     );
   });
 });
+
+it("keeps provisional PCM out of the legacy WAV inventory across a crash and a confirmed rewrite", async () => {
+  const fs = createFakeSyncOpfs();
+  const sink = await sinkOn(fs);
+  const path = FAKE_KEEPER_DIR + "/0.wav";
+  const provisional = FAKE_KEEPER_DIR + "/0.pending";
+  const stream = await sink.open(path, true);
+  await stream.write(pcmWavHeader(0), 0);
+  await stream.write(new Uint8Array([1, 0, 2, 0]), 44);
+  await stream.close();
+  const ids = {
+    sessionId: "a",
+    participantId: "p",
+    takeIndex: 0,
+    segmentIndex: 0,
+  };
+  const sidecar = keeperMetaPath(path);
+  await sink.write(
+    sidecar,
+    new TextEncoder().encode(
+      JSON.stringify({
+        ...ids,
+        sampleRate: 48000,
+        joinOffsetMs: 0,
+        wallMs: 1000,
+        samplesWritten: 2,
+        waiting: true,
+      }),
+    ),
+  );
+  fs.restart();
+  expect(fs.exists(path)).toBe(false);
+  expect(fs.bytes(provisional)?.byteLength).toBe(48);
+  const reopened = await sinkOn(fs);
+  expect(await reopened.nextSegmentIndex("a", 0, "p")).toBe(1);
+  const { scanAllOriginKeepers } = await import("../upload/recovery");
+  expect((await scanAllOriginKeepers(reopened))[0]?.waiting).toBe(true);
+  const { reconcileInventory } = await import("./reconcile");
+  await reconcileInventory(reopened, "a", "p", [
+    {
+      take_index: 0,
+      session_start_wall_ms: 1000,
+      consented_participant_ids: ["p"],
+      stopped_wall_ms: 1001,
+      pauses: [],
+    },
+  ]);
+  const again = await sinkOn(fs);
+  expect((await scanAllOriginKeepers(again))[0]?.complete).toBe(true);
+  expect(fs.exists(path)).toBe(false);
+  expect(list((await again.read(path))?.slice(44) ?? null)).toEqual([
+    1, 0, 2, 0,
+  ]);
+  fs.seed(path, patternBytes(50, 4));
+  await expect(again.remove(path)).rejects.toThrow("share a file name");
+  expect(fs.exists(path)).toBe(true);
+  expect(fs.exists(provisional)).toBe(true);
+});
+
+it("reserves a non-playable name before the first microphone timestamp arrives", async () => {
+  const fs = createFakeSyncOpfs();
+  const sink = await sinkOn(fs);
+  const { KeeperSession } = await import("./session");
+  const { roomWord } = await import("../../test/roomWord");
+  const session = new KeeperSession(sink);
+  const start = 1700000000000;
+  session.hear(roomWord("a", 0), start);
+  await session.apply(
+    {
+      sessionId: "a",
+      participantId: "p",
+      takeIndex: 0,
+      role: "guest",
+      consented: true,
+      roomState: "recording",
+      recordingMs: 0,
+      streamAvailable: true,
+      muted: false,
+    },
+    start,
+  );
+  session.push(new Float32Array(480).fill(0.125), 48000, start);
+  await session.dispose();
+  expect(session.error).toBeNull();
+  expect(fs.exists(FAKE_KEEPER_DIR + "/0.wav")).toBe(false);
+  expect(fs.bytes(FAKE_KEEPER_DIR + "/0.pending")?.byteLength).toBe(44 + 960);
+  const { scanAllOriginKeepers } = await import("../upload/recovery");
+  expect((await scanAllOriginKeepers(await sinkOn(fs)))[0]?.waiting).toBe(true);
+});

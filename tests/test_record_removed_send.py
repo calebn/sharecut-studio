@@ -529,6 +529,27 @@ def test_a_removal_during_commit_stores_nothing(
     assert send.stored() == []
 
 
+def test_removed_send_timing_stops_at_stop_or_removal_without_upload_slack(send: _Send) -> None:
+    now = _now()
+    _host_cmd(send.svc, "Start", now=now - 6000)
+    _host_cmd(send.svc, "Stop", now=now - 5000)
+    _host_cmd(send.svc, "Start", now=now - 4000)
+    _host_cmd(send.svc, "Pause", now=now - 3000)
+    send.remove(now - 2000)
+    _host_cmd(send.svc, "Resume", now=now - 1000)
+    _host_cmd(send.svc, "Pause", now=now - 500)
+    first, paused = send.status().json()["removed_send"]["takes"]
+    assert first["limit_ms"] == paused["limit_ms"] == 1000 + REMOVED_SEND_SLACK_MS
+    assert first["timing"]["stopped_wall_ms"] == now - 5000
+    assert first["timing"]["consent_windows"] == {
+        send.pid: [{"start_wall_ms": now - 6000, "end_wall_ms": now - 5000}]
+    }
+    assert paused["timing"]["stopped_wall_ms"] == now - 2000
+    assert paused["timing"]["pauses"] == [
+        {"seq": 0, "pause_wall_ms": now - 3000, "resume_wall_ms": now - 2000}
+    ]
+
+
 def test_status_shows_only_the_callers_rows_and_the_limits(send: _Send) -> None:
     now = _now()
     _host_cmd(send.svc, "Start", now=now - 3_100)
@@ -550,6 +571,14 @@ def test_status_shows_only_the_callers_rows_and_the_limits(send: _Send) -> None:
                 "total_ms": 3_500,
                 "cut_running": True,
                 "pauses": [],
+                "timing": {
+                    "session_start_wall_ms": now - 3100,
+                    "stopped_wall_ms": now - 100,
+                    "pauses": [],
+                    "consent_windows": {
+                        send.pid: [{"start_wall_ms": now - 3100, "end_wall_ms": now - 100}]
+                    },
+                },
             }
         ],
         "discarded_takes": [],
@@ -1028,6 +1057,14 @@ def test_the_status_reply_lets_a_page_that_missed_a_pause_send_both_sides(send: 
         "total_ms": 5_500,
         "cut_running": True,
         "pauses": [{"at_ms": 3_000, "length_ms": 10_000}],
+        "timing": {
+            "session_start_wall_ms": now - 15_100,
+            "stopped_wall_ms": now - 100,
+            "pauses": [{"seq": 0, "pause_wall_ms": now - 12_100, "resume_wall_ms": now - 2_100}],
+            "consent_windows": {
+                send.pid: [{"start_wall_ms": now - 15_100, "end_wall_ms": now - 100}]
+            },
+        },
     }
     (pause,) = take["pauses"]
     for segment, (offset, end) in enumerate(
