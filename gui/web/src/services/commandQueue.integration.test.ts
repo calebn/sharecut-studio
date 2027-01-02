@@ -89,7 +89,7 @@ describe("queued command identity and landed history", () => {
     vi.unstubAllGlobals();
   });
 
-  async function laggingHistory() {
+  async function laggingHistory(available = true) {
     const api = await import("../api");
     const { useDawStore } = await import("../state/dawStore");
     const { minimalProject } = await import("../test/fixtures");
@@ -105,7 +105,11 @@ describe("queued command identity and landed history", () => {
       shareCapabilities: EDITOR_CAPABILITIES,
       project: {
         ...project,
-        history: { ...project.history, can_undo: true, can_redo: true },
+        history: {
+          ...project.history,
+          can_undo: available,
+          can_redo: available,
+        },
       },
     });
     authority.resetDocumentAuthority(path);
@@ -160,6 +164,55 @@ describe("queued command identity and landed history", () => {
       expect(removeHostConflictsWhere).not.toHaveBeenCalled();
     });
   });
+
+  it("undoes the first saved edit once before its resync arrives", async () => {
+    const { api, execute } = await laggingHistory(false);
+    const replies = [
+      { ok: true, server_seq: 2, history_head_id: "chapter", can_undo: true },
+      { ok: true, server_seq: 3, history_head_id: "root", can_undo: false },
+    ];
+    const fetchSpy = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json(replies.shift()),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    await api.submitDocumentCommand(path, "UpdateChapter", { time: 14.6 });
+    expect(await execute("history.undo")).toEqual({ status: "ok" });
+    const body = fetchSpy.mock.calls[1]?.[1].body;
+    if (typeof body !== "string")
+      throw new Error("Expected an Undo request body");
+    expect(JSON.parse(body)).toMatchObject({
+      type: "UndoHistory",
+      payload: { expected_head_id: "chapter" },
+    });
+    expect(await execute("history.undo")).toMatchObject({ status: "disabled" });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["blocked", "unknown", "peer", "recovery"] as const)(
+    "does not offer an Undo from a %s reply or superseding state",
+    async (scenario) => {
+      const { api, execute, documentAuthority } = await laggingHistory(
+        scenario === "blocked",
+      );
+      const fetchSpy = vi.fn(async () =>
+        Response.json({
+          ok: true,
+          server_seq: 2,
+          history_head_id: "chapter",
+          can_undo: scenario === "unknown" ? undefined : scenario !== "blocked",
+        }),
+      );
+      vi.stubGlobal("fetch", fetchSpy);
+      await api.submitDocumentCommand(path, "UpdateChapter", { time: 14.6 });
+      if (scenario === "peer") documentAuthority.seq = 3;
+      if (scenario === "recovery")
+        documentAuthority.phase = { kind: "recovering", minimum: 3 };
+      expect(await execute("history.undo")).toMatchObject({
+        status: "disabled",
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("uses completed command replies through undo and redo while display lags", async () => {
     const { api, execute, useDawStore } = await laggingHistory();

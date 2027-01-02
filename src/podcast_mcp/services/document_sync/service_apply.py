@@ -554,6 +554,11 @@ def execute_submit_under_lock(
         actor=actor,
         head_before=plan.head_before,
         head_after=head_after,
+        host_can_undo=(
+            ws.history().status(ws.project).can_undo
+            if audience == "host" and head_after != plan.head_before
+            else None
+        ),
         guest_deltas=guest_deltas,
         history_owners=history_owners,
     )

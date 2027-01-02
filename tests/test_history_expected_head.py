@@ -123,6 +123,7 @@ def test_a_host_command_reply_names_the_history_entry_it_recorded(minimal_projec
     reply = _host_reject(svc)
 
     head = _status(minimal_project).head_id
+    assert reply["can_undo"] is True
     assert reply["history_head_id"] == head
     assert svc.document_snapshot(projection="shell")["history"]["head_id"] == head
 
@@ -170,6 +171,7 @@ def test_toast_undo_reverts_its_own_change_while_it_is_still_the_head(minimal_pr
     reply = _undo(svc, toast_entry)
 
     assert reply["ok"] is True
+    assert reply["can_undo"] is False
     assert _decision_ids(minimal_project) == {"host-hit"}
 
 

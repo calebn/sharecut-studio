@@ -284,6 +284,9 @@ def sanitize_guest_document_event(
     out = dict(guest_scope.unlink_hidden_in_event(held, hidden))
     out.pop("_hidden_edit_ids", None)
     owners = out.pop("_history_owners", None)
+    out.pop("can_undo", None)
+    if viewer is not None and owners is not None and out.get("history_head_id"):
+        out["can_undo"] = owners.undo == viewer
     out.pop("_frozen_snapshot", None)
     cmd = out.get("command")
     if isinstance(cmd, dict):

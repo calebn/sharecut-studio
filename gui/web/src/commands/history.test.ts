@@ -669,6 +669,23 @@ describe("history.undo / history.redo (Mod+Z, Mod+Shift+Z)", () => {
       });
     });
 
+    it("does not retarget an own edit to a peer arriving after the press", async () => {
+      noteOwnCommandHead(documentScope(), {
+        seq: 2,
+        displayedFrom: head("seen-by-tab"),
+        head: head("own-edit"),
+      });
+      vi.mocked(flushPendingMix).mockImplementationOnce(async () => {
+        documentAuthority.seq = 3;
+        showHead("peer-edit");
+      });
+      await execute("history.undo");
+      expect(undoHistory).toHaveBeenCalledWith("/tmp/ep", {
+        expectedHeadId: "own-edit",
+        scope: documentScope(),
+      });
+    });
+
     it("uses an observed later peer head instead of the completed own reply", async () => {
       noteOwnCommandHead(documentScope(), {
         seq: 2,
