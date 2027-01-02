@@ -196,8 +196,9 @@ describe("overlayTranscriptWords edge cases and parity", () => {
       tracks: [sampleTrack({ id: "t0" })],
       transcript: {
         utterances: [
-          row("t0", 1, 2, "short", { words: [word("short", 1, 2)] }),
-          row("t0", 1, 3, "long", { words: [word("long", 1, 3)] }),
+          row("t0", 1, 2, "a", { words: [word("a", 1, 2)] }),
+          row("t0", 1, 3, "b", { words: [word("b", 1, 3)] }),
+          row("t0", 1, 4, "c", { words: [word("c", 1, 4)] }),
         ],
       },
       meta: {
@@ -206,13 +207,30 @@ describe("overlayTranscriptWords edge cases and parity", () => {
         hydration: { transcript_words: true, history_groups: true },
       },
     });
-    const incoming = shellOf(prev);
-    incoming.transcript!.utterances.reverse();
-    const next = projectFromDocumentSnapshot(prev, { project: incoming });
+    // Reorder 3 shared-start rows [b, c, a] so non-head consumption leaves undefined slots.
+    const reordered = shellOf(prev);
+    const [uA, uB, uC] = reordered.transcript!.utterances;
+    reordered.transcript!.utterances = [uB!, uC!, uA!];
+    const next = projectFromDocumentSnapshot(prev, { project: reordered });
     const out = next?.transcript?.utterances ?? [];
-    expect(out[0]?.words?.[0]?.text).toBe("long");
-    expect(out[1]?.words?.[0]?.text).toBe("short");
+    expect(out[0]?.words?.[0]?.text).toBe("b");
+    expect(out[1]?.words?.[0]?.text).toBe("c");
+    expect(out[2]?.words?.[0]?.text).toBe("a");
     expect(next?.meta.hydration?.transcript_words).toBe(true);
+
+    // Duplicate/missing lookup after non-head consumption must not crash on undefined slot.
+    const dupMissing = shellOf(prev);
+    dupMissing.transcript!.utterances = [
+      uB!,
+      row("t0", 1, 3, "b", { words: undefined }),
+    ];
+    const afterMissing = projectFromDocumentSnapshot(prev, {
+      project: dupMissing,
+    });
+    const outMissing = afterMissing?.transcript?.utterances ?? [];
+    expect(outMissing[0]?.words?.[0]?.text).toBe("b");
+    expect(outMissing[1]?.words).toBeUndefined();
+    expect(afterMissing?.meta.hydration?.transcript_words).toBe(false);
   });
 
   it("detects origin_track_id, source_id, and timing.steps clip mapping changes", () => {
@@ -295,6 +313,17 @@ describe("overlayTranscriptWords edge cases and parity", () => {
     });
     expect(sameRowHeader(a, nonEnumWords)).toBe(true);
     expect(sameRowHeader(nonEnumWords, a)).toBe(true);
+
+    const protoToString = Object.getOwnPropertyDescriptor(
+      Object.prototype,
+      "toString",
+    )?.value as unknown;
+    const withProtoOwn = {
+      ...a,
+      toString: protoToString,
+    } as CombinedUtterance;
+    expect(sameRowHeader(withProtoOwn, a)).toBe(false);
+    expect(sameRowHeader(a, withProtoOwn)).toBe(false);
 
     expect(
       sameIgnoredWords(
