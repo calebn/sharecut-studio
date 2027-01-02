@@ -67,35 +67,23 @@ needed and license.
 Offer a retry after a failure. Only offer downloads the device can use.
 The [model inventory](model-inventory.md) lists current coverage.
 
-#### Decision: Get ready includes the word aligner
+#### Decision: Get ready includes the word aligner, and imports made meanwhile process themselves
 
 <!-- decision
 id: D-setup-includes-aligner
 status: accepted
-date: 2026-11-05
-decided-by: calebn
-evidence:
-- #2279 owner, asked whether Get ready should include the word aligner: "Yes, include it"
-enforced-by:
-- gui/web/src/stages/home/homeModel.test.ts::lists every model still to fetch, the word aligner and speaker model included
--->
-
-The one-step setup downloads the word aligner along with the other models, where the host supports it.
-
-#### Decision: Episodes imported during setup process by themselves
-
-<!-- decision
-id: D-setup-queues-imports
-status: accepted
 date: 2026-11-20
 decided-by: calebn
 evidence:
+- #2279 owner, asked whether Get ready should include the word aligner: "Yes, include it"
+- decided 2026-11-05: setup includes aligner
 - Owner, 2026-11-20: "Yes" to queuing imported episodes until the models arrive
 enforced-by:
+- gui/web/src/stages/home/homeModel.test.ts::lists every model still to fetch, the word aligner and speaker model included
 - tests/test_setup_runs.py::test_import_intent_stays_pending_until_ready_and_starts_without_a_page
 -->
 
-An episode imported while setup is pending is queued and processed, including transcription, once the models arrive, without an open page.
+The one-step setup downloads the word aligner along with the other models, where the host supports it. An episode imported while setup is pending is queued and processed, including transcription, once the models arrive, without an open page.
 
 ### Models sheet
 
@@ -115,21 +103,6 @@ On **loopback**, `--project` is optional; without it the server shows **home** (
 - **Import audio** (or a drop anywhere on Home) creates an episode named after the first file in the default folder (`~/ShareCut/<name>`, `PODCAST_WORKSPACE_ROOT`), uploads and opens Prepare, which starts processing. A file whose ending the server does not take (`AUDIO_MEDIA_EXTENSIONS`, the same list as `ingest/dropLabels.ts`) is refused by name before anything is made; **Record** creates "Untitled episode" and opens Record.
 - The Setup card appears when audio tools or a required model are unavailable.
 - **Help** opens (a 320 px popover under the menu button on desktop, a sheet on phone or tablet) with: **Commands and shortcuts**; **Report a problem** (a step in the same sheet to the diagnostics report, with **Back**; offers explicit opt-in **Send when online** when offline or the report service is unreachable); **Reports** (pending count badge only when pending > 0; saved offline reports and recent receipts with retry, cancel, download, discard, delete and copy; step changes announced politely); **Guides** (documentation site, new tab). The **Report a problem…** command (from Commands and shortcuts) opens the sheet directly on the report step.
-
-#### Decision: The ShareCut wordmark is the app menu
-
-<!-- decision
-id: D-wordmark-app-menu
-status: accepted
-date: 2026-11-10
-decided-by: calebn
-evidence:
-- #6507 owner approval on 2026-11-10; on 2026-12-31, for phones: "Yes update them"
-enforced-by:
-- gui/web/src/stages/home/HomeScreen.test.tsx::has no Help or More button: the wordmark is the app menu
--->
-
-The ShareCut wordmark opens the app menu, which holds Help. There are no separate Help or More buttons, on desktop or on phones.
 
 ### Settings
 
@@ -188,20 +161,6 @@ Every served Studio app calls glibc's `malloc_trim(0)` every 30 s (`gui/heap_tri
 Share and recording-invite delivery needs no link from the launch, so it goes ahead when the Studio answers at the delivery's host. A foreground `podcast gui` on a network address whose port is taken opens no browser, prints the links it can get, or only the message when it can get none, and exits 1.
 
 **From an agent (MCP):** `open_gui_tool(project_path=…)` starts the viewer in the background (or reuses a healthy server on `:8765`), opens the browser and returns the URL. CLI: `podcast gui --project … --background`. `tls=True` (CLI `--tls`, GUI `POST /api/shares/network-viewer {..., "tls": true}`) serves HTTPS with a self-signed certificate under `cache_dir()/tls` (required for iPhone Safari AudioWorklet playback on a LAN IP). Loopback binds run immediately. Non-loopback binds share one delegated-sharing authorization across GUI (`POST /api/shares/network-viewer`), CLI (`podcast gui --project … --host …`) and MCP: they run directly for the host or under an active scoped host approval, and otherwise, at either `agent_review` setting, wait for host approval in Studio's Review Queue (`OpenNetworkViewer`), where approval resumes the launch without rerunning commands. For verified role-scoped HTTPS editor delivery with live reachability checks, truthful relay-capacity reporting and QR codes, use `deliver_review_share_tool` (MCP), `podcast review deliver` (CLI), or `POST /api/shares/deliver` / `GET /api/shares/{token}/qr` and **Show QR code** in the Invite sheet. Skill: `podcast-open-gui`.
-
-#### Decision: The Connect agent dialog names no AI apps
-
-<!-- decision
-id: D-connect-agent-generic
-status: accepted
-date: 2026-11-26
-decided-by: calebn
-evidence:
-- PR 4688 owner: naming two apps "seems weird"; on showing last used: "Yeah last used is fine"
-manual-review: Reviewers of the Connect agent dialog check its wording and status line
--->
-
-The Connect agent dialog gives generic steps and one setup guide link without naming AI apps. It shows when an app last used the address, because a live connection cannot be known.
 
 ### Embedded entry
 
@@ -299,20 +258,6 @@ The last 20 episodes opened or created here, newest first, as cards `{path, name
 ## Transcript speaker editing
 
 Speaker labels in the transcript open a name editor for hosts and shares with the `edit` capability. Enter a new name or choose an existing speaker, then **Save speaker** or Enter. It applies to every turn on that track through the same `SetTrackMeta` command as the Track inspector, preserving source audio, word timing and track identity. **Cancel** or Escape discards; History Undo restores. The adjacent timecode seeks the turn. A queued save updates the labels at once and announces that delivery is pending; a rejected save restores the previous view only if the same project and optimistic snapshot are still active.
-
-### Decision: A speaker has one name everywhere
-
-<!-- decision
-id: D-one-speaker-name
-status: accepted
-date: 2026-12-06
-decided-by: calebn
-evidence:
-- #5061 owner: "Yes"
-manual-review: Reviewers of any surface that shows speaker names check it reads the same name
--->
-
-Renaming a speaker in one place shows that name everywhere.
 
 ## Transcript refine recovery
 
@@ -818,22 +763,7 @@ enforced-by:
 
 A hole is typically the aligner's lag, milliseconds to about 2 s, so the preview and the export differ there only by the room tone the export lays in.
 
-### Decision: The mix is pre-measured so the first Play around is instant
-
-<!-- decision
-id: D-play-around-premeasure
-status: accepted
-date: 2026-10-14
-decided-by: calebn
-evidence:
-- #1489, #1551 owner: "it should be instant and not require any notification"
-enforced-by:
-- gui/web/src/hooks/usePendingMixWarm.test.tsx::measures the mix alone once the project with pending edits settles
--->
-
-Studio measures the mix in the background when a project has edits waiting for review, so the first Play around starts without a progress indicator. The owner accepts the background CPU this costs.
-
-### Decision: Reverse playback mirrors forward, for hosts and guests
+### Decision: Reverse playback mirrors forward, on one real-time engine
 
 <!-- decision
 id: D-reverse-mirrors-forward
@@ -842,25 +772,13 @@ date: 2026-11-05
 decided-by: calebn
 evidence:
 - #3234 owner: "We should only be limiting things for very good reasons."
+- #3234 owner: "I'd love a real time engine, that really needs to the the goal"
 enforced-by:
 - gui/web/src/commands/transportShuttle.test.ts::J plays a paused or forward transport at -1x, then steps -2x, -4x and stays at -4x
--->
-
-J steps reverse through -1x, -2x and -4x for hosts and guests, as L does forward. The exception is a published copy, which cannot play in reverse.
-
-### Decision: One real-time engine plays forward and reverse
-
-<!-- decision
-id: D-real-time-transport-engine
-status: accepted
-date: 2026-11-05
-decided-by: calebn
-evidence:
-- #3234 owner: "I'd love a real time engine, that really needs to the the goal"
 manual-review: Reviewers of transport engine changes check that no pre-rendered reverse path is added
 -->
 
-Forward and reverse playback come from one real-time engine, not from pre-rendered reversed audio.
+J steps reverse through -1x, -2x and -4x for hosts and guests, as L does forward. The exception is a published copy, which cannot play in reverse. Forward and reverse playback come from one real-time engine, not from pre-rendered reversed audio.
 
 ### Decision: Playback speed can be raised wherever audio plays
 
@@ -1025,21 +943,6 @@ manual-review: Reviewers of guest surface changes check that no second review sc
 
 There is no separate guest review screen. Guests review in the normal editor in guest mode, and gaps are filled there.
 
-### Decision: Commenting from the Player stays in Edit
-
-<!-- decision
-id: D-comment-stays-in-edit
-status: accepted
-date: 2026-12-03
-decided-by: calebn
-evidence:
-- #5061 owner: "let's proceed with those"
-enforced-by:
-- gui/web/src/stage/frame/PlayerBar.test.tsx::starts a draft at the playhead and stays on Edit
--->
-
-Comment on the Player opens the comment box where you are and does not switch to Review.
-
 ## Review stage: Live episode approval (#5998, #6019)
 
 With a non-Deliver-Listen review link (live or pinned), or any recorded guest approval, Review shows `LiveApprovalBar` above the Queue (`GET/POST/DELETE /api/review/{token}/approval`, `GET/DELETE /api/review-approvals`; guest state is seeded by `/project` so it paints without layout shift):
@@ -1115,21 +1018,7 @@ Deliver has a wide rail + bench layout when space allows and list-to-page on pho
 
 The Podcast listing is read once per project above the body. With agent-proposed grounded copy (`artifacts/deliver/grounded_copy.json`), the host's feed bench adds a tray with timestamps, Link badges, grounding-issue flags, Accept/Reject and Copy post, never overwriting pinned show notes (`GET /api/feed/grounded-copy`, `POST …/decide`, `POST …/check`; covered by `e2e/deliver-*.spec.ts`).
 
-### Decision: Invite has its own sheet; Deliver keeps only the Listen link
-
-<!-- decision
-id: D-invite-sheet
-status: accepted
-date: 2026-11-05
-decided-by: calebn
-evidence:
-- #2279 owner: "Yes" to giving Invite its own sheet
-manual-review: Reviewers of Invite and Deliver changes check this, because no single test proves the whole rule
--->
-
-Invite is a sheet opened from the header and from Record. Deliver offers only the Listen link.
-
-### Decision: Deliver is an outbox that shows one output at a time
+### Decision: Deliver is an outbox, and Invite has its own sheet
 
 <!-- decision
 id: D-deliver-outbox
@@ -1138,10 +1027,12 @@ date: 2026-12-06
 decided-by: calebn
 evidence:
 - #3787, PR 5645 owner: asked to surface only related information at a time, then "let's do it"
-manual-review: Reviewers of Deliver layout changes check this, because no single test proves the whole rule
+- #2279 owner: "Yes" to giving Invite its own sheet
+- decided 2026-11-05: invite sheet
+manual-review: Reviewers of Deliver layout changes check this, because no single test proves the whole rule; Reviewers of Invite and Deliver changes check this, because no single test proves the whole rule
 -->
 
-Deliver shows a list of outputs, one open output and a fixed Export, so only related information is on screen.
+Deliver shows a list of outputs, one open output and a fixed Export, so only related information is on screen. Invite is a sheet opened from the header and from Record; Deliver offers only the Listen link.
 
 ## Prepare stage (orchestration)
 
@@ -1251,38 +1142,28 @@ In the host's **Episode file** section, **Project default** omits the target; **
 - While running, Deliver shows the job's steps, elapsed and **Cancel** (cooperative: stops before mastering, before or during encoding; during mastering takes effect when ready). SRT, Markdown (when transcripts exist), chapters JSON (when chapters exist) and audio are staged and replace `export/` only after all finish, so a failure or early cancel leaves earlier files (not crash-atomic across files). Failures offer **Try again** with current choices; cancel says "Export cancelled. Files from an earlier export are unchanged."; a late cancel "Cancel came too late. Exported N files to export/".
 - While the automatic mix refresh runs, the POST waits (up to 120 s) as "Starting export…", then fails "The mix is still updating. Try again when it finishes." A second start gets 409; reopening or switching projects stops following (server job continues) and resets to Project default.
 
-#### Decision: A finished export says where the file went
-
-<!-- decision
-id: D-export-says-where
-status: accepted
-date: 2026-11-30
-decided-by: calebn
-evidence:
-- Owner, 2026-11-30: "Yes, go ahead"
-enforced-by:
-- gui/web/src/stages/deliver/DeliverStage.test.tsx::offers Reveal in the app and Download in a browser, for the file clicked
--->
-
-A finished export offers Reveal in the desktop app and Download in the browser and on phones.
-
 ### Bounce
 
 `POST /api/export/bounce` body `{ path, track_ids?, start_s?, end_s?, formats? }` starts a `kind=bounce` job into `export/bounces/`, returns `{ job_id, job }` (400 validation; 409 busy). A range starting before the show is `bounce_range_invalid`; a format that FFmpeg can't write is `bounce_format_unknown`, before anything renders (an extension that no export has, such as `aiff`, is tried on a moment of silence, and its file is in the folder but not listed); mixed sample rates bounce at the mix's. `result.paths` and `result.file_ids` (`bounces/<name>`) name files; cancel between phases is cooperative and keeps written paths. Edit's **Export** (`export.bounce`, **Mod+E** with one range, or Range actions) bounces a range, the selected tracks or, with nothing selected, the episode; no stage opens. It toasts "Exporting <subject>…" with **Cancel**, then **Download** / **Show in folder**, or "Couldn't export <subject>. Try Export again." / "Export cancelled."; a lost connection says "Lost track of the export. It may still finish; check Deliver." A project switch cancels it. Options (Full mix, Selected or Soloed tracks; WAV default, MP3, M4A) persist (`sharecut.exportRange`); muted tracks are excluded client-side since the server does not filter explicit ids.
 
-#### Decision: Export with nothing selected exports the whole episode
+#### Decision: Export defaults to the whole episode, and a Part never overwrites silently
 
 <!-- decision
 id: D-export-nothing-selected
 status: accepted
-date: 2026-11-10
+date: 2026-12-01
 decided-by: calebn
 evidence:
 - #3638 owner: "exporting the whole episode when nothing is selected is standard"
+- decided 2026-11-10: export nothing selected
+- #2455 owner: "give it a unique name but let the user choose to change it"
+enforced-by:
+- gui/web/src/stage/hosts/exportFlow.test.tsx::keeps the existing files when the replacement question is declined
+- gui/web/src/stage/hosts/exportFlow.test.tsx::sends the same Part only once after affirmative replacement
 manual-review: Reviewers of export scope changes check the empty, track and range selection cases
 -->
 
-Edit's Export with nothing selected exports the whole episode; with tracks or a range selected it exports just those.
+Edit's Export with nothing selected exports the whole episode; with tracks or a range selected it exports just those. A Part export defaults to a unique '<Episode> - Part N' name the user can change, asks before replacing existing files, and is listed apart from the whole-episode export.
 
 ### Speaker routes
 
@@ -1316,22 +1197,6 @@ enforced-by:
 **`GET`/`HEAD /api/export/archive`:** one stored zip (`<project>-export.zip`) of those current rows, named by id, exact `Content-Length`, `no-store`, no Range, ETag or resume; entries over 1 GiB are zip64. Errors: 409 `export_running` (including a CLI or stdio MCP export writing in another process), 404 `export_file_gone`, 410 `export_file_changed`, ticket errors as below. A member that changes mid-stream ends the download short of `Content-Length` (over a relay it can look complete and not unzip). Info-ZIP under a non-UTF-8 locale warns on non-ASCII names.
 
 **`GET /api/export/files/{id}`:** one listed file (the id is looked up in the listing, never joined to a path) as an attachment with Range, ETag (304) and `nosniff`; unlisted is 404 `export_file_gone`, 409 `export_running` during an export. `?ticket=` stands in for the session token for that file or archive only (tickets die with the process: 403 `export_ticket_invalid`; expired 410 `export_ticket_expired`; rewritten 410 `export_file_changed`). Without one the normal host check applies (`X-Podcast-Token` or owner cookie, not `?token=`).
-
-#### Decision: A Part export has its own name and never overwrites silently
-
-<!-- decision
-id: D-part-export-names
-status: accepted
-date: 2026-12-01
-decided-by: calebn
-evidence:
-- #2455 owner: "give it a unique name but let the user choose to change it"
-enforced-by:
-- gui/web/src/stage/hosts/exportFlow.test.tsx::keeps the existing files when the replacement question is declined
-- gui/web/src/stage/hosts/exportFlow.test.tsx::sends the same Part only once after affirmative replacement
--->
-
-A Part export defaults to a unique '<Episode> - Part N' name the user can change, asks before replacing existing files, and is listed apart from the whole-episode export.
 
 ### Decision: The mix rebuilds itself
 

@@ -111,25 +111,7 @@ precedent changes.
 - The ONNX ECAPA embedding on `onnxruntime` was chosen and shipped (#1998); torch is not in the packaged runtime.
 - The silent mock fallback was replaced by an explicit unavailable state (#1999).
 
-### Decision: Speaker recognition ships as a light ONNX model offered at setup
-
-<!-- decision
-id: D-speaker-model-offered-at-setup
-status: accepted
-date: 2026-10-21
-decided-by: calebn
-evidence:
-- #1998
-- #2046
-- Owner: "It should be one of the models offered during set up"
-enforced-by:
-- tests/test_model_registry.py::test_registry_rows_and_tiers
--->
-
-The desktop app uses a lightweight ONNX speaker model. Setup offers it, and a
-bare `podcast bootstrap` installs it with the other models.
-
-### Decision: The app asks before downloading a model
+### Decision: The app asks before downloading a model, and setup offers the speaker model
 
 <!-- decision
 id: D-ask-before-model-download
@@ -139,15 +121,20 @@ decided-by: calebn
 evidence:
 - #2046
 - Owner: "we should still ask the user if they want to download something"
+- #1998
+- Owner: "It should be one of the models offered during set up"
 enforced-by:
 - tests/test_model_needed_jobs.py::test_export_failure_carries_the_model
 - tests/test_model_needed_jobs.py::test_split_worker_failure_carries_the_speaker_model
+- tests/test_model_registry.py::test_registry_rows_and_tiers
 manual-review: a new model use is checked to ask first, show progress and mark the unavailable action the same way as the others
 -->
 
 Nothing downloads without being asked for, and downloads show progress. A
 declined model can be downloaded when an action later needs it, and actions
-that wait on a model are marked the same way everywhere.
+that wait on a model are marked the same way everywhere. Speaker recognition
+uses a lightweight ONNX model in the desktop app; setup offers it, and a bare
+`podcast bootstrap` installs it with the other models.
 
 ### Decision: One best model and one runtime for each operation
 

@@ -154,7 +154,7 @@ A per-track Clear (`ClearExtractedRoomToneBed`) removes the current extracted be
 
 The summary reads `2 beds extracted (host 8.0 s, guest 5.5 s); 1 kept (recorded: has_bed); 0 none (...)`, with each kept or bedless track and the reason. One track's failure never stops the run; it is reported as `step_error`. A bed that cannot be written says why: `unsafe_path` (a symlinked `raw/` that leaves the project), `access_denied` or `disk_full`; `unreadable_file` covers audio that cannot be decoded and any other write failure.
 
-### Decision: Room-tone beds are extracted by default, and a recorded one wins
+### Decision: Room-tone beds are extracted by default, and recorded room tone wins
 
 <!-- decision
 id: D-room-tone-beds-on-by-default
@@ -166,13 +166,19 @@ evidence:
 - #3651
 - 2026-11-09 owner blind listen chose the extracted bed in all ten pairs
 - owner, 2026-11-10: "if we have specially recorded room tone we can use that"
+- #2265
+- #2680
+- owner, 2026-10-29: recorded room tone first, otherwise "create some from the quietest part of the track"
+- decided 2026-10-29: pad tone recorded then quietest
 enforced-by:
 - tests/test_room_tone_extract.py::test_the_default_run_fills_bedless_voices_and_leaves_recorded_and_music_alone
 - tests/test_room_tone_extract.py::test_a_recorded_bed_is_never_replaced
 - tests/test_room_tone_extract.py::test_a_recorded_bed_still_lands_over_an_extracted_one
+- tests/test_room_tone.py::test_recorded_room_tone_bed_is_preferred_over_track_air
+- tests/test_room_tone.py::test_unusable_bed_falls_back_to_track_air
 -->
 
-Every project extracts a room-tone bed for each voice track that lacks one. A specially recorded bed always takes precedence over an extracted one.
+Every project extracts a room-tone bed for each voice track that lacks one. A specially recorded bed always takes precedence over an extracted one. An edit pad is filled from the track's recorded room tone when it has a usable bed; otherwise the tone is taken from a quiet stretch of the track itself.
 
 ## Gate fill
 
@@ -641,23 +647,6 @@ An approval decodes source audio only where its check reads it. An agent's appro
 
 The whole-track evidence propose builds (8 kHz float32, 110 MiB per track-hour; 329 MiB with the 16 kHz waveform that mute or ignored-word spans need) is kept between batches on disk (`PODCAST_EVIDENCE_KEEP_MB`, 3072, soft cap; with the decode spool at most 9 GiB) and recorded under `artifacts/track_evidence/`, so a new process (`podcast edit cut-range`) reads it instead of decoding. Nothing is kept on Windows, on a tmpfs/ramfs temp directory or with less than 2 GiB free beyond the entry. A damaged or mismatched record is rebuilt. `PODCAST_EVIDENCE_KEEP_MB=0` turns both off. Keys, fallbacks and verification: [engines/retained_evidence.py](../src/podcast_mcp/engines/retained_evidence.py), [evidence_records.py](../src/podcast_mcp/engines/evidence_records.py); variables: [setup.md](setup.md).
 
-#### Decision: Approve may keep analysis in memory if it is managed well
-
-<!-- decision
-id: D-approve-keeps-analysis
-status: accepted
-date: 2026-10-30
-decided-by: calebn
-evidence:
-- #2357
-- owner, 2026-10-30: "can we manage our memory usage smartly?"
-enforced-by:
-- tests/test_retained_evidence.py::test_the_least_recently_used_entry_goes_first_past_the_cap
-- tests/test_retained_evidence.py::test_idle_release_drops_entries_and_declines_and_the_next_read_builds_again
--->
-
-Approve may hold analysis and decoded audio to be near instant, as long as it is bounded with established patterns: size caps, least-recently-used eviction, idle release and spilling to disk.
-
 ### Reusing an approval check (`PODCAST_VERDICT_CACHE`)
 
 Checking a source remove's neighbourhood is nearly all of an approval's cost. The result is cached (on by default; `PODCAST_VERDICT_CACHE=0` turns it off, `PODCAST_VERDICT_VERIFY=1` keeps it on and fails on any difference). The host's idle warm (`/api/pending-preview/warm`) checks pending cuts ahead of time with Approve all's intent. A hit is reused only while the audio, words, settings, clips near the cut and the batch-base level profile are unchanged; the placement, written cut and room-tone pads are always rechecked. A cut is never cached when a clip fade over 1 s runs into its window, when its window falls in a timing hole with no source audio, or when a check read an unreadable file. A rewrite that keeps size and mtime is not detected. When pending mutes apply first, approve's base has them and the warm's does not, so warm entries are not reused there. Key contents: [edits/verdict_cache.py](../src/podcast_mcp/edits/verdict_cache.py).
@@ -665,41 +654,6 @@ Checking a source remove's neighbourhood is nearly all of an approval's cost. Th
 Every check of a batch reads each track's level profile as it stood before the batch's cuts, so a verdict does not depend on which other cuts were applied first. When a cut of the batch is held, Approve all re-runs every applied cut whose window holds any of it (and any beside it), from the project before that cut, so approving the cuts the propose check leaves clean holds nothing more.
 
 With `PODCAST_APPROVE_WINDOW_LOG` on, each `approve_edits` call appends one JSON line to `approve-windows.jsonl` (route and outcome per cut, `held_rate` = `(held + asked) / cuts`; ids and short unsalted digests only, so a guessable track id can be recovered; [edits/approve_window_log.py](../src/podcast_mcp/edits/approve_window_log.py)).
-
-#### Decision: Reuse of background edit checks is on by default
-
-<!-- decision
-id: D-verdict-cache-on-by-default
-status: accepted
-date: 2026-10-26
-decided-by: calebn
-evidence:
-- #2340
-- #2365
-- owner, 2026-10-26: "Yes, we can turn it on by default"
-enforced-by:
-- tests/test_verdict_cache.py::test_the_cache_is_on_by_default_and_off_when_disabled
--->
-
-Cut checks computed in the background are reused at Approve unless turned off.
-
-#### Decision: A batch approve judges each cut against the profile from before the batch
-
-<!-- decision
-id: D-batch-approve-prebatch-profile
-status: accepted
-date: 2026-10-28
-decided-by: calebn
-evidence:
-- #2357
-- #2545
-- owner, 2026-10-28: "go for the bigger savings", asking that it be reported accurately
-enforced-by:
-- tests/test_windowed_approve.py::test_approve_reads_every_check_on_the_profile_before_the_batch
-- tests/test_windowed_approve.py::test_auto_apply_reads_every_check_on_the_profile_before_the_batch
--->
-
-Every check in a batch reads the loudness profile as it stood before the batch, which gives the larger speed-up. The description above states this.
 
 ### Which fingerprint answers which question
 
@@ -723,36 +677,36 @@ The first acoustic gate plan decodes selected source evidence; up to 16 immutabl
 
 Cut approval builds chain-track RMS evidence once per distinct track state while any batch runs, shared by concurrent batches, with at most `MAX_EVALUATORS` (4) threads capped at the core count; a failed track falls back alone.
 
-### Decision: Applying and approving edits should be near instant
+### Decision: Applying and approving edits should be near instant, with exact safety checks
 
 <!-- decision
 id: D-edits-near-instant
 status: accepted
-date: 2026-10-26
+date: 2026-10-28
 decided-by: calebn
 evidence:
 - #1958
 - #1559
 - owner, 2026-10-26: "We need to do that if it will help us get our edits to near instant"
-manual-review: calebn times approve, mute and solo on a real episode; no test can judge near instant
--->
-
-Applying and approving edits should feel as immediate as in a DAW, and the algorithm is reworked where needed to get there. Mute and solo should never wait on reprocessing. This is a target, not a measured guarantee.
-
-### Decision: Edit safety checks stay exact, and limits come from what the edit needs
-
-<!-- decision
-id: D-exact-edit-checks
-status: accepted
-date: 2026-10-26
-decided-by: calebn
-evidence:
+- decided 2026-10-26: edits near instant
 - #2356
 - owner, 2026-10-26: chose exact checks over faster approximate ones ("Ok we can go with A"), and asked that arbitrary limits on the edit path be found
-manual-review: calebn reviews any change that makes a safety check approximate or adds a fixed limit to the edit path
+- decided 2026-10-26: exact edit checks
+- #2340
+- #2365
+- owner, 2026-10-26: "Yes, we can turn it on by default"
+- decided 2026-10-26: verdict cache on by default
+- #2357
+- #2545
+- owner, 2026-10-28: "go for the bigger savings", asking that it be reported accurately
+enforced-by:
+- tests/test_verdict_cache.py::test_the_cache_is_on_by_default_and_off_when_disabled
+- tests/test_windowed_approve.py::test_approve_reads_every_check_on_the_profile_before_the_batch
+- tests/test_windowed_approve.py::test_auto_apply_reads_every_check_on_the_profile_before_the_batch
+manual-review: calebn times approve, mute and solo on a real episode; no test can judge near instant; calebn reviews any change that makes a safety check approximate or adds a fixed limit to the edit path
 -->
 
-A cut safety check is not made approximate to speed up a first approval. A limit on the edit path is justified by what the edit needs.
+Applying and approving edits should feel as immediate as in a DAW, and the algorithm is reworked where needed to get there. Mute and solo should never wait on reprocessing. This is a target, not a measured guarantee. A cut safety check is not made approximate to speed up a first approval, and a limit on the edit path is justified by what the edit needs. Cut checks computed in the background are reused at Approve unless turned off. Every check in a batch reads the loudness profile as it stood before the batch, which gives the larger speed-up.
 
 ### Decision: The speed floor is a 2018 4-core machine, and extra hardware is used automatically
 

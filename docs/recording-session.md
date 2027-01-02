@@ -412,25 +412,6 @@ Presign answers `mode: "peer"` with a signed, short-lived ticket per part instea
 - **Call health.** While a take runs in a room with video on, the host's Record page sends `POST /api/record/call-health?path=<project>` (host gate) every 2 s: for each connection it receives live audio on, the delay (round trip plus jitter buffer) and the shares of audio packets lost and samples concealed since the last report (`record/useCallHealthReport.ts`). A mesh room has a connection for each pair, a media server room one.
 - **The rate** (`services/record/video_call_health.py`) starts at 8 Mbit/s, and is that again after 6 s without a report, once any stop has run out. Each report of a well call adds 8 Mbit/s, except during a stop. Each connection is judged against its own last 10 minutes. It is strained when its delay is more than 100 ms above the least of them, or its share of lost packets or concealed samples is more than 2 or 1 points above the median of the reports in which no video came in. That halves the rate, counted from what came in when that was less, and twice in a row stops it for 10 s.
 
-#### Decision: Video a guest declined is never kept
-
-<!-- decision
-id: D-declined-video-never-kept
-status: accepted
-date: 2026-12-21
-decided-by: calebn
-evidence:
-- #6521
-- #6531
-- Owner delegated the call: "go with that"
-enforced-by:
-- tests/test_record_video_landing_worker.py::test_video_that_overlaps_a_declined_span_is_refused_and_purged
-- tests/test_record_video_landing_worker.py::test_video_before_a_decline_and_after_the_next_accept_lands
--->
-
-Video from a span the guest had declined is never kept, even if the guest
-accepts again later.
-
 ### A computer that can't keep up (#6040, #6043)
 
 While a camera records (guest or host), the page takes load off the computer before the audio suffers. The audio path is never touched, and nothing runs without a camera, between takes or in an audio-only room.
@@ -638,7 +619,7 @@ Only a video write that fails for room (`QuotaExceededError`, or a short write) 
 - **What it risks.** The host's disk may hold the only copy of a freed part before it is on the timeline. Discard take leaves that file on the host, listed for it to add or delete. A freed part is never sent again, and is not said to be on the device. After Stop, and until the project holds it, the guest's camera panel reads that the host's computer has the video; once the page hears that the host can't use a freed part any more, it says that instead, or that the take was discarded. Even if a part landed earlier, the page checks whether the host still has the matching bytes. If the host has lost them, the page no longer says Saved or invites the guest to close it. The dock reads "Some of your video is lost · let {host} know" and the covers say what was lost. After a reload the page reads as unchecked until the host has answered for each freed part.
 - **Limits.** Only parts of this room's session and this person are asked about. The part being recorded is never freed. A part closes after 5 minutes at the latest, and can be freed once the host has saved it. The write waits while a part is hashed, with the camera's next pictures in memory. Under a browser quota cut in Chromium, which takes room for a file in large steps, an audio write is the first to fail, so audio's room is taken and written again (`e2e-video-upload/full-disk-held-video.spec.ts`). The file is 700 MB in use and 8 MB in that test, and writing it again in a running take is given up if a step takes over a second. Not tried on a really full disk, in Safari or in Firefox.
 
-#### Decision: The guest keeps video until the host safely has it
+#### Decision: Guest recordings are kept safe, and declined video is never kept
 
 <!-- decision
 id: D-guest-video-kept-until-host-has-it
@@ -649,15 +630,31 @@ evidence:
 - #6521
 - #7504
 - Owner delegated the call: "If that's obvious do that"
+- #6531
+- Owner delegated the call: "go with that"
+- decided 2026-12-21: declined video never kept
+- #6761
+- Owner chose "Hide it, recoverable"
+- decided 2026-12-24: removed guest and missed pause audio
 enforced-by:
 - gui/web/src/record/keeper/videoSegmentReclaim.test.ts::removes exactly the MP4, under the segment lock, once
 - tests/test_record_video_landing_worker.py::test_discarding_a_take_keeps_the_video_that_was_saved_here
 - tests/test_record_video_landing_worker.py::test_a_discarded_takes_video_can_be_deleted_but_not_added
+- tests/test_record_video_landing_worker.py::test_video_that_overlaps_a_declined_span_is_refused_and_purged
+- tests/test_record_video_landing_worker.py::test_video_before_a_decline_and_after_the_next_accept_lands
+- tests/test_record_removed_send.py::test_a_segment_ending_at_the_cut_is_accepted
+- tests/test_record_landing_pause_trim.py::test_pause_and_resume_both_missed_leaves_the_pause_out
+- tests/test_off_record_words.py::test_paused_words_stay_out_after_a_new_transcription
 -->
 
 A guest's browser keeps its video until the host's project holds it. When the
 device runs out of room, only parts the host has saved and checked are freed.
 Discarding a take keeps video already on the host, with a button to delete it.
+Video from a span the guest had declined is never kept, even if the guest
+accepts again later. A removed guest can still send what they recorded before
+the removal. Audio a disconnected guest recorded while the host was paused is
+kept off the timeline and out of transcripts, search and exports, but stays
+recoverable.
 
 ### The sync sound in a camera's file (#6040)
 
@@ -836,29 +833,6 @@ When the room's recorded cap is reached (host included; 4 browser to browser, 10
 
 `display_name` stays what the person typed, and name matching reads only it. A later person who goes by a name already taken, compared like track matching (no case, accents or extra spaces), is shown as "Ava (2)", "Ava (3)" and so on. The server derives this as `display_label` on each room snapshot and session list row, only when it differs from `display_name`; it is never stored. Numbers follow who took the name first (`named_wall_ms`, stored, set when a person joins or changes their name, falling back to `joined_wall_ms`), not who joined first, so a guest who names themselves late takes no one's place. Every roster row counts, including someone who left or was removed, so a number does not move when an earlier person drops, rejoins or is removed; it can move down only when an earlier person renames away. A numbered name somebody typed themselves is never given out twice ("Ava (2)" typed after it was given out reads "Ava (2) (2)"). Tiles, the listener row, spoken roster lines, host notices, Takes, Start blockers, comment authors in the room's Notes rail, new track labels and an ended session's removed-person rows use the label. A tile keeps the "(2)" out of the truncated name. The Join sheet predicts it: "Ava is already here. You'll show as Ava (2)."
 
-### Decision: Guest drops, duplicate names and starting without a guest
-
-<!-- decision
-id: D-room-roster-drops-names-start-without
-status: accepted
-date: 2026-12-21
-decided-by: calebn
-evidence:
-- #5634
-- #6539
-- Owner chose "Approve all"
-enforced-by:
-- tests/test_record_reconnect_grace.py::test_a_recorded_guest_reads_reconnecting_for_30_s_then_leaves
-- tests/test_record_reconnect_grace.py::test_a_producer_keeps_the_5_s_drop_off_with_no_reconnecting
-- tests/test_record_display_label.py::test_later_same_names_get_a_number_ignoring_case_and_accents
-- tests/test_record_start_without.py::test_a_skipped_guest_is_on_no_roster_and_may_not_upload
--->
-
-A recorded guest who drops reads Reconnecting for 30 seconds before Left, a
-producer who disconnects drops off Listening, and a guest who never joined
-leaves no tile. A repeated name gets "(2)", and the host can start without a
-guest.
-
 ## Metering and clipping
 
 **Sample peak only** (#174). ShareCut does not oversample or detect inter-sample (true) peaks; the -1 dBFS threshold is headroom for overs the meter cannot see. One threshold drives the live clip indicator, the encoder's clip regions, the room alert and tile badge, the take's jump to its first clipped span and the timeline flags.
@@ -894,24 +868,7 @@ Host-only `RoomToneCountdown` tells every client "capture room tone now" (`POST 
 
 `countdown_left_ms` is derived from the server clock and never stored. Each named, consenting device that can capture records one minute, the host too with the mic on and no existing bed in the room. Capture starts only when this device and the host's upload status both say the bed is missing. A late join or reload does not start a capture (#2490), expired or repeated rounds do not, and a capture in progress keeps running. **Record 1 minute of room tone** in Devices replaces the host's bed. A round never starts a take, and a capture in flight is cancelled when a take starts. A replacement replaces that participant's acknowledged upload; if the old bed was already in the project, the next land registers the new one. A round with no Start lands with the next land. The host refuses a room-tone upload above 70 s (`ROOM_TONE_MAX_DURATION_SEC`). A build older than this command cannot replay it from the log.
 
-### Decision: A guest who joins late is still asked for room tone
-
-<!-- decision
-id: D-room-tone-late-guests
-status: accepted
-date: 2026-10-27
-decided-by: calebn
-evidence:
-- #2490
-- Owner: "make sure the room tone gets delivered in the same state as those who join on time"
-enforced-by:
-- tests/test_record_late_room_tone.py::test_a_late_guests_room_tone_is_delivered_exactly_like_an_on_time_guests
--->
-
-A guest who joins after the room-tone round is still asked to record it, and
-it is delivered in the same state as an on-time guest's.
-
-### Decision: Room tone is captured for 60 seconds on each mic
+### Decision: Each mic records 60 seconds of room tone, late guests included
 
 <!-- decision
 id: D-room-tone-60-seconds
@@ -921,12 +878,18 @@ decided-by: calebn
 evidence:
 - #2716
 - Owner: "60 seconds was normal in other apps so we can find the quietest segment inside of that"
+- #2490
+- Owner: "make sure the room tone gets delivered in the same state as those who join on time"
+- decided 2026-10-27: room tone late guests
 enforced-by:
 - tests/test_record_cli.py::test_record_room_tone_cli_and_mcp_announce_a_round
+- tests/test_record_late_room_tone.py::test_a_late_guests_room_tone_is_delivered_exactly_like_an_on_time_guests
 -->
 
 Each recorded mic captures a full minute, not a 3 second pre-roll, so that a
-clean quiet stretch can be picked from inside it.
+clean quiet stretch can be picked from inside it. A guest who joins after the
+room-tone round is still asked to record it, and it is delivered in the same
+state as an on-time guest's.
 
 ## Quiet please pre-roll
 
@@ -1619,25 +1582,6 @@ enforced-by:
 Nothing requires the host to record themselves. With the host's mic off, a
 take can start once a guest has accepted.
 
-#### Decision: End room is in the room's top bar and asks first
-
-<!-- decision
-id: D-end-room-in-record-header
-status: accepted
-date: 2026-11-30
-decided-by: calebn
-evidence:
-- #4660
-- Owner: "Approve the spec amendments"
-enforced-by:
-- gui/web/src/record/endRoom.test.ts::waits when an earlier take has an owed guest with no rows at all
-manual-review: a change to End room is checked for both confirms
--->
-
-End room sits in the Record stage header and asks first when a take or guests
-are live. If a guest who left still owes audio, ending and losing it needs a
-second confirm.
-
 ## Host offline and disconnect
 
 The guest keeps recording locally while the segment is open (tunnel or host offline, mic held); once the room socket closes, monitor tracks end, closed segments retry upload, and the guest rejoins the same token. Intentional leave or a lost mic uses **segments** ([Roster changes](#roster-changes-join-leave-rejoin-pause-takes)). Producers lose audio and reconnect.
@@ -1705,27 +1649,6 @@ A removed guest may still send from this device within the limits below, and not
 - **After the link ends** the browser keeps the removal it heard, so the dead-link cover (where the link still reaches Studio) uses it; through online sharing the relay's offline page knows nothing of it, so the general notice leads with saving a local copy and sending it to the host.
 - **Ends** at the first of: 24 hours after the removal, End room, the link expiring or being revoked, a new room, the host refusing their audio (final: the Remove confirm's box, `record refuse-removed-audio`, `record_refuse_removed_audio_tool`, or **Stop adding recordings** in a build with temporary storage), or, for one take, discarding it. A refusal keeps room tone already received from someone with no kept take stored but not added. Undoing End room while the room can be restored reopens the send until the 24 hours are up. The send survives a page reload, a host restart and a replacement invite.
 - **One limit.** A recording is split into a new file every 20 minutes and each later file's offset counts the file time before it, so after a missed pause those files claim a position late by the pause's length: that much audio before the removal can be left out, and a file that begins during the pause is not cut there.
-
-#### Decision: Audio recorded before a removal or during a missed pause is not lost
-
-<!-- decision
-id: D-removed-guest-and-missed-pause-audio
-status: accepted
-date: 2026-12-24
-decided-by: calebn
-evidence:
-- #6521
-- #6761
-- Owner chose "Hide it, recoverable"
-enforced-by:
-- tests/test_record_removed_send.py::test_a_segment_ending_at_the_cut_is_accepted
-- tests/test_record_landing_pause_trim.py::test_pause_and_resume_both_missed_leaves_the_pause_out
-- tests/test_off_record_words.py::test_paused_words_stay_out_after_a_new_transcription
--->
-
-A removed guest can still send what they recorded before the removal. Audio a
-disconnected guest recorded while the host was paused is kept off the timeline
-and out of transcripts, search and exports, but stays recoverable.
 
 ### Participant leases
 

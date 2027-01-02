@@ -61,11 +61,13 @@ decided-by: calebn
 evidence:
 - Owner: "The review share link is so someone can easily listen to the episode and leave feedback quickly and easily"
 - #3784, #3801: the phone Listen layout approved in place of the top Player card
+- Owner report: the listener should be able to keep listening and play or pause on a locked device
 enforced-by:
 - gui/web/src/stages/guest/GuestListen.test.tsx::opens the Comments sheet from the row and a thread on its row
+manual-review: lock screen controls need a check on a real phone
 -->
 
-On a phone, a Viewer or Commenter link gets the Listen layout: the transcript fills the middle, existing comments fold into a sheet, and the player dock carries Comment.
+On a phone, a Viewer or Commenter link gets the Listen layout: the transcript fills the middle, existing comments fold into a sheet, and the player dock carries Comment. A listener on a share link can lock the phone, keep listening, and play or pause from the lock screen.
 
 ## Vocabulary
 
@@ -275,23 +277,6 @@ From a 24px root (150% text) the tablet and desktop Edit stage marks itself larg
 
 Timeline z-index roles keep mixer layer order across shells ([design tokens](design-tokens.md#elevation)).
 
-#### Decision: Both tracks fit on a landscape phone
-
-<!-- decision
-id: D-landscape-phone-tracks-fit
-status: accepted
-date: 2026-12-28
-decided-by: calebn
-evidence:
-- Owner chose shrinking the lanes, then hiding the Script at 200 percent text and below it whenever the tracks would not fit
-- #4947
-enforced-by:
-- gui/web/e2e/edit-landscape-lanes.spec.ts::852x269 shrinks the lanes so both are whole, with 44 px clips
-manual-review: the reviewer of a landscape layout change checks that both tracks stay whole
--->
-
-On a landscape phone lanes shrink so both tracks fit. The Script is hidden whenever they still would not, at any text size.
-
 ## Desktop: Script and Timeline
 
 A browser may keep Mod+1 to Mod+5 (the stage shortcuts) for its tabs; click the Stage bar then. Show selection and linked reveal: [interaction-system.md](interaction-system.md), Selection rules 7 and 8.
@@ -437,21 +422,6 @@ A guest on a share link can lock the phone and keep listening. Host pages regist
 14. Music app playing, open the link, press a headphone Play before the first in-page Play: the page claims nothing and the music keeps going.
 
 If lock-screen Play shows Pause over silence, move the `isPlaying`-to-element mirror onto a synchronous store subscription. If sound stops at lock on an iOS version with the background audio-context regression (WebKit bug 261554, fixed in iOS 17.5), route the context into a `MediaStreamAudioDestinationNode` played by the element. Neither ships until a device shows the failure.
-
-### Decision: Share-link audio keeps playing on a locked phone
-
-<!-- decision
-id: D-share-audio-plays-locked
-status: accepted
-date: 2026-11-12
-decided-by: calebn
-evidence:
-- Owner report: the listener should be able to keep listening and play or pause on a locked device
-manual-review: lock screen controls need a check on a real phone
--->
-
-A listener on a share link can lock the phone, keep listening, and play or
-pause from the lock screen.
 
 ## iPhone model downloads: trust roots and the failure cause (#4195)
 

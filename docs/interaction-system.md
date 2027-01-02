@@ -228,23 +228,6 @@ queue still decides it through `rejectEdits`, which keeps the audio).
 5. **Menus hold choices, not state.** A menu does not host inputs or
    long-lived toggles. Those are a sheet or a panel.
 
-### Decision: Disabled Undo and Redo say why
-
-<!-- decision
-id: D-disabled-undo-redo-explain
-status: accepted
-date: 2026-12-18
-decided-by: calebn
-evidence:
-- #6150
-- Owner: "What's the best UX?"
-enforced-by:
-- gui/web/src/system/HistoryButtons.test.tsx::keeps an unavailable Undo and Redo focusable, described by their reason, and inert
--->
-
-Disabled Undo and Redo stay focusable, so keyboard and touch users can learn
-why they are off.
-
 ## Dialogs, sheets and confirms
 
 There are three overlay primitives.
@@ -538,25 +521,6 @@ restarts the Undo lifetime, and `FeedbackToast` labels the button `Undo all`; a
 partial walk-back drops the merged toast instead of offering a stale
 `Undo all`. The live region speaks the new edit's own message; the visible text
 is the count.
-
-### Decision: Toasts last about 6 seconds, or 10 with Undo
-
-<!-- decision
-id: D-toast-timing
-status: accepted
-date: 2026-11-05
-decided-by: calebn
-evidence:
-- #2279
-- Owner asked for the common toast pattern: "Whatever the answer is, that is my answer"
-enforced-by:
-- gui/web/src/ui/Toast.test.tsx::lasts six seconds plain and ten with Undo
-- gui/web/src/ui/Toast.test.tsx::holds on hover and resumes with the time that was left
-- gui/web/src/ui/Toast.test.tsx::pauses the timer while focused and resumes after blur
--->
-
-A toast lasts about 6 seconds, or 10 when it offers Undo, and the timer pauses
-on hover or focus.
 
 ## Keyboard and touch equivalents
 
