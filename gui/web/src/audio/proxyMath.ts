@@ -12,9 +12,9 @@ import { clipEdgeCurve } from "../utils/fadeCurves";
 import { originTrackId } from "../utils/timebase";
 import {
   type AutomaticMuteSpan,
-  automaticSpansOf,
+  cachedAutomaticSpans,
+  cachedMuteSpans,
   type MuteSpan,
-  muteSpansOf,
   type VolumePoint,
 } from "./gainCurve";
 import { placeLikeRender } from "./renderClock";
@@ -467,13 +467,10 @@ export function buildSchedule(
       // a plain recording proxy does not.
       mute: binding?.bakesMutes
         ? []
-        : muteSpansOf([
-            ...(clip.mute_regions ?? []),
-            ...(clip.ignored_word_regions ?? []),
-          ]),
+        : cachedMuteSpans(clip.mute_regions, clip.ignored_word_regions),
       automaticMute: binding?.bakesMutes
         ? []
-        : automaticSpansOf(clip.off_speaker_mute_regions),
+        : cachedAutomaticSpans(clip.off_speaker_mute_regions),
       // A blending join replaces both edge fades with the overlap's ramps. An
       // edge facing a short gap never cuts: it keeps its fade, at least the declick.
       fadeInSec:
