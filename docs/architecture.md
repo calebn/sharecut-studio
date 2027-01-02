@@ -45,11 +45,11 @@ Platform facts live in `util/host_platform.py::HostPlatform` via `host_platform.
 
 - **SQLite stores** (`services/session_sync/`, `services/collaboration/`) use `util/sqlite_open.py`, `util/sqlite_wal.py`, and `util/sqlite_tx.py`: external lock DBs require rollback `DELETE` mode, while operational stores use WAL with `busy_timeout_ms=5000` (`DEFAULT_BUSY_TIMEOUT_MS`) and `retry_access_denied` (default `10.0 s`) for Windows sharing/WinError 5 retries.
 - **Registry privacy** uses `util/registry_backup.py`, `util/registry_backup_posix.py`, `util/registry_cleanup.py`, and `util/registry_backup_windows.py::registry_scope`.
-- **Host path isolation:** `EpisodeProject`, `SessionTimeline`, and `TimelineService.list_clips` never leak local filesystem paths across guest/iOS boundaries (HMAC clip media identifiers derive from recording identity and clip id).
+- **Host path isolation:** `TimelineService.list_clips` emits opaque workspace-scoped HMAC keys (`rec_<16 hex>` via `engines/clips_trim_roll.py::recording_key`, derived from workspace and relative recording path without `clip.id` so clips sharing a file share one key) and guest projections (`services/document_sync/guest_deltas.py`) strip host filesystem paths; on `app_container=True` iOS hosts, `EpisodeProject` stores media paths relative to `HOME` via `util/host_platform.py` (`to_stored` / `from_stored`).
 
 ### Progress
 
-Long-running operations open `progress_task` (`ProgressTask` / `ProgressReporter`) from `podcast_mcp.util.progress`; CLI, MCP, and Studio SSE bind reporters via `JobProgressReporter` / `SsePublishReporter` (`services/jobs/reporter.py`). Progress obligations and exceptions live in `contracts/progress-exemptions.json` and `contracts/progress-richness.json`, enforced by `tests/test_progress_compliance.py` ([progress.md](progress.md)).
+Long-running operations open `progress_task` (`ProgressTask` / `ProgressReporter`) from `podcast_mcp.util.progress`; CLI binds via `cli/progress.py` (`compose_progress` + `bind_progress`), MCP via `util/progress/sinks.py`, and Studio jobs/SSE via `JobProgressReporter`, `AgentJobFanInReporter`, and `SsePublishReporter` (`services/jobs/reporter.py`, registered by `gui/job_events.py`). Progress obligations and exceptions live in `contracts/progress-exemptions.json` and `contracts/progress-richness.json`, enforced by `tests/test_progress_compliance.py` ([progress.md](progress.md)).
 
 ### Service contexts
 
@@ -117,7 +117,7 @@ Raw audio and clip edits are primary; per-track and combined transcripts are der
 
 ### Audio and transcript are separate layers
 
-Deleting transcript text does not silently discard source recordings (`SourceRecording` remains immutable media; cuts edit `timeline.clips`), and muting bleed (`edits/bleed_restore_targets.py`, `engines/bleed_mute.py`, `engines/debleed_*`) leaves unplaced source files intact.
+Deleting transcript text does not silently discard source recordings (`SourceRecording` remains immutable media; cuts edit `timeline.clips`), and muting bleed (`edits/bleed_restore_targets.py`, `engines/bleed_restore.py`, `engines/debleed_*`) leaves unplaced source files intact.
 
 ### Why suppression does not duck audio
 
@@ -149,7 +149,7 @@ Process-wide caches (`@cache`, `@lru_cache`, `BoundedCache`, `DecodeMemo`, `Reta
 
 ### Transcript replacement plans
 
-`edits/transcript_replace.py` performs literal whole-token phrase matching with Unicode NFC + straight-apostrophe normalization and returns an immutable replacement plan before applying mutations, preserving source word timings and cut boundaries.
+`edits/transcript_replace.py` performs literal whole-token phrase matching (Unicode NFC + straight-apostrophe normalization), builds an immutable `TranscriptReplacementPlan`, and `apply_transcript_replacement` rewrites active and archived cut words via `transcript_correct.rewritten_words` / `rewrite_cut_words` (redistributing sub-span timings when token counts change) inside `edits/reworded_cuts.py::dropping_reworded_cuts`, preserving applied `timeline.clips` cuts and restart cuts while dropping pending (`not edit.applied`) source-clock filler, pause, and repeated-word `EditDecision`s whose words changed.
 
 ### Exact-source word timing
 
