@@ -920,7 +920,7 @@ enforced-by:
 - tests/test_record_pre_roll.py::test_begin_record_session_inherits_the_setting
 -->
 
-The whole room sees a 3 second countdown before the first take. The host can
+In Studio, the whole room sees a 3 second countdown before the first take. The host can
 start sooner or turn it off, and the off setting carries over to the next
 room.
 
