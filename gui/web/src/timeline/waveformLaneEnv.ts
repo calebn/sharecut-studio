@@ -454,29 +454,26 @@ export function useLaneWaveformEnvBuilder(
     const layerRefFor = (colorVar: string) => {
       let cb = refByColor.get(colorVar);
       if (!cb) {
-        let lastEl: HTMLDivElement | null = null;
         cb = (el: HTMLDivElement | null) => {
-          if (el) {
-            lastEl = el;
-            registerLayerEl(el);
-            const cacheKey = `${theme}|${colorVar}`;
-            if (
-              !cachedWaveformStyle(colorVar, theme) &&
-              !fallbackStylesRef.current[cacheKey]
-            ) {
-              const resolved = waveformStyle(el, colorVar, theme);
-              fallbackStylesRef.current = {
-                ...fallbackStylesRef.current,
-                [cacheKey]: resolved,
-              };
-              setFallbackStyles((prev) =>
-                prev[cacheKey] ? prev : { ...prev, [cacheKey]: resolved },
-              );
-            }
-          } else if (lastEl) {
-            unregisterLayerEl(lastEl);
-            lastEl = null;
+          if (!el) return;
+          registerLayerEl(el);
+          const cacheKey = `${theme}|${colorVar}`;
+          if (
+            !cachedWaveformStyle(colorVar, theme) &&
+            !fallbackStylesRef.current[cacheKey]
+          ) {
+            const resolved = waveformStyle(el, colorVar, theme);
+            fallbackStylesRef.current = {
+              ...fallbackStylesRef.current,
+              [cacheKey]: resolved,
+            };
+            setFallbackStyles((prev) =>
+              prev[cacheKey] ? prev : { ...prev, [cacheKey]: resolved },
+            );
           }
+          return () => {
+            unregisterLayerEl(el);
+          };
         };
         refByColor.set(colorVar, cb);
       }

@@ -251,10 +251,12 @@ export function TrackLaneView({
     () => clips.map((clip) => clipMediaRef(clip, track, waveKind)),
     [clips, track, waveKind],
   );
-  const uniqueMediaRefs = useMemo(
-    () => [...new Set(mediaRefs)].sort(),
-    [mediaRefs],
-  );
+  const uniqueMediaRefs = useMemo(() => {
+    if (moveGhosts.length === 0) return [...new Set(mediaRefs)].sort();
+    const refs = new Set(mediaRefs);
+    for (const g of moveGhosts) refs.add(clipMediaRef(g.clip, track, "raw"));
+    return [...refs].sort();
+  }, [mediaRefs, moveGhosts, track]);
   const refsKey = useMemo(() => uniqueMediaRefs.join("\n"), [uniqueMediaRefs]);
   const waveformStatus = useLaneWaveformStatus(projectPath, refsKey);
 
@@ -534,7 +536,6 @@ export function TrackLaneView({
           <LaneWaveformStatusBridges
             env={waveformEnv}
             projectPath={projectPath}
-            kind={waveKind}
             refs={uniqueMediaRefs}
           />
           <LaneWaveformEnvProvider value={waveformEnv}>

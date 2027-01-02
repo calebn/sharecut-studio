@@ -591,6 +591,7 @@ export function PendingEditOverlayView(props: PendingEditOverlayViewProps) {
       }
       return (
         <PendingEditRegion
+          key={`${props.projectPath}:${env.projectEpoch}:${edit.id}-${props.onlySpan}`}
           edit={edit}
           span={span}
           spanIndex={props.onlySpan}

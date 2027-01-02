@@ -553,14 +553,22 @@ function ClipBlockInLaneCore({
   const [activeEdgeState, setActiveEdgeState] =
     useState<ActiveEdgeDraftState | null>(null);
   const edgeHandles = activeEdgeState ?? IDLE_EDGE_HANDLES;
+  const geometry = clipBlockGeometry({
+    clip,
+    zoomPxPerSec,
+    rollPreview,
+    trimPreview: edgeHandles.trimPreview,
+    fadePreview: edgeHandles.fadePreview,
+    previewTimelineStart,
+  });
   const handlesNeeded =
     activeEdgeState !== null ||
     (env.editable &&
       interactive &&
       (props.selected ||
         moving ||
-        (clip.timeline_end - clip.timeline_start) * zoomPxPerSec >=
-          MIN_UNSELECTED_HANDLE_WIDTH_PX ||
+        geometry.width >= MIN_UNSELECTED_HANDLE_WIDTH_PX ||
+        geometry.trimDragging ||
         clip.fade_in_ms > 0 ||
         clip.fade_out_ms > 0));
   const edgeController = useMemo<ClipEdgeControllerProps | null>(
@@ -594,14 +602,6 @@ function ClipBlockInLaneCore({
       env.registerPrecision,
     ],
   );
-  const geometry = clipBlockGeometry({
-    clip,
-    zoomPxPerSec,
-    rollPreview,
-    trimPreview: edgeHandles.trimPreview,
-    fadePreview: edgeHandles.fadePreview,
-    previewTimelineStart,
-  });
   const focusMask = useClipFocusMask(env, clip.id);
   const splitting = (focusMask & 1) !== 0;
   const snapFocus = (focusMask & 2) !== 0;

@@ -698,18 +698,11 @@ function WaveformLayerInLaneCore(
   );
 }
 
-function WaveformLayerInLaneBridged(props: Props & { env: LaneWaveformEnv }) {
-  const { env, mediaRef, kind, colorVar } = props;
-  const shared = env.getSharedEnv(colorVar);
-  const subscribeStatus = useCallback(
-    (listener: () => void) => env.subscribeStatus(kind, mediaRef, listener),
-    [env, kind, mediaRef],
-  );
-  const held = useSyncExternalStore(
-    subscribeStatus,
-    () => env.getHeldStatus(kind, mediaRef),
-    () => null,
-  );
+function renderInLaneLayer(
+  props: Props & { env: LaneWaveformEnv },
+  shared: SharedWaveformEnv,
+  held: HeldReady | null,
+) {
   if (!held) {
     return (
       <div
@@ -723,6 +716,28 @@ function WaveformLayerInLaneBridged(props: Props & { env: LaneWaveformEnv }) {
   return <WaveformLayerInLaneCore {...props} shared={shared} held={held} />;
 }
 
+function WaveformLayerInLaneBridged(props: Props & { env: LaneWaveformEnv }) {
+  const { env, mediaRef, kind, colorVar } = props;
+  const shared = env.getSharedEnv(colorVar);
+  const subscribeStatus = useCallback(
+    (listener: () => void) => env.subscribeStatus(kind, mediaRef, listener),
+    [env, kind, mediaRef],
+  );
+  const liveHeld = useSyncExternalStore(
+    subscribeStatus,
+    () => env.getHeldStatus(kind, mediaRef),
+    () => null,
+  );
+  const heldRef = useRef<HeldReady | null>(null);
+  const held =
+    liveHeld ??
+    (heldRef.current && heldRef.current.projectPath === shared.projectPath
+      ? heldRef.current
+      : null);
+  heldRef.current = liveHeld ?? held;
+  return renderInLaneLayer(props, shared, held);
+}
+
 function WaveformLayerInLaneUnbridged(props: Props & { env: LaneWaveformEnv }) {
   const { env, mediaRef, kind, colorVar } = props;
   const shared = env.getSharedEnv(colorVar);
@@ -731,17 +746,7 @@ function WaveformLayerInLaneUnbridged(props: Props & { env: LaneWaveformEnv }) {
     mediaRef,
     useWaveformStatus(shared.projectPath, kind, mediaRef),
   );
-  if (!held) {
-    return (
-      <div
-        data-testid={timelineTestIds.waveform}
-        className="clip-waveform"
-        aria-hidden
-        ref={shared.layerRef}
-      />
-    );
-  }
-  return <WaveformLayerInLaneCore {...props} shared={shared} held={held} />;
+  return renderInLaneLayer(props, shared, held);
 }
 
 function WaveformLayerStandalone(props: Props) {
