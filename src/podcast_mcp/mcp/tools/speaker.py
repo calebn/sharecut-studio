@@ -94,7 +94,7 @@ def speaker_label_tool(
     """Assign the window's speaker label on a track (dry_run by default).
 
     An apply submits ``LabelSpeakerWindow``, which saves the labels; undoable. An agent's apply
-    is held for the host by default (unless the host set agent review off).
+    is held for the host at agent review `required`.
     """
     if dry_run:
         ws = ProjectWorkspace.open(project_path)
@@ -116,8 +116,8 @@ def speaker_set_count_tool(
 
     expected_speaker_count is 1 to 64.
     An agent's count is recorded with the source ``agent``, so speaker_split_tool does not
-    trust it: pass speaker_count to the split yourself. While agent review is `required` (the
-    default) an agent's call is held for the host (pending_host_approval; stop and wait, do not
+    trust it: pass speaker_count to the split yourself. While agent review is `required`
+    an agent's call is held for the host (pending_host_approval; stop and wait, do not
     retry); at `off` it applies. Either way it is one History step, so Undo takes it back.
     """
     return to_json(
@@ -157,8 +157,8 @@ def speaker_attribute_tool(
 
     The dry run returns ``plan_token`` for the words an apply would change (null when the
     project folder cannot be written). Pass it back with ``dry_run=false`` to apply exactly
-    that plan; without it the apply computes a new plan. An agent's apply is held for the host by default (pending_host_approval; stop and wait, do not
-    retry) and applies at once at agent review `off`. A plan the host's edits or a new
+    that plan; without it the apply computes a new plan. An agent's apply is held for the host at
+    agent review `required` (pending_host_approval; stop and wait, do not retry) and applies at once at agent review `off`. A plan the host's edits or a new
     voiceprint made stale is refused as ``speaker_plan_stale``.
     """
     return to_json(_plan_tool(project_path, "attribute", None, dry_run, plan_token))
@@ -173,8 +173,8 @@ def speaker_gate_track_tool(
     """Suppress other speakers' words on home tracks; debleed_tracks_tool attenuates the audio.
 
     The dry run returns ``plan_token`` (null when the project folder cannot be written); pass
-    it back with ``dry_run=false`` to apply exactly that plan. An agent's apply is held for the host by default (pending_host_approval; stop
-    and wait, do not retry) and applies at once at agent review `off`.
+    it back with ``dry_run=false`` to apply exactly that plan. An agent's apply is held for the host
+    at agent review `required` (pending_host_approval; stop and wait, do not retry) and applies at once at agent review `off`.
     """
     return to_json(_plan_tool(project_path, "gate", track_id, dry_run, plan_token))
 
@@ -209,7 +209,7 @@ def speaker_move_lane_span_tool(
     back on ``to_lane``. Parts that another lane plays stay there. A refused move changes nothing
     and says what to do.
 
-    TOOL_TIMEBASE: source. An agent's call is held for the host by default
+    TOOL_TIMEBASE: source. An agent's call is held for the host at agent review `required`
     (pending_host_approval; stop and wait, do not retry) and applies at once at agent review
     `off`. The move is worked out again when the host approves.
     """
@@ -228,9 +228,9 @@ def speaker_merge_lane_tool(project_path: str, from_lane: str, to_lane: str) -> 
     the recording is no longer split (``split_ended``) and can be split again. A refused merge
     changes nothing and says what to do.
 
-    An agent's call is held for the host by default (pending_host_approval; stop and wait, do not
-    retry) and applies at once at agent review `off`. The merge is worked out again when the host
-    approves.
+    An agent's call is held for the host at agent review `required` (pending_host_approval; stop
+    and wait, do not retry) and applies at once at agent review `off`. The merge is worked out
+    again when the host approves.
     """
     return to_json(submit_lane_merge(ProjectWorkspace.open(project_path), from_lane, to_lane))
 
@@ -261,8 +261,8 @@ def speaker_split_tool(
     The dry run returns ``plan_token`` (null when the project folder cannot be written). Pass it
     back with ``dry_run=false`` to split with exactly the voices heard: ``enrollment`` is not
     read again, and another ``speaker_count`` or ``names`` is refused. An agent's apply is held
-    for the host by default (pending_host_approval; stop and wait, do not retry) and applies at
-    once at agent review `off`.
+    for the host at agent review `required` (pending_host_approval; stop and wait, do not retry)
+    and applies at once at agent review `off`.
     """
     ws = ProjectWorkspace.open(project_path)
     plans = SpeakerPlanService(ws)

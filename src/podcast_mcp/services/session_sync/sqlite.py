@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from podcast_mcp.util.keyed_lock import KeyedLocks
-from podcast_mcp.util.sqlite_open import open_sqlite, schema_setup
+from podcast_mcp.util.sqlite_open import open_sqlite, schema_setup, with_empty_uri_authority
 
 _WAL_INIT_LOCKS: KeyedLocks[str, threading.Lock] = KeyedLocks(threading.Lock)
 _WAL_INIT_PENDING_GUARD = threading.Lock()
@@ -28,21 +28,6 @@ def _wal_init_lock(db_path: Path) -> threading.Lock:
     connections to another session database in this process.
     """
     return _WAL_INIT_LOCKS.get(_wal_init_key(db_path))
-
-
-def _with_empty_uri_authority(uri: str) -> str:
-    """Move a UNC server out of a ``file:`` URI's authority and into its path.
-
-    ``Path.as_uri()`` on a Windows UNC path gives ``file://server/share/...``. SQLite
-    rejects any authority other than empty or ``localhost`` ("invalid uri authority")
-    unless built with ``SQLITE_ALLOW_URI_AUTHORITY``, and CPython's bundled SQLite is
-    not. ``file:////server/share/...`` has an empty authority, and SQLite on Windows
-    opens its path as ``\\\\server\\share\\...``. Local paths (``file:///...``) are unchanged.
-    """
-    prefix = "file://"
-    if uri.startswith(prefix) and not uri.startswith("file:///"):
-        return "file:////" + uri[len(prefix) :]
-    return uri
 
 
 def _build_setup(
@@ -93,12 +78,12 @@ def connect_session_db(
     missing file raises ``sqlite3.OperationalError`` instead of being created.
     The read-only meta polls rely on this to never recreate a store that
     another process deleted. The URI always has an empty authority
-    (``_with_empty_uri_authority``), so a workspace on a Windows UNC share opens too.
+    (``with_empty_uri_authority``), so a workspace on a Windows UNC share opens too.
     """
     target = (
         str(db_path)
         if create
-        else f"{_with_empty_uri_authority(db_path.resolve().as_uri())}?mode=rw"
+        else f"{with_empty_uri_authority(db_path.resolve().as_uri())}?mode=rw"
     )
     key = _wal_init_key(db_path)
     with _WAL_INIT_PENDING_GUARD:

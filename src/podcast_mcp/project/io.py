@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from podcast_mcp.models.agent_review_choice import keep_chosen_review
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
 from podcast_mcp.models.episode_setup import take_source_setup, without_align_sign_off
 from podcast_mcp.models.history import ProjectHistory
@@ -191,6 +192,8 @@ def rewrite_workspace_dir(
         data = json.loads(read_text_shared(path))
         if not isinstance(data, dict):
             raise ValueError(f"episode project must be a JSON object: {path}")
+        if source is not None:
+            keep_chosen_review(data, source.parent)
         meta = data.setdefault("meta", {})
         meta["workspace_dir"] = str(path.parent.resolve())
         if name is not None:

@@ -14,6 +14,8 @@ from podcast_mcp.services.document.timeline import TimelineService
 from podcast_mcp.util.coded_error import CodedError
 from test_held_times import CUT, _approve, _layout, _submit, _suggest
 
+pytestmark = pytest.mark.agent_review_required
+
 
 def _points(*rows: tuple[float, float]) -> list[dict[str, Any]]:
     return [{"id": f"p{at}", "time": at, "value": value} for at, value in rows]

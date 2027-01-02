@@ -14,6 +14,8 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.document import map_pending_edits_to_timeline
 from test_held_times import _approve, _submit, _suggest
 
+pytestmark = pytest.mark.agent_review_required
+
 
 @pytest.fixture
 def show(minimal_project) -> Show:

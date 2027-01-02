@@ -3,11 +3,13 @@
 The journal row of the last ``SetAgentReview`` that changed something names the actor kind,
 the surface and the time. The project file can also be rewritten outside ShareCut, and the
 gate adopts that value with no row. So the notice trusts a row only while the current value
-equals the value that row set (no row means the default); any other value was adopted from
-the file and reads ``{at: None, actor_kind: "unknown", surface: "file"}``. It compares only the current value with that row, so a file write that is reverted before the
+equals the value that row set; any other value was adopted from the file and reads
+``{at: None, actor_kind: "unknown", surface: "file"}``. With no row there is nothing to compare,
+so there is no notice: an older episode, or a copy of one, can hold ``required`` with no journal.
+It compares only the current value with that row, so a file write that is reverted before the
 next view leaves no notice, even if agents applied edits in between, and a file write that
-restores the row's value reads as that row. An unreadable journal reads ``surface: "unknown"``
-unless the value is the default.
+restores the row's value reads as that row. An unreadable journal reads
+``surface: "unknown"`` unless the value is the default.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from podcast_mcp.services.session_sync import (
 )
 from podcast_mcp.util.workspace_admission import project_ref
 
-DEFAULT_AGENT_REVIEW = "required"
+DEFAULT_AGENT_REVIEW = "off"
 _SURFACE_OF_ROLE = {"viewer": "studio", "cli": "cli"}
 
 
@@ -55,7 +57,7 @@ def agent_review_changed(project: EpisodeProject) -> AgentReviewNotice | None:
     if not read_ok:
         return None if current == DEFAULT_AGENT_REVIEW else _UNREADABLE.copy()
     if row is None:
-        return None if current == DEFAULT_AGENT_REVIEW else _FROM_THE_FILE.copy()
+        return None
     result = row["payload"].get("result") or {}
     if result.get("agent_review") != current:
         return _FROM_THE_FILE.copy()

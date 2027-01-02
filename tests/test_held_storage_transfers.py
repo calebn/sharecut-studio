@@ -42,7 +42,7 @@ from polling import wait_for
 from test_storage_restore import ALPHA, BRAVO, KEY_ID, SECRET, MemStore, _make
 
 CLAUDE = Implementation(name="claude-code", version="1")
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.agent_review_required]
 
 
 class GatedStore(MemStore):

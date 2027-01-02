@@ -747,7 +747,8 @@ count):
 | `ANTIGRAVITY_AGENT` | `antigravity` |
 | `AI_AGENT` | named by its value |
 
-While the episode's agent review is `required` (the default), an assistant's command follows the
+Agent review is `off` by default: an assistant's edits apply at once. While the host has turned it on
+(`required`), an assistant's command follows the
 rules its MCP tools follow:
 
 - A document command is judged as its MCP tool is: it runs, waits for the host or is refused.
@@ -769,7 +770,7 @@ rules its MCP tools follow:
   `transcript refine-done`, `refine-waive`, `context set`, `glossary add` and `remove`;
   `speaker set-speaker-count`, `move-lane-span` and `merge-lane`; `speaker attribute`, `gate-track` and `split`
   with `--apply`; `edit debleed` and `set-debleed`; and `gui --host`, `review deliver
-  --lan-host` or `review deliver-record --lan-host` off loopback without an active approval ([share-tokens.md](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
+  --lan-host` or `review deliver-record --lan-host` off loopback without an active approval ([share-tokens.md](share-tokens.md#decision-host-agent-edits-wait-for-the-host-while-review-is-on)).
   A vocabulary or glossary call, or
   `gate-track` or `attribute --apply`, that would change nothing is answered at once. `context set` waits only for terms and guest names: one that would also change
   another setting is refused whole. Put all the terms in one `context set`, because approving one
@@ -788,7 +789,7 @@ rules its MCP tools follow:
 with a command that names no episode, such as `kit export`.
 
 At either setting an assistant still asks before anything Undo cannot reverse
-([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)):
+([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-while-review-is-on)):
 
 - These wait for the host: `gui --host`,
   `review deliver --lan-host` or `review deliver-record --lan-host` with a network address (unless a scoped host approval is active).
@@ -797,8 +798,8 @@ At either setting an assistant still asks before anything Undo cannot reverse
   update-listen-link`, and `publish-version` when a link would play it; `record discard-take`,
   `refuse-removed-audio` and `video-delete`; `storage collect`, `release-local` and
   `set-mode` with `--apply`; `feed set` or `unset` of a `channel.` key; `feed copy accept` and
-  `reject`; `review backup-registry`; `fixture seed-transcript`; `episode mark-streams-current`; and the
-  commands above that belong to no episode.
+  `reject`; `review backup-registry`; `fixture seed-transcript`; `episode mark-streams-current`;
+  `edit join-label`; and the commands above that belong to no episode.
 - At `off`, `pipeline run` runs its other steps and then exports only new files: a taken name is
   refused and the command exits 1. At `required` the whole command is refused.
 
@@ -810,7 +811,7 @@ command still runs as the assistant, not as the host:
   only a step it wrote or undid, and it can approve, change or delete only its own items: not the
   host's comment, snapshot or edit.
 - What it records about who did it names the assistant: `set-speaker-count` saves an agent count,
-  which a split does not trust, and `edit join-label` saves `source: agent`.
+  which a split does not trust.
 - As over MCP, `feed set show` links an existing show and does not create one, and
   `feed copy propose --replace-pending` keeps the host's proposals.
 - The other commands refused at `required` run, also where the MCP tool is refused at both settings,

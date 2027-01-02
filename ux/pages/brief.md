@@ -13,7 +13,7 @@ requirements for reviewable edits, recovery, export, and a free core workflow.
 
 **ShareCut Studio** is the web DAW / review UI for an episode: listen, inspect timeline and transcript, approve agent-suggested cuts, leave time-anchored comments, and (on review links) collaborate as a guest.
 
-It is **not** a full Pro Tools replacement. It is closer to **Descript + a Reaper-style session inspector**, with an AI agent that proposes the same kinds of mutations a human can approve.
+It is **not** a full Pro Tools replacement. It is closer to **Descript + a Reaper-style session inspector**, with an AI agent that makes the same kinds of mutations a human can, credited and undoable (the host can turn on review, and then they wait).
 
 ---
 

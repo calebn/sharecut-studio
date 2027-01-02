@@ -14,6 +14,7 @@ import json
 import tempfile
 from pathlib import Path
 
+from podcast_mcp.models.agent_review_choice import keep_chosen_review
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.models.episode_setup import without_align_sign_off
 from podcast_mcp.models.history import ProjectHistory
@@ -51,6 +52,7 @@ def _beside_it(folder: Path, scratch: Path) -> list[ZipMember]:
 def _without_history(project_file: Path, scratch: Path) -> ZipMember:
     """The project file as it opens without its ``history/`` folder."""
     data = json.loads(project_file.read_bytes())
+    keep_chosen_review(data, project_file.parent)
     take_held_over(data, project_file)
     without_align_sign_off(data)
     data["history"] = ProjectHistory().model_dump(mode="json")

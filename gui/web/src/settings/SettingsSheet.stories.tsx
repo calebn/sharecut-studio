@@ -259,7 +259,7 @@ export const Phone: Story = {
 };
 
 const waitingAssistants = (waiting: number) => ({
-  applying: false,
+  reviewing: false,
   onChange: fn(),
   saving: false,
   error: null,
@@ -268,24 +268,24 @@ const waitingAssistants = (waiting: number) => ({
   lastChanged: null,
 });
 
-export const AssistantsWaiting: Story = {
+export const AssistantsReviewOff: Story = {
   args: { agentReview: waitingAssistants(0) },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const sheet = await openSheet(canvasElement);
     const toggle = within(sheet).getByRole("switch", {
-      name: "Let AI assistants apply edits without asking",
+      name: "Review AI assistants' edits before they apply",
     });
 
     await userEvent.click(toggle);
   },
 };
 
-export const AssistantsApplyWithWaiting: Story = {
+export const AssistantsReviewOnWithWaiting: Story = {
   args: {
     agentReview: {
       ...waitingAssistants(3),
-      applying: true,
+      reviewing: true,
       lastChanged: "Last changed from the command line, 2:02 PM.",
     },
   },
@@ -303,7 +303,7 @@ export const AssistantsChangedOutsideShareCut: Story = {
   args: {
     agentReview: {
       ...waitingAssistants(0),
-      applying: true,
+      reviewing: true,
       lastChanged: "Last changed outside ShareCut.",
     },
   },

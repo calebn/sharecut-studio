@@ -86,6 +86,8 @@ from podcast_mcp.util.workspace_paths import SourceReleasedError
 from polling import wait_for
 from source_review_helpers import _cut
 
+pytestmark = pytest.mark.agent_review_required
+
 runner = CliRunner()
 Freed = tuple[Path, Path, bytes]
 

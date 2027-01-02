@@ -30,6 +30,8 @@ from podcast_mcp.services.document_sync.snapshot_cache import SnapshotCache, sna
 from podcast_mcp.services.document_sync.word_views import word_views
 from test_document_host_delta import FIXTURE, Route, _silence, _stable
 
+pytestmark = pytest.mark.agent_review_required
+
 SESSIONS = FIXTURE.with_name("random_sessions.json")
 # 13, 22 and 26 fail when a delta starts from the server's previous state and not from what
 # the pages hold; ``late`` fails when a page that opened later is taken for one of the others.

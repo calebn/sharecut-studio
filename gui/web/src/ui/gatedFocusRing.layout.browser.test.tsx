@@ -97,3 +97,25 @@ describe("a focused control that is not gated", () => {
     },
   );
 });
+
+// A checked track is the accent colour, so a ring drawn on or inside it can't be seen.
+describe.each(["light", "dark"])("a checked switch, %s theme", (theme) => {
+  it.each(["command-palette-body", "bottom-sheet"])(
+    "rings outside its track in the %s",
+    async (wrapper) => {
+      document.documentElement.dataset.theme = theme;
+      const host = document.body.appendChild(document.createElement("div"));
+      host.className = wrapper;
+      const control = host.appendChild(document.createElement("input"));
+      control.type = "checkbox";
+      control.checked = true;
+      control.className = "sys-adv-switch";
+      await userEvent.tab();
+      expect(control.matches(":focus-visible")).toBe(true);
+      const style = getComputedStyle(control);
+      expect(style.outlineStyle).toBe("solid");
+      expect(Number.parseFloat(style.outlineOffset)).toBeGreaterThanOrEqual(0);
+      expect(style.boxShadow).toBe("none");
+    },
+  );
+});

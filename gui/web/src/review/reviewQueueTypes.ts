@@ -86,7 +86,7 @@ export type ReviewQueueProps = {
   emptyInCard?: boolean;
   state?: "ready" | "loading" | "error";
   detailKind?: ReviewDetailKind;
-  assistantsApply?: { onOpenSettings: () => void };
+  assistantsWait?: { onOpenSettings: () => void };
   /** A share guest's edits that did not apply. */
   attention?: ReviewAttention;
   onFilter: (filter: ReviewFilter) => void;

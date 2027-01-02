@@ -25,7 +25,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
 from source_review_helpers import _cut
 
-pytestmark = pytest.mark.refine_gate
+pytestmark = [pytest.mark.refine_gate, pytest.mark.agent_review_required]
 
 SECONDS = 40
 

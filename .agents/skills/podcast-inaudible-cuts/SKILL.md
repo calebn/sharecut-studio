@@ -22,7 +22,7 @@ Cuts are optimized by default. Read **`docs/inaudible-cuts.md`** for behavior, c
 
 ## MCP
 
-A host MCP agent's cuts and trims are held for host approval by default, not applied; ask the host to approve in the Review Queue. When the host lets assistants apply directly (agent review `off`) they apply at once and the reply's `status` is `applied`.
+A host MCP agent's cuts and trims apply at once by default (agent review `off`) and the reply's `status` is `applied`. When the host turns review on (`required`) they are held, not applied; ask the host to approve in the Review Queue.
 
 - `preview_inaudible_cut_tool` — dry-run boundary shift, mode, confidence
 - `suggest_handoff_cut_tool` — silence-island OUT/IN for narrative handoffs (timeline clock); returns `use_inaudible_opt: false`
@@ -47,7 +47,7 @@ but remain pending implementation in #1403. A pending proposal or its
 
 ## CLI
 
-`join-label` and `join-train` are the host's: by default they are refused from an agent's terminal, and `join_label_tool` refuses an agent. The other edits below are judged like their MCP tools. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal.
+`join-label` is the host's: it is refused from an agent's terminal at either agent review setting, and `join_label_tool` refuses an agent. `join-train` is refused from an agent's terminal only at `required`. The other edits below are judged like their MCP tools. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal.
 
 ```bash
 podcast edit preview-cut --project episode.sharecut --track host --start 1.0 --end 2.0

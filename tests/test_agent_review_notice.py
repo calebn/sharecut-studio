@@ -65,6 +65,12 @@ def _write_file_value(svc: DocumentSyncService, mode: AgentReview) -> None:
 
 
 def test_the_default_value_has_no_notice(cell: Callable[..., DocumentSyncService]) -> None:
+    assert "agent_review_changed" not in _meta(cell("off"))
+
+
+def test_a_required_value_with_no_row_has_no_notice(
+    cell: Callable[..., DocumentSyncService],
+) -> None:
     assert "agent_review_changed" not in _meta(cell("required"))
 
 
@@ -93,7 +99,8 @@ def test_the_notice_is_host_only(cell: Callable[..., DocumentSyncService]) -> No
 def test_a_value_adopted_from_the_file_reads_unknown_from_the_file(
     cell: Callable[..., DocumentSyncService],
 ) -> None:
-    svc = cell("required")
+    svc = cell("off")
+    _set(svc, "required", HOST_PERSON, "viewer")
     _write_file_value(svc, "off")
     assert _meta(svc)["agent_review_changed"] == {
         "at": None,
@@ -135,7 +142,7 @@ def test_an_unchanged_repeat_keeps_the_first_switch(
     assert _meta(svc)["agent_review_changed"]["surface"] == "studio"
 
 
-@pytest.mark.parametrize(("review", "notice"), [("required", None), ("off", "unknown")])
+@pytest.mark.parametrize(("review", "notice"), [("off", None), ("required", "unknown")])
 def test_an_unreadable_journal_still_builds_the_host_view(
     cell: Callable[..., DocumentSyncService],
     monkeypatch: pytest.MonkeyPatch,

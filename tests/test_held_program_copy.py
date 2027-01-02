@@ -23,6 +23,8 @@ from podcast_mcp.models import load_project
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 
+pytestmark = pytest.mark.agent_review_required
+
 EDITS: list[Any] = [
     pytest.param([], id="nothing"),
     pytest.param([cut(30, 36)], id="cut-before"),

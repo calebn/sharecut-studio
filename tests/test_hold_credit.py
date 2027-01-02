@@ -14,7 +14,7 @@ from podcast_mcp.services.document_sync.payloads import validate_payload
 from test_propose_tighten_tool_pin import _path as tighten_project
 from test_propose_tighten_tool_pin import _stale
 
-pytestmark = pytest.mark.refine_gate
+pytestmark = [pytest.mark.refine_gate, pytest.mark.agent_review_required]
 
 
 def _hold_and_approve(path: str, command_type: str, **payload: Any) -> list[EditDecision]:

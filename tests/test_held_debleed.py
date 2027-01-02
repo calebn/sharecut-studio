@@ -25,6 +25,8 @@ from podcast_mcp.util.project_state import RenderBusyError, render_lock
 from podcast_mcp.util.tracks import existing_stem_path
 from test_debleed_pipeline import _make_lab_bleed_workspace
 
+pytestmark = pytest.mark.agent_review_required
+
 CLAUDE = Implementation(name="claude-code", version="1")
 DEBLEED = ("DebleedTracks", "SetTrackDebleed")
 

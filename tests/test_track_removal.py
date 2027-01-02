@@ -49,6 +49,8 @@ from ripple_restore_helpers import build, cut, workspace
 from test_speaker_split_restore import _split
 from test_speaker_split_restore import project as room
 
+pytestmark = pytest.mark.agent_review_required
+
 __all__ = ["room"]
 
 

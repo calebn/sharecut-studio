@@ -159,8 +159,8 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Jump ten items earlier | view | `timeline.focusEarlierItem` | `PageUp` | — | — | — | — | — | — | — |
 | Roll clip join | project | `edit.rollClipJoin` | — (pointer Seam diamond or Seam pill; Alt+Arrow on the focused Seam, no industry-standard key) | `long-press-arm-drag` | `timeline.clip.joinDiamond`, `transcript.seam` | `roll_clip_join_tool` | `podcast edit roll-join` | — | — | time · none |
 | Set clip fade | project | `edit.setClipFade` | `ArrowLeft` | `long-press-arm-drag`, `hold-nudge` | `timeline.clip.fadeHandle`, `inspector.clip.fadeCurve` | `set_clip_fade_tool` | `podcast edit set-clip-fade` | — | — | time · none |
-| Set clip gain | project | `edit.setClipGain` | — (level in dB, set from the clip Inspector, or by the agent (once the host approves it by default)) | — | `inspector.clip.gain` | `set_clip_gain_tool`, `set_clips_gain_tool` | `podcast doc submit` | — | — | none · none |
-| Set clip auto reduction | project | `edit.setClipAutoReduction` | — (per-clip toggle, set from the agent (once the host approves it by default), the CLI, or the inspector) | — | `inspector.clip.autoReduction` | `set_clip_auto_reduction_tool` | `podcast edit set-clip-auto-reduction` | — | — | none · none |
+| Set clip gain | project | `edit.setClipGain` | — (level in dB, set from the clip Inspector, or by the agent (once the host approves it while review is on)) | — | `inspector.clip.gain` | `set_clip_gain_tool`, `set_clips_gain_tool` | `podcast doc submit` | — | — | none · none |
+| Set clip auto reduction | project | `edit.setClipAutoReduction` | — (per-clip toggle, set from the agent (once the host approves it while review is on), the CLI, or the inspector) | — | `inspector.clip.autoReduction` | `set_clip_auto_reduction_tool` | `podcast edit set-clip-auto-reduction` | — | — | none · none |
 | Set clip join | project | `edit.setClipJoin` | — (clip inspector join type and the Seam action bar; no industry-standard key) | — | `inspector.clip.joinType` | `set_clip_join_tool` | `podcast edit set-clip-join` | — | — | time · none |
 | Find and replace transcript | project | `transcript.findReplace` | `Mod+F` | — | `transcript.findReplace` | `find_replace_transcript_tool` | `podcast transcript find-replace` | — | yes | none · none |
 | Apply the word list to the transcript | project | `transcript.applyWordList` | — (agent-primary workflow) | — | `prepare.applyWordList` | `apply_glossary_entries_tool` | `podcast transcript glossary apply` | `podcast-transcript-correct` | yes | none · none |
@@ -220,7 +220,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Choose staged session take | project | `select_session_take_tool` | `podcast review select-session-take` | `podcast-record-session` | yes |
 | Skip staged session | project | `skip_session_suggestion_tool` | `podcast review skip-session-suggestion` | `podcast-record-session` | yes |
 | Record room state | view | `record_state_tool` | `podcast record state` | `podcast-record-session` | yes |
-| Let AI assistants apply edits without asking | project | — | `podcast episode set-agent-review` | — | yes |
+| Review AI assistants' edits before they apply | project | — | `podcast episode set-agent-review` | — | yes |
 | Cut a room-tone bed from each track's quiet stretch | project | `pipeline_set_config_tool` | `podcast episode set-room-tone-extract` | — | yes |
 | Download or reveal exported files | view | — | — (A host agent already reads the export folder; guest agents are not given export bytes over MCP) | — | — |
 | Episode / track CRUD | project | `episode_create`, `track_set_meta_tool` | `podcast episode` | `podcast-setup` | yes |
@@ -240,7 +240,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Open ShareCut Studio GUI | session | `open_gui_tool` | `podcast gui` | `podcast-open-gui` | yes |
 | Segment library | project | `segment_list_tool`, `segment_show_tool`, `segment_save_tool`, `segment_insert_tool`, `segment_drift_tool`, `segment_update_tool` | `podcast segment` | — | yes |
 | Kits | project | `kit_list_tool`, `kit_show_tool`, `kit_save_tool`, `kit_apply_tool`, `kit_offer_tool` | `podcast kit` | — | yes |
-| Storage (an agent's apply is refused; its dry run acts at once; its copy and restore wait for the host by default) | project | `storage_status_tool`, `storage_set_mode_tool`, `storage_sync_tool`, `storage_release_tool`, `storage_restore_tool`, `storage_collect_tool`, +2 | `podcast storage` | — | yes |
+| Storage (an agent's apply is refused; its dry run acts at once; its copy and restore wait for the host at agent review `required`) | project | `storage_status_tool`, `storage_set_mode_tool`, `storage_sync_tool`, `storage_release_tool`, `storage_restore_tool`, `storage_collect_tool`, +2 | `podcast storage` | — | yes |
 | Generic document commands | project | `document_command_schema_tool`, `submit_document_command_tool` | `podcast doc` | — | yes |
 | Correct transcript | project | `correct_transcript_tool`, `correct_transcript_phrase_tool` | `podcast transcript correct` | — | — |
 | Set longest automatic join fade | project | `set_join_fade_limit_tool` | `podcast episode set-join-fade-limit` | — | — |
@@ -306,7 +306,7 @@ Scoped MCP profiles keep both local (`podcast-mcp --profile <name>`, `/mcp?profi
 
 | Profile | Host tools | Remote tools | Description |
 | ------- | ---------- | ------------ | ----------- |
-| `edit` | 37 | 24 | Dialogue and timeline editing: NL cuts, clip operations, pending edit reject (an agent's own only), audition preview, and undo/redo (host only by default). |
+| `edit` | 37 | 24 | Dialogue and timeline editing: NL cuts, clip operations, pending edit reject (an agent's own only), audition preview, and undo/redo (an agent moves only its own head step, and none with review on). |
 | `transcript` | 40 | 19 | Transcript workflow: ASR transcription, reconcile, precorrect, refine, word fixes, speaker attribution, and transcript exports. |
 | `review` | 40 | 20 | Collaborative review: shares, review versions, timeline comments/actions, session suggestions, audition playback, and Studio session sync. |
 | `pipeline` | 40 | 21 | Audio pipeline: ingest/alignment, cleanup/FX, bleed reduction, room tone, diagnostics, loudness check, render, and audio export. |

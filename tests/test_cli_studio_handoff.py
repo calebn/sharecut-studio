@@ -65,7 +65,7 @@ from podcast_mcp.util.project_state import current_cancel_check, project_commit_
 from studio_ping_helpers import ping_answering
 from studio_tls_helpers import PrivateCa, studio_server, tls_impostor, tls_trickle
 
-pytestmark = pytest.mark.timeout(120)
+pytestmark = [pytest.mark.timeout(120), pytest.mark.agent_review_required]
 
 
 def _wait_until(condition: Callable[[], bool], what: str, timeout: float = 20.0) -> None:

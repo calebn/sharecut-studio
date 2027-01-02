@@ -60,8 +60,9 @@ export type SettingsPointers = {
 };
 
 export type SettingsAgentReview = {
-  applying: boolean;
-  onChange: (apply: boolean) => void;
+  /** The switch: assistants' edits wait for the host. */
+  reviewing: boolean;
+  onChange: (review: boolean) => void;
   saving: boolean;
   error: string | null;
   waiting: number;
@@ -220,7 +221,7 @@ function PointersRow({ show, onChange }: SettingsPointers) {
 }
 
 function AgentReviewRow({
-  applying,
+  reviewing,
   onChange,
   saving,
   error,
@@ -242,8 +243,8 @@ function AgentReviewRow({
           type="checkbox"
           role="switch"
           className="sys-adv-switch"
-          checked={applying}
-          aria-checked={applying}
+          checked={reviewing}
+          aria-checked={reviewing}
           aria-describedby={`${stateId} ${alwaysId}`}
           aria-busy={saving || undefined}
           disabled={saving}
@@ -251,7 +252,7 @@ function AgentReviewRow({
         />
       </label>
       <p id={stateId} className="settings-sheet-help">
-        {agentReviewStateCopy(applying ? "off" : "required")}
+        {agentReviewStateCopy(reviewing ? "required" : "off")}
       </p>
       <p id={alwaysId} className="settings-sheet-help">
         {AGENT_REVIEW_ALWAYS}

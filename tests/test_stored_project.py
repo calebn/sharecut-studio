@@ -115,7 +115,7 @@ def test_the_file_holds_references_and_is_compact(tmp_path: Path) -> None:
     raw = ws.path.read_bytes()
     document = json.loads(raw)
     assert b"\n" not in raw
-    assert document["version"] == "2.44"
+    assert document["version"] == "2.45"
     host = document["transcripts"]["per_track"][0]
     assert set(host["words_ref"]) == {"sha256", "count"}
     assert host["words_ref"]["count"] == 7
@@ -160,7 +160,7 @@ def test_an_old_inline_document_is_packed_in_memory_by_the_step(tmp_path: Path) 
     inline["transcripts"] = ws.project.transcript_data.model_dump(mode="json")
     inline["version"] = "2.29"
     stored = pack_section(ws.project.transcript_data)
-    assert migrate_document(inline) == "2.29"
+    assert migrate_document(inline, ws.path.parent) == "2.29"
     assert inline["transcripts"] == stored.stored
     assert set(inline[MIGRATED_OBJECTS_KEY]) == set(stored.objects)
     assert take_migrated_objects(inline).blobs == stored.objects
@@ -184,7 +184,7 @@ def test_an_old_file_loads_without_writing_and_the_next_save_publishes_blobs(
     assert (old / PROJECT).read_bytes() == raw
     assert not (old / OBJECTS_DIRNAME).exists()
     save_project(loaded)
-    assert json.loads((old / PROJECT).read_bytes())["version"] == "2.44"
+    assert json.loads((old / PROJECT).read_bytes())["version"] == "2.45"
     assert _blobs(old) == _blobs(ws.path.parent)
     assert load_project(old / PROJECT).transcript_data == ws.project.transcript_data
 
@@ -201,7 +201,7 @@ def test_every_released_format_keeps_its_words_through_load_save_and_upgrade(
     resaved = load_project(source / PROJECT)
     save_project(resaved)
     assert load_project(source / PROJECT).transcript_data == words
-    assert json.loads((source / PROJECT).read_bytes())["version"] == "2.44"
+    assert json.loads((source / PROJECT).read_bytes())["version"] == "2.45"
 
 
 def test_the_captured_builds_hold_real_words_cut_words_and_a_second_recording() -> None:

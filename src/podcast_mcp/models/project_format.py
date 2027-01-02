@@ -12,6 +12,7 @@ from typing import IO, TYPE_CHECKING, Any
 
 from pydantic import BaseModel, SerializerFunctionWrapHandler, TypeAdapter
 
+from podcast_mcp.models.agent_review_choice import keep_chosen_review
 from podcast_mcp.models.inline_json import timeline_video_fields
 from podcast_mcp.models.omitted_fields import omit_unset
 from podcast_mcp.models.project_steps import (
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.timeline import TimelineSection, Track
     from podcast_mcp.models.transcript import TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.44"
+SUPPORTED_PROJECT_VERSION = "2.45"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -190,6 +191,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.41": ("2.42", _additive_only),
     "2.42": ("2.43", drop_comment_visibility),
     "2.43": ("2.44", _additive_only),
+    "2.44": ("2.45", _additive_only),
 }
 
 
@@ -239,13 +241,10 @@ def _run_steps(data: dict[str, Any], version: object, original: object) -> None:
         data["version"] = version
 
 
-def migrate_document(data: dict[str, Any]) -> str:
-    """Move a known older *data* document to the supported version in place.
-
-    Returns the version it had. A document already at the supported version is unchanged.
-    A newer or unknown version raises a coded refusal that says what to do.
-    """
+def migrate_document(data: dict[str, Any], workspace: Path) -> str:
+    """Move an older *data* document from folder *workspace* up; return the version it had."""
     original = data.get("version")
+    keep_chosen_review(data, workspace)
     _run_steps(data, original, original)
     return str(original)
 
@@ -289,9 +288,9 @@ def _unsupported_version(version: object) -> CodedValueError:
     )
 
 
-def require_v2_document(data: dict[str, Any]) -> None:
+def require_v2_document(data: dict[str, Any], workspace: Path) -> None:
     """Bring *data* to the supported version in memory; the file on disk is not touched."""
-    migrate_document(data)
+    migrate_document(data, workspace)
     if "meta" not in data or "timeline" not in data:
         raise ValueError("Invalid project file: missing required v2 sections (meta, timeline).")
 

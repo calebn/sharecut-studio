@@ -440,7 +440,7 @@ leaks no share credential. The id belongs to one share, not its slug: revoking a
 recreating a link, or a coolname recycled after cooldown, gets a new id, and the
 old suggestions belong to no guest. Host edits, and edits saved before
 authorship, have no author and belong to no guest. An agent's edit carries `agent:<slug>` and
-is held for the host by default (`agent_review` `required`; at `off` it applies as the agent's own step); a guest never receives agent-authored held rows. A Commenter retimes only
+is held for the host at `agent_review` `required` (at `off` it applies as the agent's own step); a guest never receives agent-authored held rows. A Commenter retimes only
 edits whose author is its own share, and coalescing never merges pending edits
 with different authors (`transcript_cuts.coalesce_edits`). Every pending-edit row
 in the projection carries its `author`, the same row for every guest, and the guest
@@ -689,7 +689,7 @@ The decision above replaced that for `edit` guests on 2026-10-06. Agents
 still propose, and export stays host-only
 ([daw-editing.md § Exact selected ranges](daw-editing.md#exact-selected-ranges)).
 
-### Decision: Host agent edits wait for the host by default
+### Decision: Host agent edits wait for the host while review is on
 
 <!-- decision
 id: D-host-agent-edits-wait-for-the-host
@@ -751,8 +751,8 @@ enforced-by:
 - tests/test_cli_studio_handoff.py::test_waiting_command_from_an_agent_never_reaches_an_older_studio
 -->
 
-By default (`agent_review` is `required`) a host MCP agent's document commands never change
-the saved episode directly; the host can let its assistants apply them (the next decision). Each command has one agent outcome in the policy table: held (a pending item
+At `agent_review` `required` a host MCP agent's document commands never change
+the saved episode directly; review is off unless the host turns it on ([D-agent-edits-apply-at-once](#decision-assistant-edits-apply-at-once-and-review-is-opt-in)). Each command has one agent outcome in the policy table: held (a pending item
 credited `agent:<slug>`, answered `pending_host_approval`), proposed (a native
 pending item with the same credit), refused (`actor_not_permitted`), allowed
 (notes and proposals that change no audio), or allowed on the agent's own item
@@ -767,8 +767,7 @@ episode's permanent ID and number), `set_active_review_version_tool`,
 `clear_review_approval_tool`, opening Studio on a network interface without an active scoped
 host approval (below).
 
-When the host switches `agent_review` to `off` (the next decision: the Settings switch "Let AI assistants apply edits without asking", or `podcast episode
-set-agent-review --mode off`), the gate reads the table's second column. Held and proposed commands that
+At `agent_review` `off`, the default, the gate reads the table's second column. Held and proposed commands that
 Undo reverses, or that lose nothing, apply as the agent's own credited history step, apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
 the agent sends `review_required: true`, and an agent may approve, update, restore, undo or redo only its
 own plain pending item or head step, and rename or delete only its own snapshots. Refused commands still refuse. An item queued at `required` stays pending, an
@@ -887,7 +886,7 @@ keeps the item pending. A held pipeline run or transcription runs, downloads and
 before approval. Held runs, audio and video exports and storage transfers need Studio to approve
 (`approval_needs_studio`). A guest sees neither the card nor the settings.
 
-`pipeline_run` and `transcribe_track` submit `RunPipeline`, held for an agent by default.
+`pipeline_run` and `transcribe_track` submit `RunPipeline`, held for an agent while review is `required`.
 `pipeline_set_config_tool` is still not held, but at `required` an agent cannot use it or
 `pipeline_run` to get past a review. The run treats both gates (`analysis.transcript_refine.mode`,
 `align.accept.mode`) as `require`, and no agent write of the staged settings may let the host's next
@@ -970,7 +969,7 @@ Document commands and comments are judged by the gate as the assistant's own cal
 after the link's role. What the assistant's call would hold or refuse is refused, what it would
 only propose becomes a suggestion, and what it may do only to its own items is limited to the
 link's own. The link never overrides the audio checks. The host's
-[agent review setting](#decision-the-host-chooses-whether-assistants-wait-for-review) applies.
+[agent review setting](#decision-assistant-edits-apply-at-once-and-review-is-opt-in) applies.
 A staged cut, edit plan, chapter, envelope or ducking sent through the link always waits as a
 suggestion, also at `off`, where the assistant's own would apply.
 
@@ -1008,17 +1007,21 @@ Older unmarked links have no assistant limits. An older Studio ignores marks and
 links even for forwarded MCP calls. Restart Studio after updating. These controls cannot stop a
 process with shell access from reading the registry or calling the local host API.
 
-### Decision: The host chooses whether assistants wait for review
+### Decision: Assistant edits apply at once and review is opt-in
 
 <!-- decision
-id: D-host-chooses-agent-review
+id: D-agent-edits-apply-at-once
 status: accepted
-date: 2026-12-20
+date: 2026-12-28
 decided-by: calebn
 evidence:
-- owner, #3125 item 4: the host can do everything; one host switch lets the host's own agents apply edits without waiting, and the default stays waiting
+- owner, 2026-12-28: "Edits apply at once, credited and undoable. It asks only before things Undo can't reverse, like replacing an export. Review becomes opt-in."
 - #3125 design ruling 13 + #6321: at `required`, `ProposeTighten` (`propose_tighten_replaces` via `_keep_on_reproposal`) and `ProposeSocialClips` (`propose_social_clips_replaces` via `_keep_on_reproposal`) apply when a run replaces nothing and stay held otherwise (`HoldIf`); at `off` both apply unconditionally
+supersedes: D-host-chooses-agent-review
 enforced-by:
+- tests/test_agent_never_set.py::test_a_never_set_episode_applies_an_assistants_cut_the_host_can_undo
+- tests/test_project_format.py::test_agent_review_defaults_to_off_and_is_left_out_of_the_file
+- tests/test_agent_review_choice.py::test_every_route_keeps_what_the_host_chose
 - tests/test_agent_review_setting.py::test_the_host_person_sets_off_with_a_journal_row_and_no_history_step
 - tests/test_agent_review_setting.py::test_an_agent_is_refused_at_both_settings_and_nothing_changes
 - tests/test_agent_review_setting.py::test_a_guest_is_refused_whatever_the_role
@@ -1032,9 +1035,10 @@ enforced-by:
 - tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
 -->
 
-`ProjectMeta.agent_review` is `required` (the default) or `off`. Only the host person
+
+`ProjectMeta.agent_review` is `off` (the default, left out of the project file) or `required`. Only the host person
 changes it, with the `SetAgentReview` command (the Settings sheet's AI assistants switch, or `podcast episode set-agent-review --mode
-required|off`, which prints the previous and the new value). The Settings switch shows how many assistant edits wait and where the last change came from, and the Review Queue shows a chip while the value is `off`. The command takes no history step
+required|off`, which prints the previous and the new value). The Settings switch shows how many assistant edits wait and where the last change came from, and the Review Queue shows the line "Assistant edits wait for your review" while the value is `required`. The command takes no history step
 (the typed journal row, with the actor kind `host_person`, is its record), so Undo, Redo and
 `RestoreHistory` never move it, and setting the value it already has leaves the project file as it is (the call still adds a journal row, and the CLI prints `unchanged: true`). An agent
 is refused `actor_not_permitted` at both settings, a guest is refused
@@ -1043,13 +1047,13 @@ refuses it. A guest sees the event as `ExternalMutate`, and the value is never i
 view of the project. `podcast info` and the MCP session state show the value to the host's
 own callers.
 
-`off` frees what the second column of the policy table says (see
-[Host agent edits wait for the host by default](#decision-host-agent-edits-wait-for-the-host-by-default)):
+At `off` an assistant's edit applies at once, credited to it, and the host can undo it. `off` frees what the second column of the policy table says (see
+[Host agent edits wait for the host while review is on](#decision-host-agent-edits-wait-for-the-host-while-review-is-on)):
 held and proposed commands that Undo reverses, or that lose nothing, apply as the agent's own credited history step, and an
 agent may approve, update, undo or redo only its own plain pending item or head step. It does not
 free `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
 or the host staged, or an `override_audio_checks` flag. Items already waiting when the host
-turns it `off` stay pending until the host decides them. The gate judges an agent's command on the value it read, checks that value again under the
+turns review off stay pending until the host decides them. The gate judges an agent's command on the value it read, checks that value again under the
 project lock, and reruns the command once if it changed (`agent_review_changed` if it changes again), so a change from another process is never judged under a stale read.
 
 `ProposeTighten` and `ProposeSocialClips` carry a conditional `HoldIf` rule in the actor
@@ -1064,6 +1068,23 @@ host-retitled candidates). The gate checks the project condition again alongside
 under the project lock so an item added concurrently never gets silently dropped. At `off`,
 both apply unconditionally ([#6321](https://github.com/calebn/sharecut-studio/issues/6321)).
 
+Turning review off also lets an assistant run the two actions an assistant-made link holds
+back at `required`, speaker split and moving a lane span.
+
+**Files from before 2.45.** Project format 2.45 changed the default. Builds from 2.24 left a
+chosen `required` out of the file, so opening a 2.24 to 2.44 episode recovers it from the
+command journal (`artifacts/session/document.db`, the sync state's last command, or a
+damaged journal set aside beside it) and writes `required` into the file on the next save
+(`models/agent_review_choice.py`). If ShareCut cannot read the journal or list its folder, it keeps review on.
+The same applies to an `artifacts` link with no folder behind it, even after ShareCut makes that folder
+(it marks it `.made-for-a-missing-link`).
+
+A copy without `artifacts` can still keep review on if the project file's last command is
+`SetAgentReview`. If another command came later and the copy has neither a saved setting nor
+a journal, ShareCut cannot tell a chosen `required` from the old default. The copy opens at
+`off`. This can happen when copying a project file on its own or using Duplicate or download
+before 2.45. Turn review on again in that copy if you want assistants to wait.
+
 Agent detection relies on cooperative clients. The CLI treats an unmarked terminal as the host
 unless the caller declares an agent. An agent name is client-supplied, so one agent can claim
 another's name to withdraw its pending items. A CLI preflight check cannot catch a switch
@@ -1073,6 +1094,22 @@ A local writer can change the project setting outside the journal or change the 
 Studio's host notice compares the current value with the last recorded change. It can miss a file
 change reversed before the next read. The reported surface is the client's claim, not proof of
 identity. Edits made in the meantime remain in History.
+
+### Superseded decision: The host chooses whether assistants wait for review
+
+<!-- decision
+id: D-host-chooses-agent-review
+status: superseded
+date: 2026-12-20
+decided-by: calebn
+evidence:
+- owner, #3125 item 4: the host can do everything; one host switch lets the host's own agents apply edits without waiting, and the default stays waiting
+- #3125 design ruling 13 + #6321: at `required`, `ProposeTighten` (`propose_tighten_replaces` via `_keep_on_reproposal`) and `ProposeSocialClips` (`propose_social_clips_replaces` via `_keep_on_reproposal`) apply when a run replaces nothing and stay held otherwise (`HoldIf`); at `off` both apply unconditionally
+superseded-by: D-agent-edits-apply-at-once
+-->
+
+Review was on for every episode and one host switch turned it off. The decision above
+replaced that default on 2026-12-28; the switch stays, and now turns review on.
 
 ### Login policy
 

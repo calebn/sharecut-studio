@@ -103,7 +103,7 @@ def storage_sync_tool(project_path: str, verify_only: bool = False) -> CallToolR
     Errors: ``storage_sync_local``, ``storage_hosted_unavailable``, ``storage_sync_running``
     (a sync or release of this project is running), ``project_not_found``.
 
-    At agent review ``required`` (the default) an assistant's call without ``verify_only`` waits
+    At agent review ``required`` an assistant's call without ``verify_only`` waits
     for the host: the reply is ``pending_host_approval``. This call uploads nothing until the host
     approves it in ShareCut Studio; Studio's own automatic copy is separate. Stop and do not retry.
     """
@@ -130,7 +130,7 @@ def storage_restore_tool(project_path: str, verify_only: bool = False) -> CallTo
     and has ``isError`` set when ``failures`` is above zero. Errors: ``storage_sync_local``, ``storage_hosted_unavailable``,
     ``project_not_found``.
 
-    At agent review ``required`` (the default) an assistant's call without ``verify_only`` waits
+    At agent review ``required`` an assistant's call without ``verify_only`` waits
     for the host when an original is only in the bucket: the reply is ``pending_host_approval``
     and nothing is downloaded or written until the host approves it in ShareCut Studio, so stop
     and do not retry. When nothing is only in the bucket, it answers with the ``verify_only``

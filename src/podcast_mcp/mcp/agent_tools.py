@@ -105,7 +105,7 @@ DIRECT: Mapping[str, Effect | None] = {
     "ingest_import_folder_tool": Effect.REPLACE_FILE,
     "ingest_suggest_alignment_tool": Effect.REPLACE_FILE,
     "ingest_verify_alignment_tool": Effect.REPLACE_FILE,
-    "join_label_tool": None,
+    "join_label_tool": Effect.HOST_DECISION,
     "kit_apply_tool": None,
     "kit_save_tool": None,
     "model_download": None,

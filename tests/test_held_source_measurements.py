@@ -28,6 +28,8 @@ from podcast_mcp.models import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.batch_scope import batch_scope
 
+pytestmark = pytest.mark.agent_review_required
+
 
 def _scene(tmp_path):
     project = EpisodeProject.create("held measurements", str(tmp_path))

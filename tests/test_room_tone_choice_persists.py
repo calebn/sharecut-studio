@@ -241,6 +241,6 @@ def test_a_project_from_the_previous_format_opens_and_extracts(episode: Path) ->
     document["version"] = "2.41"
     episode.write_text(json.dumps(document))
     project = load_project(episode)
-    assert project.version == SUPPORTED_PROJECT_VERSION == "2.44"
+    assert project.version == SUPPORTED_PROJECT_VERSION == "2.45"
     assert project.meta.room_tone_extract_bed is None
     assert extracts(episode) is True

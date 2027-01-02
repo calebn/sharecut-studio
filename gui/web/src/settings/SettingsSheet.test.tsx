@@ -1348,7 +1348,7 @@ describe("SettingsSheet stories", () => {
     [
       "AssistantsPhone",
       "switch",
-      "Let AI assistants apply edits without asking",
+      "Review AI assistants' edits before they apply",
     ],
   ] as const)(
     "%s keeps its %s in the phone sheet",

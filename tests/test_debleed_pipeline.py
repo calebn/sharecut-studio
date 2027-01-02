@@ -214,7 +214,7 @@ def test_v2_12_to_v2_13_migration_strips_legacy_bleed_fields_on_load(tmp_path: P
         }
     ]
     raw_copy = json.loads(json.dumps(legacy_doc))
-    from_ver = migrate_document(raw_copy)
+    from_ver = migrate_document(raw_copy, tmp_path)
     assert from_ver == "2.12"
     assert raw_copy["version"] == SUPPORTED_PROJECT_VERSION
     assert "transcript_gate" not in raw_copy["timeline"]["tracks"][0]

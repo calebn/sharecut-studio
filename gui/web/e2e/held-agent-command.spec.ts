@@ -40,6 +40,7 @@ function heldProject(prefix: string) {
     },
   ];
   data.editorial.edit_log = [];
+  data.meta.agent_review = "required";
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
   return copy;
 }

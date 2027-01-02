@@ -30,6 +30,8 @@ from podcast_mcp.services.document.history import HistoryService
 from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.util.coded_error import CodedValueError
 
+pytestmark = pytest.mark.agent_review_required
+
 
 def _decision(did: str, reason: str, start: float) -> EditDecision:
     return EditDecision(

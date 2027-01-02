@@ -56,6 +56,8 @@ from polling import wait_for
 from source_review_helpers import _cut
 from test_record_session_preview import _insert
 
+pytestmark = pytest.mark.agent_review_required
+
 
 def _mcp_tools() -> dict[str, dict[str, Any]]:
     return {t.name: t.input_schema for t in asyncio.run(mcp_server.mcp.list_tools())}

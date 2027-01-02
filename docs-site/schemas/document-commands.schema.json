@@ -10614,7 +10614,7 @@
         },
         "review_required": {
           "default": true,
-          "description": "False applies the edit now when the host lets assistants apply directly.",
+          "description": "False applies the edit now at agent review off (the default).",
           "title": "Review Required",
           "type": "boolean"
         },
@@ -11002,7 +11002,7 @@
         },
         "review_required": {
           "default": true,
-          "description": "False applies the edit now when the host lets assistants apply directly.",
+          "description": "False applies the edit now at agent review off (the default).",
           "title": "Review Required",
           "type": "boolean"
         },
@@ -11170,7 +11170,7 @@
         },
         "review_required": {
           "default": true,
-          "description": "False applies the edit now when the host lets assistants apply directly.",
+          "description": "False applies the edit now at agent review off (the default).",
           "title": "Review Required",
           "type": "boolean"
         },
@@ -14991,7 +14991,7 @@
       "additionalProperties": false,
       "properties": {
         "mode": {
-          "description": "required: the host's assistants wait for the host to approve their edits (the default). off: the host lets assistants apply edits directly.",
+          "description": "off (the default): the host's assistants' edits apply at once, credited and undoable. required: their edits wait for the host to approve them.",
           "enum": [
             "required",
             "off"

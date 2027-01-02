@@ -49,7 +49,7 @@ from polling import wait_for
 from ripple_helpers import ripple_cut
 
 CLAUDE = Implementation(name="claude-code", version="1")
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.agent_review_required]
 
 
 def _edit(path: Path, change: Any) -> None:

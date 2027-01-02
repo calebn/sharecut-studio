@@ -120,7 +120,7 @@ def cut_time_range_tool(
 
     The reply carries ``status`` (``pending_host_approval`` while any listed id waits, else
     ``applied``) and ``edit_ids``.
-    It waits for the host unless the host lets assistants apply directly (agent review ``off``).
+    It applies at once unless the host turned review on (agent review ``required``).
     """
     return to_json(
         submit_time_range_cut(
@@ -147,8 +147,8 @@ def cut_text_match_tool(
     Only the words of the phrase are cut (a project with turns but no words cuts the whole turn).
     Replies ``{edits, status, edit_ids}``: ``edits`` are the cuts this call staged (every match
     with ``match_all``), each with ``applied``. ``status`` is ``pending_host_approval`` while any
-    of them waits, and ``applied`` when the host lets assistants apply directly (agent review
-    ``off``). A query with no match replies ``{edits: [], unchanged: true}``.
+    of them waits, and ``applied`` at agent review
+    ``off`` (the default). A query with no match replies ``{edits: [], unchanged: true}``.
     """
     result = submit_host_command_result(
         project_path,
@@ -225,8 +225,8 @@ def apply_edit_plan_tool(
 ) -> str:
     """Stage cuts from an edit-plan list, freshly assessed, in seconds of each track's recording.
 
-    An agent's entries wait for the host, unless the host lets assistants apply directly: then an
-    entry applies in the same step unless it asks for review. The reply says which in ``status``.
+    An agent's entry applies in the same step unless it asks for review, or the host turned review
+    on (``required``). The reply says which in ``status``.
     Entries that overlap become one cut. One entry that can't be cut refuses the whole plan, and the
     refusal names it.
     """
@@ -400,9 +400,11 @@ def update_pending_edit_tool(
 
     ``expected`` is required: the edit as you last read it (``track_id``, ``type``, ``timebase``,
     ``start``, ``end`` from ``list_edit_decisions_tool``). If the saved edit differs, nothing
-    changes (``pending_edit_changed``). By default an agent's call is held for the host, and the
-    baseline is checked when the host approves (a changed edit then stays in the Review Queue with
-    ``pending_edit_changed`` for the host to reject). At agent review ``off`` it is checked at once.
+    changes (``pending_edit_changed``). At agent review `required` an agent's call is held for the
+    host, and the baseline is checked when the host approves (a changed edit then stays in the
+    Review Queue with ``pending_edit_changed`` for the host to reject). At agent review ``off`` it
+    is checked at once, and an agent may change only its own pending edit
+    (``actor_not_permitted`` otherwise).
 
     ``override_audio_checks=true`` keeps the exact bounds given (no snapping or holds from the
     automatic cut-position checks) and records the override.
@@ -426,8 +428,8 @@ def revert_applied_edit_tool(
     """Restore applied edits as one History step; ``dry_run`` plans without writing.
 
     Returns a RestoreResult. Records with ``restore.state`` history_only need the host to undo them.
-    An agent's restore waits for the host unless the host lets assistants apply directly, and
-    then covers only edits that agent applied.
+    An agent's restore applies at once and covers only edits that agent applied; with review on
+    (``required``) it waits for the host.
     """
     return to_json(
         submit_host_command_result(
@@ -449,7 +451,7 @@ def edit_impact_report_tool(project_path: str, markdown: bool = False) -> str:
 def propose_edits(
     project_path: str, edit_mode: str | None = None, intensity: str | None = None
 ) -> str:
-    """Propose filler/pause tighten edits; an agent's run waits for the host by default.
+    """Propose filler/pause tighten edits; an agent's run waits for the host at agent review `required`.
 
     Returns a JSON object ``{operation, edits, skip_counts, summary}`` (not a
     bare array — breaking vs older list-of-decisions clients). ``operation`` is
@@ -485,7 +487,7 @@ def propose_edits(
 def apply_edits(project_path: str) -> str:
     """Apply non-review REMOVE/MUTE decisions whose reason starts filler: or pause:.
 
-    An agent call is held for host approval by default (it applies when the host set agent review off).
+    An agent call is held for host approval at agent review `required` (it applies when the host set agent review off).
     """
     return to_json(submit_apply_auto_edits(project_path))
 
