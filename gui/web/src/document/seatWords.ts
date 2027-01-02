@@ -4,6 +4,7 @@
  * A position in `facts` is its `word_index` and null is a hole. Anything unexpected throws: never guess a transcript.
  */
 import type { CombinedUtterance, TranscriptWordView } from "../types/project";
+import { sameRow, sameRowHeader } from "./transcriptRowHeader";
 
 /** Full fact: text, start, end, confidence, flag bits. A guest reads null for a host path. */
 export type WordFact = [string | null, number, number, number | null, number];
@@ -189,9 +190,11 @@ function spliced<F>(
   splices: unknown,
   fact: (value: unknown) => F,
 ): (F | null)[] {
+  const edits = list(splices);
+  if (edits.length === 0) return base as (F | null)[];
   const out: (F | null)[] = [];
   let cursor = 0;
-  for (const item of list(splices)) {
+  for (const item of edits) {
     const edit = record(item);
     const index = count(edit.index);
     const end = index + count(edit.delete);
@@ -351,54 +354,293 @@ export function seatTranscript(transcript: unknown): {
   };
 }
 
+type TimerFn = (index: number, start: number, end: number) => Times;
+
+type SeatedMeta = {
+  detail: "full" | "reading";
+  runs: readonly Run[];
+  recordings: readonly Recording<Fact>[];
+};
+
+const seatedMeta = new WeakMap<CombinedUtterance, SeatedMeta>();
+
+export type SeatWordsReuse = {
+  previous: readonly CombinedUtterance[];
+  keyOf: (utterance: CombinedUtterance) => string;
+  headerOrigin?: WeakMap<WireRow, CombinedUtterance>;
+};
+
+function sameRunList(a: readonly Run[], b: readonly Run[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const ar = a[i]!;
+    const br = b[i]!;
+    if (ar[0] !== br[0] || ar[1] !== br[1] || ar[2] !== br[2]) return false;
+  }
+  return true;
+}
+
+function sameFact(
+  a: Fact | null | undefined,
+  b: Fact | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameSpanList(a: Span[] | null, b: Span[] | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const sa = a[i]!;
+    const sb = b[i]!;
+    if (
+      sa[0] !== sb[0] ||
+      sa[1] !== sb[1] ||
+      sa[2] !== sb[2] ||
+      sa[3] !== sb[3]
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameClock(a: Clock, b: Clock): boolean {
+  if (a === b) return true;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "fixed" && b.kind === "fixed") {
+    if (a.times.length !== b.times.length) return false;
+    for (let i = 0; i < a.times.length; i += 1) {
+      const ta = a.times[i];
+      const tb = b.times[i];
+      if (ta === tb) continue;
+      if (!ta || !tb || ta[0] !== tb[0] || ta[1] !== tb[1]) return false;
+    }
+    return true;
+  }
+  if (a.kind === "clips" && b.kind === "clips") {
+    return sameSpanList(a.played, b.played) && sameSpanList(a.main, b.main);
+  }
+  return false;
+}
+
+function canReuseSeatedRow(
+  prevUtt: CombinedUtterance,
+  row: WireRow,
+  rowRuns: readonly Run[],
+  detail: "full" | "reading",
+  recordings: readonly Recording<Fact>[],
+  headerOrigin: WeakMap<WireRow, CombinedUtterance> | undefined,
+  recClockSame: (prevRec: Recording<Fact>, nextRec: Recording<Fact>) => boolean,
+  getTimer: (slot: number) => TimerFn,
+): boolean {
+  const meta = seatedMeta.get(prevUtt);
+  if (
+    !meta ||
+    meta.detail !== detail ||
+    !sameRunList(meta.runs, rowRuns) ||
+    (headerOrigin?.get(row) !== prevUtt &&
+      !sameRowHeader(prevUtt, row as CombinedUtterance))
+  ) {
+    return false;
+  }
+  const prevWords = prevUtt.words;
+  if (!prevWords) return false;
+  let wordCursor = 0;
+  for (let r = 0; r < rowRuns.length; r += 1) {
+    const [slot, first, length] = rowRuns[r]!;
+    const held = recordings[slot] ?? fail("unknown recording");
+    const prevRec = meta.recordings[r];
+    if (
+      !prevRec ||
+      prevRec.track_id !== held.track_id ||
+      prevRec.source_id !== held.source_id
+    ) {
+      return false;
+    }
+    const factsSame = prevRec.facts === held.facts;
+    if (!factsSame) {
+      if (first + length > held.facts.length) return false;
+      for (let idx = first; idx < first + length; idx += 1) {
+        const nextFact = held.facts[idx];
+        if (nextFact == null || !sameFact(prevRec.facts[idx], nextFact)) {
+          return false;
+        }
+      }
+    }
+    if (!recClockSame(prevRec, held)) {
+      const time = getTimer(slot);
+      for (let offset = 0; offset < length; offset += 1) {
+        const idx = first + offset;
+        const fact = held.facts[idx];
+        const prevWord = prevWords[wordCursor + offset];
+        if (fact == null || !prevWord) return false;
+        const at = time(idx, fact[1], fact[2]);
+        if (
+          at === null
+            ? prevWord.mappable !== false ||
+              prevWord.timeline_start !== null ||
+              prevWord.timeline_end !== null
+            : prevWord.mappable !== true ||
+              prevWord.timeline_start !== at[0] ||
+              prevWord.timeline_end !== at[1]
+        ) {
+          return false;
+        }
+      }
+    }
+    wordCursor += length;
+  }
+  return prevWords.length === wordCursor;
+}
+
+function seatRowWords(
+  row: WireRow,
+  rowRuns: readonly Run[],
+  detail: "full" | "reading",
+  recordings: readonly Recording<Fact>[],
+  getTimer: (slot: number) => TimerFn,
+): CombinedUtterance {
+  const listed: TranscriptWordView[] = [];
+  const rowRecs: Recording<Fact>[] = [];
+  for (const [slot, first, length] of rowRuns) {
+    const held = recordings[slot] ?? fail("unknown recording");
+    const time = getTimer(slot);
+    rowRecs.push(held);
+    for (let index = first; index < first + length; index++) {
+      const fact = held.facts[index] ?? fail("a run names a hole");
+      const [word, start, end] = fact;
+      const at = time(index, start, end);
+      const shown = {
+        text: word as string,
+        start,
+        end,
+        timeline_start: at ? at[0] : null,
+        timeline_end: at ? at[1] : null,
+        mappable: at !== null,
+        word_index: index,
+      };
+      if (detail === "reading") {
+        listed.push({ ...shown, ignored: false });
+        continue;
+      }
+      const [, , , confidence, flags] = fact as WordFact;
+      listed.push({
+        ...shown,
+        timing_target: {
+          track_id: held.track_id,
+          source_id: held.source_id,
+          word_index: index,
+        },
+        confidence,
+        unsure: (flags & UNSURE) !== 0,
+        suppressed: (flags & SUPPRESSED) !== 0,
+        ignored: (flags & IGNORED) !== 0,
+        suspect_hallucination: (flags & SUSPECT_HALLUCINATION) !== 0,
+        audibility_locked: (flags & AUDIBILITY_LOCKED) !== 0,
+      });
+    }
+  }
+  const built = { ...row, words: listed } as CombinedUtterance;
+  seatedMeta.set(built, { detail, runs: rowRuns, recordings: rowRecs });
+  return built;
+}
+
 /** Rows with their `words`, as the host's own view lists them. */
 export function seatWords(
   rows: WireRow[],
   words: TranscriptWords,
+  reuse?: SeatWordsReuse,
 ): CombinedUtterance[] {
   if (words.runs.length !== rows.length) fail("runs length");
-  const recordings: (Recording<WordFact> | Recording<ReadingFact>)[] =
-    words.recordings;
-  const timers = recordings.map((r) => timer(r.clock));
-  return rows.map((row, position) => {
-    const listed: TranscriptWordView[] = [];
-    for (const [slot, first, length] of words.runs[position] ?? []) {
+  const recordings: Recording<Fact>[] = words.recordings;
+  const timers = new Array<TimerFn | undefined>(recordings.length);
+  const getTimer = (slot: number): TimerFn => {
+    let fn = timers[slot];
+    if (!fn) {
       const held = recordings[slot] ?? fail("unknown recording");
-      const time = timers[slot] ?? fail("unknown recording");
-      for (let index = first; index < first + length; index++) {
-        const fact = held.facts[index] ?? fail("a run names a hole");
-        const [word, start, end] = fact;
-        const at = time(index, start, end);
-        const shown = {
-          text: word as string,
-          start,
-          end,
-          timeline_start: at ? at[0] : null,
-          timeline_end: at ? at[1] : null,
-          mappable: at !== null,
-          word_index: index,
-        };
-        if (words.detail === "reading") {
-          listed.push({ ...shown, ignored: false });
-          continue;
-        }
-        const [, , , confidence, flags] = fact as WordFact;
-        listed.push({
-          ...shown,
-          timing_target: {
-            track_id: held.track_id,
-            source_id: held.source_id,
-            word_index: index,
-          },
-          confidence,
-          unsure: (flags & UNSURE) !== 0,
-          suppressed: (flags & SUPPRESSED) !== 0,
-          ignored: (flags & IGNORED) !== 0,
-          suspect_hallucination: (flags & SUSPECT_HALLUCINATION) !== 0,
-          audibility_locked: (flags & AUDIBILITY_LOCKED) !== 0,
-        });
-      }
+      fn = timer(held.clock);
+      timers[slot] = fn;
     }
-    return { ...row, words: listed };
-  });
+    return fn;
+  };
+
+  let prevByKey: Map<string, CombinedUtterance> | null = null;
+  if (reuse && reuse.previous.length > 0) {
+    prevByKey = new Map();
+    for (let i = 0; i < reuse.previous.length; i += 1) {
+      const u = reuse.previous[i]!;
+      prevByKey.set(reuse.keyOf(u), u);
+    }
+  }
+
+  const clockEqCache = new WeakMap<
+    Recording<Fact>,
+    WeakMap<Recording<Fact>, boolean>
+  >();
+  const recClockSame = (
+    prevRec: Recording<Fact>,
+    nextRec: Recording<Fact>,
+  ): boolean => {
+    if (prevRec === nextRec) return true;
+    let inner = clockEqCache.get(prevRec);
+    if (!inner) {
+      inner = new WeakMap();
+      clockEqCache.set(prevRec, inner);
+    }
+    const known = inner.get(nextRec);
+    if (known !== undefined) return known;
+    const eq = sameClock(prevRec.clock, nextRec.clock);
+    inner.set(nextRec, eq);
+    return eq;
+  };
+
+  let allReused = reuse !== undefined && reuse.previous.length === rows.length;
+  const out = new Array<CombinedUtterance>(rows.length);
+  for (let position = 0; position < rows.length; position += 1) {
+    const row = rows[position]!;
+    const rowRuns = words.runs[position] ?? [];
+    const prevUtt =
+      prevByKey && reuse
+        ? prevByKey.get(reuse.keyOf(row as CombinedUtterance))
+        : undefined;
+    if (
+      prevUtt &&
+      canReuseSeatedRow(
+        prevUtt,
+        row,
+        rowRuns,
+        words.detail,
+        recordings,
+        reuse?.headerOrigin,
+        recClockSame,
+        getTimer,
+      )
+    ) {
+      out[position] = prevUtt;
+      if (reuse!.previous[position] !== prevUtt) allReused = false;
+      continue;
+    }
+    const built = seatRowWords(
+      row,
+      rowRuns,
+      words.detail,
+      recordings,
+      getTimer,
+    );
+    if (prevUtt && sameRow(prevUtt, built)) {
+      out[position] = prevUtt;
+      if (reuse!.previous[position] !== prevUtt) allReused = false;
+      continue;
+    }
+    allReused = false;
+    out[position] = built;
+  }
+  return allReused && reuse ? (reuse.previous as CombinedUtterance[]) : out;
 }
