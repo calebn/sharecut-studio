@@ -69,10 +69,11 @@ class Placement:
         """Whether ``other`` plays on from where this ends, in both clocks."""
         return (
             self.track_id == other.track_id
-            and self.plays_with(other)
+            and self.source_id == other.source_id
             and self.scale == other.scale
             and abs(self.tl_end - other.tl_start) < CLOCK_EPS_SEC
             and abs(self.src_end - other.src_start) < CLOCK_EPS_SEC
+            and self.plays_with(other)
         )
 
 
@@ -208,7 +209,13 @@ def lane_coverage_spans(project: EpisodeProject, track: Track) -> list[tuple[flo
 
 def lane_placements(project: EpisodeProject, track: Track) -> list[Placement]:
     """The recordings a lane plays and where, in timeline order; abutting clips are one."""
-    return _fold_abutting(lane_clip_placements(project, track))
+    return list(
+        frozen(
+            ("lane_placements", id(project), track.id),
+            lambda: tuple(_fold_abutting(lane_clip_placements(project, track))),
+            keep=project,
+        )
+    )
 
 
 def carried_placements(project: EpisodeProject, track: Track) -> list[Placement]:

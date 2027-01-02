@@ -8,11 +8,23 @@ from typing import Any
 
 from podcast_mcp.edits.cut_placement import DuplicateSourceOccurrence
 from podcast_mcp.engines.audio import Audio, GainRamp, PlacedSource, SourceAudio, placed_sources
-from podcast_mcp.engines.clips_ops import clips_for_track_readonly, shell_copy_clip
+from podcast_mcp.engines.clips_ops import (
+    JOIN_GAP_TOLERANCE_SEC,
+    clips_for_track_readonly,
+    shell_copy_clip,
+)
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
-from podcast_mcp.engines.track_grid import track_grid
-from podcast_mcp.engines.track_placement import shell_micro_fade_ms
-from podcast_mcp.models import Clip, EpisodeProject, Track
+from podcast_mcp.engines.ranges import SPAN_EPS_S
+from podcast_mcp.engines.track_grid import TrackGrid, track_grid
+from podcast_mcp.engines.track_placement import edges_facing_gaps, shell_micro_fade_ms
+from podcast_mcp.models import (
+    Clip,
+    ClipJoinMode,
+    EpisodeProject,
+    ProcessingChain,
+    SourceRecording,
+    Track,
+)
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.batch_scope import scoped
 
@@ -136,19 +148,177 @@ def _track_ignored_sig(
     )
 
 
-def _clips_equal(a: Sequence[Clip], b: list[Clip]) -> bool:
-    if a is b:
+_CLIP_SIG_FIELD_COUNT = 17
+_USE_CLIP_TUPLE_SIG = len(Clip.model_fields) == _CLIP_SIG_FIELD_COUNT
+
+
+def _clip_non_tl_sig(clip: Clip) -> tuple[Any, ...]:
+    """Immutable value signature of ``clip`` excluding ``timeline_start``."""
+    mutes = (
+        tuple(
+            (
+                r.start_s,
+                r.end_s,
+                r.fade_out_ms,
+                r.fade_in_ms,
+                r.gain_db,
+                None if r.fill is None else (r.fill.start_s, r.fill.end_s, r.fill.source_id),
+            )
+            for r in clip.mute_regions
+        )
+        if clip.mute_regions
+        else ()
+    )
+    bleed = (
+        None
+        if clip.bleed_restore is None
+        else (
+            clip.bleed_restore.source_sha256,
+            tuple((r.start_s, r.end_s) for r in clip.bleed_restore.regions),
+        )
+    )
+    timing = (
+        None
+        if clip.timing is None
+        else (
+            clip.timing.kind,
+            clip.timing.method,
+            clip.timing.evidence,
+            clip.timing.drift_ppm,
+            tuple(
+                (
+                    s.at,
+                    s.delta_sec,
+                    None if s.quiet is None else (s.quiet.start_s, s.quiet.end_s),
+                )
+                for s in clip.timing.steps
+            ),
+        )
+    )
+    seg = (
+        None
+        if clip.segment_ref is None
+        else (
+            clip.segment_ref.segment_id,
+            clip.segment_ref.version,
+            clip.segment_ref.content_sha256,
+        )
+    )
+    return (
+        clip.id,
+        clip.track_id,
+        clip.source_id,
+        clip.source_start,
+        clip.source_end,
+        clip.fade_in_ms,
+        clip.fade_out_ms,
+        clip.fade_in_curve,
+        clip.fade_out_curve,
+        clip.gain_db,
+        clip.join_in_mode,
+        clip.auto_reduction,
+        mutes,
+        bleed,
+        timing,
+        seg,
+    )
+
+
+def _clips_sig(clips: Sequence[Clip]) -> tuple[Any, ...]:
+    """Immutable value snapshot of ``clips`` without cloning Pydantic ``Clip`` models."""
+    if not _USE_CLIP_TUPLE_SIG:
+        return tuple(shell_copy_clip(clip) for clip in clips)
+    return tuple((c.timeline_start, _clip_non_tl_sig(c)) for c in clips)
+
+
+def track_clips_only_shifted(
+    before: EpisodeProject,
+    candidate: EpisodeProject,
+    before_track: Track | None,
+    track: Track,
+    old_clips: list[Clip],
+    new_clips: list[Clip],
+) -> bool:
+    """Whether ``new_clips`` differs from ``old_clips`` only by a clean uniform suffix shift.
+
+    When true, every leaf keeps its source span and source-clock ramps, no replay binding
+    or gap/crossfade topology changes, and ``completed_audio_effects`` emits no effects.
+    """
+    if (
+        before_track is None
+        or track != before_track
+        or not old_clips
+        or len(old_clips) != len(new_clips)
+        or before.meta.workspace_dir != candidate.meta.workspace_dir
+        or before.tracks != candidate.tracks
+        or before.sources != candidate.sources
+        or before.processing_chains != candidate.processing_chains
+        or before.editorial.speaker_splits != candidate.editorial.speaker_splits
+    ):
+        return False
+    old_sorted = sorted(old_clips, key=lambda c: (c.timeline_start, c.source_start))
+    new_sorted = sorted(new_clips, key=lambda c: (c.timeline_start, c.source_start))
+    seen_ids: set[str] = set()
+    for o in old_sorted:
+        if o.timing is not None or o.id in seen_ids:
+            return False
+        seen_ids.add(o.id)
+    for n in new_sorted:
+        if n.timing is not None:
+            return False
+    k = 0
+    n_clips = len(old_sorted)
+    while k < n_clips and old_sorted[k] == new_sorted[k]:
+        k += 1
+    if k == n_clips:
         return True
-    if isinstance(a, list):
-        return a == b
-    return len(a) == len(b) and all(x == y for x, y in zip(a, b, strict=True))
+    delta = new_sorted[k].timeline_start - old_sorted[k].timeline_start
+    for i in range(k, n_clips):
+        o, n = old_sorted[i], new_sorted[i]
+        if (
+            o.id != n.id
+            or o.timeline_start < 0.0
+            or n.timeline_start < 0.0
+            or _clip_non_tl_sig(o) != _clip_non_tl_sig(n)
+            or abs((n.timeline_start - o.timeline_start) - delta) > 1e-12
+        ):
+            return False
+    if k > 0:
+        prev_end = max(c.timeline_end for c in old_sorted[:k])
+        if (
+            old_sorted[k].join_in_mode == ClipJoinMode.CROSSFADE
+            or new_sorted[k].join_in_mode == ClipJoinMode.CROSSFADE
+            or old_sorted[k].timeline_start - prev_end <= JOIN_GAP_TOLERANCE_SEC + SPAN_EPS_S
+            or new_sorted[k].timeline_start - prev_end <= JOIN_GAP_TOLERANCE_SEC + SPAN_EPS_S
+        ):
+            return False
+    if edges_facing_gaps(old_sorted) != edges_facing_gaps(new_sorted):
+        return False
+    if _track_ignored_sig(_ignored_regions_for(before), old_sorted) != _track_ignored_sig(
+        _ignored_regions_for(candidate), new_sorted
+    ):
+        return False
+    grid = track_grid(before, track, old_sorted)
+    if grid is not None:
+        shift_frames = grid.frame(new_sorted[k].timeline_start) - grid.frame(
+            old_sorted[k].timeline_start
+        )
+        for i in range(k, n_clips):
+            o, n = old_sorted[i], new_sorted[i]
+            if (
+                grid.frame(n.timeline_start) - grid.frame(o.timeline_start) != shift_frames
+                or grid.frame(n.timeline_end) - grid.frame(o.timeline_end) != shift_frames
+            ):
+                return False
+    return True
 
 
 _PlacedCacheEntry = tuple[
     Track,
     list[Track],
-    list[Clip],
-    list[Any],
+    tuple[Any, ...],
+    list[SourceRecording],
+    list[ProcessingChain],
     str,
     tuple[
         tuple[tuple[str, str | None], tuple[tuple[float, float, int, int, float | None], ...]], ...
@@ -157,6 +327,94 @@ _PlacedCacheEntry = tuple[
     list[PlacedSource],
 ]
 _PlacedCache = dict[tuple[str, str, int], list[_PlacedCacheEntry]]
+
+
+def _track_grid_sig(
+    project: EpisodeProject, track: Track, clips: Sequence[Clip]
+) -> tuple[Any, ...]:
+    # Non-default clips record c.source_id in `custom`; keep default-source presence separate (#7669).
+    source_ids = tuple(
+        sorted(
+            {
+                c.source_id
+                for c in clips
+                if c.auto_reduction and not (c.bleed_restore and c.bleed_restore.regions)
+            },
+            key=lambda s: (s is not None, s or ""),
+        )
+    )
+    custom = tuple(
+        (
+            c.source_id,
+            c.auto_reduction,
+            (c.timing is not None, any(step.delta_sec > 0 for step in c.timing.steps))
+            if c.timing is not None
+            else (False, False),
+            tuple(r.fill.source_id for r in c.mute_regions if r.fill is not None),
+            (
+                c.bleed_restore.source_sha256,
+                tuple((r.start_s, r.end_s) for r in c.bleed_restore.regions),
+            )
+            if c.bleed_restore is not None and c.bleed_restore.regions
+            else None,
+        )
+        for c in clips
+        if c.timing is not None
+        or not c.auto_reduction
+        or any(r.fill is not None for r in c.mute_regions)
+        or (c.bleed_restore and c.bleed_restore.regions)
+    )
+    return (
+        project.meta.workspace_dir,
+        track,
+        project.tracks,
+        project.processing_chains,
+        project.sources,
+        source_ids,
+        custom,
+    )
+
+
+def _track_grid_snap_sig(
+    sig: tuple[Any, ...],
+    track: Track,
+    tracks: Sequence[Track],
+    chains: Sequence[ProcessingChain],
+    sources: Sequence[SourceRecording],
+) -> tuple[Any, ...]:
+    return (
+        sig[0],
+        track.model_copy(deep=True),
+        [t.model_copy(deep=True) for t in tracks],
+        [c.model_copy(deep=True) for c in chains],
+        [s.model_copy(deep=True) for s in sources],
+        sig[5],
+        sig[6],
+    )
+
+
+_GridCache = dict[str, tuple[tuple[Any, ...], TrackGrid | None]]
+
+
+def _new_grid_cache() -> tuple[threading.Lock, _GridCache]:
+    return threading.Lock(), {}
+
+
+def _cached_track_grid(
+    project: EpisodeProject, track: Track, clip_list: list[Clip]
+) -> TrackGrid | None:
+    lock, cache = scoped("cut_effects_grid_cache", _new_grid_cache)
+    sig = _track_grid_sig(project, track, clip_list)
+    with lock:
+        if track.id in cache and cache[track.id][0] == sig:
+            return cache[track.id][1]
+    grid = track_grid(project, track, clip_list)
+    snap_sig = _track_grid_snap_sig(
+        sig, track, project.tracks, project.processing_chains, project.sources
+    )
+    with lock:
+        cache[track.id] = (snap_sig, grid)
+    return grid
 
 
 def _new_placed_cache() -> tuple[threading.Lock, _PlacedCache]:
@@ -193,19 +451,32 @@ def placed_before_and_after(
         ws_dir = project.meta.workspace_dir
         sources = project.sources
         tracks = project.tracks
+        chains = project.processing_chains
         ignored = _ignored_regions_for(project)
         ignored_sig = _track_ignored_sig(ignored, clips)
+        clips_sig = _clips_sig(clip_list)
         hit: tuple[Audio, list[PlacedSource]] | None = None
         with lock:
             for entry in cache.get(cache_key, ()):
-                c_track, c_tracks, c_clips, c_sources, c_ws, c_ignored, c_tree, c_placed = entry
+                (
+                    c_track,
+                    c_tracks,
+                    c_clips_sig,
+                    c_sources,
+                    c_chains,
+                    c_ws,
+                    c_ignored,
+                    c_tree,
+                    c_placed,
+                ) = entry
                 if (
                     c_ws == ws_dir
                     and c_ignored == ignored_sig
+                    and c_clips_sig == clips_sig
                     and c_track == track
                     and c_tracks == tracks
                     and c_sources == sources
-                    and _clips_equal(clips, c_clips)
+                    and c_chains == chains
                 ):
                     hit = (c_tree, c_placed)
                     break
@@ -217,7 +488,7 @@ def placed_before_and_after(
                 track,
                 clip_list,
                 # Both placement graphs use the same grid rule without a track effect chain.
-                grid=track_grid(project, track, clip_list),
+                grid=_cached_track_grid(project, track, clip_list),
                 micro_fade_ms=micro_fade,
                 include_bodies=False,
                 ignored_lookup=ignored,
@@ -225,8 +496,8 @@ def placed_before_and_after(
             placed = placed_sources(tree, crossfade_curve=curve)
             snap_track = track.model_copy(deep=True)
             snap_tracks = [t.model_copy(deep=True) for t in tracks]
-            snap_clips = [shell_copy_clip(clip) for clip in clips]
             snap_sources = [src.model_copy(deep=True) for src in sources]
+            snap_chains = [ch.model_copy(deep=True) for ch in chains]
             with lock:
                 bucket = cache.setdefault(cache_key, [])
                 bucket.insert(
@@ -234,8 +505,9 @@ def placed_before_and_after(
                     (
                         snap_track,
                         snap_tracks,
-                        snap_clips,
+                        clips_sig,
                         snap_sources,
+                        snap_chains,
                         ws_dir,
                         ignored_sig,
                         tree,
@@ -245,5 +517,5 @@ def placed_before_and_after(
                 del bucket[2:]
         if project is before and can_reuse_before:
             before_plain = (tree, curve)
-        graphs.append(placed)
+        graphs.append(list(placed))
     return graphs[0], graphs[1], before_plain

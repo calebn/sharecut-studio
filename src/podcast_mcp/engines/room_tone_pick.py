@@ -21,7 +21,11 @@ from pathlib import Path
 
 import numpy as np
 
-from podcast_mcp.engines.align import AudioWindowUnavailableError, load_mono_window
+from podcast_mcp.engines.align import (
+    AudioWindowUnavailableError,
+    MonoWindowReader,
+    load_mono_window,
+)
 from podcast_mcp.engines.alignment_key import (
     ingest_alignment_entry,
     speaker_key_unique,
@@ -44,7 +48,7 @@ from podcast_mcp.engines.room_tone_floor import (
 )
 from podcast_mcp.engines.snr_adaptive import has_voiced_speech_periodicity
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole
-from podcast_mcp.util.batch_scope import scoped_by_file
+from podcast_mcp.util.batch_scope import frozen_reader, scoped_by_file
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db
 from podcast_mcp.util.intervals import subtract_intervals
 from podcast_mcp.util.tracks import track_audio_path
@@ -273,12 +277,17 @@ def _window_nearest(run: Span, near_sec: float, duration_sec: float) -> Span:
     return start, start + length
 
 
+def _window_reader(path: Path) -> MonoWindowReader | None:
+    return frozen_reader(("room_tone_wav_reader", str(path)), lambda: MonoWindowReader(path))
+
+
 def _read_envelope(path: Path, span: Span) -> np.ndarray:
     audio = load_mono_window(
         path,
         start_sec=span[0],
         duration_sec=span[1] - span[0],
         sample_rate=SAMPLE_RATE,
+        reader=_window_reader(path),
     )
     return envelope_db(audio, int(FRAME_SEC * SAMPLE_RATE))
 
@@ -299,7 +308,11 @@ def _measure_uncached(track: TrackFloor, span: Span) -> Sample | None:
     start, end = span
     try:
         audio = load_mono_window(
-            track.path, start_sec=start, duration_sec=end - start, sample_rate=SAMPLE_RATE
+            track.path,
+            start_sec=start,
+            duration_sec=end - start,
+            sample_rate=SAMPLE_RATE,
+            reader=_window_reader(track.path),
         )
         if audio.size == 0 or not np.all(np.isfinite(audio)):
             return None

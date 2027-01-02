@@ -4,9 +4,11 @@ import math
 from collections.abc import Iterator
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.models import FadeCurve
+from podcast_mcp.util.batch_scope import scoped
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -273,6 +275,38 @@ class PlacedSource:
         )
 
 
+def _placed_source_leaf(
+    node: SourceAudio, at: float, ramps: tuple[GainRamp, ...], rate: float
+) -> PlacedSource:
+    if not ramps and node.fade_in_sec <= 0 and node.fade_out_sec <= 0:
+        return PlacedSource(node, at, (), rate)
+    body_length = node.src_end - node.src_start
+    length = body_length * rate
+    fade_in, fade_out = edge_fades(body_length, node.fade_in_sec, node.fade_out_sec)
+    curve_names = AFADE_CURVE_NAMES
+    own: list[GainRamp] = []
+    if node.fade_in_sec > 0:
+        own.append(
+            GainRamp(at, at + fade_in * rate, True, curve_names[node.fade_in_curve], clip_fade=True)
+        )
+    if node.fade_out_sec > 0:
+        own.append(
+            GainRamp(
+                at + length - fade_out * rate,
+                at + length,
+                False,
+                curve_names[node.fade_out_curve],
+                clip_fade=True,
+            )
+        )
+    if not ramps and not own:
+        return PlacedSource(node, at, (), rate)
+    end_at = at + length
+    combined = (*ramps, *own) if own else ramps
+    kept_ramps = tuple(r for r in combined if r.start < end_at and r.end > at)
+    return PlacedSource(node, at, kept_ramps, rate)
+
+
 def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
     """Every source leaf with its timeline start and gain ramps.
 
@@ -284,59 +318,66 @@ def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
     """
     result: list[PlacedSource] = []
     lengths = _durations(audio)
+    ps_cache: dict[tuple[int, str, float], tuple[Audio, tuple[PlacedSource, ...]]] = scoped(
+        "audio_placed_subtree", dict
+    )
 
     # A lane joins its clips one inside the next, so a cut-up episode nests them thousands deep.
-    pending: list[tuple[Audio, float, tuple[GainRamp, ...], float]] = [(audio, 0.0, (), 1.0)]
+    pending: list[tuple[Audio | None, float, Any, float]] = [(audio, 0.0, (), 1.0)]
     append_pend = pending.append
     pop_pend = pending.pop
     append_res = result.append
-    curve_names = AFADE_CURVE_NAMES
     while pending:
         node, at, ramps, rate = pop_pend()
+        if node is None:
+            saved_node, start_idx = ramps
+            if len(ps_cache) < 8192:
+                ps_cache[(id(saved_node), crossfade_curve, at)] = (
+                    saved_node,
+                    tuple(result[start_idx:]),
+                )
+            continue
         if isinstance(node, SourceAudio):
-            body_length = lengths[id(node)]
-            length = body_length * rate
-            fade_in, fade_out = edge_fades(body_length, node.fade_in_sec, node.fade_out_sec)
-            own: list[GainRamp] = []
-            if node.fade_in_sec > 0:
-                own.append(
-                    GainRamp(
-                        at,
-                        at + fade_in * rate,
-                        True,
-                        curve_names[node.fade_in_curve],
-                        clip_fade=True,
-                    )
-                )
-            if node.fade_out_sec > 0:
-                own.append(
-                    GainRamp(
-                        at + length - fade_out * rate,
-                        at + length,
-                        False,
-                        curve_names[node.fade_out_curve],
-                        clip_fade=True,
-                    )
-                )
-            if not ramps and not own:
-                kept_ramps: tuple[GainRamp, ...] = ()
-            else:
-                end_at = at + length
-                combined = (*ramps, *own) if own else ramps
-                kept_ramps = tuple(r for r in combined if r.start < end_at and r.end > at)
-            append_res(PlacedSource(node, at, kept_ramps, rate))
+            append_res(_placed_source_leaf(node, at, ramps, rate))
         elif isinstance(node, SequenceAudio):
+            if not ramps and rate == 1.0:
+                cached_sub = ps_cache.get((id(node), crossfade_curve, at))
+                if cached_sub is not None and cached_sub[0] is node:
+                    result.extend(cached_sub[1])
+                    continue
+                append_pend((None, at, (node, len(result)), 1.0))
             seq_tail = node.tail
             if not seq_tail:
                 append_pend((node.head, at, ramps, rate))
+            elif len(seq_tail) == 1:
+                head = node.head
+                head_len = (
+                    head.src_end - head.src_start
+                    if isinstance(head, SourceAudio)
+                    else lengths[id(head)]
+                )
+                append_pend((seq_tail[0], at + head_len * rate, ramps, rate))
+                append_pend((head, at, ramps, rate))
             else:
                 items: list[tuple[Audio, float, tuple[GainRamp, ...], float]] = [
                     (node.head, at, ramps, rate)
                 ]
-                child_at = at + lengths[id(node.head)] * rate
+                child_at = (
+                    at
+                    + (
+                        node.head.src_end - node.head.src_start
+                        if isinstance(node.head, SourceAudio)
+                        else lengths[id(node.head)]
+                    )
+                    * rate
+                )
                 for child in seq_tail:
                     items.append((child, child_at, ramps, rate))
-                    child_at += lengths[id(child)] * rate
+                    child_at += (
+                        child.src_end - child.src_start
+                        if isinstance(child, SourceAudio)
+                        else lengths[id(child)]
+                    ) * rate
                 for i in range(len(items) - 1, -1, -1):
                     append_pend(items[i])
         elif isinstance(node, CrossfadeAudio):
@@ -444,6 +485,9 @@ def _durations(audio: Audio) -> dict[int, float]:
             elif isinstance(node, SequenceAudio):
                 append_pend((node, True))
                 seq_tail = node.tail
+                if len(seq_tail) == 1 and isinstance(seq_tail[0], SourceAudio):
+                    append_pend((node.head, False))
+                    continue
                 for i in range(len(seq_tail) - 1, -1, -1):
                     append_pend((seq_tail[i], False))
                 append_pend((node.head, False))
@@ -463,7 +507,15 @@ def _durations(audio: Audio) -> dict[int, float]:
             continue
 
         if isinstance(node, SequenceAudio):
-            child_count = len(node.tail) + 1
+            seq_tail = node.tail
+            if len(seq_tail) == 1 and isinstance(tail0 := seq_tail[0], SourceAudio):
+                tail_dur = tail0.src_end - tail0.src_start
+                lengths[id(tail0)] = tail_dur
+                val = durations[-1] + tail_dur
+                durations[-1] = val
+                lengths[id(node)] = val
+                continue
+            child_count = len(seq_tail) + 1
             base = len(durations) - child_count
             val = sum(durations[base:])
             del durations[base:]

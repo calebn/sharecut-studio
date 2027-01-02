@@ -8,14 +8,22 @@ from collections.abc import Callable, Sequence
 import numpy as np
 
 from podcast_mcp.edits.room_model import (
+    ANCHOR_PERCENTILE,
+    BREATH_BELOW_SPEECH_DB,
     LOCAL_ROOM_SEC,
     Room,
     Sound,
     find_sounds,
+    is_one_sound,
+    least_spread,
     local_floor,
     local_spread,
+    mode_spread,
+    read_recording_room,
+    read_unwatched_room,
     smoothed,
 )
+from podcast_mcp.edits.session_air_types import PauseAirSkip
 from podcast_mcp.edits.session_speaking import frames_in
 from podcast_mcp.edits.sound_window import BandStats
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, speech_level_db
@@ -72,6 +80,8 @@ class _SharedBandStore:
             tuple[int, Room, float | None, float, bool, float | None],
             tuple[np.ndarray, np.ndarray, np.ndarray | None, tuple[Sound, ...]],
         ] = {}
+        self._mode_spreads: dict[tuple[int, float, float], tuple[np.ndarray, float | None]] = {}
+        self._live_p5: dict[int, tuple[np.ndarray, float | None]] = {}
         self._lock = threading.Lock()
         self._prefetch_lock = threading.Lock()
 
@@ -193,7 +203,7 @@ class _SharedBandStore:
         pad_sec: float,
     ) -> tuple[np.ndarray, np.ndarray, float | None, float | None]:
         """Return cached ``(in_words, not_padded, level_speech, sound_speech)``."""
-        spans_key = tuple(spans)
+        spans_key = spans if isinstance(spans, tuple) else tuple(spans)
         in_words, not_padded = self._span_word_masks(spans_key, levels.size, pad_sec)
         stat_key = (band_index, spans_key, pad_sec)
         with self._lock:
@@ -247,6 +257,7 @@ class _SharedBandStore:
                 and cached[2] is floor
             ):
                 return list(cached[3])
+        live_speaks = self.speaks(band_index, smooth, sound_speech) if gate_on_speech else None
         found = tuple(
             find_sounds(
                 levels,
@@ -257,6 +268,7 @@ class _SharedBandStore:
                 smooth=smooth,
                 floor=floor,
                 spread=spread,
+                live_speaks=live_speaks,
             )
         )
         with self._lock:
@@ -272,6 +284,44 @@ class _SharedBandStore:
                 self._sounds.clear()
             self._sounds[key] = (levels, smooth, floor, found)
             return list(found)
+
+    def mode_spread(
+        self, band_index: int, smooth: np.ndarray, ceiling_db: float, least: float
+    ) -> float | None:
+        """Return cached ``room_model.mode_spread(smooth, ceiling_db, least)``."""
+        key = (band_index, ceiling_db, least)
+        with self._lock:
+            cached = self._mode_spreads.get(key)
+            if cached is not None and cached[0] is smooth:
+                return cached[1]
+        spread = mode_spread(smooth, ceiling_db, least)
+        with self._lock:
+            existing = self._mode_spreads.get(key)
+            if existing is not None and existing[0] is smooth:
+                return existing[1]
+            if len(self._mode_spreads) >= _MAX_SOUNDS_CACHE:
+                self._mode_spreads.clear()
+            self._mode_spreads[key] = (smooth, spread)
+            return spread
+
+    def speaks(self, band_index: int, smooth: np.ndarray, speech_db: float | None) -> bool:
+        """Return cached ``room_model.speaks(smooth[smooth > DIGITAL_SILENCE_DB], speech_db)``."""
+        if speech_db is None:
+            return False
+        with self._lock:
+            cached = self._live_p5.get(band_index)
+            p5 = cached[1] if cached is not None and cached[0] is smooth else None
+            hit = cached is not None and cached[0] is smooth
+        if not hit:
+            live = smooth[smooth > DIGITAL_SILENCE_DB]
+            p5 = float(np.percentile(live, ANCHOR_PERCENTILE)) if live.size > 0 else None
+            with self._lock:
+                existing = self._live_p5.get(band_index)
+                if existing is not None and existing[0] is smooth:
+                    p5 = existing[1]
+                else:
+                    self._live_p5[band_index] = (smooth, p5)
+        return p5 is not None and speech_db - p5 >= BREATH_BELOW_SPEECH_DB[0]
 
     def prefetch_all(self) -> None:
         if self._total_samples is None:
@@ -384,6 +434,55 @@ class BandLevels:
     ) -> tuple[np.ndarray, np.ndarray, float | None, float | None]:
         """Return cached ``(in_words, not_padded, level_speech, sound_speech)``."""
         return self._store.word_masks_and_speech(self._band_index, levels, spans, pad_sec)
+
+    def mode_spread(self, smooth: np.ndarray, ceiling_db: float, least: float) -> float | None:
+        """Return cached ``mode_spread(smooth, ceiling_db, least)`` when ``smooth`` matches."""
+        return self._store.mode_spread(self._band_index, smooth, ceiling_db, least)
+
+    def speaks(self, smooth: np.ndarray, speech_db: float | None) -> bool:
+        """Return cached ``speaks`` check on live frames of ``smooth``."""
+        return self._store.speaks(self._band_index, smooth, speech_db)
+
+    def band_stats(
+        self,
+        levels: np.ndarray,
+        spans: Sequence[tuple[float, float]],
+        *,
+        word_pad_sec: float,
+        silent_frames: Callable[[int], np.ndarray],
+        gate_on_speech: bool,
+    ) -> BandStats | PauseAirSkip:
+        """Build ``BandStats`` for ``levels`` using the shared band cache."""
+        least = least_spread(self._store._rate, self.band)
+        smooth, floor = self.smoothed_and_floor(levels)
+        _in_words, not_padded, level_speech, sound_speech = self.word_masks_and_speech(
+            levels, spans, word_pad_sec
+        )
+        if level_speech is not None:
+            ceiling_db = level_speech - BREATH_BELOW_SPEECH_DB[1]
+            read = read_recording_room(
+                smooth,
+                silent_frames(levels.size),
+                not_padded,
+                least,
+                ceiling_db,
+                mode_spread_fn=lambda: self.mode_spread(smooth, ceiling_db, least),
+            )
+        else:
+            read = read_unwatched_room(smooth, least, sound_speech)
+        if read is None:
+            return PauseAirSkip.NO_ROOM
+        room, _basis = read
+        whole = is_one_sound(
+            smooth,
+            room,
+            sound_speech,
+            BREATH_BELOW_SPEECH_DB,
+            gate_on_speech,
+            live_speaks=self.speaks(smooth, sound_speech),
+        )
+        spread = self.local_spread(smooth, floor, least, active=room.level_db > DIGITAL_SILENCE_DB)
+        return BandStats(self.band, room, level_speech, sound_speech, least, levels, spread, whole)
 
     def find_sounds_cached(
         self,

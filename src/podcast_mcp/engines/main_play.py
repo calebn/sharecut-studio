@@ -17,6 +17,7 @@ from podcast_mcp.engines.session_timeline import (
 )
 from podcast_mcp.models import Clip, EpisodeProject, ReinsertClips
 from podcast_mcp.models.transcript import TranscriptWord
+from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.intervals import merge_intervals
 
 # Clips cut at one point can overlap by a rounding error; more than this is a repeat.
@@ -228,16 +229,9 @@ def _tied(seconds: float) -> float:
     return round(round(seconds, 9), 3)
 
 
-def main_line(
+def _compute_main_line(
     timeline: SessionTimeline, track_id: str, *, source_ids: Collection[str | None]
 ) -> SessionTimeline | None:
-    """The episode without the clips that repeat or reorder a recording, ``None`` if none do.
-
-    Of a track that repeats a part or plays it out of order, this is the chain of clips that
-    never goes back in the recording and plays the most of it: the episode without its teaser.
-    A copy that still plays what a cut took out counts no more than the part that was cut.
-    ``source_ids`` name one recording, since another one counts its own seconds.
-    """
     project = timeline.project
     plays = timeline.lane_player()
     lane = sorted(
@@ -297,4 +291,32 @@ def main_line(
                 )
             }
         )
+    )
+
+
+def main_line(
+    timeline: SessionTimeline, track_id: str, *, source_ids: Collection[str | None]
+) -> SessionTimeline | None:
+    """The episode without the clips that repeat or reorder a recording, ``None`` if none do.
+
+    Of a track that repeats a part or plays it out of order, this is the chain of clips that
+    never goes back in the recording and plays the most of it: the episode without its teaser.
+    A copy that still plays what a cut took out counts no more than the part that was cut.
+    ``source_ids`` name one recording, since another one counts its own seconds.
+    """
+    project = timeline.project
+    source_key = frozenset(source_ids)
+    return frozen(
+        (
+            "main_line",
+            id(project),
+            id(project.timeline),
+            id(project.clips),
+            len(project.clips),
+            len(project.editorial.edit_log),
+            track_id,
+            source_key,
+        ),
+        lambda: _compute_main_line(timeline, track_id, source_ids=source_key),
+        keep=project,
     )
