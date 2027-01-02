@@ -30,6 +30,7 @@ export type RecordParticipant = {
   muted: boolean;
   headphones_ack: boolean;
   storage_blocked?: boolean;
+  recovery_pending?: boolean;
   removed?: boolean;
   joined_wall_ms?: number;
   consented_wall_ms?: number | null;

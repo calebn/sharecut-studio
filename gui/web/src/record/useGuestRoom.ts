@@ -626,6 +626,23 @@ export function useGuestRoom(
       send("StorageBlocked", { blocked: storageBlocked });
     }
   }, [connected, echoedStorageBlocked, meId, producer, send, storageBlocked]);
+  const recoveryPending =
+    !accessEnded &&
+    snapshot?.state === "stopped" &&
+    upload.recoverable &&
+    !upload.uploading &&
+    !upload.pending;
+  const echoedRecoveryPending = me?.recovery_pending ?? false;
+  useEffect(() => {
+    if (
+      connected &&
+      meId &&
+      !producer &&
+      recoveryPending !== echoedRecoveryPending
+    ) {
+      send("RecoveryPending", { pending: recoveryPending });
+    }
+  }, [connected, echoedRecoveryPending, meId, producer, recoveryPending, send]);
 
   useEffect(() => {
     if (

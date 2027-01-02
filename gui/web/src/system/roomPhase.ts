@@ -20,6 +20,10 @@ export type RoomPhase =
       percent?: number;
       /** The viewer's own upload stopped: the pill reads failed and Leave is not held. */
       failed?: boolean;
+      /** The viewer can recover an unsent part by pressing Finish saving. */
+      needsFinish?: boolean;
+      /** Connected guests in a stopped room who still need to press Finish saving. */
+      needsFinishNames?: readonly string[];
     }
   | { kind: "saved" }
   /** Every upload settled, but a person's take holds no audio. The host's view of the room only. */
@@ -84,6 +88,22 @@ export function savingPercent(
   return Math.round(Math.min(100, Math.max(0, phase.percent)));
 }
 
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+}
+
+/** One plain-English line naming which guests need to press Finish saving. */
+export function guestFinishActionSentence(
+  names: readonly string[],
+  options: { still?: boolean } = {},
+): string {
+  const verb = names.length === 1 ? "needs" : "need";
+  const still = options.still ? "still " : "";
+  return `${joinNames(names)} ${still}${verb} to press Finish saving`;
+}
+
 /** `compact` is the Stage bar's form: the clock alone while live, the word while paused or reconnecting. */
 export function roomPillRendering(
   phase: RoomPhase,
@@ -124,6 +144,19 @@ export function roomPillRendering(
     case "saving": {
       if (phase.failed) {
         return { state: "failed", text: "Saving stopped" };
+      }
+      if (phase.needsFinish) {
+        return { state: "needs-you", text: "Finish saving" };
+      }
+      if (phase.needsFinishNames?.length) {
+        const prompt = guestFinishActionSentence(phase.needsFinishNames);
+        return compact
+          ? {
+              state: "needs-you",
+              text: "Waiting on Finish saving",
+              hint: prompt,
+            }
+          : { state: "needs-you", text: prompt };
       }
       const percent = savingPercent(phase);
       if (percent !== null) {

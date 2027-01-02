@@ -31,11 +31,12 @@ function SavingRing({ saving }: { saving: Exclude<RoomSaving, "saving"> }) {
   const lost = saving === "not-recorded";
   const failed = saving === "failed" || lost;
   const partial = saving === "partly-saved";
+  const needsFinish = saving === "needs-finish";
   const fraction =
     typeof saving === "object" ? savingFraction(saving.done, saving.total) : 1;
   const tone = lost
     ? "danger"
-    : failed || partial
+    : failed || partial || needsFinish
       ? "warning"
       : done
         ? "success"
@@ -67,7 +68,7 @@ function SavingRing({ saving }: { saving: Exclude<RoomSaving, "saving"> }) {
           <SystemIcon name="check" size={14} />
         </span>
       ) : null}
-      {failed || partial ? (
+      {failed || partial || needsFinish ? (
         <span className={`sys-room-saving-mark sys-room-saving-mark--${tone}`}>
           !
         </span>

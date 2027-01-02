@@ -527,6 +527,25 @@ describe("hostRoomPhase with a person who recorded nothing", () => {
       }),
     ).toEqual({ kind: "saving", savedPeople: 1, totalPeople: 2 });
   });
+
+  it("lists connected guests with recovery_pending on the saving phase", () => {
+    const snap = stoppedWith({});
+    snap.participants[1] = {
+      ...snap.participants[1]!,
+      connected: true,
+      recovery_pending: true,
+    };
+    expect(
+      hostRoomPhase(snap, {
+        segments: [row({ participant_id: "p_host" })],
+      }),
+    ).toEqual({
+      kind: "saving",
+      savedPeople: 1,
+      totalPeople: 2,
+      needsFinishNames: ["Bo"],
+    });
+  });
 });
 
 describe("roomAlerts", () => {

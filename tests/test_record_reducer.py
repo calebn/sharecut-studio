@@ -135,6 +135,59 @@ def test_storage_blocked_needs_the_join_capability() -> None:
     )
 
 
+def test_recovery_pending_sets_and_clears_guest_flag() -> None:
+    snap = empty_record_snapshot("sess")
+    snap = _join(snap, pid="p_host", role="host", name="Host", now=0)
+    snap = _join(snap, pid="p_g", role="guest", name="Ava", now=1, seq=2)
+    snap = apply_record_command(
+        snap,
+        _cmd("RecoveryPending", pid="p_g", payload={"pending": True}, seq=3),
+        now_wall_ms=2,
+    )
+    assert next(p for p in snap.participants if p.participant_id == "p_g").recovery_pending
+    snap = apply_record_command(
+        snap,
+        _cmd("RecoveryPending", pid="p_g", payload={"pending": False}, seq=4),
+        now_wall_ms=3,
+    )
+    assert not next(p for p in snap.participants if p.participant_id == "p_g").recovery_pending
+
+
+def test_rejoining_in_stopped_room_clears_guests_recovery_pending() -> None:
+    snap = empty_record_snapshot("sess")
+    snap = _join(snap, pid="p_host", role="host", name="Host", now=0)
+    snap = _join(snap, pid="p_g", role="guest", name="Ava", now=1, seq=2)
+    snap = apply_record_command(
+        snap, _cmd("Consent", pid="p_g", payload={"accepted": True}, seq=3), now_wall_ms=2
+    )
+    snap = apply_record_command(
+        snap, _cmd("Start", role="host", pid="p_host", seq=4), now_wall_ms=3
+    )
+    snap = apply_record_command(snap, _cmd("Stop", role="host", pid="p_host", seq=5), now_wall_ms=4)
+    snap = apply_record_command(
+        snap,
+        _cmd("RecoveryPending", pid="p_g", payload={"pending": True}, seq=6),
+        now_wall_ms=5,
+    )
+    snap = _join(snap, pid="p_g", role="guest", name="Ava", now=6, seq=7)
+    assert not next(p for p in snap.participants if p.participant_id == "p_g").recovery_pending
+
+
+def test_recovery_pending_needs_the_join_capability() -> None:
+    from podcast_mcp.services.record.commands import (
+        RecordAuthzError,
+        authorize_record_command,
+    )
+
+    with pytest.raises(RecordAuthzError, match="join capability required"):
+        authorize_record_command(
+            role="guest", capabilities=["monitor", "comment"], command_type="RecoveryPending"
+        )
+    authorize_record_command(
+        role="guest", capabilities=["join", "monitor"], command_type="RecoveryPending"
+    )
+
+
 def test_start_allowed_with_producer_and_consented_guest() -> None:
     snap = empty_record_snapshot("sess")
     snap = _join(snap, pid="p_host", role="host", name="Host", now=0)

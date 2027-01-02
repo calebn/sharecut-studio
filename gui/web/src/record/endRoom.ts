@@ -1,3 +1,4 @@
+import { guestFinishActionSentence } from "../system/roomPhase";
 import { plural } from "../utils/format";
 import {
   CREATE_HELD_LIVE,
@@ -9,6 +10,7 @@ import {
   TAKE_CONTROL,
 } from "./hostControls";
 import { participantName } from "./participantName";
+import { connectedPendingFinishNames } from "./participantPresence";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import {
   discardedTakes,
@@ -297,6 +299,10 @@ export function endRoomReadiness(
   if (lacking.some((entry) => entry.id === HOST_PARTICIPANT_ID)) {
     return waiting("Saving your own recording.");
   }
+  const waitingOnFinish = connectedPendingFinishNames(snapshot);
+  if (waitingOnFinish.length > 0) {
+    return waiting(`${guestFinishActionSentence(waitingOnFinish)}.`);
+  }
   if (lacking.some((entry) => connected(entry.id))) {
     return waiting("Saving everyone's recordings.");
   }
@@ -386,6 +392,7 @@ export function endRoomAsk(snapshot: RecordSnapshot): EndRoomAsk {
       present.includes(person.participant_id) && person.role === "guest",
   ).length;
   const live = isLive(snapshot);
+  const waitingOnFinish = live ? [] : connectedPendingFinishNames(snapshot);
   return {
     guests,
     needsConfirm: live || present.length > 0,
@@ -395,9 +402,11 @@ export function endRoomAsk(snapshot: RecordSnapshot): EndRoomAsk {
         : "End room?",
     message: live
       ? "Recording stops and saves."
-      : present.length > 0
-        ? "Everyone in it is sent out."
-        : "The room's links stop working.",
+      : waitingOnFinish.length > 0
+        ? `${guestFinishActionSentence(waitingOnFinish, { still: true })}. Everyone in it is sent out.`
+        : present.length > 0
+          ? "Everyone in it is sent out."
+          : "The room's links stop working.",
   };
 }
 

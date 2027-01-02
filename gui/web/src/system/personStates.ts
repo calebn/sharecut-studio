@@ -32,6 +32,7 @@ export const ROOM_TILE_TEXT = {
   cantRecord: "Can't record on this device",
   weak: PERSON_STATES.weak.text,
   saved: PERSON_STATES.saved.text,
+  needsFinish: "Finish saving",
   failed: "Couldn't save",
   notRecorded: "Not recorded",
   partlySaved: "Part missing",
