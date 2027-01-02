@@ -233,7 +233,7 @@ The **Gestures** group of **Commands and shortcuts** lists them. Only shipped ge
 
 ## Phone timeline (fixed playhead)
 
-The timeline loads with time 0 right after the track headers and the playhead on it, with no gap, even though that is left of center. Playback moves the playhead right until it reaches the center, then holds it while the timeline scrolls. A drag moves content and time together, so the playhead stays under the finger. Padding before 0 and after the end lets a scrub put any time under the playhead; loads, seeks, fit and playback never show the padding.
+Playback moves the playhead right until it reaches the center, then holds it while the timeline scrolls. A drag moves content and time together, so the playhead stays under the finger. Padding before 0 and after the end lets a scrub put any time under the playhead; loads, seeks, fit and playback never show the padding.
 
 - **Only a person's scroll seeks**, moving time by exactly what it moved the content. Fit, recentering and follow are programmatic.
 - **The session end is geometry:** the canvas is exactly the session, scrubbing stops at its end, and nothing writes back during a drag or fling.
@@ -254,7 +254,8 @@ enforced-by:
 - gui/web/src/timeline/TimelineView.test.tsx::pads the time column and loads with the playhead at time 0 beside the headers (#1707)
 -->
 
-On load, time 0 sits right after the track headers with the playhead on it, although that is not the centre.
+On load, time 0 sits right after the track headers with the playhead on it and no
+gap, even though that is left of center.
 
 ### Large text in the Edit stage
 
