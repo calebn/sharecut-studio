@@ -42,7 +42,9 @@ denied-peer-ip=100.64.0.0-100.127.255.255
 denied-peer-ip=127.0.0.0-127.255.255.255
 denied-peer-ip=169.254.0.0-169.254.255.255
 denied-peer-ip=172.16.0.0-172.31.255.255
-denied-peer-ip=192.0.0.0-192.0.0.255
+# Non-global RFC 6890 sub-ranges within 192.0.0.0/24 (DS-Lite 192.0.0.0/29, NAT64/DNS64 192.0.0.170/31).
+denied-peer-ip=192.0.0.0-192.0.0.7
+denied-peer-ip=192.0.0.170-192.0.0.171
 denied-peer-ip=192.168.0.0-192.168.255.255
 denied-peer-ip=198.18.0.0-198.19.255.255
 denied-peer-ip=::1
