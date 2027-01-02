@@ -444,7 +444,7 @@ type CoverSource = {
   onRetry?: () => void;
   removedSend?: RemovedSend;
   recordingSaved?: boolean;
-  incompleteTake?: number;
+  incompleteTakes?: readonly number[];
 };
 
 function guardedJoinAgain(
@@ -556,7 +556,7 @@ export function guestCovers(source: CoverSource): CoverProps | null {
       children:
         source.stake === "finishing"
           ? "Finishing your full-quality recording… Keep this page open."
-          : (lostTakeNote(source.outcome, host, source.incompleteTake) ??
+          : (lostTakeNote(source.outcome, host, source.incompleteTakes) ??
             (source.outcome?.kind === "saving"
               ? `Checking what reached ${host}'s project…`
               : "Thanks for recording.")),
@@ -579,7 +579,7 @@ export function guestCovers(source: CoverSource): CoverProps | null {
       title: "You left the room",
       children: finishing
         ? "Finishing your full-quality recording… Keep this page open."
-        : (lostTakeNote(source.outcome, host, source.incompleteTake) ??
+        : (lostTakeNote(source.outcome, host, source.incompleteTakes) ??
           (source.stake === "saved"
             ? `Your recording is saved to ${host}'s project. You can close this page.`
             : "You can close this page.")),
@@ -606,27 +606,35 @@ export function guestCovers(source: CoverSource): CoverProps | null {
 function lostTakeNote(
   outcome: OwnTakeOutcome | null | undefined,
   host: string,
-  incompleteTake?: number,
+  incompleteTakes?: readonly number[],
 ): string | undefined {
-  if (outcome?.kind === "saved" && incompleteTake !== undefined) {
-    return `${captureGapMessage(incompleteTake)} Let ${host} know.`;
+  if (outcome?.kind === "saved" && incompleteTakes?.length) {
+    return `${captureGapMessage(incompleteTakes)} Let ${host} know.`;
   }
+  const reported =
+    outcome?.kind === "partly-saved" || outcome?.kind === "not-recorded"
+      ? (outcome.shortfalls ?? [outcome])
+      : [];
+  const additional = incompleteTakes?.filter(
+    (index) => !reported.some((row) => row.take === index + 1),
+  );
+  const extra = additional?.length ? ` ${captureGapMessage(additional)}` : "";
   if (
     (outcome?.kind === "partly-saved" || outcome?.kind === "not-recorded") &&
     outcome.shortfalls &&
     outcome.shortfalls.length > 1
   ) {
     const each = outcome.shortfalls.map(shortfallSentence).join(" ");
-    return `Some of your recording is missing from ${host}'s project. ${each} Let ${host} know.`;
+    return `Some of your recording is missing from ${host}'s project. ${each}${extra} Let ${host} know.`;
   }
   if (outcome?.kind === "partly-saved") {
-    return `Part of take ${outcome.take} is missing from ${host}'s project (${clockText(outcome.keptSec)} of ${clockText(outcome.takeSec)} is saved). Let ${host} know.`;
+    return `Part of take ${outcome.take} is missing from ${host}'s project (${clockText(outcome.keptSec)} of ${clockText(outcome.takeSec)} is saved).${extra} Let ${host} know.`;
   }
   if (outcome?.kind === "failed") {
     return `Your recording didn't all reach ${host}'s project. Let ${host} know.`;
   }
   if (outcome?.kind === "not-recorded") {
-    return `Take ${outcome.take} wasn't recorded on this device, so nothing from it reached ${host}'s project. Let ${host} know.`;
+    return `Take ${outcome.take} wasn't recorded on this device, so nothing from it reached ${host}'s project.${extra} Let ${host} know.`;
   }
   return undefined;
 }
@@ -667,7 +675,7 @@ export function guestCoverProps(
     outcome: OwnTakeOutcome | null;
     /** Everything this page knows this guest recorded is in the project. */
     recordingSaved?: boolean;
-    incompleteTake?: number;
+    incompleteTakes?: readonly number[];
   },
 ): CoverProps | null {
   // Before the first take, or once the server has acknowledged every segment
@@ -717,7 +725,7 @@ export function guestCoverProps(
     onRetry: options.onRetry,
     removedSend: room.removedSend,
     recordingSaved: options.recordingSaved,
-    incompleteTake: options.incompleteTake,
+    incompleteTakes: options.incompleteTakes,
   });
 }
 

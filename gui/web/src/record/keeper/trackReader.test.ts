@@ -37,7 +37,7 @@ function input(elapsed = 10) {
     class {
       constructor(options: { track: MediaStreamTrack; maxBufferSize: number }) {
         expect(options.track).toBe(track);
-        expect(options.maxBufferSize).toBeGreaterThan(1);
+        expect(options.maxBufferSize * 10).toBeGreaterThanOrEqual(1800);
       }
       readable = readable;
     },

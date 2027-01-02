@@ -229,3 +229,16 @@ it("drains only the old microphone through the switch and opens a separate file"
   expect(samples(1)[0]).toBe(12288);
   expect(missing).toHaveBeenCalledWith(0);
 });
+
+it("preserves short gap offsets when Stop reaches the page 10 ms late", async () => {
+  const { session, push } = capture();
+  session.hear(roomWord(ids.sessionId, 0), epoch);
+  await session.apply(openGate, epoch);
+  push(0, 480);
+  session.captureGap(epoch + 10, epoch + 20);
+  push(20, 480, 3);
+  session.hear(roomWord(ids.sessionId, 30, { stopMs: 30 }), epoch + 40);
+  await session.apply({ ...openGate, roomState: "stopped" }, epoch + 40);
+  await session.dispose();
+  expect(session.files.map((f) => f.joinOffsetMs)).toEqual([0, 20]);
+});

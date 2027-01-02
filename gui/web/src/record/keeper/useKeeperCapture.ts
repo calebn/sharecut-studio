@@ -63,7 +63,7 @@ export function useKeeperCapture({
   onActivity,
   reportSegments,
 }: Args): {
-  incompleteTake?: number;
+  incompleteTakes?: readonly number[];
   error: string | null;
   recordingLocally: boolean;
   retry: () => void;
@@ -74,7 +74,9 @@ export function useKeeperCapture({
   /** Live clip regions of the current take, from the encoder. */
   clipping: TakeClipping | null;
 } {
-  const [incomplete, setIncomplete] = useState(new Map<string, number>());
+  const [incomplete, setIncomplete] = useState(
+    new Map<string, readonly number[]>(),
+  );
   const guest = role !== "host";
   const guestRef = useRef(guest);
   useLayoutEffect(() => {
@@ -127,6 +129,7 @@ export function useKeeperCapture({
   const tapRef = useRef<(KeeperTap & { readonly ended?: boolean }) | null>(
     null,
   );
+  const previousCutoff = useRef(-Infinity);
   const abandonOpenRef = useRef(() => {});
   // State twin of tapRef: the silence watchdog arms once a tap is attached and
   // re-arms whenever a new tap replaces it.
@@ -379,9 +382,12 @@ export function useKeeperCapture({
               if (mountedRef.current)
                 setIncomplete((prior) => {
                   const key = JSON.stringify([sessionId, participantId]);
-                  return (prior.get(key) ?? -1) >= take
-                    ? prior
-                    : new Map(prior).set(key, take);
+                  const takes = prior.get(key) ?? [];
+                  if (takes.includes(take)) return prior;
+                  return new Map(prior).set(
+                    key,
+                    [...takes, take].sort((a, b) => a - b),
+                  );
                 });
             },
             onSegmentOpen: (takeIndex, segments) => {
@@ -471,6 +477,7 @@ export function useKeeperCapture({
     }
     let cancelled = false;
     const controller = new AbortController();
+    const earliest = previousCutoff.current;
     let cutoff = Infinity;
     let probing = false;
     const start = async () => {
@@ -481,11 +488,18 @@ export function useKeeperCapture({
           capturedAt: number,
         ) => {
           if (capturedAt >= cutoff) return;
-          const eligible = pcm.subarray(
+          // The incoming reader may deliver a block from before the switch
+          // while the previous microphone still owns that part of the take.
+          const first = Math.max(
             0,
+            Math.ceil(((earliest - capturedAt) * rate) / 1000 - 0.0001),
+          );
+          const eligible = pcm.subarray(
+            first,
             Math.ceil(((cutoff - capturedAt) * rate) / 1000 - 0.0001),
           );
-          if (eligible.length) session.push(eligible, rate, capturedAt);
+          if (!eligible.length) return;
+          session.push(eligible, rate, capturedAt + (first * 1000) / rate);
           if (cancelled || sessionRef.current !== session) return;
           if (session.isWriting && !tapFailedRef.current) {
             onActivity?.();
@@ -499,7 +513,10 @@ export function useKeeperCapture({
           stream,
           receive,
           (from, until) =>
-            session.captureGap(from, Math.min(until ?? Infinity, cutoff)),
+            session.captureGap(
+              Math.max(from ?? -Infinity, earliest),
+              Math.min(until ?? Infinity, cutoff),
+            ),
           controller.signal,
           (drain) => {
             probing = true;
@@ -509,7 +526,7 @@ export function useKeeperCapture({
         // A detached probe is still draining up to cutoff. Its release aborts it.
         if (cancelled) return;
         probing = false;
-        const gap = () => session.captureGap(undefined, cutoff);
+        const gap = () => session.captureGap(earliest, cutoff);
         const tap: KeeperTap =
           reader ?? (await subscribeMicPcm(stream, receive, "keeper", gap));
         if (cancelled) {
@@ -545,6 +562,7 @@ export function useKeeperCapture({
       cancelled = true;
       const tap = tapRef.current;
       cutoff = captureNow();
+      previousCutoff.current = cutoff;
       if (tap) session.releaseInput(() => tap.stop(), cutoff);
       else if (probing) session.releaseInput(() => controller.abort(), cutoff);
       else controller.abort();
@@ -761,7 +779,7 @@ export function useKeeperCapture({
   }, [recordingLocally, closeFinalizing]);
 
   return {
-    incompleteTake: incomplete.get(JSON.stringify([sessionId, participantId])),
+    incompleteTakes: incomplete.get(JSON.stringify([sessionId, participantId])),
     error,
     recordingLocally,
     retry,

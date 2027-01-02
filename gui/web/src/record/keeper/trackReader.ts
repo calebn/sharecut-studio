@@ -62,7 +62,9 @@ function connect(stream: MediaStream) {
     if (!track.getSettings?.().groupId) return null;
     return new ProcessorCtor({
       track,
-      maxBufferSize: 128,
+      // A 128-packet queue dropped two markers during a 1.8 s main-thread
+      // stall. Request about 5 s at the observed 10 ms mic packet cadence.
+      maxBufferSize: 512,
     }).readable.getReader();
   } catch {
     // Some browsers expose the constructor only for video.

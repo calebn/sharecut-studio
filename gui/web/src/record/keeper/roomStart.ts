@@ -47,6 +47,12 @@ export class RoomStart {
     this.words = [{ saidMs: roomMs, startMs: this.startMs }];
   }
 
+  /** A short source gap leaves the capture clock intact. Keep the same room
+   * observations so a delayed Stop cannot move only the later file earlier. */
+  resumeAt(at: number): RoomStart {
+    return this.after(Math.round(at - this.at));
+  }
+
   /** The start of the file that goes on after `soundMs` of this one. */
   after(soundMs: number): RoomStart {
     const { take, saidMs } = this;

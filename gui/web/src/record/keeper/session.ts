@@ -359,15 +359,19 @@ export class KeeperSession {
       return;
     }
     const cutShort = tail.ended && tail.accepted < this.maxSegmentSamples;
-    if (
-      this.gap.before(capturedAt, chunkMs) ||
-      cutShort ||
-      this.discontinuous === tail
-    ) {
+    const clockGap = this.gap.before(capturedAt, chunkMs);
+    if (clockGap || cutShort || this.discontinuous === tail) {
       if (this.discontinuous !== tail) this.onIncomplete?.(tail.open.takeIndex);
       this.discontinuous = undefined;
       tail.ended = true;
-      this.startAt(this.continueAfter(tail), capturedAt, chunkMs, true);
+      const next = this.continueAfter(tail);
+      this.startAt(
+        next,
+        capturedAt,
+        chunkMs,
+        true,
+        clockGap || cutShort ? undefined : tail.start?.resumeAt(capturedAt),
+      );
       return;
     }
     const soundMs = samplesMs(tail.accepted);
@@ -384,9 +388,11 @@ export class KeeperSession {
     capturedAt: number,
     chunkMs: number,
     afterGap: boolean,
+    anchored?: RoomStart,
   ): void {
     const word = this.wordOn(segment);
-    segment.start = word && new RoomStart(capturedAt, word, afterGap);
+    segment.start =
+      anchored ?? (word && new RoomStart(capturedAt, word, afterGap));
     this.placeAtStart(segment);
     this.gap = new CaptureGap();
     this.gap.before(capturedAt, chunkMs);

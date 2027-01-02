@@ -10,6 +10,7 @@ import {
   type RoomAlertInput,
   staleLinkCopy,
 } from "../system/roomAlertModel";
+import { takeNumbersText } from "../system/roomPhase";
 import {
   type CaptureHealth,
   captureAttention,
@@ -17,15 +18,19 @@ import {
   storageRetryCanHelp,
 } from "./types";
 
-export function captureGapMessage(index: number): string {
-  return `Part of your audio is missing from take ${index + 1}.`;
+export function captureGapMessage(indices: readonly number[]): string {
+  const takes = indices.map((index) => ({
+    take: index + 1,
+    notRecorded: false,
+  }));
+  return `Part of your audio is missing from ${takes.length === 1 ? "take" : "takes"} ${takeNumbersText(takes)}.`;
 }
 
 export type RoomAlertSource = {
   state: RecordRoomState | undefined;
   captureHealth: CaptureHealth;
   keeperError: string | null;
-  incompleteTake?: number;
+  incompleteTakes?: readonly number[];
   micLost: boolean;
   /** The host only: Start waits for this mic, so losing it between takes is worth an alert too. */
   startNeedsMic?: boolean;
@@ -119,8 +124,7 @@ export function roomAlerts(
     alerts.push({ kind: "saving-failed", onAction: actions.resumeUpload });
   }
   const missing = [
-    source.incompleteTake !== undefined &&
-      captureGapMessage(source.incompleteTake),
+    source.incompleteTakes?.length && captureGapMessage(source.incompleteTakes),
     state === "stopped" && source.incompleteProblems?.trim(),
   ]
     .filter(Boolean)

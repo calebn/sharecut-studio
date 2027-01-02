@@ -18,7 +18,7 @@ const HOST_MIC_KEY = "record:host:mic";
 
 export function useHostKeeperCapture(enabled = true): {
   error: string | null;
-  incompleteTake?: number;
+  incompleteTakes?: readonly number[];
   micError: string | null;
   micPending: boolean;
   micStatus: MicPermissionStatus | null;
@@ -201,7 +201,7 @@ export function useHostKeeperCapture(enabled = true): {
 
   return {
     error: keeper.error,
-    incompleteTake: keeper.incompleteTake,
+    incompleteTakes: keeper.incompleteTakes,
     micError: mic.error,
     micPending: Boolean(mic.pending),
     micStatus,

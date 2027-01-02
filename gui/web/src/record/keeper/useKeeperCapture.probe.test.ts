@@ -14,17 +14,13 @@ type State = "recording" | "paused" | "stopped";
 async function room(startState: State = "recording") {
   let now = 1000;
   vi.spyOn(performance, "now").mockImplementation(() => now);
-  let send: ReadableStreamDefaultController<Partial<AudioData>>;
-  let attached = 0;
+  const inputs: ReadableStreamDefaultController<Partial<AudioData>>[] = [];
   vi.stubGlobal(
     "MediaStreamTrackProcessor",
     class {
-      constructor() {
-        attached++;
-      }
       readable = new ReadableStream<Partial<AudioData>>({
         start(c) {
-          send = c;
+          inputs.push(c);
         },
       });
     },
@@ -34,7 +30,7 @@ async function room(startState: State = "recording") {
   const sink = new MemorySink();
   const snap = recordSnapshot({ session_id: "room1", recording_ms: 0 });
   const hook = renderHook(
-    ({ muted, state }) =>
+    ({ muted, state, stream }) =>
       useKeeperCapture({
         enabled: true,
         role: "guest",
@@ -45,9 +41,9 @@ async function room(startState: State = "recording") {
         participantId: "p_g",
         snapshot: { ...snap, state },
       }),
-    { initialProps: { muted: false, state: startState } },
+    { initialProps: { muted: false, state: startState, stream } },
   );
-  await waitFor(() => expect(attached).toBe(1));
+  await waitFor(() => expect(inputs).toHaveLength(1));
   async function settle() {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 5));
@@ -55,13 +51,17 @@ async function room(startState: State = "recording") {
   }
   return {
     hook,
-    files() {
+    files(marker?: number) {
       return [...sink.files]
         .filter(([p]) => p.endsWith(".wav"))
         .map(([, s]) => {
           const h = parseWavHeader(s.buffer);
           const pcm = new Int16Array(s.buffer, h.dataOffset, h.dataSize / 2);
-          return [pcm.length, pcm.filter((n) => n !== 0).length];
+          return [
+            pcm.length,
+            pcm.filter((n) => (marker === undefined ? n !== 0 : n === marker))
+              .length,
+          ];
         });
     },
     async at(ms: number) {
@@ -70,18 +70,27 @@ async function room(startState: State = "recording") {
     },
     async gate(ms: number, state: State = "recording", muted = false) {
       now = 1000 + ms;
-      hook.rerender({ muted, state });
+      hook.rerender({ muted, state, stream });
       await settle();
     },
-    async packet(ms: number, rate = 48000) {
+    async switchMic(ms: number) {
+      now = 1000 + ms;
+      hook.rerender({
+        muted: false,
+        state: "recording",
+        stream: { ...stream } as MediaStream,
+      });
+      await waitFor(() => expect(inputs).toHaveLength(2));
+    },
+    async packet(ms: number, rate = 48000, source = 0) {
       const n = 480;
-      send.enqueue({
+      inputs[source]!.enqueue({
         timestamp: (1000 + ms) * 1000,
         sampleRate: rate,
         numberOfFrames: n,
         numberOfChannels: 1,
         copyTo: (dst) => {
-          if (dst instanceof Float32Array) dst.fill(0.25);
+          if (dst instanceof Float32Array) dst.fill(source === 0 ? 0.25 : 0.5);
         },
         close: () => {},
       });
@@ -116,7 +125,7 @@ it("warns on a gap spanning paused and active state", async () => {
   await waitFor(() =>
     expect(r.hook.result.current.recordingLocally).toBe(false),
   );
-  expect(r.hook.result.current.incompleteTake).toBe(0);
+  expect(r.hook.result.current.incompleteTakes).toEqual([0]);
 });
 it("drains a delayed first packet spanning leave", async () => {
   const r = await room();
@@ -125,4 +134,27 @@ it("drains a delayed first packet spanning leave", async () => {
   await r.at(20);
   await r.packet(0);
   await waitFor(() => expect(r.files()).toEqual([[240, 240]]));
+});
+
+it("keeps the incoming microphone's pre-switch prefix out of the earlier file", async () => {
+  const r = await room();
+  await r.at(10);
+  await r.packet(0);
+  await r.switchMic(15);
+  await r.at(20);
+  await r.packet(10, 48000, 1);
+  await r.packet(10);
+  await r.at(30);
+  await r.packet(20, 48000, 1);
+  r.hook.unmount();
+  await waitFor(() =>
+    expect(r.files(8192)).toEqual([
+      [720, 720],
+      [720, 0],
+    ]),
+  );
+  expect(r.files(16384)).toEqual([
+    [720, 0],
+    [720, 720],
+  ]);
 });

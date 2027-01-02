@@ -680,7 +680,7 @@ describe("roomAlerts", () => {
       roomAlerts({
         ...quiet,
         state: "stopped",
-        incompleteTake: 0,
+        incompleteTakes: [0],
         incompleteProblems: "Jon: nothing recorded",
       }),
     ).toEqual([

@@ -95,7 +95,7 @@ describe("useKeeperCapture", () => {
       useKeeperCapture({ ...args, enabled: true, stream }),
     );
     await waitFor(() =>
-      expect(result.current.incompleteTake).toBe(snap.take_index),
+      expect(result.current.incompleteTakes).toEqual([snap.take_index]),
     );
     expect(graphOpen).toHaveBeenCalled();
   });
@@ -118,12 +118,43 @@ describe("useKeeperCapture", () => {
     rerender({ snapshot: { ...snap, state: "paused" } });
     await waitFor(() => expect(result.current.recordingLocally).toBe(false));
     tap.ended = true;
-    expect(result.current.incompleteTake).toBeUndefined();
+    expect(result.current.incompleteTakes).toBeUndefined();
     rerender({ snapshot: snap });
     await waitFor(() =>
-      expect(result.current.incompleteTake).toBe(snap.take_index),
+      expect(result.current.incompleteTakes).toEqual([snap.take_index]),
     );
     expect(reader).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers each incomplete take once across stops", async () => {
+    const { reader, stream } = await mockReader();
+    let markGap!: () => void;
+    reader.mockImplementationOnce(async (_stream, _receive, gap) => {
+      markGap = gap;
+      return {
+        ended: false,
+        stop: vi.fn(),
+        resume: vi.fn(),
+        drain: vi.fn(async () => {}),
+      };
+    });
+    const { result, rerender } = renderHook(
+      ({ snapshot }: { snapshot: RecordSnapshot }) =>
+        useKeeperCapture({ ...args, snapshot, enabled: true, stream }),
+      { initialProps: { snapshot: snap } },
+    );
+    for (const take_index of [0, 1]) {
+      rerender({ snapshot: { ...snap, state: "recording", take_index } });
+      await waitFor(() => expect(result.current.recordingLocally).toBe(true));
+      await waitFor(() => expect(markGap).toBeDefined());
+      act(() => {
+        markGap();
+        markGap();
+      });
+      rerender({ snapshot: { ...snap, state: "stopped", take_index } });
+      await waitFor(() => expect(result.current.recordingLocally).toBe(false));
+    }
+    expect(result.current.incompleteTakes).toEqual([0, 1]);
   });
 
   async function mockReader() {
@@ -1345,11 +1376,17 @@ describe("useKeeperCapture silent PCM watchdog", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     const data = new Float32Array(128).fill(0.1);
-    act(() => {
-      for (const port of ports) {
-        port.onmessage?.({ data: { pcm: data, capturedAt: Date.now() } });
-      }
-    });
+    const emit = () =>
+      act(() => {
+        for (const port of ports) {
+          port.onmessage?.({ data: { pcm: data, capturedAt: Date.now() } });
+        }
+      });
+    // A worklet block ending exactly at the switch belongs to the old input.
+    emit();
+    expect(push).not.toHaveBeenCalled();
+    await advance(3);
+    emit();
     expect(push).toHaveBeenCalledTimes(1);
     expect(result.current.noAudio).toBe(false);
   });

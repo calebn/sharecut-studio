@@ -3024,7 +3024,7 @@ describe("Record stage capture and storage", () => {
 
   it("keeps the host's incomplete take visible through pause and Stop", () => {
     setRoom({ state: "recording", take_index: 1 });
-    const capture = { incompleteTake: 1 };
+    const capture = { incompleteTakes: [1] };
     const { rerender } = render(<Harness capture={capture} />);
     const message = "Part of your audio is missing from take 2.";
     expect(screen.getByText(message)).toBeVisible();

@@ -76,6 +76,7 @@ export class CaptureWindow {
   gap(from?: number, until?: number) {
     const start = from ?? this.active?.from ?? -Infinity;
     const end = until ?? Infinity;
+    if (end <= start) return;
     for (let i = -1; i < this.pending.length; i++) {
       const win = i < 0 ? this.active : this.pending[i];
       if (
