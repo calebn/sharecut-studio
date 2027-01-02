@@ -1026,8 +1026,9 @@ The word-boundary benchmark and the #715 shipped pass results are in [test-resul
 `tests/test_service_boundaries.py` scans production imports for the
 `services/app/`, `services/pipeline/`, and `services/support/` contexts. Callers
 use their declared facades. The check rejects external imports of context
-internals and service imports from `gui.routes`; app GUI launch may use the
-neutral `gui.bind` and `gui.static_assets` modules. Synthetic nested and
+internals and service imports from `gui.routes`; `services/app/` owns the
+runtime bind and static-root primitives (`gui_bind.py`, `gui_assets.py`) so app
+GUI launch imports no `gui` modules. Synthetic nested and
 relative imports verify the guard. Focused pipeline tests live in
 `test_pipeline_config.py`, `test_pipeline_run_result.py`, and
 `test_bootstrap_gui.py`; support tests live in `test_diagnostics.py`,

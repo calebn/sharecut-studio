@@ -17,7 +17,6 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from podcast_mcp.gui.bind import exclusive_listen_socket
 from podcast_mcp.gui.host_mcp import (
     HOST_MCP_PATH,
     HostMcpActivity,
@@ -30,6 +29,7 @@ from podcast_mcp.gui.host_mcp_cancel import HostMcpCancelRegistry
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.request_cancel import install_request_cancel
 from podcast_mcp.mcp.server import create_mcp_server
+from podcast_mcp.services.app import exclusive_listen_socket
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.util.project_state import current_cancel_check
 

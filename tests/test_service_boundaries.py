@@ -27,10 +27,6 @@ _CONTEXTS = (
 )
 _ADAPTERS = ("podcast_mcp.gui", "podcast_mcp.cli", "podcast_mcp.mcp")
 _ADAPTER_EXCEPTIONS = {
-    "podcast_mcp.services.app.gui_launch": {
-        "podcast_mcp.gui.bind",
-        "podcast_mcp.gui.static_assets",
-    },
     "podcast_mcp.services.document_sync.service": {"podcast_mcp.gui.assembler"},
 }
 
@@ -55,7 +51,6 @@ _ADAPTER_ADAPTER_WIRING = {
     "podcast_mcp.cli.gui": {
         "podcast_mcp.gui.bind",
         "podcast_mcp.gui.server",
-        "podcast_mcp.gui.static_assets",
     },
     "podcast_mcp.gui.host_mcp": {"podcast_mcp.mcp.server"},
 }
@@ -422,7 +417,7 @@ def _violations(
         (
             "from podcast_mcp.gui.bind import gui_server_deps_available",
             _BASE + ".app.gui_launch",
-            set(),
+            {"podcast_mcp.gui.bind"},
         ),
         ("import podcast_mcp.cli.main", _BASE + ".record.__init__", {"podcast_mcp.cli.main"}),
         (
@@ -456,6 +451,24 @@ def test_share_playback_has_no_adapter_imports_or_exception() -> None:
     assert _violations(
         "from podcast_mcp.gui.audio import resolve_viewer_audio", module, registry, exports
     ) == {"podcast_mcp.gui.audio"}
+
+
+def test_gui_launch_has_no_adapter_imports_or_exception() -> None:
+    module = _BASE + ".app.gui_launch"
+    registry = _registry()
+    exports = _exports()
+    assert module not in _ADAPTER_EXCEPTIONS
+    assert (_SERVICES / "app/gui_launch.py").read_text()
+    assert (
+        _violations((_SERVICES / "app/gui_launch.py").read_text(), module, registry, exports)
+        == set()
+    )
+    assert _violations(
+        "from podcast_mcp.gui.static_assets import resolve_gui_static_root",
+        module,
+        registry,
+        exports,
+    ) == {"podcast_mcp.gui.static_assets"}
 
 
 def test_service_contexts_use_public_facades_and_declared_adapter_dependencies() -> None:

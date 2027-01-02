@@ -43,7 +43,6 @@ from podcast_mcp.cli.handoff import (
     takes_path,
 )
 from podcast_mcp.cli.main import app as cli_app
-from podcast_mcp.gui.bind import exclusive_listen_socket
 from podcast_mcp.gui.routes import handoff as handoff_route
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, load_project, save_project
@@ -55,6 +54,7 @@ from podcast_mcp.services.app import (
     StudioHost,
     announce_studio_host,
     ensure_local_tls_cert,
+    exclusive_listen_socket,
     hand_off,
     read_studio_host,
     studio_host_path,

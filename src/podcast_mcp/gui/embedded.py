@@ -32,8 +32,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
-from podcast_mcp.gui.bind import build_gui_server, exclusive_listen_socket
+from podcast_mcp.gui.bind import build_gui_server
 from podcast_mcp.gui.request_audit import install as install_request_audit
+from podcast_mcp.services.app import exclusive_listen_socket
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_json import write_bytes_atomic
 

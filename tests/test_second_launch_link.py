@@ -20,7 +20,6 @@ from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
-from podcast_mcp.gui.bind import exclusive_listen_socket
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.models.actor import AgentSlug, HostAgent, acting_as, without_actor
@@ -28,6 +27,7 @@ from podcast_mcp.services.app import (
     GuiLaunchResult,
     ensure_local_tls_cert,
     ensure_viewer,
+    exclusive_listen_socket,
     studio_host_path,
 )
 from podcast_mcp.services.app.studio_host import running_page_session

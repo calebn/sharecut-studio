@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.gui import static_assets
-from podcast_mcp.gui.static_assets import repo_gui_dist, resolve_gui_static_root
+from podcast_mcp.services.app import gui_assets, repo_gui_dist, resolve_gui_static_root
 
 
 def test_repo_layout_is_gui_web_dist(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -21,7 +20,7 @@ def test_repo_layout_is_gui_web_dist(monkeypatch: pytest.MonkeyPatch) -> None:
 def packaged_dist(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Where an installed wheel keeps the web build ``hatch_build.py`` copied in."""
     dist = tmp_path / "site-packages" / "podcast_mcp" / "gui" / "web_dist"
-    monkeypatch.setattr(static_assets, "_PACKAGED_GUI_DIST", dist)
+    monkeypatch.setattr(gui_assets, "_PACKAGED_GUI_DIST", dist)
     monkeypatch.delenv("PODCAST_GUI_DIST", raising=False)
     return dist
 

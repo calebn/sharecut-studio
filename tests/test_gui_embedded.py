@@ -18,7 +18,7 @@ import pytest
 from fastapi import FastAPI
 
 from podcast_mcp.gui import embedded
-from podcast_mcp.gui.bind import BOOT_TOKEN_ENV, BOOT_TOKEN_HEADER
+from podcast_mcp.services.app import BOOT_TOKEN_ENV, BOOT_TOKEN_HEADER
 from podcast_mcp.services.jobs import shared_job_manager
 
 

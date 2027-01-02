@@ -12,22 +12,21 @@ from typing import Any, cast
 
 import pytest
 
-from podcast_mcp.gui.bind import (
+from podcast_mcp.gui.bind import build_gui_server, run_gui_server
+from podcast_mcp.gui.middleware_security_headers import GUI_CSP
+from podcast_mcp.services.app import (
     BOOT_TOKEN_ENV,
     BOOT_TOKEN_HEADER,
     EPHEMERAL_ENV,
     GC_NEW_OBJECTS,
     LISTEN_FILE_ENV,
     boot_token_accepted,
-    build_gui_server,
     collect_garbage_less_often,
     exclusive_listen_socket,
     gui_server_deps_available,
     resolved_bind_port,
-    run_gui_server,
     write_listen_file,
 )
-from podcast_mcp.gui.middleware_security_headers import GUI_CSP
 from podcast_mcp.util.host_platform import WINDOWS
 
 
@@ -82,9 +81,11 @@ def test_exclusive_listen_windows_without_exclusive_flag(
     from unittest.mock import MagicMock
 
     host(WINDOWS)
-    monkeypatch.delattr("podcast_mcp.gui.bind.socket.SO_EXCLUSIVEADDRUSE", raising=False)
+    monkeypatch.delattr(
+        "podcast_mcp.services.app.gui_bind.socket.SO_EXCLUSIVEADDRUSE", raising=False
+    )
     sock = MagicMock()
-    monkeypatch.setattr("podcast_mcp.gui.bind.socket.socket", lambda *_a, **_k: sock)
+    monkeypatch.setattr("podcast_mcp.services.app.gui_bind.socket.socket", lambda *_a, **_k: sock)
     with pytest.raises(OSError, match="SO_EXCLUSIVEADDRUSE"):
         exclusive_listen_socket("127.0.0.1", 8765)
     sock.close.assert_called_once()
@@ -95,9 +96,11 @@ def test_exclusive_listen_windows_exclusive_flag(monkeypatch: pytest.MonkeyPatch
     from unittest.mock import MagicMock
 
     host(WINDOWS)
-    monkeypatch.setattr("podcast_mcp.gui.bind.socket.SO_EXCLUSIVEADDRUSE", 14, raising=False)
+    monkeypatch.setattr(
+        "podcast_mcp.services.app.gui_bind.socket.SO_EXCLUSIVEADDRUSE", 14, raising=False
+    )
     sock = MagicMock()
-    monkeypatch.setattr("podcast_mcp.gui.bind.socket.socket", lambda *_a, **_k: sock)
+    monkeypatch.setattr("podcast_mcp.services.app.gui_bind.socket.socket", lambda *_a, **_k: sock)
     exclusive_listen_socket("127.0.0.1", 0)
     sock.setsockopt.assert_called_once()
     sock.bind.assert_called_once_with(("127.0.0.1", 0))

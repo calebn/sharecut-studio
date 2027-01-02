@@ -169,7 +169,9 @@ def test_gui_serve_main_and_missing_uvicorn():
         assert run.call_args.kwargs["port"] == 9001
         assert run.call_args.kwargs["log_level"] == "info"
 
-    with patch("podcast_mcp.gui.bind.gui_server_deps_available", return_value=False):
+    with patch(
+        "podcast_mcp.services.app.gui_server_deps_available", create=True, return_value=False
+    ):
         with pytest.raises(SystemExit, match="GUI dependencies"):
             serve.main([])
 

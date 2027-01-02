@@ -412,7 +412,7 @@ def duplicate_recent_project(
 
 @router.get("/api/health", response_model=HealthResponse)
 def health(request: Request) -> dict[str, bool]:
-    from podcast_mcp.gui.bind import BOOT_TOKEN_HEADER, boot_token_accepted
+    from podcast_mcp.services.app import BOOT_TOKEN_HEADER, boot_token_accepted
 
     if not boot_token_accepted(request.headers.get(BOOT_TOKEN_HEADER)):
         raise coded_http_error(401, "invalid boot token", code="invalid_boot_token")
