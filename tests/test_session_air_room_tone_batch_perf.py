@@ -263,6 +263,73 @@ def test_silent_frames_for_placements_matches_speaking_covers_at_boundaries() ->
     assert np.array_equal(empty_got, brute_force(empty_spk))
     assert not silent_frames_for_placements([], speaking, frames).any()
 
+    # Exact ULP boundary cases and randomized placement/span parity against Speaking.covers.
+    ulp_cases = [
+        (
+            [
+                Placement(
+                    track_id="host",
+                    source_id=None,
+                    media=Path("host.wav"),
+                    tl_start=0.01,
+                    tl_end=0.51,
+                    src_start=0.5,
+                )
+            ],
+            Speaking([(0.505, 1.0)]),
+            100,
+        ),
+        (
+            [
+                Placement(
+                    track_id="host",
+                    source_id=None,
+                    media=Path("host.wav"),
+                    tl_start=0.1,
+                    tl_end=0.5,
+                    src_start=0.33,
+                )
+            ],
+            Speaking([(0.0, 0.10500000000000002)]),
+            100,
+        ),
+    ]
+    rng = np.random.default_rng(123)
+    for _ in range(250):
+        tl_s = float(rng.uniform(0.0, 5.0))
+        dur_p = float(rng.uniform(0.05, 2.0))
+        src_s = float(rng.uniform(0.0, 3.0))
+        p_rand = Placement(
+            track_id="host",
+            source_id=None,
+            media=Path("host.wav"),
+            tl_start=tl_s,
+            tl_end=tl_s + dur_p,
+            src_start=src_s,
+        )
+        n_sp = int(rng.integers(1, 6))
+        sp_lo = np.sort(rng.uniform(0.0, 7.0, size=n_sp))
+        spk_rand = Speaking([(float(a), float(a + rng.uniform(0.01, 0.8))) for a in sp_lo])
+        ulp_cases.append(([p_rand], spk_rand, 600))
+    for case_placements, case_spk, case_frames in ulp_cases:
+        images = np.zeros(case_frames, dtype=np.int32)
+        quiet = np.zeros(case_frames, dtype=np.int32)
+        for cp in case_placements:
+            hi_src = min(cp.src_end, case_frames * LEVEL_FRAME_SEC)
+            c_first = max(0, int(np.ceil(cp.src_start / LEVEL_FRAME_SEC - 0.5)))
+            c_last = min(case_frames, int(np.ceil(hi_src / LEVEL_FRAME_SEC - 0.5)))
+            if c_last <= c_first:
+                continue
+            centres = cp.tl_start + (
+                (np.arange(c_first, c_last) + 0.5) * LEVEL_FRAME_SEC - cp.src_start
+            )
+            images[c_first:c_last] += 1
+            quiet[c_first:c_last] += ~case_spk.covers(centres)
+        ref = (images > 0) & (quiet == images)
+        assert np.array_equal(
+            silent_frames_for_placements(case_placements, case_spk, case_frames), ref
+        )
+
 
 def test_session_air_caches_silent_frames_once_per_recording(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

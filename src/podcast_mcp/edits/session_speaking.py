@@ -94,8 +94,8 @@ def silent_frames_for_placements(
             continue
         tl_start, src_start = p.tl_start, p.src_start
         offset = tl_start - src_start
-        tl_first = tl_start + (first + 0.5) * LEVEL_FRAME_SEC - src_start
-        tl_last = tl_start + (last - 0.5) * LEVEL_FRAME_SEC - src_start
+        tl_first = tl_start + ((first + 0.5) * LEVEL_FRAME_SEC - src_start)
+        tl_last = tl_start + ((last - 0.5) * LEVEL_FRAME_SEC - src_start)
         j_lo = max(0, bisect_right(starts, tl_first) - 1)
         j_hi = bisect_right(starts, tl_last)
         for j in range(j_lo, j_hi):
