@@ -119,12 +119,12 @@ to UX partners; for UI copy, this table wins.
 | Send to another video editor | Video **Export** deliverables for DaVinci Resolve (`.otio`) and Final Cut Pro (`.fcpxml`). | "NLE handoff", "Interchange" |
 | Process new audio | Prepare action when new audio is added to an already-run episode; transitions to Review or Edit once finished. | "Run pipeline", "Reprocess", "Start" |
 | Skip (a plan row) | Ephemeral one-run exclusion of a Prepare **Getting ready** row ("Skipped this time", undone with **Include**). | "Disable step" (that is the session switch in Advanced) |
-| Skip for this episode | Persisted opt-out on an empty optional Deliver bench (Chapters, Listen link, Show notes and feed, Clips); does not block Export or auto-clears if content arrives. | "Disable", "Hide" |
+| Skip for this episode | Persisted opt-out on an empty optional Deliver bench (Chapters, Listen link, Show notes and feed, Clips); does not block Export, and when content arrives it overrides the display while non-empty without clearing the saved skip. | "Disable", "Hide" |
 | In this export | Deliver Episode file manifest listing written outputs; chapters wording reflects whether chapters are separate (`beta`) or embedded (`v1`). | Claiming the MP3 holds chapters before it does |
 | Optional · … | State-driven one-line hint on an empty optional Deliver output (`Optional · helps listeners skip around`, `Optional · a link people can play`, `Optional · short clips to share`). | "Optional · a page to hear the episode" |
-| Make link | (NEW, spec only) Single button on the Listen link bench when no link is live and the export is current. | "Create link", "Generate link" |
-| Export needs redoing | (NEW, spec only) Episode file state line when an interrupted export altered audio after the last good export; gates Listen link creation until re-exported. | "Stale export", "Export corrupted" |
-| Plays the 10:40 export · Update link | (NEW, spec only) Listen link row state when a newer whole-episode export exists; **Update link** repoints the same URL with Undo. | — |
+| Make link | Single button on the Listen link bench when no link is live and the export is current; creates and shows the link in place. | "Create link", "Generate link" |
+| Export needs redoing | Episode file state line when an interrupted export altered audio after the last good export; gates Listen link creation until re-exported. | "Stale export", "Export corrupted" |
+| Plays the 10:40 export · Update link | Listen link row state when a newer whole-episode export exists; **Update link** repoints the same URL with Undo. | — |
 | Use clip | Deliver Clips button marking a clip idea for export ("Used"); distinct from **Keep** (do not cut). | "Keep" on a clip idea |
 | Approve episode / Approved / Changed since approved / Re-approve episode (live review) | Informational live-review approval strip (`LiveApprovalBar`); invalidates to **Changed since approved** only when heard audio (`audio_basis`) or pinned `ReviewMixVersion` changes, never blocking editing or Deliver. | Bare "Approve" (collides with `ApproveEdits`), "Locked", "Signed off", "Blocked pending approval", "Approved" on Deliver clip ideas |
 | Selected work finished | Neutral completion wording when requested steps finish; partial runs name only the operations that ran. | "Everything is ready", "All audio was transcribed" |
@@ -172,7 +172,7 @@ to UX partners; for UI copy, this table wins.
 | Undo Restore | Undo an acknowledged Restore only while its exact History head and project opening remain current. | Success or Undo for a queued, unconfirmed or no-op reply |
 | Start | Clip inspector Scrub field setting exact episode-clock placement (drags preview, release saves). | Source start, which trims recorded audio |
 | Track | Clip inspector track picker that moves selected clips across lanes at the same timeline position. | "source track" for the destination |
-| Shorter / Taller / Reset panel size | Local 1 rem editor-panel sizing buttons stored in browser preferences (not project edits or History steps). | A project edit or History action |
+| Shorter / Taller / Reset panel size | Retired local editor-panel sizing controls (1 rem steps; not a project edit or History action). | A project edit or History action |
 | Queue suggestion | One candidate tightening decision in the Review Queue. | — |
 | Reading copy | Optional paragraph-style `readable.txt` transcript export in Deliver (distinct from timestamped TXT and Copy). | "Text" when the paragraph-style file is meant |
 | Likely laugh | Queue suggestion hint (`Lower` when another speaker talks over it, otherwise `Leave`). | "Laugh detected", "filler:acoustic:likely_laugh" |
@@ -512,8 +512,13 @@ audited finding.
   inspector field/nudge equivalents so no edit requires a precise drag,
   zoom/magnifier support, and keyboard stepping (WCAG 2.5.5, 2.5.7, 2.5.8).
   Enforced on coarse pointers by `gui/web/e2e/touch-floor.spec.ts` and
-  `gui/web/e2e-compat/reachability-sweep.spec.ts` (`DENSE` exemptions); any
-  new exception must be documented there and here (#1422).
+  `gui/web/e2e-compat/reachability-sweep.spec.ts` (`DENSE` exemptions). Documented
+  exceptions are: canvas dense targets (`.fade-corner`, `.trim-handle`,
+  `.track-headers-well`, `.pending-hit`, `.pending-handle`), timeline markers
+  (`.sys-marker-hit`), inline transcript words (`.sys-script-word`; speaker/time
+  buttons and transport seek stay 44 px), the 24 px timeline ruler (`DENSE`),
+  and tablet status chips (whose tab strip carries the same actions). Any new
+  exception must be documented there and here (#1422).
 - [ ] No hover-only, mouse-only, or double-click-only path for any
   core flow; drags and gestures use pointer events.
 - [ ] Dialogs render as bottom sheets on phone viewports; primary
