@@ -1,11 +1,12 @@
 /**
  * A removed guest's send of what this device recorded before the removal: the
  * audio, then the video. The host's status reply says how much of each take it
- * still takes; the files on the device are only read, apart from finishing an
- * audio file a crash left open.
+ * still takes; the files on the device are only read, apart from reconciling
+ * pending audio and finishing files a crash left open.
  */
 import { isPermanentRejection } from "../../utils/apiError";
 import { sliceClipRegions } from "../keeper/clipRegions";
+import { reconcileInventory } from "../keeper/reconcile";
 import type { ByteSink } from "../keeper/store";
 import { videoSendKey } from "../keeper/videoSendQueue";
 import { keeperPcmParts } from "./chunker";
@@ -183,6 +184,18 @@ export async function sendRemovedRecording(args: {
   const sessionId = remote.session_id;
   if (!grant || !sessionId) return { kind: "none" };
   const lastGranted = Math.max(-1, ...grant.takes.map((t) => t.take_index));
+  signal.throwIfAborted();
+  await reconcileInventory(
+    sink,
+    sessionId,
+    participantId,
+    grant.takes.flatMap(({ take_index, timing }) =>
+      timing?.consent_windows?.[participantId]?.length &&
+      !grant.discarded_takes.includes(take_index)
+        ? [{ ...timing, take_index }]
+        : [],
+    ),
+  );
   await recoverLocalKeepers(sink, sessionId, participantId, lastGranted).catch(
     () => undefined,
   );

@@ -51,5 +51,15 @@ export function provisionalFiles(root: FileSystemDirectoryHandle) {
       return;
     await file.move(splitOpfsPath(path).fileName);
   };
-  return { pathFor, publish };
+  const hasKeeperJournal = async (path: string) => {
+    for (const name of [
+      path,
+      alternative(path),
+      path.replace(/\.wav$/, ".json"),
+    ]) {
+      if (await find(name + KEEPER_JOURNAL_SUFFIX)) return true;
+    }
+    return false;
+  };
+  return { pathFor, publish, hasKeeperJournal };
 }

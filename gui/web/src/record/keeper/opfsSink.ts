@@ -253,9 +253,10 @@ export async function createOpfsSink(
     }
     return file;
   };
-  const { pathFor, publish } = provisionalFiles(root);
+  const { pathFor, publish, hasKeeperJournal } = provisionalFiles(root);
   const sink: ByteSink = {
     publishConfirmed: publish,
+    hasKeeperJournal,
     isProvisional: async (path) => (await pathFor(path)) !== path,
     deletionLockName: "sharecut-keeper-deletion",
     async *entries(path) {

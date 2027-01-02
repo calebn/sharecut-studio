@@ -17929,6 +17929,16 @@
             "title": "Take Index",
             "type": "integer"
           },
+          "timing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemovedTakeTiming"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "total_ms": {
             "title": "Total Ms",
             "type": "integer"
@@ -19450,6 +19460,85 @@
           "track_id"
         ],
         "title": "RemoveTrackPayload",
+        "type": "object"
+      },
+      "RemovedConsentWindow": {
+        "properties": {
+          "end_wall_ms": {
+            "title": "End Wall Ms",
+            "type": "integer"
+          },
+          "start_wall_ms": {
+            "title": "Start Wall Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start_wall_ms",
+          "end_wall_ms"
+        ],
+        "title": "RemovedConsentWindow",
+        "type": "object"
+      },
+      "RemovedTakeTiming": {
+        "description": "Only this sender's recording history, cut off at Stop or removal.",
+        "properties": {
+          "consent_windows": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/RemovedConsentWindow"
+              },
+              "type": "array"
+            },
+            "title": "Consent Windows",
+            "type": "object"
+          },
+          "pauses": {
+            "items": {
+              "$ref": "#/components/schemas/RemovedWallPause"
+            },
+            "title": "Pauses",
+            "type": "array"
+          },
+          "session_start_wall_ms": {
+            "title": "Session Start Wall Ms",
+            "type": "integer"
+          },
+          "stopped_wall_ms": {
+            "title": "Stopped Wall Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_start_wall_ms",
+          "stopped_wall_ms",
+          "pauses",
+          "consent_windows"
+        ],
+        "title": "RemovedTakeTiming",
+        "type": "object"
+      },
+      "RemovedWallPause": {
+        "properties": {
+          "pause_wall_ms": {
+            "title": "Pause Wall Ms",
+            "type": "integer"
+          },
+          "resume_wall_ms": {
+            "title": "Resume Wall Ms",
+            "type": "integer"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "pause_wall_ms",
+          "resume_wall_ms"
+        ],
+        "title": "RemovedWallPause",
         "type": "object"
       },
       "RenameProjectCommand": {

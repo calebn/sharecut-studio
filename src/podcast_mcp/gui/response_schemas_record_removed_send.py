@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from podcast_mcp.services.record import RemovedTakeTiming
+
 
 class RecordRemovedSendPauseResponse(BaseModel):
     """A finished pause: where it falls on the recording clock, and how long it lasted."""
@@ -20,6 +22,7 @@ class RecordRemovedSendTakeResponse(BaseModel):
     total_ms: int
     cut_running: bool
     pauses: list[RecordRemovedSendPauseResponse]
+    timing: RemovedTakeTiming | None = None
 
 
 class RecordRemovedSendResponse(BaseModel):

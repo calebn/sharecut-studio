@@ -1,6 +1,5 @@
 import { parseWavHeader, pcmWavHeader } from "../../audio/wavHeader";
 import { recordingMsAt } from "../clock";
-import type { PauseEntry } from "../types";
 import { ClipRegionTracker } from "./clipRegions";
 import { reserveExclusion } from "./exclusion";
 import { sha256Hex } from "./fingerprint";
@@ -9,6 +8,7 @@ import {
   KEEPER_CLIP_THRESHOLD,
   KEEPER_SAMPLE_RATE,
 } from "./pcm";
+import { permittedIntervals, type Timing } from "./permitted";
 import {
   type ByteSink,
   type KeeperMeta,
@@ -20,12 +20,6 @@ import {
   writeKeeperMeta,
 } from "./store";
 
-type Timing = {
-  take_index: number;
-  session_start_wall_ms?: number;
-  stopped_wall_ms?: number | null;
-  pauses?: PauseEntry[];
-};
 type Part = {
   first: number;
   end: number;
@@ -119,10 +113,11 @@ function clips(bytes: Uint8Array) {
 // Only a stopped take can resolve a file that outlived the page or straddled
 // a missed Pause/Resume. Land each permitted interval as its own file: landing
 // applies the pause log to a single file, so concatenating would cut twice.
-export async function reconcileKeeper(
+async function reconcileKeeper(
   sink: ByteSink,
   path: string,
   take: Timing | undefined,
+  allocation: { next: number },
 ) {
   if (!take || take.stopped_wall_ms == null) return;
   const metaPath = keeperMetaPath(path);
@@ -163,40 +158,44 @@ export async function reconcileKeeper(
   const parts: Part[] = [];
   const fromWall = (ms: number) =>
     Math.min(count, Math.max(0, (ms - wallMs) * sampleMs));
-  let from = start;
-  let next = await sink.nextSegmentIndex(sessionId, takeIndex, participantId);
-  for (const pause of [
-    ...pauses,
-    { pause_wall_ms: stop, resume_wall_ms: stop },
-  ]) {
-    const until = pause.pause_wall_ms;
-    const resume = pause.resume_wall_ms ?? stop;
-    if (
-      !Number.isSafeInteger(until) ||
-      !Number.isSafeInteger(resume) ||
-      until < from ||
-      resume < until ||
-      resume > stop
-    )
-      throw fail();
+
+  let next = allocation.next;
+  const intervals = permittedIntervals(
+    take,
+    participantId,
+    start,
+    stop,
+    pauses,
+  );
+  const endBefore = (until: number) =>
+    Math.ceil((until - upper) * sampleMs - 0.0001);
+  for (const { from, until } of intervals) {
     const first = fromWall(from),
-      end = Math.max(
-        0,
-        Math.min(count, Math.ceil((until - upper) * sampleMs - 0.0001)),
-      );
+      end = Math.max(0, Math.min(count, endBefore(until)));
     if (end > first) {
       const offset = recordingMsAt(clock, Math.max(from, wallMs));
       const index = parts.length === 0 ? segmentIndex : next++;
       const hash = await sha256Hex(slice(raw, first, end));
       parts.push({ first, end, index, offset, hash });
     }
-    from = resume;
   }
   // The source WAV is replaced last. A crash after that atomic replacement
   // only needs the verified first file's metadata to be committed.
   const written = waiting.parts?.[0];
   if (written && written.hash === (await sha256Hex(raw))) {
-    if (written.index !== segmentIndex || written.end - written.first !== count)
+    if (
+      !Array.isArray(waiting.parts) ||
+      written.index !== segmentIndex ||
+      !Number.isSafeInteger(written.first) ||
+      !Number.isSafeInteger(written.end) ||
+      written.end - written.first !== count ||
+      !intervals.some(
+        ({ from, until }) =>
+          written.first === Math.max(0, (from - wallMs) * sampleMs) &&
+          written.end <= endBefore(until) &&
+          written.offset === recordingMsAt(clock, Math.max(from, wallMs)),
+      )
+    )
       throw fail();
     await finish(raw, written);
     return;
@@ -227,7 +226,8 @@ export async function reconcileKeeper(
     return;
   }
   if (waiting.parts) {
-    if (waiting.parts.length !== parts.length) throw fail();
+    if (!Array.isArray(waiting.parts) || waiting.parts.length !== parts.length)
+      throw fail();
     for (const [i, part] of parts.entries()) {
       const prior = waiting.parts[i];
       if (
@@ -252,11 +252,16 @@ export async function reconcileKeeper(
     throw fail();
   // An interrupted capture still requires explicit partial recovery. Restore
   // that state only after removing every ineligible sample.
-  if (!waiting.parts)
+  if (!waiting.parts) {
+    // If writing the plan fails its commit state is unknown. Defer further
+    // allocations to the next scan, which can see which indexes it reserved.
+    if (parts.length > 1) allocation.next = MAX_KEEPER_SEGMENTS;
     await sink.write(
       metaPath,
       new TextEncoder().encode(JSON.stringify({ ...waiting, parts })),
     );
+    allocation.next = next;
+  }
   for (const part of parts.slice().reverse()) {
     const target = keeperWavPath({
       sessionId,
@@ -274,11 +279,22 @@ export async function reconcileKeeper(
         if (
           !already ||
           !keeperMetaMatchesPath(already, target) ||
-          !other ||
+          already.byteLength !== bytes.length ||
+          already.samplesWritten !== part.end - part.first ||
           already.joinOffsetMs !== part.offset ||
           already.fileSha256 !== part.hash
         )
           throw fail();
+        // A landed child can be reclaimed before we retry its parent.
+        // Restore its verified bytes without replacing the completion marker.
+        if (!other) {
+          if (!already.complete) throw fail();
+          await sink.write(target, bytes);
+        }
+        continue;
+      }
+      if (other) {
+        await finish(bytes, part);
         continue;
       }
     }
@@ -329,20 +345,36 @@ export async function reconcileInventory(
         MAX_KEEPER_SEGMENTS,
         await sink.nextSegmentIndex(sessionId, takeIndex, participantId),
       );
+      // A split can reserve indexes in its journal before any child exists.
+      // Read all reservations first, including those of later sources.
+      const allocation = { next: count };
+      const sources: string[] = [];
       for (let segmentIndex = 0; segmentIndex < count; segmentIndex++) {
-        // A torn file stays unresolved. The inventory scan reports that slot,
-        // while independently confirmed files can still be sent.
+        const path = keeperWavPath({
+          sessionId,
+          participantId,
+          takeIndex,
+          segmentIndex,
+        });
         try {
-          await reconcileKeeper(
-            sink,
-            keeperWavPath({
-              sessionId,
-              participantId,
-              takeIndex,
-              segmentIndex,
-            }),
-            take,
-          );
+          const source = pending(await sink.read(keeperMetaPath(path)), path);
+          if (!source) continue;
+          sources.push(path);
+          if (!Array.isArray(source.parts)) continue;
+          for (const part of source.parts) {
+            if (
+              Number.isInteger(part?.index) &&
+              part.index < MAX_KEEPER_SEGMENTS
+            )
+              allocation.next = Math.max(allocation.next, part.index + 1);
+          }
+        } catch {
+          allocation.next = MAX_KEEPER_SEGMENTS;
+        }
+      }
+      for (const path of sources) {
+        try {
+          await reconcileKeeper(sink, path, take, allocation);
         } catch {
           continue;
         }

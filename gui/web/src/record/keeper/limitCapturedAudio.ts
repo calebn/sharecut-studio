@@ -20,6 +20,7 @@ export function limitCapturedAudio(
     segment.upperWall = Math.max(start.wallMs, lastMs - soundMs);
   segment.waiting =
     segment.upperWall === null ||
+    !start.permitted(segment.participantId, soundMs, segment.upperWall) ||
     start.needsHistory(soundMs, segment.upperWall);
   if (segment.upperWall === null) incomplete();
   const known = start.capturedPrefix(soundMs);
@@ -30,12 +31,14 @@ export function limitCapturedAudio(
         accepted,
         Math.ceil((safe * KEEPER_SAMPLE_RATE) / 1000 - 0.0001),
       );
+  if (kept === 0 && known > 0) {
+    segment.waiting = true;
+    incomplete();
+    return;
+  }
   if (kept < accepted) {
     if (kept < Math.round((known * KEEPER_SAMPLE_RATE) / 1000)) incomplete();
     segment.keep = kept;
-    if (kept === 0)
-      segment.excludedAt = Math.floor(
-        Math.max(start.wallMs, (lastMs ?? 0) - soundMs),
-      );
+    if (kept === 0) segment.excludedAt = Math.floor(start.wallMs);
   }
 }

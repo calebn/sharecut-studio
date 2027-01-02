@@ -3192,6 +3192,7 @@ export interface RecordRemovedSendTakeResponse {
   total_ms: number;
   cut_running: boolean;
   pauses: Array<RecordRemovedSendPauseResponse>;
+  timing?: RemovedTakeTiming | null;
 }
 
 /** Replace-range landing target. */
@@ -3540,6 +3541,11 @@ export interface RelayCapacityReportResponse {
   summary: string;
 }
 
+export interface RemovedConsentWindow {
+  start_wall_ms: number;
+  end_wall_ms: number;
+}
+
 /** A removed person's row as the route answers it. */
 export interface RemovedPerson {
   participant_id: string;
@@ -3549,6 +3555,20 @@ export interface RemovedPerson {
   video: SessionVideo | null;
   inbox?: Array<RecordInboxItemResponse>;
   audio?: "can_refuse" | "refused" | null;
+}
+
+/** Only this sender's recording history, cut off at Stop or removal. */
+export interface RemovedTakeTiming {
+  session_start_wall_ms: number;
+  stopped_wall_ms: number;
+  pauses: Array<RemovedWallPause>;
+  consent_windows: Record<string, Array<RemovedConsentWindow>>;
+}
+
+export interface RemovedWallPause {
+  seq: number;
+  pause_wall_ms: number;
+  resume_wall_ms: number;
 }
 
 /** Wire payload for ``POST /api/project/restore-file``. */

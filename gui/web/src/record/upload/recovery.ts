@@ -21,6 +21,7 @@ import {
   KEEPER_SAMPLE_RATE,
 } from "../keeper/pcm";
 import { holdKeeperReclaim } from "../keeper/reclaim";
+import { pending } from "../keeper/reconcile";
 import {
   type ByteSink,
   copyBuffer,
@@ -137,6 +138,20 @@ export async function inspectKeeperRecovery(
   }
   const meta = parseKeeperMeta(metaBytes);
   if (!meta) {
+    const journal = pending(metaBytes, wavPath);
+    if (journal) {
+      if (options.inspectPending === false) return { kind: "pending" };
+      const copy = await downloadEvidence(sink, wavPath);
+      return {
+        kind: "unrecoverable",
+        reason:
+          copy.kind !== "waiting"
+            ? "This recording couldn't be verified on this device. Keep this browser's data."
+            : journal.upperWall === null
+              ? "Some audio is waiting for room confirmation. Its timing is uncertain, so it may stay unplayable. Keep this browser's data."
+              : "Some audio is waiting for room confirmation. Keep this browser's data.",
+      };
+    }
     return {
       kind: "unrecoverable",
       reason: "This device's copy has no readable recovery information.",

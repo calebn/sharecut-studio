@@ -1,7 +1,8 @@
 import { pcmWavHeader } from "../../audio/wavHeader";
 import { raceTimeout } from "../../utils/raceTimeout";
 import { ClipRegionTracker } from "./clipRegions";
-import { exclusionAt, reserveExclusion } from "./exclusion";
+import { withKeeperDeletion } from "./deletionGuard";
+import { reserveExclusion } from "./exclusion";
 import { keeperFileFingerprint } from "./fingerprint";
 import { KEEPER_FRAME_BYTES, KEEPER_SAMPLE_RATE } from "./pcm";
 import { pending, writeWaiting } from "./reconcile";
@@ -11,6 +12,7 @@ import {
   type ByteSink,
   type ByteStream,
   type KeeperMeta,
+  keeperMetaMatchesPath,
   keeperMetaPath,
   keeperWavPath,
   parseKeeperMeta,
@@ -136,21 +138,24 @@ export class KeeperFiles {
     sessionId: string,
     takeIndex: number,
     participantId: string,
+    reported = 0,
   ): Promise<KeeperCursor> {
     let next = await this.bounded(
       this.sink.nextSegmentIndex(sessionId, takeIndex, participantId),
       "segment scan",
     );
-    if (
-      next > 0 &&
-      (await this.dropEmptyPending(
+    if (next > reported) {
+      const tail = keeperWavPath({
         sessionId,
         takeIndex,
         participantId,
-        next - 1,
-      ))
-    ) {
-      next -= 1;
+        segmentIndex: next - 1,
+      });
+      // An active createWritable stream can look empty until it closes.
+      const removed = await withKeeperDeletion(this.sink, () =>
+        this.dropEmptyPending(tail),
+      );
+      if (!removed.held && removed.value) next -= 1;
     }
     return {
       takeIndex,
@@ -159,29 +164,28 @@ export class KeeperFiles {
     };
   }
 
-  /** A tab that died within ms of opening leaves a header-only WAV (with or without its pending meta) that was never reported. */
-  private async dropEmptyPending(
-    sessionId: string,
-    takeIndex: number,
-    participantId: string,
-    segmentIndex: number,
-  ): Promise<boolean> {
-    const wavPath = keeperWavPath({
-      sessionId,
-      takeIndex,
-      participantId,
-      segmentIndex,
-    });
-    if (await this.bounded(exclusionAt(this.sink, wavPath), "segment scan"))
+  private async dropEmptyPending(wavPath: string): Promise<boolean> {
+    if (
+      this.sink.hasKeeperJournal &&
+      (await this.bounded(this.sink.hasKeeperJournal(wavPath), "segment scan"))
+    )
       return false;
     const bytes = await this.bounded(
       this.sink.read(keeperMetaPath(wavPath)),
       "segment scan",
     );
-    if (pending(bytes, wavPath)) return false;
-    const meta = parseKeeperMeta(bytes);
-    if (meta && (meta.complete || meta.samplesWritten !== 0)) {
-      return false;
+    if (bytes) {
+      const marker = pending(bytes, wavPath) ?? parseKeeperMeta(bytes);
+      if (
+        !marker ||
+        !keeperMetaMatchesPath(marker, wavPath) ||
+        marker.samplesWritten !== 0 ||
+        marker.fileSha256 ||
+        marker.byteLength !== undefined ||
+        "parts" in marker ||
+        ("complete" in marker && marker.complete)
+      )
+        return false;
     }
     const wav = await this.bounded(
       Promise.resolve(
@@ -192,14 +196,13 @@ export class KeeperFiles {
       "segment scan",
     );
     const size = wav instanceof Blob ? wav.size : (wav?.byteLength ?? 0);
-    if (size > KEEPER_WAV_HEADER_BYTES) {
+    if (size !== 0 && size !== KEEPER_WAV_HEADER_BYTES) {
       return false;
     }
     if (!(await removeBestEffort(this.sink, wavPath))) {
       return false;
     }
-    await removeBestEffort(this.sink, keeperMetaPath(wavPath));
-    return true;
+    return removeBestEffort(this.sink, keeperMetaPath(wavPath));
   }
 
   /** A new file that holds an empty WAV header. `fail` hears of an error before the close. */

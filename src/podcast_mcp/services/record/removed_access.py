@@ -8,6 +8,8 @@ from podcast_mcp.services.record.state import (
     HOST_PARTICIPANT_ID,
     REMOVED_SEND_MS,
     RemovedSend,
+    RemovedTakeTiming,
+    TakeState,
     find_participant,
     finished_pauses,
     removed_send_limits,
@@ -33,6 +35,38 @@ def removed_and_refused(
             return False
     uploader = RecordUploadService(room.project)
     return participant_id in refused_people(uploader, room.session_id)
+
+
+def _timing(take: TakeState, participant_id: str, removed_at: int) -> RemovedTakeTiming:
+    def cutoff(time: int | None, limit: int) -> int:
+        return limit if time is None else min(limit, time)
+
+    # Upload budgets can include rounding slack. Only the actual recording
+    # boundaries can authorize pending microphone samples.
+    end = cutoff(take.stopped_wall_ms, removed_at)
+    return {
+        "session_start_wall_ms": take.session_start_wall_ms,
+        "stopped_wall_ms": end,
+        "pauses": [
+            {
+                "seq": pause.seq,
+                "pause_wall_ms": pause.pause_wall_ms,
+                "resume_wall_ms": cutoff(pause.resume_wall_ms, end),
+            }
+            for pause in take.pauses
+            if pause.pause_wall_ms < end
+        ],
+        "consent_windows": {
+            participant_id: [
+                {
+                    "start_wall_ms": window.start_wall_ms,
+                    "end_wall_ms": cutoff(window.end_wall_ms, end),
+                }
+                for window in take.consent_windows[participant_id]
+                if window.start_wall_ms < end
+            ]
+        },
+    }
 
 
 def removed_send(
@@ -64,4 +98,9 @@ def removed_send(
         for take in snap.takes
         if take.take_index in takes
     }
-    return RemovedSend(removed_at + REMOVED_SEND_MS, takes, pauses, frozenset(discarded))
+    timing = {
+        take.take_index: _timing(take, participant_id, removed_at)
+        for take in snap.takes
+        if take.take_index in takes
+    }
+    return RemovedSend(removed_at + REMOVED_SEND_MS, takes, pauses, frozenset(discarded), timing)

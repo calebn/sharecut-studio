@@ -6,6 +6,7 @@ import { type KeeperClipRegion, parseClipRegions } from "./clipRegions";
 import { openGuardedKeeperStream } from "./deletionGuard";
 import {
   assertSafePart,
+  KEEPER_JOURNAL_SUFFIX,
   KEEPER_OPFS_ROOT,
   keeperSegmentIndex,
 } from "./opfsPath";
@@ -77,6 +78,7 @@ export type ByteSink = {
    * is the fallback.
    */
   open(path: string, provisional?: boolean): Promise<ByteStream>;
+  hasKeeperJournal?(wavPath: string): Promise<boolean>;
   isProvisional?(path: string): Promise<boolean>;
   publishConfirmed?(path: string): Promise<void>;
   nextSegmentIndex(
@@ -471,6 +473,12 @@ export class MemorySink implements ByteSink {
   async write(path: string, bytes: Uint8Array): Promise<void> {
     this.files.set(path, bytes);
     this.modified.set(path, Date.now());
+  }
+
+  async hasKeeperJournal(wavPath: string): Promise<boolean> {
+    return [wavPath, keeperMetaPath(wavPath)].some((p) =>
+      this.files.has(p + KEEPER_JOURNAL_SUFFIX),
+    );
   }
 
   async modifiedAt(path: string): Promise<number | null> {

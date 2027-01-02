@@ -166,12 +166,14 @@ export class KeeperSession {
     sessionId: string,
     takeIndex: number,
     participantId: string,
+    reported = 0,
   ): Promise<void> {
     await this.lock(async () => {
       this.cursor = await this.io.restoreCursor(
         sessionId,
         takeIndex,
         participantId,
+        reported,
       );
     });
   }

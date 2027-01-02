@@ -565,6 +565,26 @@ class FinishedPause(NamedTuple):
     length_ms: int
 
 
+class RemovedWallPause(TypedDict):
+    seq: int
+    pause_wall_ms: int
+    resume_wall_ms: int
+
+
+class RemovedConsentWindow(TypedDict):
+    start_wall_ms: int
+    end_wall_ms: int
+
+
+class RemovedTakeTiming(TypedDict):
+    """Only this sender's recording history, cut off at Stop or removal."""
+
+    session_start_wall_ms: int
+    stopped_wall_ms: int
+    pauses: list[RemovedWallPause]
+    consent_windows: dict[str, list[RemovedConsentWindow]]
+
+
 class RemovedSend(NamedTuple):
     """A removed guest's open send: when it ends, and the cut for each take."""
 
@@ -573,6 +593,7 @@ class RemovedSend(NamedTuple):
     #: Finished pauses by take index. A page that missed one recorded through it.
     pauses: Mapping[int, list[FinishedPause]]
     discarded: frozenset[int]
+    timing: Mapping[int, RemovedTakeTiming]
 
 
 def finished_pauses(take: TakeState, *, before_wall_ms: int) -> list[FinishedPause]:

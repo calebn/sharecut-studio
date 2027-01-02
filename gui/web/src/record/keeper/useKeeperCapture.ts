@@ -401,10 +401,15 @@ export function useKeeperCapture({
             },
           },
         );
+        const current = gateRef.current.snapshot;
+        const take = current?.takes?.find(
+          (t) => t.take_index === current.take_index,
+        );
         await session.restoreCursor(
           sessionId,
-          gateRef.current.snapshot?.take_index ?? -1,
+          current?.take_index ?? -1,
           participantId,
+          take?.segment_reports?.[participantId],
         );
         if (cancelled) {
           await session.dispose(captureNow());

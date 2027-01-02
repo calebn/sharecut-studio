@@ -1,6 +1,7 @@
 import { recordingMsAt } from "../clock";
 import type { TakeState } from "../types";
 import { KEEPER_GAP_MS } from "./captureGap";
+import { permitsWhole } from "./permitted";
 
 /** Words the room said closer together than this may have been held up together. */
 const WORDS_APART_MS = 3_000;
@@ -109,6 +110,14 @@ export class RoomStart {
   }
   get pendingWallMs() {
     return this.afterGap && !this.sure ? this.words[0]!.startMs : this.startMs;
+  }
+  permitted(participant: string, soundMs: number, upper = this.startMs) {
+    return permitsWhole(
+      this.take,
+      participant,
+      this.startMs,
+      Math.min(upper + soundMs, this.take.stopped_wall_ms ?? Infinity),
+    );
   }
   needsHistory(soundMs: number, latestMs = this.pendingWallMs) {
     if (this.take.stopped_wall_ms == null && this.saidMs < latestMs + soundMs)
