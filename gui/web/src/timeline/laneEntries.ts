@@ -15,6 +15,19 @@ export type LaneEntry =
   { kind: "clip"; id: string; start: number; index: number } | PendingLaneEntry;
 
 const sortedPendingEntries = new WeakSet<readonly PendingLaneEntry[]>();
+const singleEditTuple = new WeakMap<
+  PendingEditView,
+  readonly [PendingEditView]
+>();
+
+function editTuple(edit: PendingEditView): readonly [PendingEditView] {
+  let tuple = singleEditTuple.get(edit);
+  if (!tuple) {
+    tuple = [edit];
+    singleEditTuple.set(edit, tuple);
+  }
+  return tuple;
+}
 
 function isFiniteSorted(entries: readonly { start: number }[]): boolean {
   let prev = Number.NEGATIVE_INFINITY;
@@ -39,7 +52,7 @@ export function pendingLaneEntries(
           kind: "pending" as const,
           id: `${edit.id}:${spanIndex}`,
           start: span.start,
-          edits: [edit],
+          edits: editTuple(edit),
           span: spanIndex,
         }))
       : [],
