@@ -33,6 +33,7 @@ import type { MicPermissionStatus } from "./micPermission";
 import type { BootFailure } from "./recordBootstrap";
 import { shortfallSentence } from "./recoveryShortfall";
 import {
+  captureGapMessage,
   type RoomAlertActions,
   type RoomAlertSource,
   roomAlerts,
@@ -443,6 +444,7 @@ type CoverSource = {
   onRetry?: () => void;
   removedSend?: RemovedSend;
   recordingSaved?: boolean;
+  incompleteTake?: number;
 };
 
 function guardedJoinAgain(
@@ -554,7 +556,7 @@ export function guestCovers(source: CoverSource): CoverProps | null {
       children:
         source.stake === "finishing"
           ? "Finishing your full-quality recording… Keep this page open."
-          : (lostTakeNote(source.outcome, host) ??
+          : (lostTakeNote(source.outcome, host, source.incompleteTake) ??
             (source.outcome?.kind === "saving"
               ? `Checking what reached ${host}'s project…`
               : "Thanks for recording.")),
@@ -577,7 +579,7 @@ export function guestCovers(source: CoverSource): CoverProps | null {
       title: "You left the room",
       children: finishing
         ? "Finishing your full-quality recording… Keep this page open."
-        : (lostTakeNote(source.outcome, host) ??
+        : (lostTakeNote(source.outcome, host, source.incompleteTake) ??
           (source.stake === "saved"
             ? `Your recording is saved to ${host}'s project. You can close this page.`
             : "You can close this page.")),
@@ -604,7 +606,11 @@ export function guestCovers(source: CoverSource): CoverProps | null {
 function lostTakeNote(
   outcome: OwnTakeOutcome | null | undefined,
   host: string,
+  incompleteTake?: number,
 ): string | undefined {
+  if (outcome?.kind === "saved" && incompleteTake !== undefined) {
+    return `${captureGapMessage(incompleteTake)} Let ${host} know.`;
+  }
   if (
     (outcome?.kind === "partly-saved" || outcome?.kind === "not-recorded") &&
     outcome.shortfalls &&
@@ -661,6 +667,7 @@ export function guestCoverProps(
     outcome: OwnTakeOutcome | null;
     /** Everything this page knows this guest recorded is in the project. */
     recordingSaved?: boolean;
+    incompleteTake?: number;
   },
 ): CoverProps | null {
   // Before the first take, or once the server has acknowledged every segment
@@ -710,6 +717,7 @@ export function guestCoverProps(
     onRetry: options.onRetry,
     removedSend: room.removedSend,
     recordingSaved: options.recordingSaved,
+    incompleteTake: options.incompleteTake,
   });
 }
 

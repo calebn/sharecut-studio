@@ -84,6 +84,7 @@ export type HostRoomCapture = {
   recordingLocally?: boolean;
   keeperFinalizing?: boolean;
   keeperError?: string | null;
+  incompleteTake?: number;
   onRetryKeeper?: () => void;
   micError?: string | null;
   micPending?: boolean;
@@ -113,6 +114,7 @@ export function useHostRoom(
     recordingLocally = false,
     keeperFinalizing = false,
     keeperError = null,
+    incompleteTake,
     onRetryKeeper,
     micError = null,
     micPending = false,
@@ -519,6 +521,7 @@ export function useHostRoom(
       recordingLocally,
       keeperFinalizing,
       keeperError,
+      incompleteTake,
       onRetryKeeper,
       micError,
       micPending,

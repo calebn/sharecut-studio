@@ -116,3 +116,116 @@ for (const mode of [
     });
   }
 }
+
+const openGate = {
+  ...ids,
+  role: "guest",
+  consented: true,
+  roomState: "recording",
+  takeIndex: 0,
+  recordingMs: 0,
+  streamAvailable: true,
+  muted: false,
+} as const;
+
+function capture(maxSegmentSamples?: number) {
+  const sink = new MemorySink();
+  const missing = vi.fn();
+  const session = new KeeperSession(sink, undefined, {
+    onIncomplete: missing,
+    maxSegmentSamples,
+  });
+  const push = (at: number, n: number, value = 1) =>
+    session.push(new Float32Array(n).fill(value / 8), rate, epoch + at);
+  const samples = (index = 0) => {
+    const wav = sink.files.get(
+      keeperWavPath({ ...ids, takeIndex: 0, segmentIndex: index }),
+    )!;
+    const header = parseWavHeader(wav.buffer);
+    return new Int16Array(wav.buffer, header.dataOffset, header.dataSize / 2);
+  };
+  return { session, missing, push, samples };
+}
+
+it("keeps the permitted part of a packet spanning Stop and drains before closing", async () => {
+  const { session, push, samples } = capture();
+  await session.apply(openGate, epoch);
+  push(0, 480);
+  session.attachDrain(async (until) => {
+    expect(until).toBe(epoch + 15);
+    push(10, 480, 2);
+  });
+  await session.apply({ ...openGate, roomState: "stopped" }, epoch + 15);
+  await session.dispose();
+  expect(samples()).toHaveLength(720);
+  expect(samples()[719]).toBe(8192);
+});
+
+it("captures the last permitted samples on leave and never reopens for a late packet", async () => {
+  const { session, push, samples } = capture();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  at(15);
+  await session.apply(openGate, epoch);
+  push(0, 480);
+  session.attachDrain(async () => push(10, 480, 2));
+  await session.dispose();
+  push(35, 480, 3);
+  expect(samples()).toHaveLength(720);
+  expect(samples()[719]).toBe(8192);
+  expect(session.isWriting).toBe(false);
+});
+
+it.each([480, 960])(
+  "anchors after a 10 ms gap with a %i sample file limit",
+  async (limit) => {
+    const { session, push, samples, missing } = capture(limit);
+    session.hear(roomWord(ids.sessionId, 0), epoch);
+    await session.apply(openGate, epoch);
+    push(0, 480);
+    session.captureGap(epoch + 10, epoch + 20);
+    push(20, 480, 3);
+    session.hear(roomWord(ids.sessionId, 30, { stopMs: 30 }), epoch + 30);
+    await session.apply({ ...openGate, roomState: "stopped" }, epoch + 30);
+    await session.dispose();
+    expect(
+      session.files.map((f) => [f.joinOffsetMs, f.samplesWritten]),
+    ).toEqual([
+      [0, 480],
+      [20, 480],
+    ]);
+    expect(samples(1)[0]).toBe(12288);
+    expect(missing).toHaveBeenCalledExactlyOnceWith(0);
+  },
+);
+
+it("splits a buffered packet at mute and unmute before a delayed writer opens", async () => {
+  const { session, push, samples } = capture();
+  const begin = session.apply(openGate, epoch);
+  const mute = session.apply({ ...openGate, muted: true }, epoch + 5);
+  const unmute = session.apply(openGate, epoch + 15);
+  push(0, 960);
+  await Promise.all([begin, mute, unmute]);
+  await session.dispose();
+  expect(samples()).toEqual(new Int16Array(960).fill(4096).fill(0, 240, 720));
+});
+
+it("drains only the old microphone through the switch and opens a separate file", async () => {
+  const { session, push, samples, missing } = capture();
+  await session.apply(openGate, epoch);
+  push(0, 480);
+  const stop = vi.fn();
+  session.attachDrain(async () => push(10, 240, 2));
+  session.releaseInput(stop, epoch + 15);
+  const drainNext = vi.fn(async () => {});
+  session.attachDrain(drainNext);
+  const switched = session.apply(openGate, epoch + 20);
+  push(20, 480, 3);
+  await switched;
+  expect(drainNext).not.toHaveBeenCalled();
+  await session.dispose();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(samples()).toHaveLength(720);
+  expect(samples()[719]).toBe(8192);
+  expect(samples(1)[0]).toBe(12288);
+  expect(missing).toHaveBeenCalledWith(0);
+});

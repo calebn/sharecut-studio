@@ -1,7 +1,7 @@
 import type { CoverProps } from "../system/Cover";
 import type { JoinBlocker } from "../system/joinSheetModel";
 import type { RoomAlertInput } from "../system/roomAlertModel";
-import type { RoomPhase } from "../system/roomPhase";
+import { type RoomPhase, withCaptureGap } from "../system/roomPhase";
 import { lookingInCount, type RoomPerson } from "../system/roomViewModel";
 import { dbToFraction } from "../ui/metering";
 import { clippingGate } from "./alertGates";
@@ -175,6 +175,7 @@ export function buildGuestRoomAlerts(
       state,
       captureHealth: options.captureHealth,
       keeperError: room.keeper.error,
+      incompleteTake: room.keeper.incompleteTake,
       micLost: options.micNeedsAttention,
       sinkError:
         options.sheetOpen || !options.recorded || options.savedUnreadable
@@ -353,7 +354,9 @@ export function buildGuestRoomCoverState(
   cover: CoverProps | null;
   showCoverVideoCopies: boolean;
 } {
+  const { incompleteTake } = room.keeper;
   const recordingSaved =
+    incompleteTake === undefined &&
     options.outcome?.kind === "saved" &&
     !room.snapshot?.takes?.some((take) => take.discarded) &&
     room.captureSettled &&
@@ -365,8 +368,10 @@ export function buildGuestRoomCoverState(
     phase: options.phase,
     outcome: options.outcome,
     recordingSaved,
+    incompleteTake,
   });
   const audioSaved =
+    incompleteTake === undefined &&
     options.outcome?.kind === "saved" &&
     room.captureSettled &&
     !room.inviteClosed;
@@ -480,7 +485,8 @@ export function buildGuestRoomSessionView(
     videoSummary: inputs.videoSummary,
     host,
   });
-  const lostTake = producer ? null : lostTakeDockLine(phase, host);
+  const roomPhase = withCaptureGap(videoState.roomPhase, keeper.incompleteTake);
+  const lostTake = producer ? null : lostTakeDockLine(roomPhase, host);
   const alerts = buildGuestRoomAlerts(room, {
     captureHealth,
     micNeedsAttention,
@@ -499,7 +505,7 @@ export function buildGuestRoomSessionView(
     clipped,
     outcome: inputs.outcome,
     phase,
-    roomPhase: videoState.roomPhase,
+    roomPhase,
     videoPercent: inputs.videoSummary.percent,
   });
   const leaveAsk = buildLeaveAsk(room, {
@@ -526,13 +532,14 @@ export function buildGuestRoomSessionView(
       : room.consented === false || (producer && room.producerDismissed)
         ? "declined"
         : "in",
-    phase: videoState.roomPhase,
+    phase: roomPhase,
     episode: room.episodeName,
   });
   return {
     host,
     phase,
     ...videoState,
+    roomPhase,
     lostTake,
     alerts,
     people,

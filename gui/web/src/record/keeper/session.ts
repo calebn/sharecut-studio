@@ -1,5 +1,6 @@
 import type { RecordSnapshot } from "../types";
 import { CaptureGap } from "./captureGap";
+import { CaptureWindow } from "./captureWindow";
 import { ClipRegionTracker, type KeeperClipRegion } from "./clipRegions";
 import {
   KEEPER_WAV_HEADER_BYTES,
@@ -17,6 +18,7 @@ import {
 } from "./pcm";
 import { RoomStart, type RoomWord } from "./roomStart";
 import {
+  canWriteKeeper,
   emptyKeeperCursor,
   type KeeperGate,
   type OpenSegment,
@@ -62,6 +64,7 @@ export type KeeperClipEvent = {
 };
 
 export type KeeperSessionOptions = KeeperFileLimits & {
+  onIncomplete?: (take: number) => void;
   onClipping?: (event: KeeperClipEvent) => void;
   /** A segment's first samples are on disk: `segments` with audio so far this take. */
   onSegmentOpen?: (takeIndex: number, segments: number) => void;
@@ -74,10 +77,16 @@ export class KeeperSession {
   private writing = false;
   private muted = false;
   private segments: SegmentWriter[] = [];
+  private discontinuous?: SegmentWriter;
   private tail: SegmentWriter | null = null;
   private readonly unfinished = new Set<SegmentWriter>();
   private finishing: Promise<void> = Promise.resolve();
   private gap = new CaptureGap();
+  private readonly boundary: CaptureWindow;
+  private readonly onIncomplete?: (take: number) => void;
+  private drainCapture?: (until: number) => Promise<void>;
+  private disposing = false;
+  private disposed: Promise<void> | null = null;
   private room: { snapshot: RecordSnapshot; heardAt: number } | null = null;
   /** What resampling still owes, so that its rounding never adds up to a gap. */
   private owedSamples = 0;
@@ -115,6 +124,14 @@ export class KeeperSession {
     onFailure?: (error: Error) => void,
     options: KeeperSessionOptions = {},
   ) {
+    this.onIncomplete = options.onIncomplete;
+    this.boundary = new CaptureWindow(
+      (pcm, rate, at, muted) => this.accept(pcm, rate, at, muted),
+      (take) => {
+        this.onIncomplete?.(take);
+        if (this.tail?.accepted) this.discontinuous = this.tail;
+      },
+    );
     this.sink = sink;
     this.onFailure = onFailure;
     this.onClipping = options.onClipping;
@@ -231,11 +248,27 @@ export class KeeperSession {
    */
   async apply(
     gate: KeeperGate & { sessionId: string; participantId: string },
+    at = this.room?.heardAt ?? -Infinity,
   ): Promise<void> {
+    return this.transition(gate, at);
+  }
+
+  private async transition(
+    gate: KeeperGate & { sessionId: string; participantId: string },
+    at: number,
+  ) {
+    if (this.disposing) return;
+    const activate = this.boundary.transition(gate, at);
+    const drain = this.drainCapture;
     this.lastGate = gate;
     let finishes: Promise<void>[] = [];
     await this.lock(async () => {
-      await this.applyLocked(gate);
+      if (activate && this.writing) await drain?.(at);
+      try {
+        await this.applyLocked(gate);
+      } finally {
+        activate?.();
+      }
       if (this.writing) return;
       finishes = [...this.unfinished]
         .filter((s) => !s.start)
@@ -281,6 +314,38 @@ export class KeeperSession {
 
   /** `capturedAt` is the wall clock in the audio thread, however late the page hands it over. */
   push(pcm: Float32Array, sourceRate: number, capturedAt?: number): void {
+    if (capturedAt === undefined)
+      this.accept(pcm, sourceRate, capturedAt, this.muted);
+    else this.boundary.push(pcm, sourceRate, capturedAt);
+  }
+
+  captureGap(from?: number, until?: number) {
+    this.boundary.gap(from, until);
+  }
+
+  attachDrain(drain?: (until: number) => Promise<void>) {
+    this.drainCapture = drain;
+  }
+
+  releaseInput(stop: () => void, until: number) {
+    if (this.disposed) void this.disposed.then(stop, stop);
+    else {
+      const gate = this.lastGate;
+      const closed =
+        gate && this.transition({ ...gate, streamAvailable: false }, until);
+      this.drainCapture = undefined;
+      if (gate && canWriteKeeper(gate)) this.onIncomplete?.(gate.takeIndex);
+      if (closed) void closed.then(stop, stop);
+      else stop();
+    }
+  }
+
+  private accept(
+    pcm: Float32Array,
+    sourceRate: number,
+    capturedAt: number | undefined,
+    muted: boolean,
+  ) {
     if (!this.writing || !this.tail) return;
     this.owedSamples += (pcm.length * KEEPER_SAMPLE_RATE) / sourceRate;
     const samples = Math.round(this.owedSamples);
@@ -306,7 +371,7 @@ export class KeeperSession {
       const { pcm: int16, hot } = encodeKeeperPcm(
         resampled.subarray(at, at + count),
         KEEPER_SAMPLE_RATE,
-        { muted: this.muted },
+        { muted },
       );
       if (
         hot &&
@@ -359,7 +424,13 @@ export class KeeperSession {
       return;
     }
     const cutShort = tail.ended && tail.accepted < this.maxSegmentSamples;
-    if (this.gap.before(capturedAt, chunkMs) || cutShort) {
+    if (
+      this.gap.before(capturedAt, chunkMs) ||
+      cutShort ||
+      this.discontinuous === tail
+    ) {
+      if (this.discontinuous !== tail) this.onIncomplete?.(tail.open.takeIndex);
+      this.discontinuous = undefined;
       tail.ended = true;
       this.startAt(this.continueAfter(tail), capturedAt, chunkMs, true);
       return;
@@ -478,8 +549,19 @@ export class KeeperSession {
     await this.drain;
   }
 
-  async dispose(): Promise<void> {
-    await this.lock(async () => {
+  dispose(until = Date.now()): Promise<void> {
+    if (this.disposed) return this.disposed;
+    this.disposing = true;
+    const finishInput =
+      this.lastGate &&
+      this.boundary.transition(
+        { ...this.lastGate, streamAvailable: false },
+        until,
+      );
+    this.disposed = this.lock(async () => {
+      if (this.writing) await this.drainCapture?.(until);
+      finishInput?.();
+      this.drainCapture = undefined;
       this.writing = false;
       try {
         this.endTail();
@@ -491,7 +573,11 @@ export class KeeperSession {
         // Keep the reserved index, so a reused session never reopens a written path.
         this.cursor = { ...this.cursor, open: null };
       }
+    }).finally(() => {
+      this.disposed = null;
+      this.disposing = false;
     });
+    return this.disposed;
   }
 
   async retry(): Promise<void> {

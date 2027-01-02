@@ -349,6 +349,8 @@ export function lostTakeDockLine(
       : `Some of your recording is missing from takes ${takes}. Let ${host} know.`;
   }
   if (phase.kind === "partly-saved") {
+    if (!("keptSec" in phase))
+      return `Let ${host} know about the gap in take ${phase.take}.`;
     return `Part of take ${phase.take} is missing. ${clockText(phase.keptSec)} of ${clockText(phase.takeSec)} is saved to the project. Let ${host} know.`;
   }
   if (phase.kind === "not-recorded") {

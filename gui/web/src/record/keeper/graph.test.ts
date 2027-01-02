@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeRoomToneWav } from "../encodeRoomTone";
 import { dropPendingOpen, subscribeMicPcm } from "./graph";
 
-type FakeWorklet = { port: { onmessage: unknown } };
+type FakeWorklet = {
+  port: { onmessage: unknown; postMessage: ReturnType<typeof vi.fn> };
+};
 const nodes: FakeWorklet[] = [];
 let contexts = 0;
 type FakeCtx = {
@@ -45,7 +47,7 @@ function install(rejects: number) {
     }
   }
   class Worklet {
-    port = { onmessage: null as unknown };
+    port = { onmessage: null as unknown, postMessage: vi.fn() };
     constructor() {
       nodes.push(this);
     }
@@ -61,6 +63,7 @@ function install(rejects: number) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   nodes.length = 0;
   opened.length = 0;
@@ -72,15 +75,98 @@ afterEach(() => {
 let stream = {} as MediaStream;
 beforeEach(() => {
   stream = {} as MediaStream;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.stubGlobal("performance", { timeOrigin: 0, now: () => Date.now() });
 });
-const emit = (node: FakeWorklet | undefined, data: Float32Array) => {
+const emit = (
+  node: FakeWorklet | undefined,
+  data: Float32Array,
+  capturedAt = 1234,
+) => {
   if (!node) throw new Error("No worklet node");
   (node.port.onmessage as (e: { data: unknown }) => void)({
-    data: { pcm: data, capturedAt: 1_234 },
+    data: { pcm: data, capturedAt },
   });
 };
 
 describe("subscribeMicPcm", () => {
+  it("fences queued worklet packets across clock steps without interrupting room tone", async () => {
+    install(0);
+    vi.setSystemTime(9200);
+    let elapsed = 200;
+    vi.stubGlobal("performance", { timeOrigin: 10000, now: () => elapsed });
+    const keeper = vi.fn();
+    const tone = vi.fn();
+    const missing = vi.fn();
+    await subscribeMicPcm(stream, keeper, "keeper", missing);
+    await subscribeMicPcm(stream, tone, "room-tone");
+    const node = nodes[0];
+    if (!node) throw new Error("No worklet node");
+    const ack = (fence: number) =>
+      (node.port.onmessage as (e: { data: unknown }) => void)({
+        data: { fence },
+      });
+    const data = new Float32Array(128);
+    emit(node, data, 9150);
+    expect(keeper).toHaveBeenCalledWith(data, 48000, 10150);
+    elapsed = 400;
+    vi.setSystemTime(9100);
+    emit(node, data, 9050);
+    expect(node.port.postMessage).toHaveBeenCalledWith({ fence: 1 });
+    emit(node, data, 9100);
+    expect(keeper).toHaveBeenCalledOnce();
+    expect(tone).toHaveBeenLastCalledWith(data, 48000, 9100);
+    expect(missing).toHaveBeenCalledOnce();
+    ack(1);
+    elapsed = 410;
+    vi.setSystemTime(9110);
+    emit(node, data, 9105);
+    expect(keeper).toHaveBeenLastCalledWith(data, 48000, 10405);
+    vi.setSystemTime(19110);
+    emit(node, data, 9110);
+    ack(1);
+    emit(node, data, 19110);
+    expect(keeper).toHaveBeenCalledTimes(2);
+    expect(missing).toHaveBeenCalledTimes(2);
+    ack(2);
+    emit(node, data, 19110);
+    expect(keeper).toHaveBeenLastCalledWith(data, 48000, 10410);
+    expect(tone).toHaveBeenCalledTimes(7);
+  });
+  it("does not deliver invalid or reversed keeper times to an eligible window", async () => {
+    install(0);
+    const keeper = vi.fn();
+    const missing = vi.fn();
+    await subscribeMicPcm(stream, keeper, "keeper", missing);
+    const data = new Float32Array(128);
+    emit(nodes[0], data, 1000);
+    emit(nodes[0], data, 900);
+    emit(nodes[0], data, Number.NaN);
+    emit(nodes[0], data, Date.now() + 1000);
+    emit(nodes[0], data, 1010);
+    expect(missing).toHaveBeenCalledOnce();
+    expect(keeper.mock.calls.map((args) => args[2])).toEqual([1000, 1010]);
+  });
+  it("reports only a drain that timed out waiting for the permitted tail", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    install(0);
+    const tap = await subscribeMicPcm(stream, vi.fn(), "keeper");
+    const timedOut = vi.fn();
+    const arrived = tap.drain?.(1234, timedOut);
+    const missing = tap.drain?.(1240, timedOut);
+    emit(nodes[0], new Float32Array(4));
+    await arrived;
+    await vi.advanceTimersByTimeAsync(499);
+    expect(timedOut).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await missing;
+    expect(timedOut).toHaveBeenCalledOnce();
+    const cancelled = tap.drain?.(1250, timedOut);
+    tap.stop();
+    await cancelled;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(timedOut).toHaveBeenCalledOnce();
+  });
   it("opens despite rejected resumes and resume() recovers", async () => {
     install(2);
     const tap = await subscribeMicPcm(stream, () => undefined, "keeper");

@@ -20,7 +20,9 @@ import { type KeeperClipEvent, KeeperSession } from "./session";
 import { SILENT_PCM_TICK_MS, SilentPcmWatchdog } from "./silenceWatchdog";
 import { type ByteSink, createOpfsSink } from "./store";
 import { setRecordedMic } from "./syncSound";
+import { openTrackReader } from "./trackReader";
 
+const captureNow = () => performance.timeOrigin + performance.now();
 const TAP_OPEN_ALARM_MS = 10_000;
 
 type Args = {
@@ -61,6 +63,7 @@ export function useKeeperCapture({
   onActivity,
   reportSegments,
 }: Args): {
+  incompleteTake?: number;
   error: string | null;
   recordingLocally: boolean;
   retry: () => void;
@@ -71,6 +74,7 @@ export function useKeeperCapture({
   /** Live clip regions of the current take, from the encoder. */
   clipping: TakeClipping | null;
 } {
+  const [incomplete, setIncomplete] = useState(new Map<string, number>());
   const guest = role !== "host";
   const guestRef = useRef(guest);
   useLayoutEffect(() => {
@@ -120,7 +124,9 @@ export function useKeeperCapture({
   const [tapAttempt, setTapAttempt] = useState(0);
   const sessionRef = useRef<KeeperSession | null>(null);
   const sessionParticipantRef = useRef<string | null>(null);
-  const tapRef = useRef<KeeperTap | null>(null);
+  const tapRef = useRef<(KeeperTap & { readonly ended?: boolean }) | null>(
+    null,
+  );
   const abandonOpenRef = useRef(() => {});
   // State twin of tapRef: the silence watchdog arms once a tap is attached and
   // re-arms whenever a new tap replaces it.
@@ -186,9 +192,9 @@ export function useKeeperCapture({
     },
     [sendReport],
   );
-  const clockRef = useRef({ snapshot, receivedAt: Date.now() });
+  const clockRef = useRef({ snapshot, receivedAt: captureNow() });
   if (clockRef.current.snapshot !== snapshot) {
-    clockRef.current = { snapshot, receivedAt: Date.now() };
+    clockRef.current = { snapshot, receivedAt: captureNow() };
   }
   const gateRef = useRef<CapturedGate>({
     role,
@@ -215,7 +221,7 @@ export function useKeeperCapture({
       recordingMs: gate.snapshot
         ? recordingClockMs(
             gate.snapshot,
-            Date.now() - clockRef.current.receivedAt,
+            captureNow() - clockRef.current.receivedAt,
           )
         : 0,
     };
@@ -249,20 +255,24 @@ export function useKeeperCapture({
         markUnfinalizedCapture(true);
       }
       const existingError = session.error;
-      await session.apply({
-        role: gate.role,
-        consented: gate.consented,
-        roomState: gate.snapshot.state,
-        takeIndex: gate.snapshot.take_index,
-        recordingMs: gate.recordingMs,
-        muted: gate.muted,
-        streamAvailable: gate.streamAvailable,
-        sessionId: gate.snapshot.session_id,
-        participantId: gate.participantId,
-      });
+      await session.apply(
+        {
+          role: gate.role,
+          consented: gate.consented,
+          roomState: gate.snapshot.state,
+          takeIndex: gate.snapshot.take_index,
+          recordingMs: gate.recordingMs,
+          muted: gate.muted,
+          streamAvailable: gate.streamAvailable,
+          sessionId: gate.snapshot.session_id,
+          participantId: gate.participantId,
+        },
+        captureNow(),
+      );
       if (sessionRef.current !== session) {
         return;
       }
+      if (session.isWriting && tapRef.current?.ended) session.captureGap();
       // KeeperSession records some OPFS close/header failures internally and
       // resolves apply() after best-effort cleanup. They still mean that the
       // local take is not durable, so the native guard must stay armed.
@@ -297,7 +307,7 @@ export function useKeeperCapture({
         }
       }
       void session
-        .dispose()
+        .dispose(captureNow())
         .then(() => {
           if (session.error) {
             throw session.error;
@@ -331,7 +341,7 @@ export function useKeeperCapture({
     [hearRoom, markUnfinalizedCapture, mountedRef, reportStopped],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled || !participantId || !sessionId) {
       const existing = sessionRef.current;
       const existingParticipant = sessionParticipantRef.current;
@@ -361,6 +371,15 @@ export function useKeeperCapture({
           },
           {
             onClipping,
+            onIncomplete: (take) => {
+              if (mountedRef.current)
+                setIncomplete((prior) => {
+                  const key = JSON.stringify([sessionId, participantId]);
+                  return (prior.get(key) ?? -1) >= take
+                    ? prior
+                    : new Map(prior).set(key, take);
+                });
+            },
             onSegmentOpen: (takeIndex, segments) => {
               const id =
                 gateRef.current.participantId ?? sessionParticipantRef.current;
@@ -376,7 +395,7 @@ export function useKeeperCapture({
           participantId,
         );
         if (cancelled) {
-          await session.dispose();
+          await session.dispose(captureNow());
           const latest = gateRef.current;
           if (
             latest.snapshot?.state === "stopped" &&
@@ -393,7 +412,7 @@ export function useKeeperCapture({
         if (cancelled) {
           sessionRef.current = null;
           sessionParticipantRef.current = null;
-          await session.dispose();
+          await session.dispose(captureNow());
           const latest = gateRef.current;
           if (
             latest.snapshot?.state === "stopped" &&
@@ -440,33 +459,58 @@ export function useKeeperCapture({
     sendReport,
   ]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const session = sessionRef.current;
     if (!session || !stream) {
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
+    let cutoff = Infinity;
     const start = async () => {
       try {
-        const tap = await subscribeMicPcm(
+        const receive = (
+          pcm: Float32Array,
+          rate: number,
+          capturedAt: number,
+        ) => {
+          if (capturedAt >= cutoff) return;
+          const eligible = pcm.subarray(
+            0,
+            Math.ceil(((cutoff - capturedAt) * rate) / 1000 - 0.0001),
+          );
+          if (eligible.length) session.push(eligible, rate, capturedAt);
+          if (cancelled || sessionRef.current !== session) return;
+          if (session.isWriting && !tapFailedRef.current) {
+            onActivity?.();
+          }
+          if (watchdogRef.current.observe(pcm, performance.now())) {
+            setNoAudio(false);
+            setMicCheckFailed(false);
+          }
+        };
+        const reader = await openTrackReader(
           stream,
-          (pcm, rate, capturedAt) => {
-            const activeSession = sessionRef.current;
-            activeSession?.push(pcm, rate, capturedAt);
-            if (activeSession?.isWriting && !tapFailedRef.current) {
-              onActivity?.();
-            }
-            if (watchdogRef.current.observe(pcm, performance.now())) {
-              setNoAudio(false);
-              setMicCheckFailed(false);
-            }
-          },
-          "keeper",
+          receive,
+          (from, until) =>
+            session.captureGap(from, Math.min(until ?? Infinity, cutoff)),
+          controller.signal,
         );
+        if (cancelled) {
+          reader?.stop();
+          return;
+        }
+        const gap = () => session.captureGap(undefined, cutoff);
+        const tap: KeeperTap =
+          reader ?? (await subscribeMicPcm(stream, receive, "keeper", gap));
         if (cancelled) {
           tap.stop();
           return;
         }
+        session.attachDrain(
+          reader?.drain ??
+            (tap.drain ? async (until) => tap.drain?.(until, gap) : undefined),
+        );
         tapRef.current = tap;
         setOpenTap({ tap, stream });
         tapFailedRef.current = false;
@@ -485,23 +529,27 @@ export function useKeeperCapture({
     abandonOpenRef.current = () => {
       // Cancel first, so the abandoned open's rejection reports no error.
       cancelled = true;
+      controller.abort();
       dropPendingOpen(stream);
     };
     void start();
     return () => {
       cancelled = true;
-      tapRef.current?.stop();
+      const tap = tapRef.current;
+      cutoff = captureNow();
+      if (tap) session.releaseInput(() => tap.stop(), cutoff);
+      else controller.abort();
       tapRef.current = null;
       setOpenTap(null);
     };
   }, [stream, epoch, tapAttempt, onActivity]);
 
   // Before the gate below, so that a pause or Stop it brings can cut the file it ends.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (snapshot) hearRoom(sessionRef.current);
   }, [snapshot, epoch, hearRoom]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const session = sessionRef.current;
     if (!session || !enabled || !sessionId || !participantId) {
       return;
@@ -530,6 +578,8 @@ export function useKeeperCapture({
     participantId,
     role,
     epoch,
+    tapAttempt,
+    onActivity,
     stream,
     applyGate,
     captureGate,
@@ -702,6 +752,7 @@ export function useKeeperCapture({
   }, [recordingLocally, closeFinalizing]);
 
   return {
+    incompleteTake: incomplete.get(JSON.stringify([sessionId, participantId])),
     error,
     recordingLocally,
     retry,

@@ -66,6 +66,7 @@ export function ownTileSaving(
   if (roomPhase === phase) {
     return ownSaving(outcome);
   }
+  if (roomPhase.kind === "partly-saved") return "partly-saved";
   return roomPhase.kind === "saving"
     ? { done: videoPercent, total: 100 }
     : null;

@@ -8,21 +8,27 @@ export const KEEPER_PROCESSOR_NAME = "sharecut-keeper";
 export const KEEPER_PROCESSOR_SOURCE = keeperProcessorSource;
 
 export type KeeperTap = {
+  drain?: (until: number, onTimeout?: () => void) => Promise<void>;
   stop: () => void;
   resume: () => Promise<AudioContextState>;
 };
 
-/** `capturedAt` is the wall clock in the audio thread: a busy page gets chunks late. */
+/** Keeper times use the page's monotonic epoch. Room tone retains the raw worklet clock. */
 type PcmListener = (
   pcm: Float32Array,
   sampleRate: number,
   capturedAt: number,
 ) => void;
 type PcmMessage = { pcm: Float32Array; capturedAt: number };
+type GraphListener = (
+  chunk: PcmMessage,
+  rate: number,
+  keeperAt: number | null,
+) => void;
 type Subscriber = "keeper" | "room-tone";
 
 type SharedTap = {
-  listeners: Set<PcmListener>;
+  listeners: Set<GraphListener>;
   opened: Promise<OpenedGraph>;
   abandon: (() => void) | null;
 };
@@ -37,7 +43,7 @@ function micTrack(stream: MediaStream): MediaStreamTrack | undefined {
 
 function openShared(
   stream: MediaStream,
-  listeners: Set<PcmListener>,
+  listeners: Set<GraphListener>,
   onBrowserClose: () => void,
   signal: AbortSignal,
 ) {
@@ -74,10 +80,35 @@ function openShared(
       const node = new AudioWorkletNode(ctx, KEEPER_PROCESSOR_NAME);
       const silent = ctx.createGain();
       silent.gain.value = 0;
-      node.port.onmessage = (ev: MessageEvent<PcmMessage>) => {
+      // Date.now() in the worklet survives a busy page. Translate that stamp,
+      // never delivery time, into the keeper gate's monotonic clock. A rollback
+      // can make queued stamps indistinguishable from new ones until a FIFO reply.
+      const clock = () => performance.timeOrigin + performance.now();
+      let offset = Math.floor(clock()) - Date.now();
+      let fence = 0;
+      let acknowledged = 0;
+      node.port.onmessage = (
+        ev: MessageEvent<PcmMessage | { fence: number }>,
+      ) => {
+        if ("fence" in ev.data) {
+          if (ev.data.fence === fence) acknowledged = fence;
+          return;
+        }
+        const before = clock();
+        const wall = Date.now();
+        const after = clock();
+        if (wall + offset < before - 2 || wall + offset > after + 2) {
+          offset = Math.floor(after) - wall;
+          node.port.postMessage({ fence: ++fence });
+        }
+        const at = ev.data.capturedAt + offset;
+        const keeperAt =
+          acknowledged === fence && Number.isFinite(at) && at <= after + 2
+            ? at
+            : null;
         for (const listener of [...listeners]) {
           try {
-            listener(ev.data.pcm, opened.sampleRate, ev.data.capturedAt);
+            listener(ev.data, opened.sampleRate, keeperAt);
           } catch {
             // One subscriber's failure must not starve the keeper's PCM.
           }
@@ -119,7 +150,7 @@ function openShared(
 
 function abandonable(
   opening: Promise<OpenedGraph>,
-  listeners: Set<PcmListener>,
+  listeners: Set<GraphListener>,
   signal: AbortSignal,
 ): Promise<OpenedGraph> {
   return Promise.race([
@@ -149,10 +180,11 @@ export async function subscribeMicPcm(
   stream: MediaStream,
   onPcm: PcmListener,
   who: Subscriber,
+  onGap?: () => void,
 ): Promise<KeeperTap> {
   let shared = sharedTaps.get(stream);
   if (!shared) {
-    const listeners = new Set<PcmListener>();
+    const listeners = new Set<GraphListener>();
     const forget = () => {
       if (sharedTaps.get(stream) === created) {
         sharedTaps.delete(stream);
@@ -178,7 +210,24 @@ export async function subscribeMicPcm(
     shared = created;
   }
   const tap = shared;
-  const listener: PcmListener = (...chunk) => onPcm(...chunk);
+  let through = -Infinity;
+  const drains = new Set<() => void>();
+  function checkDrains() {
+    for (const check of drains) check();
+  }
+  let missing = false;
+  const listener: GraphListener = ({ pcm, capturedAt }, rate, keeperAt) => {
+    const at = who === "keeper" ? keeperAt : capturedAt;
+    if (at === null || (who === "keeper" && at < through)) {
+      if (!missing) onGap?.();
+      missing = true;
+      return;
+    }
+    missing = false;
+    onPcm(pcm, rate, at);
+    through = at;
+    checkDrains();
+  };
   tap.listeners.add(listener);
   logMicEvent({
     event: "tap-subscribe",
@@ -195,11 +244,30 @@ export async function subscribeMicPcm(
   }
   let stopped = false;
   return {
+    drain: async (until, onTimeout) => {
+      if (through >= until || stopped) return;
+      await new Promise<void>((resolve) => {
+        function finish() {
+          clearTimeout(timeout);
+          drains.delete(check);
+          resolve();
+        }
+        function check() {
+          if (stopped || through >= until) finish();
+        }
+        const timeout = setTimeout(() => {
+          finish();
+          onTimeout?.();
+        }, 500);
+        drains.add(check);
+      });
+    },
     stop: () => {
       if (stopped) {
         return;
       }
       stopped = true;
+      checkDrains();
       tap.listeners.delete(listener);
       logMicEvent({
         event: "tap-unsubscribe",

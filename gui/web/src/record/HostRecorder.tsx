@@ -89,6 +89,7 @@ export function HostRecorder({
       recordingLocally: hostKeeper.recordingLocally,
       keeperFinalizing: hostKeeper.finalizing,
       keeperError: hostKeeper.error,
+      incompleteTake: hostKeeper.incompleteTake,
       onRetryKeeper: hostKeeper.retry,
       micError: hostKeeper.micError,
       micPending: hostKeeper.micPending,

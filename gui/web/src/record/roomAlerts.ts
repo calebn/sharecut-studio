@@ -17,10 +17,15 @@ import {
   storageRetryCanHelp,
 } from "./types";
 
+export function captureGapMessage(index: number): string {
+  return `Part of your audio is missing from take ${index + 1}.`;
+}
+
 export type RoomAlertSource = {
   state: RecordRoomState | undefined;
   captureHealth: CaptureHealth;
   keeperError: string | null;
+  incompleteTake?: number;
   micLost: boolean;
   /** The host only: Start waits for this mic, so losing it between takes is worth an alert too. */
   startNeedsMic?: boolean;
@@ -113,12 +118,14 @@ export function roomAlerts(
   if (source.uploadError) {
     alerts.push({ kind: "saving-failed", onAction: actions.resumeUpload });
   }
-  if (state === "stopped" && source.incompleteProblems?.trim()) {
-    alerts.push({
-      kind: "take-incomplete",
-      message: source.incompleteProblems.trim(),
-    });
-  }
+  const missing = [
+    source.incompleteTake !== undefined &&
+      captureGapMessage(source.incompleteTake),
+    state === "stopped" && source.incompleteProblems?.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (missing) alerts.push({ kind: "take-incomplete", message: missing });
   if (source.recoverable && actions.recover) {
     alerts.push({ kind: "recovery", onAction: actions.recover });
   }

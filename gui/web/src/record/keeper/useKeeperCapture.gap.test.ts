@@ -13,7 +13,8 @@ vi.mock("./graph", async (importOriginal) => ({
     _stream: MediaStream,
     onPcm: (pcm: Float32Array, rate: number, capturedAt: number) => void,
   ) => {
-    mic.emit = (pcm) => onPcm(pcm, 48_000, Date.now());
+    mic.emit = (pcm) =>
+      onPcm(pcm, 48_000, performance.timeOrigin + performance.now());
     return { stop: () => undefined, resume: async () => "running" };
   },
 }));
@@ -31,6 +32,10 @@ async function room() {
   let t = 0;
   let clockOff = CLOCK_OFF;
   vi.spyOn(Date, "now").mockImplementation(() => START + t + clockOff);
+  // Inject the same discontinuities into the simulated capture clock as the local clock.
+  vi.spyOn(performance, "now").mockImplementation(
+    () => Date.now() - performance.timeOrigin,
+  );
   const sink = new MemorySink();
   vi.mocked(createOpfsSink).mockResolvedValueOnce(sink);
   const take: TakeState = {

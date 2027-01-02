@@ -611,6 +611,34 @@ describe("GuestRoomApp in the room", () => {
     expect(room.monitor.retry).toHaveBeenCalledOnce();
   });
 
+  it("shows Part missing after a guest's entire file arrived with a capture gap", () => {
+    fakeRoom({
+      snapshot: stopped,
+      localSegments: 1,
+      keeper: { incompleteTake: 0 },
+      upload: {
+        acked: 3,
+        total: 3,
+        fileAck: true,
+        landed: true,
+        takes: ackedTakes(1),
+      },
+    });
+    const { rerender } = render(<GuestRoomApp token="t" />);
+    expect(screen.getAllByText("Part missing")[0]).toBeVisible();
+    expect(screen.getByRole("button", { name: "Done" })).toBeVisible();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.queryByText(/Saved to project/)).toBeNull();
+    expect(document.title).toContain("Part of take missing");
+    (current.room as { left: boolean }).left = true;
+    rerender(<GuestRoomApp token="t" />);
+    expect(screen.getByText("You left the room")).toBeVisible();
+    expect(
+      screen.getByText(/Part of your audio is missing from take 1/),
+    ).toBeVisible();
+    expect(screen.queryByText(/Your recording is saved/)).toBeNull();
+  });
+
   it("tells a saved guest they can close the page, and Done leaves", async () => {
     const room = fakeRoom({
       snapshot: stopped,

@@ -30,6 +30,8 @@ export type RoomPhase =
       /** Who and what, "Ava: nothing recorded, Ben: part missing". */
       problems: string;
     }
+  /** A confirmed local gap has no reliable whole-second duration. */
+  | { kind: "partly-saved"; take: number; shortTakes?: never }
   /** The host holds part of the take; the mic was off for the rest. Times are whole seconds. */
   | {
       kind: "partly-saved";
@@ -47,6 +49,16 @@ export type RoomPhase =
   | { kind: "reconnecting"; paused: false; clockSec: number }
   /** This page's room socket dropped on a paused take. */
   | { kind: "reconnecting"; paused: true };
+
+/** A successful transfer cannot restore missing input. Leave pending transfers and failures alone. */
+export function withCaptureGap(
+  phase: RoomPhase,
+  incompleteTake?: number,
+): RoomPhase {
+  return phase.kind === "saved" && incompleteTake !== undefined
+    ? { kind: "partly-saved", take: incompleteTake + 1 }
+    : phase;
+}
 
 export const RECORDING_ENDED_LABEL = "Recording ended.";
 
