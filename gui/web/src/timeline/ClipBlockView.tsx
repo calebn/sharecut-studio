@@ -1,11 +1,13 @@
 import {
   type ButtonHTMLAttributes,
   type CSSProperties,
+  memo,
   type PointerEventHandler,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
+  useMemo,
   useRef,
 } from "react";
 import { capabilityTooltip } from "../capabilities/capabilityCopy";
@@ -24,14 +26,18 @@ import {
   type VirtualPiece,
 } from "../utils/clipTiming";
 import { rippleDetail } from "../utils/ripplePreview";
+import {
+  type ClipEdgeControllerProps,
+  ClipEdgeHandles,
+  ClipEdgeHandlesLive,
+} from "./ClipEdgeHandles";
 import type { ClipBlockGeometry } from "./clipBlockGeometry";
 import { fittedClipLabel } from "./clipLabelFit";
 import { FadeCurves } from "./FadeCurves";
 import { HIT_SURFACE_PROPS, hitTargetProps } from "./hitTargets";
-import { LANE_ITEM_HINT, returnFocusOnEscape } from "./itemFocus";
+import { LANE_ITEM_HINT } from "./itemFocus";
 import { RippleArrow } from "./RippleArrow";
 import { timelineTestIds } from "./selectors";
-import { TrimHint } from "./TrimHint";
 
 /** Clip-local overlay spans for source regions, clamped to the visible window. */
 function RegionSpans({
@@ -98,12 +104,7 @@ function clipLabel(speaker: string, duration: string, width: number): string {
  */
 export const MIN_UNSELECTED_HANDLE_WIDTH_PX = 16;
 
-const TRIM_TIP = capabilityTooltip("daw.edit.trimClipEdge");
-const FADE_TIP = capabilityTooltip("daw.edit.setClipFade");
 const MOVE_TIP = capabilityTooltip("daw.edit.moveClips");
-
-const HANDLE_KEYS =
-  "Arrow keys adjust; Shift takes larger steps; Escape cancels a change in progress, then returns to the clip.";
 
 const NO_TICKS: readonly number[] = [];
 
@@ -145,6 +146,8 @@ export interface ClipBlockViewProps {
   tabStop?: boolean;
   /** Inaudible-cut snap ticks (source seconds). */
   snapTicks?: readonly number[];
+  /** Optional handle controller slot rendered inside `.clip-block` (`null` skips handles). */
+  edgeController?: ClipEdgeControllerProps | null;
   /** Clip waveform (the live adapter passes WaveformLayer). */
   waveform?: ReactNode;
   /** Trim-ghost waveform, drawn inside the ghost when `geometry.ghostExtraPx > 0`. */
@@ -177,6 +180,62 @@ export interface ClipBlockViewProps {
   bumpedHandle?: ClipHandle | "clip" | null;
 }
 
+/** Clip hit-target button isolated from zoom/geometry updates. */
+const ClipHitSurface = memo(function ClipHitSurface({
+  clipId,
+  timelineStart,
+  savedStart,
+  savedEnd,
+  selected,
+  canMove,
+  tabStop,
+  selectLabel,
+  bumped,
+  hitHandlers,
+  hitTip,
+}: {
+  clipId: string;
+  timelineStart: number;
+  savedStart: number;
+  savedEnd: number;
+  selected: boolean;
+  canMove: boolean;
+  tabStop: boolean;
+  selectLabel: string;
+  bumped: boolean;
+  hitHandlers?: ClipHitHandlers;
+  hitTip: ReturnType<typeof tip>;
+}) {
+  return (
+    <button
+      type="button"
+      className={`clip-hit${canMove ? " clip-hit-moveable" : ""}`}
+      {...SPACE_PLAYS}
+      aria-label={selectLabel}
+      aria-pressed={selected}
+      tabIndex={tabStop ? 0 : -1}
+      data-lane-start={timelineStart}
+      data-lane-end={savedEnd}
+      {...(canMove
+        ? hitTargetProps("clip", clipId, savedStart, {
+            selected,
+            spanSec: savedEnd - savedStart,
+          })
+        : HIT_SURFACE_PROPS)}
+      data-bump={bumped ? "" : undefined}
+      onPointerDown={hitHandlers?.onPointerDown}
+      onPointerMove={hitHandlers?.onPointerMove}
+      onPointerUp={hitHandlers?.onPointerUp}
+      onPointerCancel={hitHandlers?.onPointerCancel}
+      onLostPointerCapture={hitHandlers?.onLostPointerCapture}
+      onBlur={hitHandlers?.onBlur}
+      onClick={hitHandlers?.onClick}
+      onDoubleClick={hitHandlers?.onDoubleClick}
+      {...hitTip}
+    />
+  );
+});
+
 export function ClipBlockView({
   clip,
   role,
@@ -198,6 +257,7 @@ export function ClipBlockView({
   waveform,
   ghostWaveform,
   hitHandlers,
+  edgeController,
   onHandlePointerDown,
   onHandlePointerMove,
   onHandlePointerUp,
@@ -229,39 +289,54 @@ export function ClipBlockView({
   } = geometry;
 
   const blockRef = useRef<HTMLDivElement>(null);
-  const timelineStart = left / zoomPxPerSec;
+  const timelineStart = geometry.timelineStart ?? left / zoomPxPerSec;
   // Saved times for the hit targets: the chooser names a target by them.
   const savedStart = clip.timeline_start;
   const savedEnd =
     savedStart + (clip.source_end - clip.source_start) + clipTimingDelta(clip);
-  const labels = clipLabels({
-    clip: {
-      source_start: sourceStart,
-      source_end: sourceEnd,
-      timeline_start: timelineStart,
-      timeline_end: timelineStart + spanSec,
-      timing: clip.timing,
-      timing_steps: clip.timing_steps,
-    },
-    trackSpeaker,
-    trackLabel,
-    role,
-  });
-  const label = fittedClipLabel(
-    clipLabel(labels.speaker, labels.duration, width),
-    labels.speaker,
-    width,
-    clip.join_left_clip_id != null ||
-      (nextClip != null && isJoin(clip, nextClip)),
+  const labels = useMemo(
+    () =>
+      clipLabels({
+        clip: {
+          source_start: sourceStart,
+          source_end: sourceEnd,
+          timeline_start: timelineStart,
+          timeline_end: timelineStart + spanSec,
+          timing: clip.timing,
+          timing_steps: clip.timing_steps,
+        },
+        trackSpeaker,
+        trackLabel,
+        role,
+      }),
+    [
+      sourceStart,
+      sourceEnd,
+      timelineStart,
+      spanSec,
+      clip.timing,
+      clip.timing_steps,
+      trackSpeaker,
+      trackLabel,
+      role,
+    ],
   );
-  const handleKeyDown =
-    (handle: ClipHandle) => (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-      const drafting = fadeDragEdge != null || trimDragging;
-      onHandleKeyDown?.(handle, e);
-      if (!drafting) returnFocusOnEscape(e);
-    };
+  const label =
+    width < 24
+      ? ""
+      : fittedClipLabel(
+          clipLabel(labels.speaker, labels.duration, width),
+          labels.speaker,
+          width,
+          clip.join_left_clip_id != null ||
+            (nextClip != null && isJoin(clip, nextClip)),
+        );
   const title =
     canMove && interactive ? `${labels.select} · ${MOVE_TIP}` : labels.select;
+  const hitTip = useMemo(
+    () => tip(title, describedBy(LANE_ITEM_HINT)),
+    [title],
+  );
   // Render ignores the fades at a cut join: this clip's fade-in when its
   // incoming join is a cut, its fade-out when the next clip's join is.
   const cutIn = isCutJoin(clip);
@@ -279,6 +354,8 @@ export function ClipBlockView({
     showHandles && !cutOut && (handlesReady || clip.fade_out_ms > 0);
   const hasVisibleFadeCurves =
     (!cutIn && fadeInPx > 0) || (!cutOut && fadeOutPx > 0);
+  const playedFades =
+    showFadeIn || showFadeOut ? playedFadesMs(clip) : { inMs: 0, outMs: 0 };
 
   return (
     <div
@@ -299,31 +376,18 @@ export function ClipBlockView({
       aria-hidden={!interactive}
     >
       {interactive ? (
-        <button
-          type="button"
-          className={`clip-hit${canMove ? " clip-hit-moveable" : ""}`}
-          {...SPACE_PLAYS}
-          aria-label={labels.select}
-          aria-pressed={selected}
-          tabIndex={tabStop ? 0 : -1}
-          data-lane-start={clip.timeline_start}
-          data-lane-end={savedEnd}
-          {...(canMove
-            ? hitTargetProps("clip", clip.id, savedStart, {
-                selected,
-                spanSec: savedEnd - savedStart,
-              })
-            : HIT_SURFACE_PROPS)}
-          data-bump={bumpedHandle === "clip" ? "" : undefined}
-          onPointerDown={hitHandlers?.onPointerDown}
-          onPointerMove={hitHandlers?.onPointerMove}
-          onPointerUp={hitHandlers?.onPointerUp}
-          onPointerCancel={hitHandlers?.onPointerCancel}
-          onLostPointerCapture={hitHandlers?.onLostPointerCapture}
-          onBlur={hitHandlers?.onBlur}
-          onClick={hitHandlers?.onClick}
-          onDoubleClick={hitHandlers?.onDoubleClick}
-          {...tip(title, describedBy(LANE_ITEM_HINT))}
+        <ClipHitSurface
+          clipId={clip.id}
+          timelineStart={clip.timeline_start}
+          savedStart={savedStart}
+          savedEnd={savedEnd}
+          selected={selected}
+          canMove={canMove}
+          tabStop={tabStop}
+          selectLabel={labels.select}
+          bumped={bumpedHandle === "clip"}
+          hitHandlers={hitHandlers}
+          hitTip={hitTip}
         />
       ) : null}
       {landing ? (
@@ -375,136 +439,70 @@ export function ClipBlockView({
           outPx={cutOut ? 0 : fadeOutPx}
         />
       ) : null}
-      {showFadeIn ? (
-        <button
-          type="button"
-          className={`fade-corner in${clip.fade_in_ms === 0 ? " zero" : ""}`}
-          {...hitTargetProps(
-            "fade-in",
-            clip.id,
-            savedStart + playedFadesMs(clip).inMs / 1000,
-            {
-              selected: selected || fadeDragEdge === "in",
-            },
-          )}
-          style={{ left: fadeInPx }}
-          tabIndex={-1}
-          aria-label={`Fade in, ${fadeInMs} ms`}
-          onPointerDown={(e) => onHandlePointerDown?.("fade-in", e)}
-          onFocus={(e) => onHandleFocus?.("fade-in", e)}
-          onBlur={() => onHandleBlur?.("fade-in")}
-          onKeyDown={handleKeyDown("fade-in")}
-          onKeyUp={(e) => onHandleKeyUp?.("fade-in", e)}
-          data-bump={bumpedHandle === "fade-in" ? "" : undefined}
-          onPointerCancel={onHandlePointerCancel}
-          onLostPointerCapture={onHandlePointerCancel}
-          onPointerMove={onHandlePointerMove}
-          onPointerUp={onHandlePointerUp}
-          {...tip(
-            FADE_TIP,
-            describedBy(
-              `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
-            ),
-          )}
-        />
-      ) : null}
-      {showFadeOut ? (
-        <button
-          type="button"
-          className={`fade-corner out${clip.fade_out_ms === 0 ? " zero" : ""}`}
-          {...hitTargetProps(
-            "fade-out",
-            clip.id,
-            savedEnd - playedFadesMs(clip).outMs / 1000,
-            {
-              selected: selected || fadeDragEdge === "out",
-            },
-          )}
-          style={{ right: fadeOutPx }}
-          tabIndex={-1}
-          aria-label={`Fade out, ${fadeOutMs} ms`}
-          onPointerDown={(e) => onHandlePointerDown?.("fade-out", e)}
-          onFocus={(e) => onHandleFocus?.("fade-out", e)}
-          onBlur={() => onHandleBlur?.("fade-out")}
-          onKeyDown={handleKeyDown("fade-out")}
-          onKeyUp={(e) => onHandleKeyUp?.("fade-out", e)}
-          data-bump={bumpedHandle === "fade-out" ? "" : undefined}
-          onPointerCancel={onHandlePointerCancel}
-          onLostPointerCapture={onHandlePointerCancel}
-          onPointerMove={onHandlePointerMove}
-          onPointerUp={onHandlePointerUp}
-          {...tip(
-            FADE_TIP,
-            describedBy(
-              `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
-            ),
-          )}
-        />
-      ) : null}
-      {fadeDragEdge ? (
-        <span
-          className={`fade-readout ${fadeDragEdge}`}
-          style={
-            fadeDragEdge === "in" ? { left: fadeInPx } : { right: fadeOutPx }
+      {edgeController === null ? null : edgeController ? (
+        <ClipEdgeHandlesLive
+          controller={edgeController}
+          clipId={clip.id}
+          savedStart={savedStart}
+          savedEnd={savedEnd}
+          fadeInOffsetSec={playedFades.inMs / 1000}
+          fadeOutOffsetSec={playedFades.outMs / 1000}
+          selected={selected}
+          showTrimHandles={showTrimHandles}
+          showFadeIn={showFadeIn}
+          showFadeOut={showFadeOut}
+          fadeInZero={clip.fade_in_ms === 0}
+          fadeOutZero={clip.fade_out_ms === 0}
+          fadeInMs={fadeInMs}
+          fadeOutMs={fadeOutMs}
+          fadeInPx={fadeInPx}
+          fadeOutPx={fadeOutPx}
+          fadeDragEdge={fadeDragEdge}
+          trimDragging={trimDragging}
+          bumpedHandle={bumpedHandle}
+          trimHintShown={Boolean(selected && !moving && trimHint?.shown)}
+          trimHint={
+            selected && !moving && trimHint?.shown ? trimHint : undefined
           }
-          aria-hidden="true"
-        >
-          {fadeDragEdge === "in" ? fadeInMs : fadeOutMs} ms
-        </span>
-      ) : null}
-      {showTrimHandles ? (
-        <>
-          <button
-            type="button"
-            className="trim-handle in"
-            {...hitTargetProps("trim-in", clip.id, savedStart, { selected })}
-            tabIndex={-1}
-            aria-label="Trim start"
-            onPointerDown={(e) => onHandlePointerDown?.("trim-in", e)}
-            onFocus={(e) => onHandleFocus?.("trim-in", e)}
-            onBlur={() => onHandleBlur?.("trim-in")}
-            onKeyDown={handleKeyDown("trim-in")}
-            onKeyUp={(e) => onHandleKeyUp?.("trim-in", e)}
-            data-bump={bumpedHandle === "trim-in" ? "" : undefined}
-            onPointerCancel={onHandlePointerCancel}
-            onLostPointerCapture={onHandlePointerCancel}
-            onPointerMove={onHandlePointerMove}
-            onPointerUp={onHandlePointerUp}
-            {...tip(
-              `${TRIM_TIP} · start`,
-              describedBy(
-                `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
-              ),
-            )}
-          />
-          {selected && !moving && trimHint?.shown ? (
-            <TrimHint anchor={blockRef} hint={trimHint} />
-          ) : null}
-          <button
-            type="button"
-            data-testid={timelineTestIds.trimOut}
-            className="trim-handle out"
-            {...hitTargetProps("trim-out", clip.id, savedEnd, { selected })}
-            tabIndex={-1}
-            aria-label="Trim end"
-            onPointerDown={(e) => onHandlePointerDown?.("trim-out", e)}
-            onFocus={(e) => onHandleFocus?.("trim-out", e)}
-            onBlur={() => onHandleBlur?.("trim-out")}
-            onKeyDown={handleKeyDown("trim-out")}
-            onKeyUp={(e) => onHandleKeyUp?.("trim-out", e)}
-            data-bump={bumpedHandle === "trim-out" ? "" : undefined}
-            onPointerCancel={onHandlePointerCancel}
-            onLostPointerCapture={onHandlePointerCancel}
-            onPointerMove={onHandlePointerMove}
-            onPointerUp={onHandlePointerUp}
-            {...tip(
-              `${TRIM_TIP} · end`,
-              describedBy(
-                `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
-              ),
-            )}
-          />
-        </>
+          blockRef={blockRef}
+        />
+      ) : showTrimHandles ||
+        showFadeIn ||
+        showFadeOut ||
+        fadeDragEdge != null ? (
+        <ClipEdgeHandles
+          clipId={clip.id}
+          savedStart={savedStart}
+          savedEnd={savedEnd}
+          fadeInOffsetSec={playedFades.inMs / 1000}
+          fadeOutOffsetSec={playedFades.outMs / 1000}
+          selected={selected}
+          showTrimHandles={showTrimHandles}
+          showFadeIn={showFadeIn}
+          showFadeOut={showFadeOut}
+          fadeInZero={clip.fade_in_ms === 0}
+          fadeOutZero={clip.fade_out_ms === 0}
+          fadeInMs={fadeInMs}
+          fadeOutMs={fadeOutMs}
+          fadeInPx={fadeInPx}
+          fadeOutPx={fadeOutPx}
+          fadeDragEdge={fadeDragEdge}
+          trimDragging={trimDragging}
+          bumpedHandle={bumpedHandle}
+          trimHintShown={Boolean(selected && !moving && trimHint?.shown)}
+          trimHint={
+            selected && !moving && trimHint?.shown ? trimHint : undefined
+          }
+          blockRef={blockRef}
+          onHandlePointerDown={onHandlePointerDown}
+          onHandlePointerMove={onHandlePointerMove}
+          onHandlePointerUp={onHandlePointerUp}
+          onHandlePointerCancel={onHandlePointerCancel}
+          onHandleFocus={onHandleFocus}
+          onHandleBlur={onHandleBlur}
+          onHandleKeyDown={onHandleKeyDown}
+          onHandleKeyUp={onHandleKeyUp}
+        />
       ) : null}
       {waveform}
       {snapTicks.length > 0 ? (

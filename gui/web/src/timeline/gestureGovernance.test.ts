@@ -93,7 +93,10 @@ const POINTER_ALLOWLIST: { file: string; marker: string; reason: string }[] = [
 
 /** Arrow keys outside the command bus's focused-handle commands, and why. */
 const ARROW_ALLOWLIST: Record<string, string> = {
-  "timeline/ClipBlock.tsx": "swallows keys while a clip body drag is live",
+  "timeline/clipBodyHandlers.ts":
+    "swallows keys while a clip body drag is live",
+  "timeline/clipEdgeHandleMath.ts":
+    "types the focused handle keyboard input for edge nudging",
   "timeline/useClipEdgeHandles.ts":
     "the focused handle's key release saves the run edit.setClipFade and edit.trimClipEdge stepped",
 };

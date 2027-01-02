@@ -1,5 +1,5 @@
-import type { CSSProperties } from "react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { CSSProperties, RefObject } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTriggerEffect } from "../hooks/useTriggerEffect";
 import { SPACE_PLAYS } from "../keymap/typing";
@@ -82,7 +82,60 @@ function PendingInspectorSync({ onSync }: { onSync: () => void }) {
   return null;
 }
 
-function PendingEditRegion({
+function PendingLabelPortalEffects({
+  regionRef,
+  left,
+  width,
+  labelInPortal,
+  selected,
+  onMeasure,
+}: {
+  regionRef: RefObject<HTMLDivElement | null>;
+  left: number;
+  width: number;
+  labelInPortal: boolean;
+  selected: boolean;
+  onMeasure: (heightPx: number, pos: { left: number; top: number }) => void;
+}) {
+  const scheduleRef = useRef<(() => void) | null>(null);
+  useResizeObserver(
+    [regionRef, ...floatBounds],
+    () => scheduleRef.current?.(),
+    true,
+  );
+  useEffect(() => {
+    const el = regionRef.current;
+    if (!el) {
+      return;
+    }
+    let frame = 0;
+    const update = () => {
+      if (regionRef.current) {
+        onMeasure(
+          regionRef.current.getBoundingClientRect().height,
+          viewportPosition(regionRef.current),
+        );
+      }
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    };
+    scheduleRef.current = schedule;
+    schedule();
+    window.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      scheduleRef.current = null;
+      window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [regionRef, labelInPortal, selected, left, width, onMeasure]);
+  return <PendingInspectorSync onSync={() => scheduleRef.current?.()} />;
+}
+
+const PendingEditRegion = memo(function PendingEditRegion({
   edit,
   span,
   spanIndex,
@@ -97,6 +150,7 @@ function PendingEditRegion({
   clipsByTrack,
   canAdjust,
   tabStop,
+  edgeHintId,
   onSelect,
   onCommitSpan,
 }: {
@@ -114,16 +168,15 @@ function PendingEditRegion({
   clipsByTrack: Record<string, ClipRow[]>;
   canAdjust: boolean;
   tabStop: boolean;
+  edgeHintId: string;
   onSelect: (id: string) => void;
   onCommitSpan: PendingEditOverlayViewProps["onCommitSpan"];
 }) {
   const regionRef = useRef<HTMLDivElement>(null);
-  const scheduleResizeUpdateRef = useRef<(() => void) | null>(null);
   const [portalPosition, setPortalPosition] = useState({ left: 0, top: 0 });
   const [portalReady, setPortalReady] = useState(false);
   const [overlayHeightPx, setOverlayHeightPx] = useState(0);
   const [labelActive, setLabelActive] = useState(false);
-  const edgeHintId = useId();
 
   const isSplit = edit.type === "split";
   const isTimelineProposal =
@@ -263,38 +316,18 @@ function PendingEditRegion({
 
   const labelInPortal =
     width < LABEL_INLINE_WIDTH_REM * rootRem() && (labelActive || selected);
-  useResizeObserver(
-    [regionRef, ...floatBounds],
-    () => scheduleResizeUpdateRef.current?.(),
-    selected || labelInPortal,
+  const handleMeasurePortal = useMemo(
+    () => (heightPx: number, pos: { left: number; top: number }) => {
+      setOverlayHeightPx(heightPx);
+      setPortalPosition(pos);
+      setPortalReady(true);
+    },
+    [],
   );
-  useEffect(() => {
-    if ((!selected && !labelInPortal) || !regionRef.current) {
-      return;
-    }
-    let frame = 0;
-    const update = () => {
-      if (regionRef.current) {
-        setOverlayHeightPx(regionRef.current.getBoundingClientRect().height);
-        setPortalPosition(viewportPosition(regionRef.current));
-        setPortalReady(true);
-      }
-    };
-    const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(update);
-    };
-    scheduleResizeUpdateRef.current = schedule;
-    schedule();
-    window.addEventListener("scroll", schedule, true);
-    window.addEventListener("resize", schedule);
-    return () => {
-      cancelAnimationFrame(frame);
-      scheduleResizeUpdateRef.current = null;
-      window.removeEventListener("scroll", schedule, true);
-      window.removeEventListener("resize", schedule);
-    };
-  }, [labelInPortal, selected, left, width]);
+  const reasonTip = useMemo(
+    () => tip(pendingReasonLabel(edit.reason, edit.kind)),
+    [edit.reason, edit.kind],
+  );
 
   const buttonFor = (edge: PendingDragEdge, available: boolean) =>
     available ? (
@@ -378,8 +411,13 @@ function PendingEditRegion({
   return (
     <>
       {selected || labelInPortal ? (
-        <PendingInspectorSync
-          onSync={() => scheduleResizeUpdateRef.current?.()}
+        <PendingLabelPortalEffects
+          regionRef={regionRef}
+          left={left}
+          width={width}
+          labelInPortal={labelInPortal}
+          selected={selected}
+          onMeasure={handleMeasurePortal}
         />
       ) : null}
       <div
@@ -401,7 +439,7 @@ function PendingEditRegion({
             setLabelActive(false);
           }
         }}
-        {...tip(pendingReasonLabel(edit.reason, edit.kind))}
+        {...reasonTip}
       >
         <button
           type="button"
@@ -425,9 +463,6 @@ function PendingEditRegion({
             onSelect(edit.id);
           }}
         />
-        <span id={edgeHintId} className="sr-only">
-          {PENDING_EDGE_HINT}
-        </span>
         {visibleLabel}
         {buttonFor("start", canDragStart)}
         {buttonFor("end", canDragEnd)}
@@ -435,7 +470,7 @@ function PendingEditRegion({
       {portaledLabel}
     </>
   );
-}
+});
 
 function PendingEditOverlayViewContent({
   edits,
@@ -465,6 +500,7 @@ function PendingEditOverlayViewContent({
   frozenReview: boolean;
   pointerKind: PointerKind;
 }) {
+  const edgeHintId = useId();
   const trackEdits = useMemo(
     () =>
       edits.filter(
@@ -474,6 +510,11 @@ function PendingEditOverlayViewContent({
   );
   return (
     <>
+      {trackEdits.length > 0 ? (
+        <span id={edgeHintId} className="sr-only">
+          {PENDING_EDGE_HINT}
+        </span>
+      ) : null}
       {trackEdits.flatMap((edit) =>
         edit.timeline_spans.map((span, spanIndex) =>
           onlySpan !== undefined && onlySpan !== spanIndex ? null : (
@@ -507,6 +548,7 @@ function PendingEditOverlayViewContent({
                 edit.source_end != null
               }
               tabStop={tabStop}
+              edgeHintId={edgeHintId}
               onSelect={onSelect}
               onCommitSpan={onCommitSpan}
             />
@@ -535,15 +577,64 @@ function PendingEditOverlayViewStore(props: PendingEditOverlayViewProps) {
 }
 
 export function PendingEditOverlayView(props: PendingEditOverlayViewProps) {
-  if (props.env) {
+  const { env } = props;
+  if (env) {
+    if (props.onlySpan !== undefined && props.edits.length === 1) {
+      const edit = props.edits[0]!;
+      const span = edit.timeline_spans[props.onlySpan];
+      if (
+        !edit.mappable ||
+        !span ||
+        !pendingEditTrackIds(edit).includes(props.trackId)
+      ) {
+        return null;
+      }
+      return (
+        <PendingEditRegion
+          edit={edit}
+          span={span}
+          spanIndex={props.onlySpan}
+          hitArea={
+            props.hitArea ?? props.hitAreas?.get(`${edit.id}-${props.onlySpan}`)
+          }
+          trackId={props.trackId}
+          zoomPxPerSec={props.zoomPxPerSec}
+          selected={props.selected ?? props.selectedId === edit.id}
+          projectPath={props.projectPath}
+          projectEpoch={env.projectEpoch}
+          pointerKind={env.pointerKind}
+          timelineWidthPx={props.timelineWidthPx}
+          clipsByTrack={props.clipsByTrack}
+          canAdjust={
+            props.canAdjust &&
+            canRetimePendingEdit(
+              props.projectPath,
+              env.shareCapabilities,
+              env.shareAuthor,
+              edit.author,
+              env.frozenReview,
+            ) &&
+            !edit.exact_range &&
+            edit.timebase !== "timeline" &&
+            !isPendingProposalOp(edit.type) &&
+            edit.source_start != null &&
+            edit.source_end != null
+          }
+          tabStop={props.tabStop ?? true}
+          edgeHintId={env.edgeHintId}
+          onSelect={props.onSelect}
+          onCommitSpan={props.onCommitSpan}
+        />
+      );
+    }
     return (
       <PendingEditOverlayViewContent
         {...props}
-        projectEpoch={props.env.projectEpoch}
-        shareCapabilities={props.env.shareCapabilities}
-        shareAuthor={props.env.shareAuthor}
-        frozenReview={props.env.frozenReview}
-        pointerKind={props.env.pointerKind}
+        projectEpoch={env.projectEpoch}
+        shareCapabilities={env.shareCapabilities}
+        shareAuthor={env.shareAuthor}
+        frozenReview={env.frozenReview}
+        pointerKind={env.pointerKind}
       />
     );
   }

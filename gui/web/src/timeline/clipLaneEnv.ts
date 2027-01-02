@@ -1,8 +1,10 @@
 import {
   createContext,
+  type MutableRefObject,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -25,6 +27,10 @@ import {
   subscribeCoachTip,
 } from "../utils/coachTip";
 import {
+  type PrecisionDriver,
+  registerPrecisionFallback,
+} from "./precision/precisionDrivers";
+import {
   type ClipFocusNotifier,
   useLaneClipFocusNotifier,
 } from "./useLaneSnapFocus";
@@ -46,6 +52,8 @@ interface TrimTipEntry {
   notify: () => void;
 }
 
+export type PrecisionHandleFactory = (handle: string) => PrecisionDriver;
+
 export interface ClipLaneEnv {
   readonly projectPath: string;
   readonly projectEpoch: number;
@@ -57,6 +65,13 @@ export interface ClipLaneEnv {
     getOwner: () => symbol | null,
     notify: () => void,
   ) => () => void;
+  readonly registerPrecision: (
+    clipId: string,
+    getDriver: PrecisionHandleFactory,
+  ) => () => void;
+  readonly getTrimOwner: (clipId: string) => symbol;
+  readonly showTrimCoachFor: (clipId: string) => void;
+  readonly zoomNow: MutableRefObject<{ zoomPxPerSec: number }>;
 }
 
 const ClipLaneEnvContext = createContext<ClipLaneEnv | null>(null);
@@ -102,7 +117,10 @@ function createTrimTipNotifier() {
  * Subscribe once per lane to per-clip capabilities, snap/edit state, active
  * coach-tip owner notifications, and O(log C) keyed playhead/split focus.
  */
-export function useClipLaneEnvBuilder(clips: readonly ClipRow[]): ClipLaneEnv {
+export function useClipLaneEnvBuilder(
+  clips: readonly ClipRow[],
+  zoomPxPerSec?: number,
+): ClipLaneEnv {
   const {
     projectPath,
     projectEpoch,
@@ -120,12 +138,69 @@ export function useClipLaneEnvBuilder(clips: readonly ClipRow[]): ClipLaneEnv {
   );
   const focusNotifier = useLaneClipFocusNotifier(clips);
   const [trimNotifier] = useState(createTrimTipNotifier);
+  const precisionMapRef = useRef(new Map<string, PrecisionHandleFactory>());
+  const trimOwnersRef = useRef(new Map<string, symbol>());
+  const zoomNow = useRef({ zoomPxPerSec: zoomPxPerSec ?? 1 });
+  useLayoutEffect(() => {
+    if (zoomPxPerSec !== undefined) {
+      zoomNow.current = { zoomPxPerSec };
+    }
+  }, [zoomPxPerSec]);
 
-  useEffect(() => subscribeCoachTip(trimNotifier.onTipChange), [trimNotifier]);
-
+  useEffect(() => {
+    const offCoach = subscribeCoachTip(trimNotifier.onTipChange);
+    const owners = trimOwnersRef.current;
+    return () => {
+      offCoach();
+      for (const owner of owners.values()) {
+        releaseCoachTip(owner);
+      }
+      owners.clear();
+    };
+  }, [trimNotifier]);
+  useEffect(
+    () =>
+      registerPrecisionFallback((kind, id) => {
+        if (
+          kind !== "fade-in" &&
+          kind !== "fade-out" &&
+          kind !== "trim-in" &&
+          kind !== "trim-out"
+        ) {
+          return null;
+        }
+        return precisionMapRef.current.get(id)?.(kind) ?? null;
+      }),
+    [],
+  );
+  const registerPrecision = useCallback(
+    (clipId: string, getDriver: PrecisionHandleFactory) => {
+      const map = precisionMapRef.current;
+      map.set(clipId, getDriver);
+      return () => {
+        if (map.get(clipId) === getDriver) map.delete(clipId);
+      };
+    },
+    [],
+  );
+  const getTrimOwner = useCallback((clipId: string) => {
+    let owner = trimOwnersRef.current.get(clipId);
+    if (!owner) {
+      owner = Symbol(`trim:${clipId}`);
+      trimOwnersRef.current.set(clipId, owner);
+    }
+    return owner;
+  }, []);
   const editable =
     !isShareProjectKey(projectPath) ||
     hasShareCapability(shareCapabilities, "edit");
+  const showTrimCoachFor = useCallback(
+    (clipId: string) => {
+      if (!editable) return;
+      showCoachTipForTarget("trim", getTrimOwner(clipId));
+    },
+    [editable, getTrimOwner],
+  );
   const canSnap =
     canSuggestStructural(projectPath, guestMode, shareCapabilities) ||
     canApplyPass12(projectPath, guestMode, shareCapabilities) ||
@@ -140,6 +215,10 @@ export function useClipLaneEnvBuilder(clips: readonly ClipRow[]): ClipLaneEnv {
       canSnap,
       focusNotifier,
       registerTrimListener: trimNotifier.registerTrimListener,
+      registerPrecision,
+      getTrimOwner,
+      showTrimCoachFor,
+      zoomNow,
     }),
     [
       projectPath,
@@ -149,6 +228,9 @@ export function useClipLaneEnvBuilder(clips: readonly ClipRow[]): ClipLaneEnv {
       canSnap,
       focusNotifier,
       trimNotifier,
+      registerPrecision,
+      getTrimOwner,
+      showTrimCoachFor,
     ],
   );
 }
@@ -165,6 +247,47 @@ export function useClipFocusMask(env: ClipLaneEnv, clipId: string): number {
     () => focusNotifier.getMask(clipId),
     () => 0,
   );
+}
+
+/**
+ * Per-clip trim-hint subscription keyed by lane clip id. Intended to be
+ * mounted only for the currently selected clip so unselected clips avoid
+ * registering external-store listeners.
+ */
+export function useSelectedClipTrimCoach(
+  env: ClipLaneEnv,
+  clipId: string,
+  moving: boolean,
+) {
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      env.registerTrimListener(() => env.getTrimOwner(clipId), notify),
+    [env, clipId],
+  );
+  const isTrimTipOwner = useSyncExternalStore(
+    subscribe,
+    () => coachTipOwner() === env.getTrimOwner(clipId),
+    () => false,
+  );
+  const releaseTrimCoach = useCallback(() => {
+    releaseCoachTip(env.getTrimOwner(clipId));
+  }, [env, clipId]);
+  const trimHint = useMemo(
+    () =>
+      isTrimTipOwner && !moving
+        ? {
+            text: COACH_TIPS.trim,
+            shown: true,
+            onDismiss: dismissTrimCoach,
+            onRelease: releaseTrimCoach,
+          }
+        : HIDDEN_TRIM_HINT,
+    [isTrimTipOwner, moving, releaseTrimCoach],
+  );
+  const activeOwner =
+    isTrimTipOwner && !moving ? env.getTrimOwner(clipId) : null;
+
+  return { trimHint, activeOwner };
 }
 
 /** Lazy per-clip trim-hint state without broadcasting tip changes to sibling clips. */

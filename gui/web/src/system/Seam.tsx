@@ -1,12 +1,13 @@
 import {
   type KeyboardEvent,
+  memo,
   type PointerEvent,
   useEffect,
   useId,
   useRef,
   useState,
 } from "react";
-import { useDragInterruptWatch } from "../hooks/useDragInterruptWatch";
+import { listenForDragInterrupt } from "../hooks/useInterruptCancel";
 import { SPACE_PLAYS } from "../keymap/typing";
 import { TIP_AREA, type TipSpec, tip } from "../ui/tip";
 import { SystemIcon } from "./SystemIcon";
@@ -41,6 +42,8 @@ export type SeamRoll = {
   onCommit: (deltaMs: number) => void | Promise<unknown>;
   /** Diamond only: the timeline's pixels per second, so the diamond follows the pointer. The pill rolls at the transcript's density. */
   pxPerSec?: number;
+  /** Optional lazy reader for `pxPerSec` so zoom changes do not invalidate `roll`. */
+  getPxPerSec?: () => number;
   /** The roll in progress in ms, or null when it ends. */
   onPreview?: (deltaMs: number | null) => void;
   /** Whether a press may start a roll; a host that arms touches itself refuses the unarmed ones. */
@@ -95,10 +98,14 @@ function useRollGesture(roll: SeamRoll, onTap?: () => void) {
     hi: number;
   } | null>(null);
   const moved = useRef(false);
-  const { start: watchInterrupts, stop: unwatch } = useDragInterruptWatch();
+  const interruptWatch = useRef<AbortController | null>(null);
+  const stopWatch = () => {
+    interruptWatch.current?.abort();
+    interruptWatch.current = null;
+  };
   const end = () => {
     drag.current = null;
-    unwatch();
+    stopWatch();
     setShown(null);
     roll.onPreview?.(null);
   };
@@ -119,12 +126,15 @@ function useRollGesture(roll: SeamRoll, onTap?: () => void) {
       ?.querySelector<HTMLElement>(".sys-seam-hit")
       ?.focus({ preventScroll: true });
     moved.current = false;
-    watchInterrupts(() => {
+    stopWatch();
+    const watch = new AbortController();
+    interruptWatch.current = watch;
+    listenForDragInterrupt(() => {
       const d = drag.current;
       if (!d) return;
       moved.current = d.moved;
       end();
-    });
+    }, watch.signal);
     drag.current = {
       id: event.pointerId,
       originX: event.clientX,
@@ -144,8 +154,8 @@ function useRollGesture(roll: SeamRoll, onTap?: () => void) {
     )
       return;
     d.moved = true;
-    const scale =
-      (roll.pxPerSec ?? SEAM_PX_PER_SEC) * (event.altKey ? SEAM_FINE_SCALE : 1);
+    const pxPerSec = roll.getPxPerSec?.() ?? roll.pxPerSec ?? SEAM_PX_PER_SEC;
+    const scale = pxPerSec * (event.altKey ? SEAM_FINE_SCALE : 1);
     d.ms = Math.min(
       d.hi,
       Math.max(d.lo, d.ms + ((event.clientX - d.lastX) / scale) * 1000),
@@ -159,7 +169,7 @@ function useRollGesture(roll: SeamRoll, onTap?: () => void) {
     const d = drag.current;
     if (!d || d.id !== event.pointerId) return;
     drag.current = null;
-    unwatch();
+    stopWatch();
     setShown(null);
     moved.current = d.moved;
     const ms = Math.round(d.ms / stepMs) * stepMs;
@@ -175,6 +185,7 @@ function useRollGesture(roll: SeamRoll, onTap?: () => void) {
   preview.current = roll.onPreview;
   useEffect(
     () => () => {
+      stopWatch();
       if (drag.current) preview.current?.(null);
     },
     [],
@@ -245,16 +256,20 @@ function RollEdges({
   );
 }
 
-export function Seam(props: SeamProps) {
+function SeamBody({
+  props,
+  wordsId,
+}: {
+  props: SeamProps;
+  wordsId: string | undefined;
+}) {
   const { selected = false, onSelect, onKeyDown, tabIndex, roll, hit } = props;
-  const wordsId = useId();
   const diamond = props.form === "diamond";
   const gesture = useRollGesture(
     roll ?? NO_ROLL,
     diamond ? undefined : onSelect,
   );
   const rollHandlers = diamond && roll ? gesture.handlers : undefined;
-  const words = props.form === "pill" ? props.words : undefined;
   const name = diamond
     ? props.detail
       ? `${props.label}, ${props.detail}`
@@ -274,7 +289,7 @@ export function Seam(props: SeamProps) {
         aria-label={name}
         aria-pressed={selected}
         {...tip(tipOfSeam(props), {
-          "aria-describedby": words ? wordsId : undefined,
+          "aria-describedby": wordsId,
         })}
         tabIndex={tabIndex}
         onClick={() => {
@@ -325,11 +340,23 @@ export function Seam(props: SeamProps) {
       {gesture.shown !== null ? (
         <RollReadout ms={gesture.shown} stepMs={gesture.stepMs} />
       ) : null}
-      {words ? (
+      {props.form === "pill" && props.words && wordsId ? (
         <span id={wordsId} className="sr-only">
-          {words}
+          {props.words}
         </span>
       ) : null}
     </span>
   );
 }
+
+function SeamPill(props: Extract<SeamProps, { form: "pill" }>) {
+  const wordsId = useId();
+  return <SeamBody props={props} wordsId={props.words ? wordsId : undefined} />;
+}
+
+export const Seam = memo(function Seam(props: SeamProps) {
+  if (props.form === "pill") {
+    return <SeamPill {...props} />;
+  }
+  return <SeamBody props={props} wordsId={undefined} />;
+});

@@ -4,7 +4,22 @@ import { clientXToTimelineSec } from "./timelinePointer";
 export function timelineHeaderEl(
   scrollEl: Pick<HTMLElement, "querySelector"> | null | undefined,
 ): HTMLElement | null {
-  return scrollEl?.querySelector<HTMLElement>(".track-headers") ?? null;
+  if (!scrollEl) return null;
+  const children = (scrollEl as Partial<HTMLElement>).children;
+  if (children) {
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i] as HTMLElement;
+      if (child.classList?.contains("track-headers")) return child;
+      const grand = child.children;
+      if (grand && !child.classList?.contains("timeline-lanes")) {
+        for (let j = 0; j < grand.length; j++) {
+          const gc = grand[j] as HTMLElement;
+          if (gc.classList?.contains("track-headers")) return gc;
+        }
+      }
+    }
+  }
+  return scrollEl.querySelector<HTMLElement>(".track-headers") ?? null;
 }
 
 /** Sticky track-header width inside `.timeline-scroll` (0 when no headerSlot). */

@@ -8,6 +8,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useMountedRef } from "../hooks/useMountedRef";
 import { isShareProjectKey } from "../shareMode";
@@ -72,9 +73,11 @@ import {
 import { quietBandsInView } from "./quietWash";
 import { timelineTestIds } from "./selectors";
 import {
+  type HeldReady,
+  type LaneRasterSubscriber,
   type LaneWaveformEnv,
+  nextHeldReady,
   type SharedWaveformEnv,
-  useLaneSharedWaveformEnv,
   useLaneWaveformEnv,
   useStandaloneSharedWaveformEnv,
 } from "./waveformLaneEnv";
@@ -110,9 +113,6 @@ function parseRange(range: string): [number, number] | null {
   return [a!, b!];
 }
 
-/** A ready entry with the project and ref it describes. */
-type HeldReady = { projectPath: string; ref: MediaRef; entry: ReadyEntry };
-
 /**
  * The newest ready entry for this layer, with its ref: a new ref's pyramid
  * replaces the old one only once it is ready (a cross-lane `source_id` flip
@@ -127,22 +127,7 @@ function useHeldReady(
   const [held, setHeld] = useState<HeldReady | null>(() =>
     isReady(entry) ? { projectPath, ref, entry } : null,
   );
-  let next: HeldReady | null;
-  if (isReady(entry)) {
-    next =
-      held?.entry === entry &&
-      held.ref === ref &&
-      held.projectPath === projectPath
-        ? held
-        : { projectPath, ref, entry };
-  } else if (
-    entry?.status === "unavailable" ||
-    held?.projectPath !== projectPath
-  ) {
-    next = null;
-  } else {
-    next = held;
-  }
+  const next = nextHeldReady(held, projectPath, ref, entry);
   if (next !== held) {
     setHeld(next);
   }
@@ -186,40 +171,6 @@ function quietBands(
   );
 }
 
-const WaveformTileCanvas = memo(function WaveformTileCanvas({
-  k,
-  left,
-  width,
-  sw,
-  heightDev,
-  onCanvas,
-}: {
-  k: number;
-  left: number;
-  width: number;
-  sw: number;
-  heightDev: number;
-  onCanvas: (k: number, canvas: HTMLCanvasElement | null) => void;
-}) {
-  const ref = useCallback(
-    (canvas: HTMLCanvasElement | null) => {
-      onCanvas(k, canvas);
-    },
-    [k, onCanvas],
-  );
-  const style = useMemo(() => ({ left, width }), [left, width]);
-  return (
-    <canvas
-      data-testid={timelineTestIds.waveformTile}
-      className="clip-waveform-tile"
-      width={sw}
-      height={heightDev}
-      style={style}
-      ref={ref}
-    />
-  );
-});
-
 /**
  * One clip's waveform: source-anchored render tiles drawn from cached
  * bitmaps, rasterized off the main thread. Moving, trimming or splitting a
@@ -228,9 +179,7 @@ const WaveformTileCanvas = memo(function WaveformTileCanvas({
  * in until they arrive.
  */
 function WaveformLayerCore({
-  viewport,
   mediaRef,
-  kind,
   mediaStartSec,
   clipLeftCss,
   clipWidthCss,
@@ -239,7 +188,15 @@ function WaveformLayerCore({
   gainDb,
   clipGainDb = 0,
   shared,
-}: Props & { shared: SharedWaveformEnv }) {
+  held,
+  range,
+  subscribeRaster,
+}: Props & {
+  shared: SharedWaveformEnv;
+  held: HeldReady | null;
+  range: string;
+  subscribeRaster?: (mediaKey: string, sub: LaneRasterSubscriber) => () => void;
+}) {
   const {
     projectPath,
     ampZoom,
@@ -255,11 +212,6 @@ function WaveformLayerCore({
   const scale = resolveWaveformScale(scaleMode, role);
   const gain =
     ampZoom * postFaderDisplayGain(clipGainDb + (postFader ? gainDb : 0));
-  const held = useHeldReady(
-    projectPath,
-    mediaRef,
-    useWaveformStatus(projectPath, kind, mediaRef),
-  );
   const meta = held?.entry ?? null;
   const dataRef = held?.ref ?? mediaRef;
 
@@ -268,22 +220,6 @@ function WaveformLayerCore({
   );
   const heightDev = heightDevice(heightCss, d);
   const origin = tileOrigin({ clipLeftCss, mediaStartSec, zoom, dprReal });
-  // A primitive, so scrolling re-renders the layer only when tiles change.
-  const range = useDawStore(
-    useCallback(
-      (s: { scrollLeft: number; timelineViewportWidth: number }) => {
-        const r = visibleTileRange({
-          origin,
-          clipLeftCss,
-          clipWidthCss,
-          scrollLeft: viewport?.scrollLeft ?? s.scrollLeft,
-          viewportWidth: viewport?.width ?? s.timelineViewportWidth,
-        });
-        return r ? `${r[0]}:${r[1]}` : "";
-      },
-      [origin, clipLeftCss, clipWidthCss, viewport],
-    ),
-  );
   const wanted = useRef(new Set<string>());
   const wantedSpan = useRef<{
     group: string;
@@ -330,6 +266,14 @@ function WaveformLayerCore({
     if (!activeSubs) {
       return;
     }
+    if (subscribeRaster) {
+      return subscribeRaster(mediaKey, {
+        wanted,
+        wantedSpan,
+        bumpData,
+        bumpPyramid,
+      });
+    }
     const prefix = `${mediaKey}|`;
     const askAgain = (key: string) => {
       if (wanted.current.has(key)) {
@@ -366,24 +310,31 @@ function WaveformLayerCore({
         off();
       }
     };
-  }, [activeSubs, mediaKey]);
+  }, [activeSubs, mediaKey, subscribeRaster]);
 
   const canvases = useRef(new Map<number, HTMLCanvasElement>());
+  const tileRefCallbacks = useRef(
+    new Map<number, (canvas: HTMLCanvasElement | null) => void>(),
+  );
   const drawn = useRef(new WeakMap<HTMLCanvasElement, string>());
   const mounted = useMountedRef();
   const fetchOwner = useId();
   const hadTileRequests = useRef(false);
   const hadPcmRequests = useRef(false);
-  const onTileCanvas = useCallback(
-    (k: number, canvas: HTMLCanvasElement | null) => {
-      if (canvas) {
-        canvases.current.set(k, canvas);
-      } else {
-        canvases.current.delete(k);
-      }
-    },
-    [],
-  );
+  const tileRefFor = (k: number) => {
+    let cb = tileRefCallbacks.current.get(k);
+    if (!cb) {
+      cb = (canvas: HTMLCanvasElement | null) => {
+        if (canvas) {
+          canvases.current.set(k, canvas);
+        } else {
+          canvases.current.delete(k);
+        }
+      };
+      tileRefCallbacks.current.set(k, cb);
+    }
+    return cb;
+  };
 
   useEffect(
     () => () => {
@@ -414,7 +365,13 @@ function WaveformLayerCore({
       }
       return;
     }
-    const keys = new Set(tiles.map((t) => tileKey(identity, t.k)));
+    const keys = new Set<string>();
+    const tileKeys: string[] = [];
+    for (let i = 0; i < tiles.length; i++) {
+      const k = tileKey(identity, tiles[i]!.k);
+      keys.add(k);
+      tileKeys.push(k);
+    }
     wanted.current = keys;
     const hasPcm = !isShareProjectKey(projectPath);
     const source = { projectPath, ref: dataRef, meta };
@@ -432,9 +389,10 @@ function WaveformLayerCore({
     const { scrollLeft, timelineViewportWidth } = useDawStore.getState();
     const viewL = scrollLeft - clipLeftCss;
     const viewR = viewL + timelineViewportWidth;
-    for (const { k, rect } of tiles) {
+    for (let ti = 0; ti < tiles.length; ti++) {
+      const { k, rect } = tiles[ti]!;
       const canvas = canvases.current.get(k);
-      const key = tileKey(identity, k);
+      const key = tileKeys[ti]!;
       // A resized canvas is blank, so the drawn tag includes its geometry.
       const tag = `${key}|${rect.sx}|${rect.sw}`;
       if (!canvas || drawn.current.get(canvas) === tag) {
@@ -665,14 +623,14 @@ function WaveformLayerCore({
       ref={layerRef}
     >
       {tiles.map(({ k, rect }) => (
-        <WaveformTileCanvas
+        <canvas
           key={k}
-          k={k}
-          left={rect.left}
-          width={rect.width}
-          sw={rect.sw}
-          heightDev={heightDev}
-          onCanvas={onTileCanvas}
+          data-testid={timelineTestIds.waveformTile}
+          className="clip-waveform-tile"
+          width={rect.sw}
+          height={heightDev}
+          style={{ left: rect.left, width: rect.width }}
+          ref={tileRefFor(k)}
         />
       ))}
       {quiet.map((band) => (
@@ -689,30 +647,147 @@ function WaveformLayerCore({
   );
 }
 
-function WaveformLayerInLane(props: Props & { env: LaneWaveformEnv }) {
-  const shared = useLaneSharedWaveformEnv(props.env, props.colorVar);
-  return <WaveformLayerCore {...props} shared={shared} />;
+function useInLaneTileRange(
+  env: LaneWaveformEnv,
+  dprReal: number,
+  props: Props,
+): string {
+  const { viewport, mediaStartSec, clipLeftCss, clipWidthCss, zoom } = props;
+  const origin = tileOrigin({
+    clipLeftCss,
+    mediaStartSec,
+    zoom,
+    dprReal,
+  });
+  return useSyncExternalStore(
+    env.subscribeViewport,
+    () => {
+      const vp = env.getViewport();
+      const r = visibleTileRange({
+        origin,
+        clipLeftCss,
+        clipWidthCss,
+        scrollLeft: viewport?.scrollLeft ?? vp.scrollLeft,
+        viewportWidth: viewport?.width ?? vp.viewportWidth,
+      });
+      return r ? `${r[0]}:${r[1]}` : "";
+    },
+    () => "",
+  );
+}
+
+function WaveformLayerInLaneCore(
+  props: Props & {
+    env: LaneWaveformEnv;
+    shared: SharedWaveformEnv;
+    held: HeldReady;
+  },
+) {
+  const { env, shared, held, mediaRef, kind, ...rest } = props;
+  const range = useInLaneTileRange(env, shared.dprReal, props);
+  return (
+    <WaveformLayerCore
+      {...rest}
+      mediaRef={mediaRef}
+      kind={kind}
+      shared={shared}
+      held={held}
+      range={range}
+      subscribeRaster={env.subscribeRaster}
+    />
+  );
+}
+
+function WaveformLayerInLaneBridged(props: Props & { env: LaneWaveformEnv }) {
+  const { env, mediaRef, kind, colorVar } = props;
+  const shared = env.getSharedEnv(colorVar);
+  const subscribeStatus = useCallback(
+    (listener: () => void) => env.subscribeStatus(kind, mediaRef, listener),
+    [env, kind, mediaRef],
+  );
+  const held = useSyncExternalStore(
+    subscribeStatus,
+    () => env.getHeldStatus(kind, mediaRef),
+    () => null,
+  );
+  if (!held) {
+    return (
+      <div
+        data-testid={timelineTestIds.waveform}
+        className="clip-waveform"
+        aria-hidden
+        ref={shared.layerRef}
+      />
+    );
+  }
+  return <WaveformLayerInLaneCore {...props} shared={shared} held={held} />;
+}
+
+function WaveformLayerInLaneUnbridged(props: Props & { env: LaneWaveformEnv }) {
+  const { env, mediaRef, kind, colorVar } = props;
+  const shared = env.getSharedEnv(colorVar);
+  const held = useHeldReady(
+    shared.projectPath,
+    mediaRef,
+    useWaveformStatus(shared.projectPath, kind, mediaRef),
+  );
+  if (!held) {
+    return (
+      <div
+        data-testid={timelineTestIds.waveform}
+        className="clip-waveform"
+        aria-hidden
+        ref={shared.layerRef}
+      />
+    );
+  }
+  return <WaveformLayerInLaneCore {...props} shared={shared} held={held} />;
 }
 
 function WaveformLayerStandalone(props: Props) {
   const shared = useStandaloneSharedWaveformEnv(props.colorVar);
-  return <WaveformLayerCore {...props} shared={shared} />;
-}
-
-function WaveformLayerBody(props: Props) {
-  const laneEnv = useLaneWaveformEnv();
-  return laneEnv ? (
-    <WaveformLayerInLane {...props} env={laneEnv} />
-  ) : (
-    <WaveformLayerStandalone {...props} />
+  const held = useHeldReady(
+    shared.projectPath,
+    props.mediaRef,
+    useWaveformStatus(shared.projectPath, props.kind, props.mediaRef),
+  );
+  const origin = tileOrigin({
+    clipLeftCss: props.clipLeftCss,
+    mediaStartSec: props.mediaStartSec,
+    zoom: props.zoom,
+    dprReal: shared.dprReal,
+  });
+  const range = useDawStore(
+    useCallback(
+      (s: { scrollLeft: number; timelineViewportWidth: number }) => {
+        const r = visibleTileRange({
+          origin,
+          clipLeftCss: props.clipLeftCss,
+          clipWidthCss: props.clipWidthCss,
+          scrollLeft: props.viewport?.scrollLeft ?? s.scrollLeft,
+          viewportWidth: props.viewport?.width ?? s.timelineViewportWidth,
+        });
+        return r ? `${r[0]}:${r[1]}` : "";
+      },
+      [origin, props.clipLeftCss, props.clipWidthCss, props.viewport],
+    ),
+  );
+  return (
+    <WaveformLayerCore {...props} shared={shared} held={held} range={range} />
   );
 }
 
 function WaveformLayerView(props: Props) {
+  const laneEnv = useLaneWaveformEnv();
   if (props.clipWidthCss < (props.minWidthCss ?? MIN_CLIP_CSS_PX)) {
     return null;
   }
-  return <WaveformLayerBody {...props} />;
+  if (!laneEnv) return <WaveformLayerStandalone {...props} />;
+  return laneEnv.usesBridgedStatus ? (
+    <WaveformLayerInLaneBridged {...props} env={laneEnv} />
+  ) : (
+    <WaveformLayerInLaneUnbridged {...props} env={laneEnv} />
+  );
 }
 
 /** Re-renders only for its own primitive props, status, style and tile range. */

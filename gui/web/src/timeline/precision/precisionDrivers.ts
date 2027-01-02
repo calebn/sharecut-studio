@@ -34,6 +34,9 @@ export interface PrecisionDriver {
 }
 
 const registered = new Map<string, PrecisionDriver>();
+const fallbacks = new Set<
+  (kind: string, id: string) => PrecisionDriver | null
+>();
 
 export function driverKey(kind: string, id: string): string {
   return `${kind}:${id}`;
@@ -46,6 +49,16 @@ export function registerPrecisionDriver(
   registered.set(key, driver);
   return () => {
     if (registered.get(key) === driver) registered.delete(key);
+  };
+}
+
+/** Register a lazy lane-level resolver for clip handles without per-clip map entries. */
+export function registerPrecisionFallback(
+  resolver: (kind: string, id: string) => PrecisionDriver | null,
+): () => void {
+  fallbacks.add(resolver);
+  return () => {
+    fallbacks.delete(resolver);
   };
 }
 
@@ -166,7 +179,13 @@ export function precisionDriver(
   name: string,
 ): PrecisionDriver | null {
   if (field.kind === "fade" || field.kind === "trim") {
-    return registered.get(driverKey(kind, id)) ?? null;
+    const direct = registered.get(driverKey(kind, id));
+    if (direct) return direct;
+    for (const resolver of fallbacks) {
+      const resolved = resolver(kind, id);
+      if (resolved) return resolved;
+    }
+    return null;
   }
   return nudgeDriver(field, name);
 }
