@@ -97,6 +97,7 @@ def test_each_guest_sees_flags_that_are_true_for_them_alone(minimal_project, sam
             assert flags(hello[name]["snapshot"]["history"]) == (False, False)
 
         reply = command(client, token_a, "A", 1)
+        assert reply["can_undo"] is True
         assert flags(reply["snapshot"]["history"]) == (True, False)
         pumped_a, pumped_b = next_applied(socket_a), next_applied(socket_b)
         assert flags(pumped_a["snapshot"]["history"]) == (True, False)
@@ -147,6 +148,7 @@ def test_a_guest_redo_flag_follows_who_undid(minimal_project, sample_wav):
         },
     )
     assert undone.status_code == 200, undone.text
+    assert undone.json()["can_undo"] is False
     assert flags(undone.json()["snapshot"]["history"]) == (False, True)
     assert state_flags(client, token_a) == (False, True)
     assert state_flags(client, token_b) == (False, False)
@@ -281,6 +283,21 @@ def test_a_guest_never_sees_the_hosts_snapshots():
 
     assert "snapshots" not in out["snapshot"]["history"]
     assert "Before the cuts" not in json.dumps(out)
+
+
+def test_guest_resync_reply_names_only_the_viewers_undo_availability():
+    reply = {
+        "snapshot": {"server_seq": 4, "resync": True},
+        "history_head_id": "abc",
+        "_history_owners": StepOwners("share:x", None),
+    }
+
+    for viewer, expected in (("share:x", True), ("share:y", False)):
+        assert sanitize_guest_document_event(reply, viewer=viewer) == {
+            "snapshot": reply["snapshot"],
+            "history_head_id": "abc",
+            "can_undo": expected,
+        }
 
 
 def test_a_resync_frame_gets_no_flags():
