@@ -205,18 +205,11 @@ export function useTrackPendingLayout(opts: {
     () =>
       lodPendingPlan({
         entries: drawnEntries,
-        pendingCount: pendingEntries.length,
         zoomPxPerSec,
         retainEditIds,
         focusedId,
       }),
-    [
-      drawnEntries,
-      pendingEntries.length,
-      zoomPxPerSec,
-      retainEditIds,
-      focusedId,
-    ],
+    [drawnEntries, zoomPxPerSec, retainEditIds, focusedId],
   );
   const entries = lodPending.entries;
   const interactivePendingEntries = useMemo(

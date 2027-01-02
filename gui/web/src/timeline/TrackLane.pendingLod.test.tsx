@@ -285,4 +285,94 @@ describe("TrackLane pending LOD & memoization", () => {
     });
     expect(container.querySelectorAll(".pending-handle")).toHaveLength(0);
   });
+
+  it("keeps zoomed-in split and zero-width chapter suggestions clickable even when total lane pending edits exceed VIRTUALIZE_MIN_CLIPS", () => {
+    const count = 100;
+    const totalSec = count * 12;
+    const track = sampleTrack({ id: "host", label: "Host", speaker: "Host" });
+    const clip = clipRow({
+      id: "only",
+      track_id: "host",
+      source_start: 0,
+      source_end: totalSec,
+      timeline_start: 0,
+      timeline_end: totalSec,
+      source_duration_sec: totalSec,
+    });
+    const pendingEdits = Array.from({ length: count }, (_, i) => {
+      if (i === 50) {
+        return pendingEditView({
+          id: "split50",
+          type: "split",
+          track_id: "host",
+          track_ids: ["host"],
+          source_start: 600,
+          source_end: 600,
+          timeline_spans: [{ start: 600, end: 600 }],
+        });
+      }
+      if (i === 51) {
+        return pendingEditView({
+          id: "chap51",
+          type: "add_chapter",
+          track_id: "host",
+          track_ids: ["host"],
+          source_start: 612,
+          source_end: 612,
+          timeline_spans: [{ start: 612, end: 612 }],
+        });
+      }
+      return pendingEditView({
+        id: `p${i}`,
+        track_id: "host",
+        track_ids: ["host"],
+        source_start: i * 12 + 1,
+        source_end: i * 12 + 3,
+        timeline_spans: [{ start: i * 12 + 1, end: i * 12 + 3 }],
+      });
+    });
+
+    const zoom = 200;
+    useDawStore.setState({
+      projectPath: "/tmp/p.json",
+      project: minimalProject({
+        tracks: [track],
+        clips: { tracks: { host: [clip] }, clip_count: 1 },
+        pending_edits: pendingEdits,
+      }),
+      timelineViewportWidth: 1200,
+      scrollLeft: 598 * zoom,
+    });
+
+    const { container } = render(
+      <TrackLane
+        track={track}
+        trackIndex={0}
+        clips={[clip]}
+        width={totalSec * zoom}
+        laneHeight={104}
+        zoomPxPerSec={zoom}
+        projectPath="/tmp/p.json"
+        selection={null}
+        showLevels={false}
+        envelopes={[]}
+        appliedRecords={[]}
+        pendingEdits={pendingEdits}
+        onSeek={vi.fn()}
+        onSelectClip={vi.fn()}
+        onSelectPending={vi.fn()}
+        onSelectSeam={vi.fn()}
+      />,
+    );
+
+    expect(
+      container.querySelectorAll(".pending-overlay.pending-lod-run"),
+    ).toHaveLength(0);
+    expect(
+      container.querySelector('[data-pending-id="split50"] button.pending-hit'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-pending-id="chap51"] button.pending-hit'),
+    ).not.toBeNull();
+  });
 });

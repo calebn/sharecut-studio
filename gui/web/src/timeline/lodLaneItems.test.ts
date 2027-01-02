@@ -192,19 +192,25 @@ function makeDensePending(
 }
 
 describe("lodPendingPlan", () => {
-  it("returns original entries and empty coalescedRuns at or below VIRTUALIZE_MIN_CLIPS, zoom <= 0, or with no pending items", () => {
+  it("returns original entries and empty coalescedRuns when drawn pending items <= VIRTUALIZE_MIN_CLIPS, zoom <= 0, or no pending items", () => {
     const atLimit = pendingLaneEntries(
-      makeDensePending(VIRTUALIZE_MIN_CLIPS),
+      makeDensePending(VIRTUALIZE_MIN_CLIPS, { type: "split", durationSec: 0 }),
       "host",
     );
+    const manyClips = Array.from({ length: 70 }, (_, i) => ({
+      kind: "clip" as const,
+      id: `c${i}`,
+      start: i * 10,
+      index: i,
+    }));
+    const mixedAtLimit = [...manyClips, ...atLimit];
     const planAtLimit = lodPendingPlan({
-      entries: atLimit,
-      pendingCount: VIRTUALIZE_MIN_CLIPS,
-      zoomPxPerSec: 0.1,
+      entries: mixedAtLimit,
+      zoomPxPerSec: 200,
       retainEditIds: new Set(),
       focusedId: null,
     });
-    expect(planAtLimit.entries).toBe(atLimit);
+    expect(planAtLimit.entries).toBe(mixedAtLimit);
     expect(planAtLimit.coalescedRuns).toEqual([]);
 
     const dense = pendingLaneEntries(
@@ -213,7 +219,6 @@ describe("lodPendingPlan", () => {
     );
     const planZeroZoom = lodPendingPlan({
       entries: dense,
-      pendingCount: VIRTUALIZE_MIN_CLIPS + 10,
       zoomPxPerSec: 0,
       retainEditIds: new Set(),
       focusedId: null,
@@ -224,7 +229,6 @@ describe("lodPendingPlan", () => {
     const clipOnly = [{ kind: "clip" as const, id: "c0", start: 0, index: 0 }];
     const planClipOnly = lodPendingPlan({
       entries: clipOnly,
-      pendingCount: VIRTUALIZE_MIN_CLIPS + 10,
       zoomPxPerSec: 0.1,
       retainEditIds: new Set(),
       focusedId: null,
@@ -259,7 +263,6 @@ describe("lodPendingPlan", () => {
     const rawEntries = [clipEntry, ...pendingLaneEntries(edits, "host")];
     const plan = lodPendingPlan({
       entries: rawEntries,
-      pendingCount: edits.length,
       zoomPxPerSec: 0.11,
       retainEditIds: new Set(["p20"]),
       focusedId: "p80",
@@ -316,7 +319,6 @@ describe("lodPendingPlan", () => {
     const entries = pendingLaneEntries(edits, "host");
     const plan = lodPendingPlan({
       entries,
-      pendingCount: edits.length,
       zoomPxPerSec: zoom,
       retainEditIds: new Set(),
       focusedId: null,
