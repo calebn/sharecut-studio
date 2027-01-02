@@ -254,7 +254,7 @@ above, not the deny file.
 The deny file holds one install id per line; `#` starts a comment. A missing file means no one
 is denied. The relay rereads it every 5 s (`DENY_RELOAD_SEC`).
 
-#### Decision: Relay access can be revoked without adding steps for hosts
+#### Decision: Relay installs are capped and revocable without adding steps for hosts
 
 <!-- decision
 id: D-relay-access-revocable
@@ -265,12 +265,15 @@ evidence:
 - #13
 - PR #4408
 - owner, 2026-11-24: asked for the most robust design balancing ease of use and security, with "a way to revoke access"
+- owner, 2026-11-24: "do the best practice/UX"
 enforced-by:
 - tests/test_relay_enroll.py::test_denylisting_an_install_closes_its_live_tunnel_within_the_reload_window
 - tests/test_relay_enroll.py::test_enroll_returns_a_seven_day_lease_and_the_stable_claim_key
+- tests/test_relay_caps.py::test_the_defaults_are_five_shares_twenty_gigabytes_and_two_minutes
+- tests/test_relay_caps.py::test_a_guest_of_a_legacy_host_sees_the_notice_once_per_browser_session
 -->
 
-An install enrolls with no sign-up and nothing to type, and the relay operator can revoke it.
+An install enrolls with no sign-up and nothing to type, and the relay operator can revoke it. The relay caps each install's monthly bytes, 20 GB by default and adjustable. Guests of a legacy-tier host, which the relay cannot vouch for, see a first-visit notice, and a revoked host is shown a support link.
 
 ### Operator setup
 
@@ -370,23 +373,6 @@ No usage cap keeps a guest's recording from reaching the host. It applies to a l
 video budget, shows `limited` for a limit (not a failure, so nothing backs off), and answers video with `429` while the
 budget is `spent`. The video budget changes no `state`, since every link still opens; the Invite sheet says it, and
 Deliver shows it once as a toast.
-
-#### Decision: Each install has a monthly byte cap, and guests and revoked hosts are told
-
-<!-- decision
-id: D-relay-install-caps
-status: accepted
-date: 2026-11-24
-decided-by: calebn
-evidence:
-- PR #4408
-- owner, 2026-11-24: "do the best practice/UX"
-enforced-by:
-- tests/test_relay_caps.py::test_the_defaults_are_five_shares_twenty_gigabytes_and_two_minutes
-- tests/test_relay_caps.py::test_a_guest_of_a_legacy_host_sees_the_notice_once_per_browser_session
--->
-
-The relay caps each install's monthly bytes, 20 GB by default and adjustable. Guests of a legacy-tier host, which the relay cannot vouch for, see a first-visit notice, and a revoked host is shown a support link.
 
 ### Legacy tier
 

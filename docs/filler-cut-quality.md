@@ -1019,24 +1019,6 @@ Every gap plays as the silence the timeline shows. A gap of at most 50 ms
 touch are blended, and an edge facing such a gap gets at least a short declick fade.
 See [inaudible-cuts.md](inaudible-cuts.md).
 
-### Decision: Edit pads use recorded room tone first, then tone from the quietest part
-
-<!-- decision
-id: D-pad-tone-recorded-then-quietest
-status: accepted
-date: 2026-10-29
-decided-by: calebn
-evidence:
-- #2265
-- #2680
-- owner, 2026-10-29: recorded room tone first, otherwise "create some from the quietest part of the track"
-enforced-by:
-- tests/test_room_tone.py::test_recorded_room_tone_bed_is_preferred_over_track_air
-- tests/test_room_tone.py::test_unusable_bed_falls_back_to_track_air
--->
-
-A pad is filled from the track's recorded room tone when it has a usable bed. Otherwise the tone is taken from a quiet stretch of the track itself.
-
 ## CLI / MCP
 
 - `podcast propose-edits` / `propose_edits` propose cuts with optimized boundaries and `crossfade_ms`; nothing is applied. An agent's apply waits for the host's approval, and so does an agent's propose that would drop existing decisions, unless the host turned agent review off; a propose that replaces nothing runs at once. MCP returns `{operation, edits, skip_counts, summary}`; the CLI prints the summary (`--json` for all of it).

@@ -59,20 +59,6 @@ control. Frequent tablet actions belong in reachable tool strips, while other
 actions remain discoverable through More or overflow. Progressive disclosure
 must never make an action unavailable on a shell that supports it.
 
-### Decision: New screens fit the existing design language
-
-<!-- decision
-id: D-fit-existing-design-language
-status: accepted
-date: 2026-10-29
-decided-by: calebn
-evidence:
-- Owner: "I don't want to be adding wonky one offs"
-manual-review: the design pass on a UI change rejects one-off styles and bare form pages
--->
-
-New features and screens use the existing components and visual language.
-
 ## 5. Treat export as a completed outcome
 
 An export flow needs configuration before start, progress and cancellation
@@ -131,7 +117,7 @@ or usage logging. Feedback comes through the existing error-log submission
 flow ([issue #19](https://github.com/calebn/sharecut-studio/issues/19)) and
 GitHub issues. Do not add analytics hooks under this philosophy.
 
-### Decision: Design each screen around the user's next action
+### Decision: Design each screen around the next action, in the existing design language
 
 <!-- decision
 id: D-product-design-bar
@@ -142,9 +128,12 @@ evidence:
 - #3787
 - #2168
 - Owner: "I’d kind of like us to hold ourselves to a higher bar"
-manual-review: the design pass on a UI change walks the journey and checks the states, accessibility and both phone and iPad
+- Owner: "I don't want to be adding wonky one offs"
+- decided 2026-10-29: fit existing design language
+manual-review: the design pass on a UI change walks the journey and checks the states, accessibility and both phone and iPad; the design pass on a UI change rejects one-off styles and bare form pages
 -->
 
 Every screen answers what the user is doing next, by user journey, with shared
 components understandable without text labels. Rival products are the floor,
-all states are designed, and screens meet WCAG AA on phone and iPad.
+all states are designed, and screens meet WCAG AA on phone and iPad. New
+features and screens use the existing components and visual language.

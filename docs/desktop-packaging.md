@@ -999,23 +999,6 @@ enforced-by:
 
 The next beta version is worked out from Conventional Commit subjects. It does not reach 1.0 until the owner decides it should.
 
-### Decision: Releases are cut only from tested main
-
-<!-- decision
-id: D-releases-from-tested-main
-status: accepted
-date: 2026-11-05
-decided-by: calebn
-evidence:
-- #3268
-- owner, 2026-11-05: agreed that releasing from main is what makes sense, with the release pull request on develop
-enforced-by:
-- tests/test_release_desktop_workflows.py::test_public_release_entry_builds_only_from_main_dispatch
-- tests/test_workflow_triggers.py::test_release_please_targets_the_base_branch_and_waits_for_promotion
--->
-
-The release pull request targets `develop`, and installers are built only from `main`, which moves by promoting tested commits.
-
 ## Freeze the project format before tester delivery
 
 Before sharing each beta tester build, including later builds with the same
@@ -1234,7 +1217,7 @@ short-lived run artifacts (see **Artifacts** below).
 - **Public logs:** run logs are public. Keep `set +x` on any step that touches a
   secret, and never print a value derived from one or the wheel's key, URL or name. The fetch step masks the key, the wheel name, and the distribution name (every `-`/`_`/`.` spelling) and version parsed from the wheel filename first, so uv's install line is redacted in later steps, and reports download failures with a generic message.
 
-### Decision: Releases are started by hand
+### Decision: Releases are started by hand and built only from tested main
 
 <!-- decision
 id: D-releases-started-by-hand
@@ -1245,10 +1228,15 @@ evidence:
 - #3241
 - PR #1935
 - owner, 2026-11-05: "I only want releases triggered manually for now."
+- #3268
+- owner, 2026-11-05: agreed that releasing from main is what makes sense, with the release pull request on develop
+enforced-by:
+- tests/test_release_desktop_workflows.py::test_public_release_entry_builds_only_from_main_dispatch
+- tests/test_workflow_triggers.py::test_release_please_targets_the_base_branch_and_waits_for_promotion
 manual-review: calebn reviews any change to the triggers of the release workflows
 -->
 
-No schedule or push starts a release. release-please and the installer build run only when someone dispatches them.
+No schedule or push starts a release: release-please and the installer build run only when someone dispatches them. The release pull request targets `develop`, and installers are built only from `main`, which moves by promoting tested commits.
 
 ### Decision: App builds and signing run in the public repository
 

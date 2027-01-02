@@ -102,35 +102,6 @@ bundle guard fails if E2E page flags or signal counters remain in emitted assets
 
 `expectPageAxeClean(page, selector)` can also check a focused surface; the open transport-menu test scopes its axe check to the menu while unrelated track-header and loading-timeline ARIA names are tracked in #114. Do not disable additional axe rules to hide failures.
 
-### Decision: Keep the develop CI run under 10 minutes
-
-<!-- decision
-id: D-develop-ci-under-ten-minutes
-status: accepted
-date: 2026-12-15
-decided-by: calebn
-evidence:
-- Owner: "I'd prefer to keep develop CI under 10 minutes if at all possible."
-manual-review: whoever adds work to develop CI checks the run time
--->
-
-The CI run for develop should finish in under 10 minutes if at all possible. This is a target, not a hard timeout.
-
-### Decision: A speed change needs no per-change Mac timing
-
-<!-- decision
-id: D-speed-changes-one-final-timing
-status: accepted
-date: 2026-10-31
-decided-by: calebn
-evidence:
-- Owner: "As long as it’s correct and faster we can do one final timing at the end of all the speed up issues."
-- #2749, #2807
-manual-review: the reviewer of a speed change checks correctness and a relative timing
--->
-
-A speed change merges when it is shown correct and faster; relative cloud timings are enough. One final timing follows the whole series.
-
 ### Decision: Agents are not told to start extra CI runs
 
 <!-- decision
@@ -197,21 +168,6 @@ itself. `e2e/storybookStoryUrl.test.ts` fails a spec that hardcodes an
 `iframe.html` URL or scans without `storyUrl`. The addon still runs in the
 Storybook UI.
 
-#### Decision: Storybook has only a few smoke tests
-
-<!-- decision
-id: D-storybook-smoke-only
-status: accepted
-date: 2026-12-29
-decided-by: calebn
-evidence:
-- Owner: "It’s a component library, not a testing framework."
-- #3241
-manual-review: the reviewer rejects new behaviour or layout tests in Storybook
--->
-
-Storybook is a component library with a few short smoke tests. Component behaviour is tested elsewhere.
-
 #### Decision: Each check lives in the cheapest layer that covers it
 
 <!-- decision
@@ -222,10 +178,12 @@ decided-by: calebn
 evidence:
 - Owner: "Move them into the cheapest place to test that can still cover what’s needed."
 - 2026-11-05 the owner asked to move or drop browser tests that guard no critical path or known regression
-manual-review: the reviewer of a new browser spec asks why a cheaper layer cannot cover it
+- Owner: "It’s a component library, not a testing framework."
+- #3241
+manual-review: the reviewer of a new browser spec asks why a cheaper layer cannot cover it; the reviewer rejects new behaviour or layout tests in Storybook
 -->
 
-Put each check in the cheapest test layer that still covers it. Browser end-to-end tests are kept only for critical paths and known regressions.
+Put each check in the cheapest test layer that still covers it. Browser end-to-end tests are kept only for critical paths and known regressions. Storybook is a component library with a few short smoke tests; component behaviour is tested elsewhere.
 
 ### Shared live project in Playwright
 
@@ -1065,7 +1023,7 @@ Axe policy: do not silence violations with ignore comments. Prefer native `<butt
 
 Frontend unit and a11y details: [gui/web/README.md](../gui/web/README.md) § Testing.
 
-### Decision: Keep develop CI quick and run the full suite on the way to main
+### Decision: Keep develop CI under 10 minutes and run the full suite on the way to main
 
 <!-- decision
 id: D-ci-quick-develop-full-main
@@ -1074,12 +1032,16 @@ date: 2026-12-29
 decided-by: calebn
 evidence:
 - Owner: "We need develop CI quicker" and the full suite runs on merge to main
+- Owner: "I'd prefer to keep develop CI under 10 minutes if at all possible."
+- decided 2026-12-15: develop ci under ten minutes
 enforced-by:
 - tests/test_ci_plan.py::test_every_pull_request_runs_the_smoke_tests
+manual-review: whoever adds work to develop CI checks the run time
 -->
 
 A pull request into develop runs smoke checks and the tests for what changed.
-The full suite runs on the way to main.
+The full suite runs on the way to main. The develop run should finish in under
+10 minutes if at all possible; this is a target, not a hard timeout.
 
 ## PR pytest selection
 

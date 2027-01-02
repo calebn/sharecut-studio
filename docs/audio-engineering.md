@@ -389,21 +389,6 @@ gone. See
 [podcast-master-export](../.agents/skills/podcast-master-export/SKILL.md#final-ship-gate-export_qcjson)
 for the shape and what to do when `ok` is `false`.
 
-### Decision: Non-final mastering rounds may estimate loudness
-
-<!-- decision
-id: D-master-estimate-rounds
-status: accepted
-date: 2026-10-31
-decided-by: calebn
-evidence:
-- #2891, #2932 owner: "Yes" to the trade-off
-enforced-by:
-- tests/test_mastering.py::test_a_round_that_cannot_converge_skips_the_exact_true_peak_measure
--->
-
-Mastering may use a cheaper estimate in rounds that are not final, as long as the final result is measured exactly.
-
 ## Gate fill (`fill_gate_holes`)
 
 Zoom records each participant through a noise gate, and so do many other conferencing
