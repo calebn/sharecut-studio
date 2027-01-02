@@ -7,26 +7,19 @@ flowchart BT
     CLI["CLI (cli/)"] --> Services["Services (services/)"]
     MCP["MCP (mcp/)"] --> Services
     GUI["GUI (gui/)"] --> Services
-    Services --> Pipeline["Pipeline (pipeline/)"]
-    Services --> Edits["Edits (edits/)"]
-    Services --> Clips["Clips (clips/)"]
-    Services --> Ingest["Ingest (ingest/)"]
-    Services --> Feed["Feed (feed/)"]
-    Services --> Export["Export (export/)"]
+    Services --> Domain["Domain (pipeline, edits, effects, clips, ingest, feed, export)"]
     Services --> Segments["Segments (segments/)"]
     Services --> Engines["Engines (engines/)"]
-    Pipeline --> Edits
-    Pipeline --> Engines
-    Edits --> Engines
-    Clips --> Engines
-    Ingest --> Engines
-    Feed --> Project["Project (project/)"]
-    Export --> Project
-    Engines --> Project
-    Engines --> Config["Config (config/)"]
-    Project --> Models["Models (models/)"]
-    Config --> Models
+    Services --> Project["Project (project/)"]
+    Services --> Config["Config (config/)"]
+    Domain --> Engines
+    Domain --> Models["Models (models/)"]
+    Segments --> Models
+    Flow["pipeline / edits / engines"] --> Project
+    Project --> Models
     Models --> Util["Util (util/)"]
+    Config --> Util
+    Relay["Relay (podcast_relay)"] --> Util
 ```
 
 Detailed per-module ownership notes live in [layer-reference.md](layer-reference.md); frontend architecture lives in [gui-viewer.md](gui-viewer.md). Package `__init__.py` files stay empty (`project`, `config`, `services`) or resolve public exports lazily (`edits`, service contexts) so imports remain cheap and cycle-free (`tests/test_import_direction.py`).
@@ -34,15 +27,15 @@ Detailed per-module ownership notes live in [layer-reference.md](layer-reference
 1. **Models** (`podcast_mcp.models`) — Pure Pydantic schemas with zero I/O. `TranscriptWords` bumps an in-memory revision (`models/words_revision.py`) on in-place edits so `Transcript.memoize_words` never keys on `id()`.
 2. **Util** (`podcast_mcp.util`) — Logging, FFmpeg/model asset resolution, bounded caches, hashing, project/render locks, SQLite helpers, and `host_platform.py`.
 3. **Engines** (`podcast_mcp.engines`) — FFmpeg wrappers, transcription, `.wfpk` waveform pyramids, `SessionTimeline` (`session_timeline.py`), track level profiles (`level_profile.py`), audio audit & same-room bleed echo (`audio_audit.py`, `bleed_echo.py`), transcript reconciliation (`transcript_reconcile.py`), sample grids (`track_grid.py`), `MediaSeek` (`media_seek.py`), camera frame mapping (`camera_frame.py`), and multicam director (`video_director.py`).
-4. **Edits** (`podcast_mcp.edits`) — Pure editorial logic (`inaudible_cuts`, `tighten`, `transcript_cuts`, `transcript_sync` callers, `cut_placement`, `SessionAir`, `edit_plan`, `decision_updates`, `clip_fades`, `transcript_replace`, `transcript_timing`, `program_remap`, `comment_remap`, `interval_remap`). Cut modules keep all imports at module top (`tests/test_cut_module_imports.py`).
-5. **Clips / Ingest / Feed / Export / Segments** (`podcast_mcp.{clips,ingest,feed,export,segments}`) — Domain packages for social clips, multitrack ingest, RSS feeds/artwork, deliverable export, and the `SegmentStore` library (`PODCAST_CONFIG_DIR/segments/`).
+4. **Edits** (`podcast_mcp.edits`) — Pure editorial logic (`inaudible_cuts`, `tighten`, `transcript_cuts`, `bleed_restore_targets`, `cut_placement`, `SessionAir`, `edit_plan`, `decision_updates`, `clip_fades`, `transcript_replace`, `transcript_timing`, `program_remap`, `comment_remap`, `interval_remap`). Cut modules keep all imports at module top (`tests/test_cut_module_imports.py`).
+5. **Effects / Clips / Ingest / Feed / Export / Segments** (`podcast_mcp.{effects,clips,ingest,feed,export,segments}`) — Domain packages for processing presets, social clips, multitrack ingest, RSS feeds/artwork, deliverable export, and the `SegmentStore` library (`PODCAST_CONFIG_DIR/segments/`).
 6. **Pipeline** (`podcast_mcp.pipeline`) — Registered production steps and `PipelineRunner` (`--from` / `--only`).
 7. **Services** (`podcast_mcp.services`) — Shared orchestration with workspace locks and undo history across CLI, MCP, and GUI.
-8. **Adapters** (`podcast_mcp.{cli,mcp,gui}`) — Parse requests and format output only (`mcp/serialize.py` handles Pydantic/dataclass serialization). GUI media and pipeline routes delegate to `PlayService` and `PipelineService` rather than reimplementing paths.
-9. **Extensions** (`podcast_mcp.extensions`) — PEP 420 extension seam loaded via `PODCAST_EXTENSIONS` for optional external packages (such as `podcast_relay` and `podcast_online`; [extensions.md](extensions.md)).
-10. **Project & Config** (`podcast_mcp.{project,config}`) — Atomic load/save (`project/io.py`), structural pre-commit checks (`project/invariants.py`), three-way save merges (`project/merge.py`), history/undo snapshots (`project/history/`), and shipped/episode config defaults (`config/defaults.py`, `config/effective.py`).
+8. **Adapters** (`podcast_mcp.{cli,mcp,gui}`) — Parse requests and format output only (`mcp/serialize.py` handles Pydantic/dataclass serialization). While a Studio server serves a project, CLI commands hand off to it (`cli/handoff.py` -> `gui/routes/handoff.py`) so Studio stays the single writer; GUI media and pipeline routes delegate to `PlayService` and `PipelineService` rather than reimplementing paths.
+9. **Extensions & Relay** (`podcast_mcp.extensions`, `podcast_relay`) — `extensions/loader.py` soft-loads `ExtensionBackend` entry points (`importlib.metadata.entry_points(group="podcast_mcp.extensions")`, gated by `PODCAST_EXTENSIONS`; [extensions.md](extensions.md)). `podcast_relay` (`src/podcast_relay/`) is the separate reverse-tunnel edge package importing `podcast_mcp.util` only (`util/relay_protocol/`); `podcast_mcp` never references `podcast_relay` (`tests/test_service_boundaries.py::test_podcast_mcp_never_references_podcast_relay`).
+10. **Project & Config** (`podcast_mcp.{project,config}`) — Atomic load/save (`project/io.py`), structural pre-commit checks (`project/invariants.py`), three-way save merges (`project/merge.py`), history/undo snapshots (`project/history/`), and shipped/episode config defaults (`config/defaults.py`, `EffectiveConfig`).
 
-Episode state splits between `episode.sharecut` (project timeline/transcript/edit JSON), `artifacts/` (rendered WAVs, waveforms, JSON intermediates), `export/`, and user cache (`prefs.yaml` and show/segment config under `PODCAST_CONFIG_DIR`). See [persistence.md](persistence.md).
+`episode.sharecut` v2 is the single source of truth ([episode-format-v2.md](episode-format-v2.md)), alongside `artifacts/` (rendered WAVs, waveforms, JSON intermediates), `export/`, and user config (`prefs.yaml` and show/segment files under `PODCAST_CONFIG_DIR`). See [persistence.md](persistence.md).
 
 ### Host platform
 
@@ -56,7 +49,7 @@ Platform facts live in `util/host_platform.py::HostPlatform` via `host_platform.
 
 ### Progress
 
-Long-running operations open `progress_task` from `podcast_mcp.util.progress`; CLI, MCP, and Studio SSE bind reporters via `JobProgressReporter` / `JobHandle`. Progress obligations and exceptions live in `contracts/progress-exemptions.json` and `contracts/progress-richness.json`, enforced by `tests/test_progress_compliance.py` ([progress.md](progress.md)).
+Long-running operations open `progress_task` (`ProgressTask` / `ProgressReporter`) from `podcast_mcp.util.progress`; CLI, MCP, and Studio SSE bind reporters via `JobProgressReporter` / `SsePublishReporter` (`services/jobs/reporter.py`). Progress obligations and exceptions live in `contracts/progress-exemptions.json` and `contracts/progress-richness.json`, enforced by `tests/test_progress_compliance.py` ([progress.md](progress.md)).
 
 ### Service contexts
 
@@ -86,10 +79,10 @@ Document split modules (`edit.py`, `timeline.py`, `analysis.py`, `transcript.py`
 ## Data flow
 
 1. **Ingest** (`ingest/`, `services/media/`) probes recordings, validates alignment, and creates timeline clips + sources.
-2. **Transcribe** (`engines/transcribe`, `word_align.py`) produces source-clock `TranscriptWord` lists per track.
+2. **Transcribe** (`engines/transcribe.py`, `word_align.py`) produces source-clock `TranscriptWord` lists per track.
 3. **Analyze & Clean** (`pipeline/`, `audio_audit.py`, `bleed_echo.py`, `debleed_*`) measures levels/bleed and renders cleanup stems.
 4. **Edit** (`edits/`, `services/document/edit.py`, `timeline.py`) cuts/moves clips, records `AppliedEditRecord`, syncs transcripts, and pushes `document_sync` updates.
-5. **Render** (`pipeline/preview.py`, `play_stems.py`) rebuilds affected stems/premix under `render_lock`.
+5. **Render** (`services/pipeline/preview.py`, `engines/timeline_render.py`, `services/document/play_stems.py`) rebuilds affected stems/premix under `render_lock`.
 6. **Export** (`export/`, `services/jobs/held_export_job.py`, `feed/`) masters WAV/MP3/video, captions/transcripts, and RSS metadata.
 
 All undoable mutations run through `ProjectWorkspace.mutate()` / `transaction()` so `history/` snapshots stay consistent.
@@ -113,18 +106,18 @@ flowchart LR
 ```
 
 - **Single mapping hub (`engines/session_timeline.py`):** `SessionTimeline`, `map_timeline_spans_over_clips`, `clip_timeline_overlap_to_source`, `word_source_span`, and `Clip.timeline_end` own every source↔timeline translation, including `drift_ppm` (`1 + drift_ppm / 1e6`) and clip timing maps.
-- **Exact grid & seek precision:** `engines/track_grid.py` (`_MAX_GRID_RATE = 192_000`, default `48_000`) locks stem and preview-window clip slices to an integer sample grid so partial windows match full renders sample-for-sample. `engines/media_seek.py` owns all FFmpeg `-ss` seeks.
-- **Ripple & cut placement:** `edits/ripple.py` builds move plans (`TimelineMove`), and `edits/program_remap.py`, `comment_remap.py`, and `interval_remap.py` remap shots, overlays, comments, and intervals from those moves. `edits/cut_placement.py` and `SessionAir` (`edits/session_air.py`) evaluate pause air on the timeline clock and verify exact source span coverage (`exact_source_span`) before publishing `REMOVE` / `MUTE` decisions or coalescing batches.
-- **Multicam video:** `engines/camera_frame.py` owns all camera PTS math (`lip_offset_ms`, `offset_sec`, `drift_ppm`). Gaps `<= 0.5 s` (`HOLD_LAST_FRAME_MAX_SEC`) hold the last frame unless continuous or generated pads (`PAD_SOURCE_PREFIXES = ("room-tone-", "synth-room-tone-")`); longer gaps emit `"long_gap"` holes (`no_lead_clip`, `no_lead_source`, `unsynced`, `outside_media`, `long_gap`). Unsynced cameras below `MIN_SYNC_CONFIDENCE = 3.0` are excluded (`engines/video_director.py`).
+- **Exact grid & seek precision:** `engines/track_grid.py` (`_MAX_GRID_RATE = 192_000`) locks stem and preview-window clip slices to an integer sample grid using `forced_rate` when supplied or the single rate shared by recordings and fills, returning `None` (float placement with sample-rounded `delay_frames`) when rates differ, are unavailable, or exceed `192_000`. `engines/media_seek.py` owns all FFmpeg `-ss` seeks.
+- **Ripple & cut placement:** `edits/ripple.py` plans ripple geometry (`RippleRemoval`, `TrackExtent`) while `edits/timeline_moves.py` records `TimelineMove` changes, and `edits/program_remap.py`, `comment_remap.py`, and `interval_remap.py` remap shots, overlays, comments, and intervals from those moves. `edits/cut_placement.py` and `SessionAir` (`edits/session_air.py`) evaluate pause air on the timeline clock and verify exact source span coverage (`exact_source_span`) before publishing `REMOVE` / `MUTE` decisions or coalescing batches.
+- **Multicam video:** `engines/camera_frame.py` owns all camera PTS math (`lip_offset_ms`, `offset_sec`, `drift_ppm`). Gaps `<= 0.5 s` (`HOLD_LAST_FRAME_MAX_SEC`) hold the last frame unless continuous or generated pads (`PAD_SOURCE_PREFIXES = ("room-tone-", "synth-room-tone-")`); longer gaps emit `"long_gap"` holes (`no_lead_clip`, `no_lead_source`, `unsynced`, `outside_media`, `long_gap`). Unsynced cameras below `MIN_SYNC_CONFIDENCE = 3.0` (`engines/video_director_types.py`, `models/video.py`, consumed by `engines/video_director.py` via `DirectorConfig.min_sync_confidence`) are excluded.
 - **Enforcement:** `tests/test_timebase_guards.py` fails CI if ad-hoc source↔timeline arithmetic appears outside `engines/session_timeline.py` / `Clip.timeline_end`, bare `-ss` appears outside `engines/media_seek.py`, or camera PTS math leaves `engines/camera_frame.py` / `models/video.py`. Behavioral invariants are guarded by `tests/test_evidence_records.py`, `tests/test_placed_sources_durations.py`, `tests/test_verdict_effects_follow_perf.py`, and `tests/test_video_property.py`.
 
 ### Transcript is a derived view of audio
 
-Raw audio and clip edits are primary; per-track and combined transcripts are derived indices kept consistent by `edits/transcript_sync.py` and `engines/transcript_reconcile.py` without overwriting user text corrections unnecessarily.
+Raw audio and clip edits are primary; per-track and combined transcripts are derived indices kept consistent by `engines/transcript_sync.py` and `engines/transcript_reconcile.py` without overwriting user text corrections unnecessarily.
 
 ### Audio and transcript are separate layers
 
-Deleting transcript text does not silently discard source recordings (`SourceRecording` remains immutable media; cuts edit `timeline.clips`), and muting bleed (`edits/bleed` / `engines/debleed_*`) leaves unplaced source files intact.
+Deleting transcript text does not silently discard source recordings (`SourceRecording` remains immutable media; cuts edit `timeline.clips`), and muting bleed (`edits/bleed_restore_targets.py`, `engines/bleed_mute.py`, `engines/debleed_*`) leaves unplaced source files intact.
 
 ### Why suppression does not duck audio
 
@@ -135,7 +128,7 @@ Transcript bleed flags (`TranscriptWord.suppressed`) control what appears in rea
 | Trigger | How transcript stays aligned |
 | --- | --- |
 | `ProjectWorkspace.mutate` / `run_mutation` | Recomputes `reconciliation.stale` vs `audio_state_fingerprint` when audio-affecting fields change |
-| Clip edits (`apply_tighten_decisions`, `cut_by_text`, clip trim/move) | `engines/transcript_sync.py::words_follow_clips` archives words with `<= 0.5` played share (`0.9` if grazed) into `archived_words` and restores words when edits expose `> 0.5` of their span |
+| Clip edits (`apply_tighten_decisions`, `cut_by_text`, clip trim/move) | `engines/transcript_sync.py::words_follow_clips` archives words with `<= 0.5` played share (`_archive_lost_words`) and restores archived words when edits expose `> 0.5` (or `>= 1 - 1e-9`) of their span; `apply_source_transcript_removes` (`_GRAZED = 0.9`) archives overlapping source-cut words with `< 0.9` played share on `edited_track_ids` (keeping `>= 0.9` edge grazes) and `<= 0.5` on bystander tracks |
 | [`rerender_preview`](../src/podcast_mcp/services/pipeline/preview.py) | Rebuilds `assemble_timeline` + `mix_with_music`; either reconciles inline or marks stale with `defer_reconcile=True` so `reconcile_background.py` (`reserve_reconcile` / `start_reserved_reconcile`) reconciles off the mix-ready path |
 | Manual `reconcile` / Studio Refresh | Runs reconciliation under `render_lock` against current processed stems |
 
@@ -149,10 +142,10 @@ In Studio, `gui/web/src/hooks/useTranscriptStaleNotice.ts` delays surfacing `"Tr
 
 ### Derived-value caches
 
-Process-wide memos bind explicitly to immutable state identities (`test_import_direction.py` / `tests/test_timebase_guards.py`), never mutable `id()`:
+Process-wide caches (`@cache`, `@lru_cache`, `BoundedCache`, `DecodeMemo`, `RetainedEvidence`) never key on mutable `id()` and are registered in `tests/process_caches.py` (`ISOLATED` vs `SHARED`, enforced by `tests/test_process_caches.py`):
 - **Snapshots & wire payloads:** `SnapshotCache` (`services/document_sync/snapshot_cache.py`, `entries=4`, `bytes_limit=16 MiB`, `full_entries=1`) keys compressed snapshots and wire bytes by `SnapshotKey` (file revision, journal head, projection, and dependencies including `reconcile_pending`).
-- **Media on disk:** FFmpeg probes (`engines/ffmpeg/probe.py`, `@functools.lru_cache(maxsize=1024)`) and `TrackRmsCache` (`RMS_SAMPLE_RATE = 8000` Hz mono PCM caches in `engines/pcm_cache.py`) key on `file_revision(path)`.
-- **In-memory words:** `Transcript.memoize_words` keys on `models/words_revision.py`.
+- **Media on disk:** FFmpeg probes (`engines/ffmpeg/probe.py`, `@functools.lru_cache(maxsize=1024)`) key on `file_revision(path)`. `TrackRmsCache.from_recording` (`engines/pcm_cache.py`, `engines/decode_memo.py`) keys on `util/fingerprint.py::file_stamp` (`FileStamp`), resolved path, `RMS_SAMPLE_RATE = 8000`, and FFmpeg build ID.
+- **In-memory words:** `Transcript.memoize_words` keys on `models/words_revision.py` (tested in `tests/test_transcript_words.py` and `tests/test_combined_memo.py`).
 
 ### Transcript replacement plans
 
@@ -173,7 +166,7 @@ Process-wide memos bind explicitly to immutable state identities (`test_import_d
 
 ## Persisted-format developer checks
 
-Project-schema, contract, and docs checks run via `scripts/decisions_index.py --check`, `scripts/check_doc_links.py`, `scripts/docs_sync.py`, `scripts/check_terminology.py`, and `scripts/check_stage_spec_frozen.py`.
+`scripts/project_compat.py` owns the generated project/history shape lock, release ledger, byte capture, and fixture replay policy using current runtime readers and writers without runtime legacy shims ([project-format.md](project-format.md)). Doc and contract checks run via `scripts/decisions_index.py --check`, `scripts/check_doc_links.py`, `scripts/docs_sync.py`, `scripts/check_terminology.py`, and `scripts/check_stage_spec_frozen.py`.
 
 ## Testing
 
