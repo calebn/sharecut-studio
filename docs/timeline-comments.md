@@ -309,7 +309,7 @@ number, and stays there.
 Every ripple that removes time (`ripple_delete`, ripple trims) automatically remaps `review.comments[]` and `editorial.chapters[]` via `edits/comment_remap.py`:
 
 - Anchors fully before the cut stay put
-- Anchors fully inside the cut are dropped
+- Chapters fully inside the cut are dropped; comments stay at the cut point, marked audio removed (see the decision below)
 - Anchors fully after subtract the cut duration
 - Overlapping spans are clamped to surviving material (zero-length → dropped)
 - A comment's range that starts before, or ends after, all the audio of its tracks keeps that part
@@ -331,6 +331,22 @@ What waits for approval and saved social clips move the same way (`edits/timelin
 - Any other held command (`COMMAND` proposal) runs with the times it was sent with. The row of a held command counts the changes made since.
 
 Agents do not need a separate remap call after tighten/NL ripple cuts.
+
+### Decision: A comment whose audio is cut stays at the cut point
+
+<!-- decision
+id: D-comment-on-cut-audio-stays
+status: accepted
+date: 2026-11-03
+decided-by: calebn
+evidence:
+- #3127
+- owner, 2026-11-03, chose "Pin to cut point, flag it" over resolving it automatically or hiding it
+enforced-by:
+- tests/test_comment_anchors.py::test_cut_removing_audio_pins_comment_with_audio_removed_until_resolved_or_undone
+-->
+
+When a cut removes all of a comment's audio, the comment stays at the cut point, flagged "audio removed", for the host to resolve.
 
 ## Public review share
 

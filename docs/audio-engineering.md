@@ -389,6 +389,21 @@ gone. See
 [podcast-master-export](../.agents/skills/podcast-master-export/SKILL.md#final-ship-gate-export_qcjson)
 for the shape and what to do when `ok` is `false`.
 
+### Decision: Non-final mastering rounds may estimate loudness
+
+<!-- decision
+id: D-master-estimate-rounds
+status: accepted
+date: 2026-10-31
+decided-by: calebn
+evidence:
+- #2891, #2932 owner: "Yes" to the trade-off
+enforced-by:
+- tests/test_mastering.py::test_a_round_that_cannot_converge_skips_the_exact_true_peak_measure
+-->
+
+Mastering may use a cheaper estimate in rounds that are not final, as long as the final result is measured exactly.
+
 ## Gate fill (`fill_gate_holes`)
 
 Zoom records each participant through a noise gate, and so do many other conferencing
@@ -1042,6 +1057,21 @@ probed duration the check is skipped and a full disk fails as a plain `ENOSPC`.
 paths against full-length arrays; other stages have no memory guard. Wall time is about 30 s
 per episode minute with four child processes and 75 s without, on 4 cores, measured at
 16 minutes of 4 tracks before the analysis threads, which shorten it.
+
+#### Decision: Bleed is detected on raw levels
+
+<!-- decision
+id: D-bleed-detect-raw-levels
+status: accepted
+date: 2026-10-14
+decided-by: calebn
+evidence:
+- #1495 owner, asked whether to compare levels as heard or raw: "Definitely RAW"
+enforced-by:
+- tests/test_debleed_pipeline.py::test_run_project_debleed_v2_is_j1_gain_invariant
+-->
+
+Bleed detection compares the raw recordings, not levels after balance gain, compression or normalization, which can make bleed louder.
 
 ### De-bleed child processes
 

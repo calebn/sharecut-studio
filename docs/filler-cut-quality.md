@@ -131,6 +131,40 @@ policy and harmful publication when only its owning predicate is disabled.
 RMS evidence for a track with active processing may use a scoped temporary render.
 Cleanup on success and failure is required; durable publication on rejection is forbidden.
 
+#### Decision: Holds are a convenience, and the owner can approve a held cut without the browser
+
+<!-- decision
+id: D-holds-do-not-require-browser
+status: accepted
+date: 2026-10-18
+decided-by: calebn
+evidence:
+- #1741
+- owner, 2026-10-18: "it shouldn't be a hard gate that can only be circumnavigated in the browser"
+manual-review: calebn reviews any new hold for a route past it from the CLI
+-->
+
+Audio-quality and cut-position checks surface unclear cuts; they are not a gate only Studio can pass. The owner can override them from the CLI or MCP ([nl-editing.md](nl-editing.md#audio-checks-and-the-owner-override)). Whether an assistant may approve at all follows the [agent review setting](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default).
+
+#### Decision: A fade alone does not decide whether a cut is safe
+
+<!-- decision
+id: D-fade-does-not-decide-cut-safety
+status: accepted
+date: 2026-11-24
+decided-by: calebn
+evidence:
+- #3732
+- PR #4332
+- owner, 2026-11-24: "UX is the North Star."
+enforced-by:
+- tests/test_windowed_approve.py::test_a_cut_near_a_long_fade_is_applied_when_it_passes_on_the_unfaded_audio
+- tests/test_windowed_approve.py::test_a_cut_unsafe_on_the_unfaded_audio_is_still_held_next_to_a_long_fade
+- tests/test_windowed_approve.py::test_a_held_cut_names_the_long_fade_that_reaches_it
+-->
+
+A cut beside a long fade is judged on the audio without the fade. If it is held anyway, the reason names the fade.
+
 ## Policy
 
 ### Decision: Retake detection proposes both adjacent restarts and separated multi-sentence retakes as reviewable pending edits
@@ -577,6 +611,20 @@ Limits. The rule reads levels, so it can only see what a level shows:
 
 Listened: the owner listened to every #1055 round 4 to 7 clip set and approved them all (round 7: 107 clips); every kept round 8 trim has the span of a round 7 trim.
 
+### Decision: Suggested cuts are placed to avoid bad edges
+
+<!-- decision
+id: D-suggested-cuts-avoid-bad-edges
+status: accepted
+date: 2026-10-18
+decided-by: calebn
+evidence:
+- owner, 2026-10-18: "Shouldn't we suggest cuts that are placed to avoid those issues?"
+manual-review: calebn listens to suggested cuts on real recordings
+-->
+
+A suggestion moves its edges to a clean place, or is dropped, in preference to being proposed and then held. Some cuts are still held for review, as described above.
+
 ## Non-speech sounds
 
 Laughs, breaths, mouth sounds, false starts and short vocalizations sit between
@@ -970,6 +1018,24 @@ Every gap plays as the silence the timeline shows. A gap of at most 50 ms
 (`JOIN_GAP_TOLERANCE_SEC`) still counts as a join for editing, but only clips that
 touch are blended, and an edge facing such a gap gets at least a short declick fade.
 See [inaudible-cuts.md](inaudible-cuts.md).
+
+### Decision: Edit pads use recorded room tone first, then tone from the quietest part
+
+<!-- decision
+id: D-pad-tone-recorded-then-quietest
+status: accepted
+date: 2026-10-29
+decided-by: calebn
+evidence:
+- #2265
+- #2680
+- owner, 2026-10-29: recorded room tone first, otherwise "create some from the quietest part of the track"
+enforced-by:
+- tests/test_room_tone.py::test_recorded_room_tone_bed_is_preferred_over_track_air
+- tests/test_room_tone.py::test_unusable_bed_falls_back_to_track_air
+-->
+
+A pad is filled from the track's recorded room tone when it has a usable bed. Otherwise the tone is taken from a quiet stretch of the track itself.
 
 ## CLI / MCP
 

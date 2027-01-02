@@ -741,3 +741,23 @@ Undo step; unchanged values create no step. If another editor changes the
 envelope, the sheet shows an alert and **Reload points** dismisses it once the
 host’s points are loaded. A submitted save is allowed to finish; closing a view
 does not pretend to cancel that command.
+
+### Decision: Envelope lane gestures
+
+<!-- decision
+id: D-envelope-lane-gestures
+status: accepted
+date: 2026-10-31
+decided-by: calebn
+evidence:
+- #2294
+- Owner's choice on the decision cards for the envelope lane
+enforced-by:
+- gui/web/src/timeline/LaneEnvelope.test.tsx::adds a point at the click's time and level, selects it, one save
+- gui/web/src/timeline/LaneEnvelope.test.tsx::lets a guest's arrows reach the keymap and changes nothing
+manual-review: an envelope gesture change is checked for seek on empty lane and no whole-line drag
+-->
+
+On the timeline lane, clicking the line adds a point, tapping empty lane
+seeks, and the line cannot be dragged as a whole. A guest's arrow keys pass
+through a focused point.

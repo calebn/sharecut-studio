@@ -64,6 +64,23 @@ Still open on #1998:
 - A physical-device check of **Split speakers…** on the Source card in Prepare.
 - The frozen-sidecar run of the download child on a Mac (`scripts/check_hf_child.py` against the bundled interpreter, and `sharecut-sidecar --cli bootstrap --component whisper --whisper-model tiny.en`; see [desktop-packaging.md](desktop-packaging.md#download-child)). It has not been run there. The multi-file overrun is gone on the child path (one kill stops every file) but remains in the plain HTTP fallback, which runs up to eight files at once and may run on until each running file's next update; the tests cover one file. An unpinned Whisper size, which Studio does not download, can still use Xet in the app.
 
+### Decision: iPhone transcription defaults to the accurate model
+
+<!-- decision
+id: D-iphone-accurate-model-default
+status: accepted
+date: 2026-11-19
+decided-by: calebn
+evidence:
+- #4017
+- Owner: "We want to keep it accurate"
+enforced-by:
+- tests/test_whisper_cpp_models.py::test_each_variant_maps_to_its_own_file
+-->
+
+The more accurate model is the default, and the smaller, less accurate one is
+a choice.
+
 ## Findings
 
 1. **Join quality has no model.** The WavLM and NISQA-named layer was removed (it never ran in a default install; the bake-off had no real labelled fails to rank it against the numpy detector fusion). Continuity is the numpy detector fusion only, so there is nothing to download or set up for it.
@@ -72,8 +89,79 @@ Still open on #1998:
 4. **Resolved: the speaker model is a pinned row.** `speaker-ecapa` is a sha256-pinned registry row, so the lazy first-use download is gone.
 5. **Resolved: the RNNoise download is pinned.** The URL is commit-pinned and the sha256 and size are verified. The CDN object upload remains operator work (issue item 1). The read-only [public mirror check](setup.md#check-a-public-bootstrap-mirror) covers item 3 and reports availability without verifying integrity. It resolves the manifest's exact Hugging Face repositories anonymously before any CDN HEAD; the declared turbo metadata endpoint returned HTTP 401 on 2026-11-04, so the current complete inventory fails closed. Runtime pins and fallbacks remain unchanged.
 
+### Decision: Dependencies and models must permit paid hosting
+
+<!-- decision
+id: D-licences-permit-paid-hosting
+status: accepted
+date: 2026-11-12
+decided-by: calebn
+evidence:
+- #3773
+- Owner: "I'm never going to sell the direct DAW software"
+manual-review: whoever adds a dependency or model checks its licence allows use behind a paid hosting service
+-->
+
+The app itself is never sold, but paid hosting is planned, so licences must
+allow it. The current speaker and noise reduction models stay unless legal
+precedent changes.
+
 ## Decisions (closed)
 
 - The ONNX ECAPA embedding on `onnxruntime` was chosen and shipped (#1998); torch is not in the packaged runtime.
 - The silent mock fallback was replaced by an explicit unavailable state (#1999).
 
+### Decision: Speaker recognition ships as a light ONNX model offered at setup
+
+<!-- decision
+id: D-speaker-model-offered-at-setup
+status: accepted
+date: 2026-10-21
+decided-by: calebn
+evidence:
+- #1998
+- #2046
+- Owner: "It should be one of the models offered during set up"
+enforced-by:
+- tests/test_model_registry.py::test_registry_rows_and_tiers
+-->
+
+The desktop app uses a lightweight ONNX speaker model. Setup offers it, and a
+bare `podcast bootstrap` installs it with the other models.
+
+### Decision: The app asks before downloading a model
+
+<!-- decision
+id: D-ask-before-model-download
+status: accepted
+date: 2026-10-21
+decided-by: calebn
+evidence:
+- #2046
+- Owner: "we should still ask the user if they want to download something"
+enforced-by:
+- tests/test_model_needed_jobs.py::test_export_failure_carries_the_model
+- tests/test_model_needed_jobs.py::test_split_worker_failure_carries_the_speaker_model
+manual-review: a new model use is checked to ask first, show progress and mark the unavailable action the same way as the others
+-->
+
+Nothing downloads without being asked for, and downloads show progress. A
+declined model can be downloaded when an action later needs it, and actions
+that wait on a model are marked the same way everywhere.
+
+### Decision: One best model and one runtime for each operation
+
+<!-- decision
+id: D-one-model-per-operation
+status: accepted
+date: 2026-10-24
+decided-by: calebn
+evidence:
+- #2259
+- Owner: "I just don’t want multiple models who do the same thing"
+manual-review: the reviewer of a new model or runtime checks that it replaces rather than duplicates
+-->
+
+There are no duplicate or fallback model chains. Between comparable models the
+one that fits the existing framework wins; download size is not the key
+factor, and cleanup comes before CPU or GPU tuning.

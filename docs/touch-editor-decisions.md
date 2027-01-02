@@ -1057,6 +1057,23 @@ horizontal). An off-axis move past the slop disarms the chip. Resting
 on a chip never grabs, whatever the axis. No drag magnifier
 exists yet, so a grab from a chip has none.
 
+#### Decision: A stacked-item chip is grabbed only by sliding
+
+<!-- decision
+id: D-chip-grab-only-by-slide
+status: accepted
+date: 2026-11-04
+decided-by: calebn
+evidence:
+- #3043
+- #3148
+- owner, 2026-11-04: "Yes, option C sounds best"
+enforced-by:
+- gui/web/src/timeline/hitRouting.test.ts::never grabs a chip the finger only rests on, however long
+-->
+
+On a phone, resting a finger on a chip never grabs it, so there is time to read the choices. Sliding along the item's drag axis grabs it.
+
 ### Compact inspector (#1051 round 3)
 
 Retired by #2294 yf (2026-11-05): the compact drawer is gone, with the peek
@@ -1488,14 +1505,16 @@ the corner when it arms, so no tip is raised there. Disarming never raises it, a
 shows no duplicate because only the instance that raised a tip renders it.
 The tip follows the rules in [Coach tips](interaction-system.md#proposed-decision-coach-tips).
 
-### Proposed decision: The presence flag is a button as big as a finger
+### Decision: The presence flag is a button as big as a finger
 
 <!-- decision
 id: D-presence-flag-press-area
-status: proposed
+status: accepted
 date: 2026-11-26
-decided-by: issue #2919 implementation; the pill, the +N menu and the fade were approved by calebn, the phone press area is the open point
+decided-by: calebn
 evidence:
+- owner, 2026-11-26: "Build it", to an initials pill in the ruler with a thin line, fading labels it covers, merging close flags and keeping a 44 px touch target on a phone
+- PR #4628, PR #4668
 - #2919 design proof (trails 2919c) and architect review (trails 2919d): the 44 px box reaches into the marker row, not the first lane
 - Chromium at 900 and 390 px, Pixel 5 touch emulation, system/Presence.measureTouch.layout.browser.test.tsx and e2e/touch-floor.spec.ts
 enforced-by:

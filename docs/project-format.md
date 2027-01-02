@@ -25,6 +25,20 @@ my_episode/
 └── export/              # Final audio (WAV + configured formats), SRT, MD
 ```
 
+### Decision: A project is the project file plus its objects folder
+
+<!-- decision
+id: D-project-file-plus-objects
+status: accepted
+date: 2026-12-21
+decided-by: calebn
+evidence:
+- PR 6537 owner approved, by reaction, going ahead after being told the file copied alone would not open
+manual-review: Reviewers of project format, copy, move and archive changes check that objects/ travels with the file
+-->
+
+A project is episode.sharecut together with its objects/ folder. The file copied on its own does not open.
+
 ## Key entities
 
 - **tracks** — Logical lanes (`host`, `guest_1`, `music_bed`, `intro`, …)
@@ -82,6 +96,23 @@ rule. A newly captured release using the current version must also match the
 current shape, including when the base ledger was empty. Missing or unreadable
 Git base objects fail the guard. Initial adoption permits a base with neither
 lock nor ledger.
+
+### Decision: Shipped formats open through a migration, with no other compatibility code
+
+<!-- decision
+id: D-format-migration-only
+status: accepted
+date: 2026-11-11
+decided-by: calebn
+evidence:
+- #3742 owner: "Yes to all 3 items", including upgrading an older project when it is opened
+- PR 6537 planning, 2026-12-21: owner wants migration on load instead of backwards-compatibility code
+enforced-by:
+- tests/test_project_format.py::test_a_2_0_document_opens_in_memory_and_is_written_as_2_1_only_by_a_save
+- tests/test_project_compat.py::test_guard_fails_when_a_released_version_loses_its_migration_step
+-->
+
+A format that a shipped build wrote always opens through a migration that upgrades it on load, checked in CI, and no other backward-compatibility code is kept. load_project upgrades in memory and the next save writes the file, after which an older build may not open it.
 
 ## Check or refresh the lock
 

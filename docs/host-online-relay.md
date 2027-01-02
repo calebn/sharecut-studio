@@ -93,6 +93,22 @@ entries and their bytes unchanged. With valid configuration, a retired filename
 or workspace folder passed to `--project` resolves once to `episode.sharecut`
 before the client starts, so reconnects keep the same entry path and shares.
 
+#### Decision: Several share links can be live at once over one host connection
+
+<!-- decision
+id: D-several-live-share-links
+status: accepted
+date: 2026-11-12
+decided-by: calebn
+evidence:
+- #3783
+- owner, 2026-11-12: "we should be able to have more than one active share link at a time"
+enforced-by:
+- tests/test_tunnel_client.py::test_readvertise_sends_one_register_on_live_session
+-->
+
+More than one share link can be live at the same time, and the one host tunnel carries them; a project does not need a connection per link.
+
 ## Tunnel status
 
 `podcast tunnel` reports every connection state change on **stderr**, one timestamped line each. The lines never
@@ -238,6 +254,24 @@ above, not the deny file.
 The deny file holds one install id per line; `#` starts a comment. A missing file means no one
 is denied. The relay rereads it every 5 s (`DENY_RELOAD_SEC`).
 
+#### Decision: Relay access can be revoked without adding steps for hosts
+
+<!-- decision
+id: D-relay-access-revocable
+status: accepted
+date: 2026-11-24
+decided-by: calebn
+evidence:
+- #13
+- PR #4408
+- owner, 2026-11-24: asked for the most robust design balancing ease of use and security, with "a way to revoke access"
+enforced-by:
+- tests/test_relay_enroll.py::test_denylisting_an_install_closes_its_live_tunnel_within_the_reload_window
+- tests/test_relay_enroll.py::test_enroll_returns_a_seven_day_lease_and_the_stable_claim_key
+-->
+
+An install enrolls with no sign-up and nothing to type, and the relay operator can revoke it.
+
 ### Operator setup
 
 ```bash
@@ -336,6 +370,23 @@ No usage cap keeps a guest's recording from reaching the host. It applies to a l
 video budget, shows `limited` for a limit (not a failure, so nothing backs off), and answers video with `429` while the
 budget is `spent`. The video budget changes no `state`, since every link still opens; the Invite sheet says it, and
 Deliver shows it once as a toast.
+
+#### Decision: Each install has a monthly byte cap, and guests and revoked hosts are told
+
+<!-- decision
+id: D-relay-install-caps
+status: accepted
+date: 2026-11-24
+decided-by: calebn
+evidence:
+- PR #4408
+- owner, 2026-11-24: "do the best practice/UX"
+enforced-by:
+- tests/test_relay_caps.py::test_the_defaults_are_five_shares_twenty_gigabytes_and_two_minutes
+- tests/test_relay_caps.py::test_a_guest_of_a_legacy_host_sees_the_notice_once_per_browser_session
+-->
+
+The relay caps each install's monthly bytes, 20 GB by default and adjustable. Guests of a legacy-tier host, which the relay cannot vouch for, see a first-visit notice, and a revoked host is shown a support link.
 
 ### Legacy tier
 
@@ -1066,6 +1117,22 @@ Optional: with `podcast tunnel` up, recreate one `--role viewer --with-mcp` shar
 Modules: `gui/routes/remote_mcp.py`, `services/remote_mcp/`, `mcp/tools/guest/`.
 
 ---
+
+### Decision: Creating a link with MCP is the only switch for remote MCP
+
+<!-- decision
+id: D-remote-mcp-per-link-only
+status: accepted
+date: 2026-10-19
+decided-by: calebn
+evidence:
+- #1827
+- owner, 2026-10-19: "Revoking a link is easy. Let's consolidate."
+enforced-by:
+- tests/test_remote_mcp.py::test_a_link_without_the_mcp_capability_is_refused
+-->
+
+Making a link with `--with-mcp` is what enables remote MCP for it. There is no separate host switch; revoking the link turns it off.
 
 ## Self-host a relay
 

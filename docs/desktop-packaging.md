@@ -165,6 +165,22 @@ An official release build sets `PODCAST_OWNER_CDN_BASE` (from the repository var
 fails, naming the missing base, instead of shipping a sidecar whose speaker download
 cannot work. No Rust or distribution-profile field is involved.
 
+### Decision: The owner download CDN is a build-time default of official builds only
+
+<!-- decision
+id: D-owner-cdn-build-time-default
+status: accepted
+date: 2026-11-24
+decided-by: calebn
+evidence:
+- owner, 2026-11-24: "build time default is what I want"; no backup source is built
+enforced-by:
+- tests/test_owner_cdn.py::test_no_base_without_env_or_generated_file
+- tests/test_owner_cdn.py::test_release_build_passes_the_variable_and_requires_a_base
+-->
+
+Official builds record the first-party download origin at build time. It is not a default in the public code, and there is no fallback download source.
+
 ## Platforms
 
 | OS | Bundle | WebView |
@@ -400,6 +416,38 @@ requires macOS 14 or later. Word alignment and speaker recognition require
 the verified models. See
 [Setup](setup.md#pip-extras) for the Intel model settings.
 
+### Decision: The iOS app is tested through TestFlight during beta
+
+<!-- decision
+id: D-ios-beta-through-testflight
+status: accepted
+date: 2026-11-13
+decided-by: calebn
+evidence:
+- #3810
+- owner, 2026-11-13: "we should get one built"; Android is wanted in beta too, and is not being built yet
+manual-review: calebn installs each TestFlight build on his phone; only a device shows it works
+-->
+
+The native iOS app is part of the beta as a TestFlight build, with the release tool described under [iOS release](#ios-release). Android is planned for beta later and is not built.
+
+### Decision: The phone app shows its projects in Files, needs iOS 17 and has no MCP or CLI
+
+<!-- decision
+id: D-ios-files-ios17-no-agent-server
+status: accepted
+date: 2026-11-13
+decided-by: calebn
+evidence:
+- #3810
+- owner, 2026-11-13: agreed to project files in the Files app and iOS 17 as the minimum, and that a phone has no way to connect an agent server or CLI
+enforced-by:
+- tests/test_ios_template.py::test_the_plist_lets_files_show_projects_and_loopback_work
+- tests/test_ios_template.py::test_minimum_os_is_one_value_everywhere
+-->
+
+The app keeps projects in its Documents folder, which the Files app shows, and runs on iOS 17.0 or later. It ships neither the MCP server nor the CLI.
+
 ## App icons
 
 The packaged icons are derived from the approved ShareCut lockup masters;
@@ -575,7 +623,21 @@ are [§ CI signing funnel](#ci-signing-funnel); attaching certs to Environment
 
 ## Beta signing status
 
-Decision (owner, 2026-10-17): the beta ships with Apple Developer ID signing
+### Decision: Mac builds are signed and notarized, and Windows ships unsigned until v1
+
+<!-- decision
+id: D-beta-mac-signed-windows-unsigned
+status: accepted
+date: 2026-10-17
+decided-by: calebn
+evidence:
+- #962
+- owner, 2026-10-17: "We'll wait on the code-signing till v1"
+- owner, 2026-10-17: "we need to sign the mac apps"
+manual-review: calebn checks the signing of each tester build before sharing it, because the certificates are outside this repository
+-->
+
+The beta ships with Apple Developer ID signing
 and notarization on both macOS installers, and with the Windows NSIS installer
 and Linux AppImage **unsigned**. Windows Authenticode waits for v1. A beta
 tester on Windows sees a SmartScreen "unknown publisher" warning, and the
@@ -867,6 +929,21 @@ python3 scripts/build_update_feed.py --version 0.2.0 --base-url "$BASE" \
 A Linux AppImage from `make desktop-linux-appimage-docker` is signed afterward
 with `scripts/desktop/sign_updater_bundle.sh <file>`.
 
+### Decision: Desktop apps update from the menu
+
+<!-- decision
+id: D-desktop-updates-from-menu
+status: accepted
+date: 2026-10-17
+decided-by: calebn
+evidence:
+- #1701
+- owner, 2026-10-17: asked for updates to install from the menu rather than a reinstall, as "really useful for the beta"
+manual-review: calebn updates an installed tester build from the menu on each release; the signed feed is outside this repository
+-->
+
+An installed app checks for updates and installs them from its menu, so a tester does not go back to the website to reinstall.
+
 ## Version bumps
 
 Routine version-only release refreshes use a narrow CI plan. Before merging the release PR, complete the [full final-head validation procedure](testing-ci.md#release-refreshes-and-final-validation), including current base-branch integration and every existing Shipping gate. A lightweight green release PR is not release-ready by itself.
@@ -904,6 +981,40 @@ release; it builds nothing. The operator then builds from that tag and publishes
 - **Token.** The release PR must start CI, which a PR opened with the default
   `GITHUB_TOKEN` does not. Set the repository secret `RELEASE_PLEASE_TOKEN` (a PAT or app
   token with contents and pull-requests write) and allow Actions to create pull requests.
+
+### Decision: Versions come from semantic commits and stay below 1.0
+
+<!-- decision
+id: D-versions-semantic-and-below-one
+status: accepted
+date: 2026-10-17
+decided-by: calebn
+evidence:
+- PR #1723
+- owner, 2026-10-17: "How do we keep it from going to version 1 until we’re ready"
+enforced-by:
+- tests/test_version_policy.py::test_repo_versions_agree_and_stay_below_one
+- tests/test_version_policy.py::test_release_config_keeps_pre_major_bumps_below_one
+-->
+
+The next beta version is worked out from Conventional Commit subjects. It does not reach 1.0 until the owner decides it should.
+
+### Decision: Releases are cut only from tested main
+
+<!-- decision
+id: D-releases-from-tested-main
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- #3268
+- owner, 2026-11-05: agreed that releasing from main is what makes sense, with the release pull request on develop
+enforced-by:
+- tests/test_release_desktop_workflows.py::test_public_release_entry_builds_only_from_main_dispatch
+- tests/test_workflow_triggers.py::test_release_please_targets_the_base_branch_and_waits_for_promotion
+-->
+
+The release pull request targets `develop`, and installers are built only from `main`, which moves by promoting tested commits.
 
 ## Freeze the project format before tester delivery
 
@@ -1020,6 +1131,22 @@ whose profile sets `project_file_association` claim the `.sharecut` extension (s
 `studio.sharecut.dev` never claims it. See **Open a project file from the system** under
 [First-run assets](#first-run-assets).
 
+### Decision: A .sharecut file opens the app and has its own icon
+
+<!-- decision
+id: D-sharecut-file-opens-app
+status: accepted
+date: 2026-12-17
+decided-by: calebn
+evidence:
+- #2691
+- #6013
+- owner, 2026-12-17: "It should yes", to whether double-clicking a .sharecut file should open the app
+manual-review: calebn double-clicks a project file on a packaged build; only an installed app registers the file type
+-->
+
+Release builds register `.sharecut`, so double-clicking one opens the app, and the file is drawn with a ShareCut document icon. On Windows only the NSIS installer names the icon.
+
 ## Related
 
 - [`gui/desktop/README.md`](../gui/desktop/README.md)
@@ -1048,6 +1175,23 @@ reviewed inputs, without a signature-verification or byte-reproducibility claim.
 The launcher supplies `PODCAST_MCP_FFMPEG_BUNDLE` for GUI, packaged `podcast`,
 and packaged `podcast-mcp`. It preserves explicit user executable overrides.
 See [setup](setup.md#ffmpeg-version-and-pair-policy) for how the pair is resolved.
+
+#### Decision: The iPhone app uses an ffmpeg-kit-next the project builds itself
+
+<!-- decision
+id: D-ios-ffmpeg-built-from-source
+status: accepted
+date: 2026-11-18
+decided-by: calebn
+evidence:
+- #4013
+- owner, 2026-11-18, chose "Build ffmpeg-kit-next ourselves" over a prebuilt kit or a smaller hand-built libav
+enforced-by:
+- tests/test_ios_ffmpeg_build.py::test_contract_keeps_the_desktop_pins_the_ios_script_reads
+- tests/test_ios_ffmpeg_build.py::test_contract_pins_the_patches_by_sha256
+-->
+
+On iPhone, FFmpeg comes from an ffmpeg-kit-next build made from pinned sources, at the same FFmpeg version as the desktop ([iOS native FFmpeg ABI](#ios-native-ffmpeg-abi)).
 
 ## Release builds in the public repo
 
@@ -1089,3 +1233,36 @@ short-lived run artifacts (see **Artifacts** below).
   the cleanup job and relies on the one-day expiry.
 - **Public logs:** run logs are public. Keep `set +x` on any step that touches a
   secret, and never print a value derived from one or the wheel's key, URL or name. The fetch step masks the key, the wheel name, and the distribution name (every `-`/`_`/`.` spelling) and version parsed from the wheel filename first, so uv's install line is redacted in later steps, and reports download failures with a generic message.
+
+### Decision: Releases are started by hand
+
+<!-- decision
+id: D-releases-started-by-hand
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- #3241
+- PR #1935
+- owner, 2026-11-05: "I only want releases triggered manually for now."
+manual-review: calebn reviews any change to the triggers of the release workflows
+-->
+
+No schedule or push starts a release. release-please and the installer build run only when someone dispatches them.
+
+### Decision: App builds and signing run in the public repository
+
+<!-- decision
+id: D-app-builds-in-public-repo
+status: accepted
+date: 2026-12-21
+decided-by: calebn
+evidence:
+- PR #6506
+- owner, 2026-12-21: agreed to move build and signing here to save Actions minutes, while uploads and server deploys stay private
+enforced-by:
+- tests/test_release_desktop_workflows.py::test_signing_secrets_are_only_injected_for_trusted_signed_builds
+- tests/test_release_desktop_workflows.py::test_public_reusable_workflow_has_no_hosted_release_operations
+-->
+
+Installers are built and signed by workflows in this repository, with signing secrets only in the signing environment. Publishing uploads and server deploys are not run here.

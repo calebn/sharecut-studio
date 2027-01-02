@@ -15,6 +15,21 @@ An open project renders `StageFrame` (`src/stage/frame/`) at every viewport size
 - Inspector sheets (short of the full-screen takeover) are non-modal, with no scrim over the timeline; confirmation sheets keep a dismissible scrim.
 - An open modal holds every app shortcut (`ui/modalGate.ts`); typing, Tab and Enter stay native, and a modal may hand named shortcuts through. Closing returns focus to the control that opened it (`ui/pressedControl.ts`).
 
+### Decision: Phones support text beyond 200 percent
+
+<!-- decision
+id: D-phone-very-large-text
+status: accepted
+date: 2026-12-02
+decided-by: calebn
+evidence:
+- Owner approved sheets at full height at the largest text sizes, after asking how other apps handle them
+- PR 5006
+manual-review: the reviewer of a sheet change checks it at 200% text and above on a phone
+-->
+
+Phones support text larger than 200%. A sheet that cannot fit at half height opens at full height or full screen.
+
 ## Phone guest Listen
 
 ### Decision: Phone Listen keeps 15 s skips outside the folded dock and concise accessible controls
@@ -35,6 +50,22 @@ enforced-by:
 On the phone shell, or on a handheld phone held sideways (a coarse pointer and a screen short side of at most 480 px; that case keeps the tablet shell for the chrome), a **Viewer or Commenter** link gets the Listen layout on Review. Tablets and hosts are unaffected.
 
 What the Listen layout shows is chosen from what the link really carries, never from the role.
+
+### Decision: Phone guest links put listening and quick feedback first
+
+<!-- decision
+id: D-phone-guest-listen
+status: accepted
+date: 2026-11-12
+decided-by: calebn
+evidence:
+- Owner: "The review share link is so someone can easily listen to the episode and leave feedback quickly and easily"
+- #3784, #3801: the phone Listen layout approved in place of the top Player card
+enforced-by:
+- gui/web/src/stages/guest/GuestListen.test.tsx::opens the Comments sheet from the row and a thread on its row
+-->
+
+On a phone, a Viewer or Commenter link gets the Listen layout: the transcript fills the middle, existing comments fold into a sheet, and the player dock carries Comment.
 
 ## Vocabulary
 
@@ -172,6 +203,21 @@ A selection sheet's body is the inspector. View-only guests get no enabled edit 
 | Theme | Appearance (Project menu; guests have their own button or menu row) |
 | Status bar chips | Stage bar badges; the Player mix ring |
 
+### Decision: A phone avatar selects on the first tap and opens on the second
+
+<!-- decision
+id: D-phone-avatar-two-taps
+status: accepted
+date: 2026-12-02
+decided-by: calebn
+evidence:
+- Owner picked this on a decision card, asking what people would expect to happen
+enforced-by:
+- gui/web/src/stage/edit/TrackColumn.test.tsx::on a phone, selects on the first press and opens the details on the second
+-->
+
+On a phone, one tap on a track avatar selects the track and a second tap opens its sheet.
+
 ### Gestures
 
 The **Gestures** group of **Commands and shortcuts** lists them. Only shipped gestures are listed, and visible command routes remain for them; remaining non-drag edit alternatives are tracked in [the touch-editor decision record](touch-editor-decisions.md#acceptance-status). Known limit: the swipe rows show only to the host although a phone Editor can swipe suggestions.
@@ -185,12 +231,28 @@ The **Gestures** group of **Commands and shortcuts** lists them. Only shipped ge
 
 ## Phone timeline (fixed playhead)
 
-The timeline loads with time 0 right after the track headers and the playhead on it, with no gap, even though that is left of center (#1707, Caleb's call of 2026-10-17; it replaced the always-centered line of #385). Playback moves the playhead right until it reaches the center, then holds it while the timeline scrolls. A drag moves content and time together, so the playhead stays under the finger. Padding before 0 and after the end lets a scrub put any time under the playhead; loads, seeks, fit and playback never show the padding.
+The timeline loads with time 0 right after the track headers and the playhead on it, with no gap, even though that is left of center. Playback moves the playhead right until it reaches the center, then holds it while the timeline scrolls. A drag moves content and time together, so the playhead stays under the finger. Padding before 0 and after the end lets a scrub put any time under the playhead; loads, seeks, fit and playback never show the padding.
 
 - **Only a person's scroll seeks**, moving time by exactly what it moved the content. Fit, recentering and follow are programmatic.
 - **The session end is geometry:** the canvas is exactly the session, scrubbing stops at its end, and nothing writes back during a drag or fling.
 
 **Arrange density** follows the timeline pane (`@container timeline`), not the window. The header is the avatar alone (the name stays the select button's accessible name) and `--header-width` is `3.5rem` on the phone shell at every text size, and on tablet and desktop in a pane under `30rem` below 150% text. Otherwise the width is `10.5rem`, except as under Large text below. No mixer strip goes in the 3.5rem gutter.
+
+### Decision: The phone timeline loads with no gap before time 0
+
+<!-- decision
+id: D-phone-timeline-starts-at-zero
+status: accepted
+date: 2026-10-17
+decided-by: calebn
+evidence:
+- Owner: "I'd rather load without that gap and have the playhead start at time 0 still"
+- #1707; replaced the always centred playhead of #385
+enforced-by:
+- gui/web/src/timeline/TimelineView.test.tsx::pads the time column and loads with the playhead at time 0 beside the headers (#1707)
+-->
+
+On load, time 0 sits right after the track headers with the playhead on it, although that is not the centre.
 
 ### Large text in the Edit stage
 
@@ -212,6 +274,23 @@ enforced-by:
 From a 24px root (150% text) the tablet and desktop Edit stage marks itself large text (`useLargeTextLayout`; a rem container query cannot tell that from a narrow pane). In a pane under 30rem the track header is then capped at 200px and keeps at least 8 characters of name in a 72px lane; Mute and Solo are then in the Track inspector. Nothing changes below 24px. (`e2e/timeline-large-text.spec.ts`.)
 
 Timeline z-index roles keep mixer layer order across shells ([design tokens](design-tokens.md#elevation)).
+
+#### Decision: Both tracks fit on a landscape phone
+
+<!-- decision
+id: D-landscape-phone-tracks-fit
+status: accepted
+date: 2026-12-28
+decided-by: calebn
+evidence:
+- Owner chose shrinking the lanes, then hiding the Script at 200 percent text and below it whenever the tracks would not fit
+- #4947
+enforced-by:
+- gui/web/e2e/edit-landscape-lanes.spec.ts::852x269 shrinks the lanes so both are whole, with 44 px clips
+manual-review: the reviewer of a landscape layout change checks that both tracks stay whole
+-->
+
+On a landscape phone lanes shrink so both tracks fit. The Script is hidden whenever they still would not, at any text size.
 
 ## Desktop: Script and Timeline
 
@@ -265,6 +344,23 @@ enforced-by:
 - The room floor is 15.25rem and replaces Edit's lane floor on every viewport.
 - Known limits: in a one-strip slot (360x480 at 100% text) the Comments/Takes tab row only partly shows and the composer needs a scroll. The resize controls can be stale after a strip grows or a header rewraps, until the next resize.
 - The Comments sheet rests on the Room dock. It starts under the room header only where the slot under that header is at least 4rem of live text size (a shorter slot spilled the sheet header over the dock). Below it (150% and 200% text on 360x480, 320x568, 375x667 and 390x844, and at 200% on 568x320 and 700x320) the sheet keeps its usual top, and a sheet the host opened can cover End room until closed. The room's half detent keeps at least 6rem. These sizes come from a size matrix run as a throwaway spec; committed e2e pins 360x480 at 100, 150 and 200%, 320x568 at 100% and 568x320 at 150%. Keyboard-up phone landscape is not measured.
+
+### Decision: Snap is one magnet toggle in one place
+
+<!-- decision
+id: D-snap-magnet-one-place
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- Owner approved a visible touch Snap toggle with Alt kept as the override, then asked whether moving it between places was the best UX
+- #3492, #4947
+enforced-by:
+- gui/web/e2e/snap-magnet.spec.ts::is one 44 px target in the corner cell and takes the tap
+manual-review: the reviewer checks that no second Snap control appears elsewhere
+-->
+
+Snapping has one visible magnet toggle in the corner above the track headers, in the same place at every width and usable by touch. Alt overrides it for one drag.
 
 ## Desktop / tablet back-apply
 

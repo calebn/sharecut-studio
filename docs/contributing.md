@@ -80,6 +80,20 @@ a facade export inside a handler, patch that export on the facade.
 ShareCut Studio is in beta and has no users. Breaking changes are allowed. Prefer one clear contract over backward compatibility: update every current caller, test, and affected document, then delete the obsolete API or implementation. Do not add compatibility-only overloads, aliases, or runtime fallbacks for old clients or project formats. Until the first beta tester build ships, format breaks need no migration. After that build ships, a change to the project file shape, or any other break of data a user already has, ships with a one-shot upgrade command and tests over a fixture of the old shape ([beta-plan § Compatibility](beta-plan.md#compatibility)). Keep separate paths when they serve distinct current workflows, such as immediate editing and draft audition.
 
 
+### Decision: A change deletes what it replaces
+
+<!-- decision
+id: D-delete-replaced-code
+status: accepted
+date: 2026-11-03
+decided-by: calebn
+evidence:
+- Owner: "Duplicate work can be deleted outright"
+manual-review: the reviewer checks that replaced code is gone and no planned feature went with it
+-->
+
+A change deletes the code and screens it replaces. Duplicates go outright; unused UI is deleted only after checking that it is not a planned or needed feature, which is kept and reworked instead.
+
 ## Adding a feature
 
 1. Implement domain logic (or extend an existing module).
@@ -89,6 +103,24 @@ ShareCut Studio is in beta and has no users. Breaking changes are allowed. Prefe
 5. Re-export the handler from `mcp/server.py` if tests call it directly.
 6. Add tests under `tests/`; run the affected tests locally with `--no-cov`, plus `make lint-py` / `make format-py-check` / `make typecheck` for Python changes. GitHub Actions runs a [selection of pytest files](testing-ci.md#pr-pytest-selection) on the PR, never the full suite; the nightly promotion run and release PRs (except proven version-only refreshes) run the full `make test` suite and enforce **≥95%** coverage. For `gui/web/` changes, run focused Vitest tests and relevant static checks locally; CI runs the equivalent frontend checks (oxlint + Stylelint + Biome `format:check` + strict `typecheck` + Vitest + build); on a PR, Vitest runs [related files only](testing-ci.md#pr-vitest-selection). Use local `make test` / `make ci` for extensive changes or full-suite diagnosis.
 7. Update a doc a reader would now be misled by — see [Docs in sync](#docs-in-sync).
+
+### Decision: Every timeline edit has a GUI and an agent route through central tooling
+
+<!-- decision
+id: D-edits-through-central-tooling
+status: accepted
+date: 2026-11-03
+decided-by: calebn
+evidence:
+- Owner: "any action that edits the timeline needs a way to do it either via the GUI or MCP or CLI"
+- #3116 central edit path and project writer guard
+enforced-by:
+- tests/test_project_writers_check.py::test_unlisted_writer_fails
+- tests/test_project_writers_check.py::test_count_growth_fails
+manual-review: the reviewer of a new edit action checks that it has both routes
+-->
+
+Every action that edits the timeline is available in the GUI and through MCP or CLI, and the project file is written only through the central tooling. Writers that still skip the dispatcher are listed and the list can only shrink; in production an ungranted save is logged, not refused.
 
 ### Host platform
 
@@ -163,6 +195,21 @@ brief for `gui/web/` work. The tests above check only that the skill and hooks
 are wired. Repo rules win over upstream advice, and a detector suppression,
 including a lint override in config, needs explicit owner approval.
 
+#### Decision: Lint warnings are fixed, not hidden
+
+<!-- decision
+id: D-lint-fix-not-hide
+status: accepted
+date: 2026-11-10
+decided-by: calebn
+evidence:
+- Owner: "I asked it not to simply hide the warnings"
+- #3169 grew too large and was split by area
+manual-review: the reviewer rejects new disable comments and oversized cleanup PRs
+-->
+
+Fix lint warnings with best-practice changes, never by suppressing them, in small pull requests per area.
+
 ### Code size ratchet
 
 `tests/test_code_size_ratchet.py` enforces a shrink-only allowlist in
@@ -222,6 +269,35 @@ Create commits and PRs when the user asks to ship or clearly authorizes that wor
 Commit subjects are Conventional Commits (`feat(scope): …`, `fix: …`, `!` for breaking). CI checks them because release-please builds the next version and changelog from them ([Version bumps](desktop-packaging.md#version-bumps)).
 Merge requires the user's current grant. Opening a PR does not grant merge authority.
 
+### Decision: The author of a superseding pull request closes what it replaces
+
+<!-- decision
+id: D-close-superseded-work
+status: accepted
+date: 2026-10-31
+decided-by: calebn
+evidence:
+- Owner: "I think the thread that opens the superseding PR should just handle it."
+manual-review: the opener of the superseding PR, checked at review
+-->
+
+Whoever opens a superseding or rebuilt pull request closes the one it replaces, and closes or updates the issues it makes stale.
+
+### Decision: CI does not run on draft pull requests
+
+<!-- decision
+id: D-no-ci-on-drafts
+status: accepted
+date: 2026-11-02
+decided-by: calebn
+evidence:
+- Owner: "Can we update the repo rules so CI doesn't run till drafts are open?"
+- #3087
+manual-review: a reviewer of workflow changes checks that pull request jobs still skip drafts
+-->
+
+Draft pull requests run no CI, so fixes are batched in the draft and it is marked ready when it should be checked.
+
 ### Branches and promotion
 
 `config/branches.json` names the base branch (`develop`) and the release branch (`main`). Read the names with `python3 scripts/branches.py base|release`, or set `SHARECUT_BASE_BRANCH` to override the base locally. Open lane PRs against `develop`. Its fast, path-filtered checks (`pytest`, `frontend`, `frontend-e2e`, `gitleaks-history`) gate the merge. A PR whose base is neither `main` nor `develop` gets no CI from the workflows that filter `pull_request` to those branches (`test.yml`, `registry-backup-windows.yml`). Dependabot also targets `develop`, so its PRs are promoted like everything else. The release-please workflow also targets `develop`, runs by hand, and refuses to run while the last commit touching the release manifest has not reached `main` (only once that workflow is on the dispatched ref; `main`'s copy has no guard until the first promotion carrying this change); that manifest-touching commit travels with the nightly promotion, so release PRs never put `main` ahead of `develop`. Dependabot security PRs open against `main`, but `retarget-dependabot.yml` moves each one to `develop` as it opens once that workflow has reached `main` (see Hotfix below).
@@ -235,6 +311,24 @@ Each night `promote.yml` runs the full suite on one `develop` commit and fast-fo
 #### Cutover record
 
 The cutover PR flipped `base` to `develop` in `config/branches.json`, `target-branch` to `develop` in every `.github/dependabot.yml` entry, and later pointed release-please at `develop` (Caleb, 01:56Z): a release commit that landed on `main` first would need a merge commit on `develop`, which `develop`'s linear history, rebase-only rule and the missing bypass actor all forbid, and `main` rejects merge commits too. The release PR therefore merges to `develop` like any PR and reaches `main` with the nightly promotion. Releases are still built and published only from a commit already on `main`: `release-please.yml` refuses to run while the last manifest-touching commit is not an ancestor of `main` (only once that workflow is on the dispatched ref; `main`'s copy has no guard until the first promotion carrying this change), and `release-desktop-build.yml` verifies the source is reachable from `main`. Caleb decided on 00:13Z to skip the canary and fix what breaks instead. Until the first promotion carrying the PAT change lands, `main`'s copy of `promote.yml` and `promote.py` has no PAT support, so the first range that touches `.github/workflows/*` is refused at the temporary-branch push. The fallback then, or when no PAT is set or it lacks the workflows scope: Caleb pushes the verified commit by hand with his own credentials (`git push origin <S>:main`; the four required checks already passed on that SHA). A `develop` to `main` PR would rebase-merge new SHAs and leave `main` ahead of `develop`. Done and evidenced (2026-11-06): `develop` created at the tip of `main` before the 07:23 UTC promote run; the rulesets for `main` and `develop` applied by Caleb at 01:53Z (`main: promotion only` id 26664427 has deletion, non-fast-forward, linear-history and the four required checks, with no bypass and no update rule; `develop: PRs through the merge lane` id 26664428 adds rebase-only pull requests; the classic protection on `main` is removed; GitHub rejects an Actions bypass actor on a personal repository, so promotion pushes `main` as a plain fast-forward to a commit whose four required checks already passed). Still open: the first real promotion should follow a `dry-run` dispatch. Not yet verified: retargeting every open PR to `develop` (`poteto_issue_gate.py` rejects PRs that still target `main`); closing or retargeting open Dependabot PRs on `main`; updating agent briefs and project instructions to name `develop`; the legacy `Nightly test run failed` and `Nightly desktop run failed` issues, which should close on the first green `promote.yml` run.
+
+#### Decision: Changes reach main only through a full-suite promotion
+
+<!-- decision
+id: D-develop-then-promote
+status: accepted
+date: 2026-11-05
+decided-by: calebn
+evidence:
+- Owner: "I think it will speed up throughout once we move the slow checks so let’s get it going."
+- #3241
+enforced-by:
+- tests/test_promote.py::test_a_run_that_is_not_green_blocks_the_push
+- tests/test_promote.py::test_green_run_fast_forwards_main_and_dispatches_storybook
+manual-review: whoever handles a red promotion reverts before fixing forward
+-->
+
+Changes merge into develop and reach main only when promotion's full checks pass. A red promotion is fixed by reverting the culprit first, and its owner re-lands it.
 
 ### Closing issues from develop
 
@@ -274,6 +368,22 @@ Other repositories, pull request numbers and closed issues are also skipped.
 The job has only `issues: write`, `contents: read` and `pull-requests: read`, and PR text reaches it as API data, never through `${{ }}` into a shell command.
 
 **Epic checklists.** `.github/workflows/tick-epic-checklists.yml` runs `scripts/tick_epic_checklists.py`, which ticks `- [ ]` lines in open `epic` issues from the live state of what they reference, never from the event that woke it. A line ticks when it is unchecked, starts with a ref (`- [ ] #1914 ...`, `- [ ] #1267, #1360 ...`) or a short `label: #N` and has no limiting word (`partial`, `leftovers`, `follow-up`, `still open`, `remaining`, `superseded`, `blocked`, `except`, `but not`, `not yet`, `deferred`, `only`, `later`, `until`, `unless` and similar; the list leans toward not ticking), and every ref on it is done: an issue closed as completed or a merged PR. A closed `not_planned` or duplicate ref, a ref in code, a fence or an HTML comment, and a ref in another repository never tick, and a `[x]` line is never unticked. It runs when an issue closes as completed, when a same-repository PR merges into `develop`, weekly (Monday 05:53 UTC) and on dispatch. Each run sweeps every open epic, so a missed event is caught by the next run. A merge run first waits up to two minutes for the issues the PR closes, because the closer closes with `GITHUB_TOKEN`, which starts no `issues` run. The write re-reads the body and recomputes if a person edited it meanwhile. Dispatch with `dry-run` (on by default) to print what it would tick. The `issues`, `schedule` and dispatch triggers run only from the default branch, so they start after the first promote to `main`; until then only the PR-merge trigger fires. One concurrency group serialises runs and keeps one pending run, so a skipped run (an unmerged PR close, a `not_planned` close) can replace a pending merge run and its wait for the closer. The next sweep ticks anything that missed, at most a week later.
+
+#### Decision: Issues close when their fix merges to develop
+
+<!-- decision
+id: D-close-issues-on-develop
+status: accepted
+date: 2026-11-10
+decided-by: calebn
+evidence:
+- Owner: "Change our tooling like you suggest."
+- #3560
+enforced-by:
+- tests/test_close_issues_on_develop.py::test_line_start_and_bullet_forms_close
+-->
+
+An issue closes when its fix merges into develop, including automatically from a closing line such as `Fixes #N` in the pull request body.
 
 ### Bound the outcome before coding
 
@@ -441,6 +551,22 @@ to inspect the receipt and give the final merge instruction. Follow the
 [Git policy failure-path qualification](../.agents/skills/sharecut-poteto/references/git-workflow.md#verify-an-authorized-merge)
 with a harmless stand-in and retain the proof on the PR.
 
+### Decision: Agents work through playbook steps and keep receipts
+
+<!-- decision
+id: D-agent-playbook-receipts
+status: accepted
+date: 2026-10-21
+decided-by: calebn
+evidence:
+- Owner: "If they’re taking any action not in a pstack skill, they’re doing it wrong."
+- Owner: "They need receipts as proof that things ran"
+- Owner: "just the local checks"
+manual-review: the local merge guard and the owner check receipts; reviewers reject a receipt check added to CI
+-->
+
+Agents act only through playbook steps and keep receipts proving each step ran. The receipt gate is local: it is not a CI check and never applies to the owner's own pull requests.
+
 ### Decision: Agents take only issues the owner created
 
 <!-- decision
@@ -509,6 +635,20 @@ A product, design or lasting process decision the owner makes in chat gets a
 decision block, in the pull request that builds it. One-off permission to
 merge, push or deploy is not a decision.
 
+#### Decision: Only calls with no clear winner go to the owner
+
+<!-- decision
+id: D-clear-winner-otherwise-ask
+status: accepted
+date: 2026-12-21
+decided-by: calebn
+evidence:
+- Owner: "If there is a clear winner, go with that otherwise present me with the options."
+manual-review: whoever raises an owner question checks that no option is clearly best
+-->
+
+An open question takes the answer that is clearly best for user experience, practice and performance. Only a question with no clear winner goes to the owner, with options.
+
 ### Decision: Only the owner approves a stage spec edit
 
 <!-- decision
@@ -524,6 +664,22 @@ enforced-by:
 
 Stage specs are never edited to match the code. An edit records an explicit
 owner decision; otherwise build the spec or report the gap.
+
+### Decision: Keep docs to what code cannot show
+
+<!-- decision
+id: D-docs-not-second-copy
+status: accepted
+date: 2026-12-28
+decided-by: calebn
+evidence:
+- Owner: "Keep the "why": your decisions and specs. Stop describing in prose what the code already shows."
+- Owner: "we'll still be using docs as a second copy of the code, just slightly less"
+- #6999
+enforcement: pending #6999
+-->
+
+`AGENTS.md` is a short map with area rules beside the code. Docs keep only what code cannot show, with reasons in decision blocks and behaviour in tests. Removing prose that retells code is not finished; it goes one area at a time.
 
 ## MCP tool names
 
@@ -689,9 +845,53 @@ Undo behavior: `tests/test_history.py`, `tests/test_history_session.py`, and fea
 
 Operator docs: [history.md](history.md). Agent bundle: [.agents/INSTRUCTIONS.md](../.agents/INSTRUCTIONS.md), [engineering-standards.md](../.agents/rules/engineering-standards.md).
 
+#### Decision: Episode audio is never committed
+
+<!-- decision
+id: D-no-episode-audio-in-repo
+status: accepted
+date: 2026-10-21
+decided-by: calebn
+evidence:
+- Owner: "I just don't want a bunch of audio files committed to my repo"
+manual-review: the reviewer checks that a PR adds no episode audio; committed fixtures are the only exception
+-->
+
+Never commit episode audio to the repository. Working copies may move to cloud sessions and are removed when no longer needed.
+
+#### Decision: The public repository uses fake show details
+
+<!-- decision
+id: D-public-repo-fake-show-details
+status: accepted
+date: 2026-10-31
+decided-by: calebn
+evidence:
+- Owner: "Couldn’t it just use filler text? Any real projects I’d enter that myself"
+- #2684
+manual-review: the reviewer checks new fixtures and examples for real show details
+-->
+
+Show details in the repository are clearly fake filler. Real details are entered by users in their own projects.
+
 ### Word timing controls
 
 Wordbar timing uses the stored `(track_id, source_id, word_index)`, never a displayed clip placement as the mutation identity. Source seconds and current raw media duration are validated server-side; unrelated timeline geometry is not a save dependency. Keep drag drafts local and save once on release (or explicit keyboard/numeric Apply) through the document command and `ProjectWorkspace.mutate()`. Reuse the existing transport's owned source preview and the shared waveform's explicit viewport; do not add another player or renderer.
+
+### Decision: Before and after checks stay; the Mac is not required for them
+
+<!-- decision
+id: D-audio-before-after-check
+status: accepted
+date: 2026-12-13
+decided-by: calebn
+evidence:
+- Owner: "The goal was to have it as an option when useful, not a strict requirement."
+- 2026-10-26 the owner kept before and after checks for edit changes
+manual-review: the reviewer asks for the before and after result on such changes
+-->
+
+A change to cuts, audio or the edit pipeline keeps a before and after check on real audio, which may run in the cloud. The owner's Mac is needed only for what can only be checked there.
 
 ## Selected-range commands
 
