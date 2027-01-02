@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,9 +21,6 @@ from podcast_mcp.services.document import (
     heard_project,
     utterance_group_key,
     word_split,
-)
-from podcast_mcp.services.document import (
-    map_pending_edits_to_timeline as map_pending_edits_to_timeline,
 )
 from podcast_mcp.services.document_sync import (
     SessionTimeline,
@@ -56,7 +53,7 @@ def build_mapped_row(
     source_start: float | None = None,
     source_end: float | None = None,
     span: tuple[SourceSec, SourceSec] | None = None,
-) -> dict[str, Any]:
+) -> MutableMapping[str, Any]:
     """Utterance row with timeline clocks, ``words`` dropped (padded like a zero-length word, #752)."""
     if track_id is None:
         raw_track = utterance.get("track_id", "")
@@ -121,7 +118,7 @@ def build_mapped_row(
 
 
 _CollectedRows = tuple[
-    list[dict[str, Any]],
+    list[MutableMapping[str, Any]],
     list[LaneRecording],
     list[tuple[str, str | None]],
     list[tuple[SourceSec, SourceSec]],
@@ -133,7 +130,7 @@ _CollectedRows = tuple[
 def collect_mapped_rows(
     utterances: list[Any], recordings: LaneRecordings, timeline: SessionTimeline
 ) -> _CollectedRows:
-    rows: list[dict[str, Any]] = []
+    rows: list[MutableMapping[str, Any]] = []
     row_recordings: list[LaneRecording] = []
     row_keys: list[tuple[str, str | None]] = []
     row_spans: list[tuple[SourceSec, SourceSec]] = []
@@ -222,13 +219,13 @@ def _source_gap(word: Any, span: tuple[float, float]) -> float:
 
 
 def _edge_suppressed_word_indices(
-    utterances: Sequence[dict[str, Any]],
+    utterances: Sequence[Mapping[str, Any]],
     words_by_track: Mapping[Any, Sequence[Any]],
     intervals_by_track: Mapping[Any, HalfOpenIntervalIndex] | None = None,
     *,
     row_keys: Sequence[Any] | None = None,
     summaries_by_track: Mapping[Any, TrackWordSummary] | None = None,
-) -> dict[int, list[int]]:
+) -> Mapping[int, list[int]]:
     """Attach edge-suppressed words to their nearest same-track utterance (#752)."""
     del intervals_by_track
     positions_by_track: dict[Any, list[int]] = {}
@@ -280,7 +277,7 @@ def _suppressed_only_rows(
     sources_with_rows: set[tuple[str, str | None]],
     recordings: LaneRecordings,
     listed: dict[int, tuple[LaneRecording, Sequence[int], Sequence[int]]],
-) -> list[dict[str, Any]]:
+) -> list[MutableMapping[str, Any]]:
     """View-only rows for a track whose words are all suppressed (#758).
 
     A track whose combined transcript produced no utterance — every word is
@@ -296,11 +293,11 @@ def _suppressed_only_rows(
     combined transcript, gets no synthetic rows — that combined transcript
     is either accurate or (if a word is unsuppressed with no row) stale, and
     this function does not try to repair it. The saved combined transcript and
-    ``merge_transcripts`` output are unchanged; these rows exist only in the GUI view. Rows
+    ``merge_transcripts`` output are unchanged; these rows exist only in the projection view. Rows
     come back in track order (each track's runs ascending); the caller sorts them into the
     transcript by timeline position.
     """
-    rows: list[dict[str, Any]] = []
+    rows: list[MutableMapping[str, Any]] = []
     wordless = wordless_tracks(project)
     for transcript in project.transcripts:
         track_id = transcript.track_id
@@ -349,7 +346,7 @@ _MUTABLE_ROW_LIST_KEYS = (
 
 @dataclass(frozen=True, slots=True)
 class _CachedRecording:
-    rows: tuple[dict[str, Any], ...]
+    rows: tuple[Mapping[str, Any], ...]
     row_has_lists: tuple[bool, ...] | None
     ordinals: tuple[tuple[int, ...], ...]
     unheard: tuple[tuple[int, ...], ...]
@@ -366,7 +363,9 @@ class _UtteranceGroup:
 _MAPPED_RECORDING_CACHE: BoundedCache[tuple[Any, ...], _CachedRecording] = BoundedCache(64)
 
 
-def _clone_mapped_row(row: Mapping[str, Any], *, has_mutable_lists: bool = True) -> dict[str, Any]:
+def _clone_mapped_row(
+    row: Mapping[str, Any], *, has_mutable_lists: bool = True
+) -> MutableMapping[str, Any]:
     cloned = row.copy() if type(row) is dict else dict(row)
     spans = cloned.get("timeline_spans")
     if spans is not None:
@@ -380,7 +379,7 @@ def _clone_mapped_row(row: Mapping[str, Any], *, has_mutable_lists: bool = True)
     return cloned
 
 
-def _clone_cached_rows(hit: _CachedRecording) -> list[dict[str, Any]]:
+def _clone_cached_rows(hit: _CachedRecording) -> list[MutableMapping[str, Any]]:
     if hit.row_has_lists is None:
         return [_clone_mapped_row(r, has_mutable_lists=False) for r in hit.rows]
     return [
@@ -415,7 +414,7 @@ def _map_recording_group(
     recordings: LaneRecordings,
     *,
     include_words: bool,
-) -> tuple[list[dict[str, Any]], list[list[int]], list[list[int]]]:
+) -> tuple[list[MutableMapping[str, Any]], list[list[int]], list[list[int]]]:
     rows, row_recordings, row_keys, row_spans, raw_words, summaries = collect_mapped_rows(
         utterances, recordings, timeline
     )
@@ -478,11 +477,11 @@ def _group_utterances_by_recording(
 
 def map_transcript_utterances_to_timeline(
     project: EpisodeProject,
-    transcript: dict[str, Any] | None,
+    transcript: Mapping[str, Any] | None,
     *,
     include_words: bool = True,
     is_unsure: Callable[[Any], bool] | None = None,
-) -> dict[str, Any] | None:
+) -> Mapping[str, Any] | None:
     """Attach timeline clocks (+ optional words) to combined transcript utterances.
 
     With ``include_words`` the transcript gains ``words``: each word once per recording, with
@@ -502,7 +501,7 @@ def map_transcript_utterances_to_timeline(
     recordings = LaneRecordings(project)
     count, groups, by_timeline = _group_utterances_by_recording(utterances, recordings)
 
-    mapped_slots: list[dict[str, Any] | None] = [None] * count
+    mapped_slots: list[MutableMapping[str, Any] | None] = [None] * count
     listed: dict[int, tuple[LaneRecording, Sequence[int], Sequence[int]]] = {}
     for words_key, group in groups.items():
         utt_key = utterance_group_key(group.utterances) if group.uniform else None
@@ -578,7 +577,7 @@ def map_transcript_utterances_to_timeline(
     return out
 
 
-def _in_playback_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _in_playback_order(rows: list[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
     """Rows in the order the timeline plays them.
 
     The combined transcript is ordered by source start. That is wrong once a lane
@@ -601,16 +600,16 @@ def _in_playback_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def map_applied_edits_to_timeline(
     project: EpisodeProject,
-    applied: dict[str, Any] | list[AppliedEditRecord],
-) -> dict[str, Any]:
-    """Fill missing timeline_* on applied-edit records for the GUI view.
+    applied: Mapping[str, Any] | list[AppliedEditRecord],
+) -> MutableMapping[str, Any]:
+    """Fill missing timeline_* on applied-edit records for the projection view.
 
     Legacy edit_log rows may only have source clocks. Mapping is view-only -
     does not mutate ``editorial.edit_log`` on disk. The inverse stays in the stored record:
     it carries the removed clips and dropped comment bodies, and the client reads only
     ``restore``.
     """
-    records_in = applied.get("records", []) if isinstance(applied, dict) else list(applied)
+    records_in = applied.get("records", []) if isinstance(applied, Mapping) else list(applied)
 
     timeline = SessionTimeline(project, frozen=True)
     records: list[dict[str, Any]] = []

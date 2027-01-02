@@ -678,7 +678,7 @@ def test_guests_see_an_applied_agent_cut_with_a_generic_reason_and_nothing_pendi
 
 
 def _guest_view(svc: DocumentSyncService) -> dict[str, Any]:
-    from podcast_mcp.gui.assembler import build_project_view
+    from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
     raw = build_project_view(svc.ws, audience="host").model_dump(mode="json")
     return dict(sanitize_guest_project_view(raw))

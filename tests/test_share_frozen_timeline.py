@@ -28,7 +28,6 @@ from aligned_share_world import (
     render_stems,
 )
 from guest_helpers import mcp_ok, mcp_refusal
-from podcast_mcp.gui import assembler
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -44,6 +43,7 @@ from podcast_mcp.services.collaboration.review_versions import (
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_views import share_project_view
+from podcast_mcp.services.document_sync import projection_assembler as assembler
 from podcast_mcp.util.coded_error import CodedValueError, guest_message_for_code
 from podcast_mcp.util.workspace_admission import StaleWorkspaceError, exclusive_relocation
 from share_patches import patch_share

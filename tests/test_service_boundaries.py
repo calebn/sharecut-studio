@@ -26,9 +26,7 @@ _CONTEXTS = (
     "support",
 )
 _ADAPTERS = ("podcast_mcp.gui", "podcast_mcp.cli", "podcast_mcp.mcp")
-_ADAPTER_EXCEPTIONS = {
-    "podcast_mcp.services.document_sync.service": {"podcast_mcp.gui.assembler"},
-}
+_ADAPTER_EXCEPTIONS: dict[str, set[str]] = {}
 
 
 _DOMAIN_PACKAGES = (
@@ -397,7 +395,7 @@ def _violations(
         (
             "from podcast_mcp.gui.assembler import dump_project_projection",
             _BASE + ".document_sync.service",
-            set(),
+            {"podcast_mcp.gui.assembler"},
         ),
         (
             "from podcast_mcp.gui.job_events import stream_job_events",
@@ -469,6 +467,24 @@ def test_gui_launch_has_no_adapter_imports_or_exception() -> None:
         registry,
         exports,
     ) == {"podcast_mcp.gui.static_assets"}
+
+
+def test_document_sync_service_has_no_adapter_imports_or_exception() -> None:
+    module = _BASE + ".document_sync.service"
+    registry = _registry()
+    exports = _exports()
+    assert _ADAPTER_EXCEPTIONS == {}
+    assert module not in _ADAPTER_EXCEPTIONS
+    assert (
+        _violations((_SERVICES / "document_sync/service.py").read_text(), module, registry, exports)
+        == set()
+    )
+    assert _violations(
+        "from podcast_mcp.gui.assembler import dump_project_projection",
+        module,
+        registry,
+        exports,
+    ) == {"podcast_mcp.gui.assembler"}
 
 
 def test_service_contexts_use_public_facades_and_declared_adapter_dependencies() -> None:

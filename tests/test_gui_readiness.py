@@ -682,8 +682,8 @@ def test_assembler_render_status_reflects_live_mix_rebuild_and_clears(minimal_pr
     import threading
     import time
 
-    from podcast_mcp.gui import assembler
     from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.document_sync import projection_assembler as assembler
     from podcast_mcp.services.jobs import shared_job_manager
 
     jobs = shared_job_manager(reset=True)

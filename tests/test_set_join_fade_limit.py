@@ -148,7 +148,7 @@ def test_document_command_applies_and_refreshes_the_clips_slice(minimal_project:
 
 
 def _clips_slice(project: Path) -> dict:
-    from podcast_mcp.gui.assembler import dump_project_projection
+    from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
     from podcast_mcp.services.document_sync.projection_types import ViewProjection
 
     return dump_project_projection(project, projection=ViewProjection.CLIPS)

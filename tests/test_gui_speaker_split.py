@@ -94,7 +94,7 @@ def test_the_job_splits_the_track_and_hands_back_the_service_result(room: Path) 
 
 
 def test_the_project_view_marks_the_lanes_of_a_split(room: Path) -> None:
-    from podcast_mcp.gui.assembler import build_project_view
+    from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
     [before] = build_project_view(room).tracks
     assert before.speaker_split_id is None
@@ -114,11 +114,11 @@ def test_the_project_view_marks_the_lanes_of_a_split(room: Path) -> None:
 
 def test_the_split_duration_follows_current_clip_geometry(room: Path) -> None:
     from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
-    from podcast_mcp.gui.assembler import dump_project_projection
     from podcast_mcp.models import ClipBleedRestore, ClipMuteRegion
     from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
     from podcast_mcp.models.timeline import SourceSpan
     from podcast_mcp.services.document_sync import ViewProjection
+    from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
     from podcast_mcp.util.hashing import sha256_file
 
     manager = JobManager()

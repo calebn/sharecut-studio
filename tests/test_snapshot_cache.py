@@ -188,7 +188,7 @@ def test_document_snapshot_hits_cache_for_same_service_and_full_projection(
     svc = DocumentSyncService.open(minimal_project)
     first_full = svc.document_snapshot(projection="full")
     with patch(
-        "podcast_mcp.gui.assembler.dump_project_projection",
+        "podcast_mcp.services.document_sync.projection_assembler.dump_project_projection",
         side_effect=AssertionError("warm full hit must not reassemble"),
     ):
         second_full = svc.document_snapshot(projection="full")
@@ -563,7 +563,7 @@ def test_document_sync_service_reuses_workspace_stamp_and_reloads_on_external_wr
 def test_stage_snapshot_entry_skips_duplicate_projection_dependencies_on_read_snapshot(
     minimal_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.gui import assembler
+    from podcast_mcp.services.document_sync import projection_assembler as assembler
 
     snapshot_cache._data.clear()
     snapshot_cache._by_target.clear()
@@ -680,7 +680,7 @@ def test_words_inputs_invalidates_on_timeline_clip_track_source_and_transcript_c
 def test_word_views_built_from_hits_on_gain_fade_join_and_auto_reduction_submits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.gui import mapper as mapper_mod
+    from podcast_mcp.services.document_sync import projection_mapper as mapper_mod
     from podcast_mcp.services.document_sync.word_views import word_views, words_inputs
 
     project_path = _create_two_hour_episode(tmp_path / "ep_wv", words_per_track=20)

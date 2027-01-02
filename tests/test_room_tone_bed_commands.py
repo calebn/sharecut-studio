@@ -12,13 +12,13 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.edits.extracted_bed import clear_extracted_bed
 from podcast_mcp.edits.record_placement import place_room_tone
 from podcast_mcp.engines.room_tone_recorded_bed import RecordedBedSample, room_tone_bed
-from podcast_mcp.gui.assembler import build_track_views
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
 from podcast_mcp.models import TrackRole, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import DocumentSyncService, ViewProjection
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.host_submit import submit_host_document_command
+from podcast_mcp.services.document_sync.projection_assembler import build_track_views
 from podcast_mcp.services.document_sync.projections import projection_for_command
 from test_room_tone_extract import (
     NO_CLEAN_STRETCH,

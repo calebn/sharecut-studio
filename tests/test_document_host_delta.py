@@ -413,7 +413,7 @@ def test_a_cut_reaches_every_guest_view_with_no_word_facts_or_history_entries(tm
 
 
 def test_the_cache_holds_no_words_and_a_warm_cut_builds_them_once(tmp_path):
-    from podcast_mcp.gui import assembler
+    from podcast_mcp.services.document_sync import projection_assembler as assembler
 
     path = build(tmp_path / "warm")
     svc = DocumentSyncService.open(path)
@@ -475,7 +475,7 @@ def test_a_marker_sends_no_words(tmp_path):
 
 def _built_by(run: Any) -> list[bool]:
     """``include_words`` of each transcript mapping that *run* makes."""
-    from podcast_mcp.gui import assembler
+    from podcast_mcp.services.document_sync import projection_assembler as assembler
 
     built: list[bool] = []
     real = assembler.map_transcript_utterances_to_timeline
@@ -616,7 +616,7 @@ def _marker(at: float, seq: int) -> DocumentCommand:
 
 
 def test_a_small_command_builds_only_its_own_projection_after(tmp_path):
-    from podcast_mcp.gui import assembler
+    from podcast_mcp.services.document_sync import projection_assembler as assembler
 
     svc = DocumentSyncService.open(build(tmp_path / "small"))
     svc.document_snapshot(projection="full")

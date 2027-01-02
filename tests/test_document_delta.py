@@ -14,7 +14,6 @@ from actors import HOST_PERSON
 from history_helpers import history_move
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.transcript_sync import rebuild_combined
-from podcast_mcp.gui.assembler import projection_dependencies
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -29,6 +28,7 @@ from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_doc
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.actor import guest_actor
 from podcast_mcp.services.document_sync.commands import DocumentCommand, TrustedCommandContext
+from podcast_mcp.services.document_sync.projection_assembler import projection_dependencies
 from podcast_mcp.services.document_sync.projection_delta import diff_projection
 from podcast_mcp.services.document_sync.service import host_document_event
 from podcast_mcp.services.document_sync.snapshot_cache import (
@@ -277,7 +277,7 @@ def test_an_undo_is_a_delta_and_an_external_mutation_a_replacement(minimal_proje
 
 
 def test_snapshot_rejects_dependencies_changed_during_assembly(minimal_project):
-    from podcast_mcp.gui.assembler import dump_project_projection
+    from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
 
     svc = DocumentSyncService.open(minimal_project)
 
@@ -286,7 +286,10 @@ def test_snapshot_rejects_dependencies_changed_during_assembly(minimal_project):
         rewrite_in_place(minimal_project, "test_episode", "next_episode")
         return result
 
-    with patch("podcast_mcp.gui.assembler.dump_project_projection", side_effect=changed):
+    with patch(
+        "podcast_mcp.services.document_sync.projection_assembler.dump_project_projection",
+        side_effect=changed,
+    ):
         snapshot = svc.document_snapshot()
     assert snapshot == {"server_seq": 0, "resync": True}
 
@@ -434,7 +437,7 @@ def test_certificate_is_checked_after_waiting_for_project_ownership(minimal_proj
 
 
 def test_uncertified_raw_write_during_projection_is_reloaded_on_recovery(minimal_project):
-    from podcast_mcp.gui.assembler import dump_project_projection
+    from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
 
     svc = DocumentSyncService.open(minimal_project)
     svc.document_snapshot()
@@ -444,7 +447,10 @@ def test_uncertified_raw_write_during_projection_is_reloaded_on_recovery(minimal
         rewrite_in_place(minimal_project, "test_episode", "next_episode")
         return projection
 
-    with patch("podcast_mcp.gui.assembler.dump_project_projection", concurrent_raw_write):
+    with patch(
+        "podcast_mcp.services.document_sync.projection_assembler.dump_project_projection",
+        concurrent_raw_write,
+    ):
         assert svc.document_snapshot(projection="detail")["resync"] is True
     recovered = svc.document_snapshot()
     assert recovered["project"]["meta"]["name"] == "next_episode"

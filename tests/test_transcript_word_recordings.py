@@ -18,7 +18,6 @@ import pytest
 
 from podcast_mcp.edits.unsure_words import unsure_predicate
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -36,6 +35,9 @@ from podcast_mcp.services.collaboration import transcript_words as tw
 from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 from podcast_mcp.services.collaboration.timeline_format import upgrade_timeline_snapshot
 from podcast_mcp.services.document import LaneRecordings, heard_project
+from podcast_mcp.services.document_sync.projection_mapper import (
+    map_transcript_utterances_to_timeline,
+)
 from transcript_word_helpers import seated
 
 FIXTURES = Path(__file__).parent / "fixtures" / "transcript_words"

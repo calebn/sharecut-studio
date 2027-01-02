@@ -32,7 +32,6 @@ from podcast_mcp.edits.voiced_runs import (
     voiced_sec_inside,
 )
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
-from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.models import (
     Clip,
     EditDecision,
@@ -46,6 +45,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import CommentContext, CommentService, EditService
+from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 
 RATE = 16_000
 DEFAULTS: dict[str, object] = {

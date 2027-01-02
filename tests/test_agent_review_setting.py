@@ -19,7 +19,6 @@ from hold_support import host
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.clips.social import propose_social_clips_replaces
 from podcast_mcp.edits.tighten.propose import propose_tighten_replaces
-from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
@@ -44,6 +43,7 @@ from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncServ
 from podcast_mcp.services.document_sync import service as service_mod
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.payloads import validate_payload
+from podcast_mcp.services.document_sync.projection_assembler import build_project_view
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.util.coded_error import CodedPermissionError
 

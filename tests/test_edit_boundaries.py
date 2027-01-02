@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.gui.mapper import map_edit_boundaries
 from podcast_mcp.models import (
     Clip,
     MediaAsset,
@@ -14,6 +13,7 @@ from podcast_mcp.models import (
     TranscriptWord,
 )
 from podcast_mcp.services.app.workspace import ProjectWorkspace
+from podcast_mcp.services.document_sync.projection_mapper import map_edit_boundaries
 from ripple_helpers import ripple_cut, trim
 
 

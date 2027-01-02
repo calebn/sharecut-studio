@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -7,7 +8,6 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 
-from podcast_mcp.gui.assembler import dump_project_projection
 from podcast_mcp.gui.audio import audio_file_response, resolve_viewer_transport
 from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, pick_episode_project_path, pick_folder
 from podcast_mcp.gui.host_reveal import REVEAL_UNAVAILABLE, reveal_in_file_manager
@@ -80,6 +80,7 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.services.document_sync import (
     VIEW_PROJECTION_QUERY_DESCRIPTION,
+    dump_project_projection,
     parse_view_projection,
 )
 from podcast_mcp.services.session_sync import is_loopback_host
@@ -429,7 +430,7 @@ def get_project(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
     phase: str | None = Query(None, description=VIEW_PROJECTION_QUERY_DESCRIPTION),
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     project_path = resolve_project(path, request)
     pin_served_if_allowed(request, project_path)
     try:

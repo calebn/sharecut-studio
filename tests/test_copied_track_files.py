@@ -15,13 +15,13 @@ from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.engines.debleed_pipeline import current_debleed_path
 from podcast_mcp.engines.gate_fill import current_gate_fill_path, fill_gate_holes
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
-from podcast_mcp.gui.assembler import build_track_views
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.pipeline.steps import write_export_qc
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import WriteGrantKind, load_project, save_project, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService, EditService
+from podcast_mcp.services.document_sync.projection_assembler import build_track_views
 from podcast_mcp.util.tracks import missing_cleaned_files
 from sign_off_helpers import keep
 from test_debleed_pipeline import _make_lab_bleed_workspace

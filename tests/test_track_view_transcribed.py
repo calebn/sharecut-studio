@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.gui.assembler import build_track_views
 from podcast_mcp.models import MediaAsset, Track, TrackRole, Transcript
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync.projection_assembler import build_track_views
 from podcast_mcp.util.hashing import sha256_file
 
 

@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.gui.mapper import map_edit_boundaries
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -14,6 +13,7 @@ from podcast_mcp.models import (
     TranscriptWord,
 )
 from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
+from podcast_mcp.services.document_sync.projection_mapper import map_edit_boundaries
 
 
 def project_with_join(tmp_path: Path, left_source: str | None, right_source: str | None):

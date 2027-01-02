@@ -6,15 +6,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-from podcast_mcp.gui.mapper import (
-    map_applied_edits_to_timeline,
-    map_edit_boundaries,
-    map_pending_edits_to_timeline,
-    map_transcript_utterances_to_timeline,
-    session_suggestions_for_view,
-    social_clips_for_view,
-)
-from podcast_mcp.gui.schemas import ProjectView, TrackView
 from podcast_mcp.models import Track
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
@@ -28,20 +19,35 @@ from podcast_mcp.services.document import (
     TranscriptService,
     deliver_outputs_empty,
     heard_project,
+    map_pending_edits_to_timeline,
     program_view,
 )
-from podcast_mcp.services.document_sync import (
-    ViewProjection,
-    agent_review_changed,
+from podcast_mcp.services.document_sync.agent_review_notice import agent_review_changed
+from podcast_mcp.services.document_sync.projection_domain import (
+    combined_transcript_dict,
     comments_for_view,
-    parse_view_projection,
+    range_media_seal,
     split_for_track,
     split_lane_audio_sec,
     timeline_duration_sec,
 )
+from podcast_mcp.services.document_sync.projection_mapper import (
+    map_applied_edits_to_timeline,
+    map_edit_boundaries,
+    map_transcript_utterances_to_timeline,
+    session_suggestions_for_view,
+    social_clips_for_view,
+)
+from podcast_mcp.services.document_sync.projection_types import (
+    ProjectView,
+    TrackView,
+    ViewProjection,
+    parse_view_projection,
+)
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import freed_sound_paths, proxy_render_hashes
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import missing_cleaned_files, track_has_audio
 
 __all__ = ["build_project_view", "dump_project_projection"]
@@ -56,10 +62,10 @@ def _workspace(source: Path | ProjectWorkspace) -> tuple[ProjectWorkspace, Path]
 
 def _freshness_patch(
     ws: ProjectWorkspace,
-    extra: dict[str, Any],
+    extra: Mapping[str, Any],
     *,
     edit: EditService | None = None,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     svc = edit if edit is not None else EditService(ws)
     with frozen_state():
         status = _render_status(ws, svc)
@@ -72,7 +78,7 @@ def _freshness_patch(
         }
 
 
-def _render_status(ws: ProjectWorkspace, edit: EditService) -> dict[str, Any]:
+def _render_status(ws: ProjectWorkspace, edit: EditService) -> Mapping[str, Any]:
     """Stem freshness, plus ``proxy_hashes``: per track, what its proxy artifacts are built from.
 
     A guest's player matches proxy manifests on ``proxy_hashes`` and the clip rows, so every
@@ -94,31 +100,27 @@ def _render_status(ws: ProjectWorkspace, edit: EditService) -> dict[str, Any]:
     return status
 
 
-def program_patch(ws: ProjectWorkspace) -> dict[str, Any]:
+def program_patch(ws: ProjectWorkspace) -> Mapping[str, Any]:
     if not ws.project.timeline.cameras:
         return {"video": None}
     return {"video": program_view(ws.project).model_dump()}
 
 
-def comments_patch(ws: ProjectWorkspace) -> dict[str, Any]:
+def comments_patch(ws: ProjectWorkspace) -> Mapping[str, Any]:
     return {"patch": program_patch(ws)} if ws.project.timeline.cameras else {}
 
 
-def _hydration(*, transcript_words: bool, history_groups: bool) -> dict[str, bool]:
+def _hydration(*, transcript_words: bool, history_groups: bool) -> Mapping[str, bool]:
     return {
         "transcript_words": transcript_words,
         "history_groups": history_groups,
     }
 
 
-def _raw_transcript(ws: ProjectWorkspace) -> dict[str, Any] | None:
+def _raw_transcript(ws: ProjectWorkspace) -> Mapping[str, Any] | None:
     project = ws.project
     if project.transcripts:
         try:
-            from podcast_mcp.services.document_sync import (
-                combined_transcript_dict,
-            )
-
             return combined_transcript_dict(project)
         except (ValueError, TypeError):
             return None
@@ -127,7 +129,7 @@ def _raw_transcript(ws: ProjectWorkspace) -> dict[str, Any] | None:
     return None
 
 
-def _effects_by_track(ws: ProjectWorkspace) -> dict[str, list[dict[str, Any]]]:
+def _effects_by_track(ws: ProjectWorkspace) -> Mapping[str, list[dict[str, Any]]]:
     out: dict[str, list[dict[str, Any]]] = {}
     for track in ws.project.tracks:
         fx = AnalysisService(ws).list_effects(track_id=track.id)
@@ -145,11 +147,9 @@ def build_track_views(
     ws: ProjectWorkspace,
     *,
     edit: EditService | None = None,
-    render_status: dict[str, Any] | None = None,
-    effects_by_track: dict[str, list[dict[str, Any]]] | None = None,
+    render_status: Mapping[str, Any] | None = None,
+    effects_by_track: Mapping[str, list[dict[str, Any]]] | None = None,
 ) -> list[TrackView]:
-    from podcast_mcp.services.document_sync import range_media_seal
-
     project = ws.project
     svc = edit if edit is not None else EditService(ws)
     transcripts = TranscriptService(ws)
@@ -206,7 +206,10 @@ def _assemble_project_view_fields(
         )
     )
     if proj not in (ViewProjection.FULL, ViewProjection.SHELL):
-        raise ValueError(f"build_project_view does not support projection {proj}")
+        raise CodedValueError(
+            f"build_project_view does not support projection {proj}",
+            code="projection_unsupported",
+        )
 
     ws, project_path = _workspace(source)
     edit = EditService(ws)
@@ -339,7 +342,7 @@ def dump_project_projection(
     history: HistoryListResult | None = None,
     audience: Literal["host", "guest"] = "host",
     transcript_words: bool = False,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Dict payload for HTTP/WS. ``SHELL``/``FULL`` are complete views; others are patches.
 
     Guest DETAIL is hydration flags only (no ``words[]`` or history).
@@ -430,7 +433,7 @@ def dump_project_projection(
             return fields
 
 
-def host_words_transcript(ws: ProjectWorkspace) -> dict[str, Any] | None:
+def host_words_transcript(ws: ProjectWorkspace) -> Mapping[str, Any] | None:
     """The host's transcript with its words, as a full view holds it."""
     with batch_scope():
         return map_transcript_utterances_to_timeline(
@@ -446,7 +449,7 @@ def _effective_config_digest(ws: ProjectWorkspace) -> str:
         "effective_config" not in vars(ws)
         and type(ws).effective_config is ProjectWorkspace.effective_config
     ):
-        from podcast_mcp.services.document_sync import effective_defaults_digest
+        from podcast_mcp.services.document_sync.snapshot_cache import effective_defaults_digest
 
         return effective_defaults_digest(ws.path)
     import hashlib
@@ -462,12 +465,14 @@ def projection_dependencies(
     from podcast_mcp.models import workspace_artifacts_dir
     from podcast_mcp.project.store import history_index_path
     from podcast_mcp.services.document import feed_path, grounded_copy_path
-    from podcast_mcp.services.document_sync import (
-        file_certificate,
-        live_listen_stamp,
+    from podcast_mcp.services.document_sync.projection_domain import (
         premix_hash_path,
         premix_path,
         stem_hash_path,
+    )
+    from podcast_mcp.services.document_sync.snapshot_cache import (
+        file_certificate,
+        live_listen_stamp,
     )
     from podcast_mcp.services.pipeline import held_export_run_files, reconcile_pending
     from podcast_mcp.util.tracks import stem_path

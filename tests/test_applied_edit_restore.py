@@ -1065,8 +1065,8 @@ def _room_tone_samples(seed: int = 13):
 
 
 def _assert_guest_strips_inverse(ws: ProjectWorkspace) -> None:
-    from podcast_mcp.gui import assembler
     from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
+    from podcast_mcp.services.document_sync import projection_assembler as assembler
 
     view = assembler.build_project_view(ws).model_dump()
     sanitized = sanitize_guest_project_view(view)

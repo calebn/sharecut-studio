@@ -283,7 +283,7 @@ def _build_recording_words_entry(
 
 
 def word_recordings(
-    rows: Sequence[dict[str, Any]],
+    rows: Sequence[Mapping[str, Any]],
     row_recordings: Sequence[LaneRecording],
     row_ordinals: Sequence[Sequence[int]],
     row_unheard: Sequence[Sequence[int]],

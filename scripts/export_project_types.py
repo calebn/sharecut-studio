@@ -165,12 +165,14 @@ def _definitions() -> dict[str, dict[str, Any]]:
     from pydantic.json_schema import models_json_schema
 
     from podcast_mcp.gui import schemas
+    from podcast_mcp.services.document_sync import ProjectView, TrackView
 
     local = [
         cls
         for _, cls in inspect.getmembers(schemas, inspect.isclass)
         if issubclass(cls, BaseModel) and cls.__module__ == schemas.__name__
     ]
+    local.extend([ProjectView, TrackView])
     pairs: list[Any] = [(cls, "validation") for cls in local]
     _, bundle = models_json_schema(pairs, ref_template="#/$defs/{model}")
     return dict(sorted(bundle["$defs"].items()))

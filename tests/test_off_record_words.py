@@ -35,9 +35,6 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.transcript_sync import archive_unplayed_words
 from podcast_mcp.engines.utterance_runs import combined_transcript_rows, merge_project_transcripts
 from podcast_mcp.export.transcript import render_transcript_formats
-from podcast_mcp.gui.mapper import (
-    map_edit_boundaries,
-)
 from podcast_mcp.models import (
     Clip,
     MediaAsset,
@@ -58,6 +55,9 @@ from podcast_mcp.services.collaboration import GuestWords
 from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document.transcript import TranscriptService
+from podcast_mcp.services.document_sync.projection_mapper import (
+    map_edit_boundaries,
+)
 from podcast_mcp.services.media._video_export_pieces import CaptionWords
 from podcast_mcp.services.media.bounce import BounceRequest, BounceService
 from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline

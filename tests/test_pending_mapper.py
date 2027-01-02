@@ -9,8 +9,6 @@ from podcast_mcp.edits.pending_ops import (
     propose_ducking,
     propose_envelope,
 )
-from podcast_mcp.gui import map_pending_edits_to_timeline as gui_map_pending
-from podcast_mcp.gui.mapper import map_pending_edits_to_timeline as mapper_map_pending
 from podcast_mcp.models import (
     Clip,
     EditDecision,
@@ -24,6 +22,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.services.document import map_pending_edits_to_timeline as doc_map_pending
 from podcast_mcp.services.document.pending_mapper import (
     _PENDING_OP_TYPES,
     map_pending_edits_to_timeline,
@@ -79,8 +78,7 @@ def _sample_project() -> EpisodeProject:
 
 
 def test_reexports_and_pending_op_type_set_match() -> None:
-    assert gui_map_pending is map_pending_edits_to_timeline
-    assert mapper_map_pending is map_pending_edits_to_timeline
+    assert doc_map_pending is map_pending_edits_to_timeline
     assert _PENDING_OP_TYPES == PENDING_OP_TYPES
 
 

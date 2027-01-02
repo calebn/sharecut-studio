@@ -23,8 +23,6 @@ from podcast_mcp.engines.utterance_runs import (
     covered_word_ordinals,
     row_word_ordinals,
 )
-from podcast_mcp.gui.assembler import dump_project_projection
-from podcast_mcp.gui.mapper import map_edit_boundaries, map_transcript_utterances_to_timeline
 from podcast_mcp.models import (
     ArchivedTranscriptWord,
     Clip,
@@ -50,6 +48,11 @@ from podcast_mcp.services.collaboration import ShareService
 from podcast_mcp.services.document import TimelineService
 from podcast_mcp.services.document.deliver import deliver_outputs_empty
 from podcast_mcp.services.document_sync import ViewProjection
+from podcast_mcp.services.document_sync.projection_assembler import dump_project_projection
+from podcast_mcp.services.document_sync.projection_mapper import (
+    map_edit_boundaries,
+    map_transcript_utterances_to_timeline,
+)
 from podcast_mcp.util.batch_scope import frozen_state
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import TimelineSec, timeline_span_dicts
@@ -676,7 +679,7 @@ def test_mapper_recording_cache_hits_unchanged_tracks_and_invalidates_with_json_
     tmp_path: Path, monkeypatch
 ) -> None:
     from podcast_mcp.engines.utterance_runs import merge_project_transcripts
-    from podcast_mcp.gui import mapper as mapper_mod
+    from podcast_mcp.services.document_sync import projection_mapper as mapper_mod
 
     ws = _rich_workspace(tmp_path)
     project = ws.project
