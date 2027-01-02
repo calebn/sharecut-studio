@@ -3,6 +3,7 @@ import { isShareProjectKey, readsTranscriptWords } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { flushInbound } from "../sync/inboundQueue";
 import {
+  type CombinedUtterance,
   type CommentReply,
   type CommentTimeMention,
   historyEditChanged,
@@ -38,20 +39,17 @@ import {
   snapshotFromResult,
   utteranceSourceKey,
 } from "./projectPatch";
-import { reuseByKey, sameItems } from "./reuseUnchanged";
+import { sameItems } from "./reuseUnchanged";
 import {
   applyWordsOp,
   factsByRev,
   type HeldFacts,
   seatTranscript,
   seatWords,
+  type WireRow,
 } from "./seatWords";
 import { settledTranscriptOf, transcriptGrantOf } from "./shownTranscript";
-import {
-  sameRow,
-  sameRowHeader,
-  transcriptRowHeader,
-} from "./transcriptRowHeader";
+import { sameRowHeader, transcriptRowHeader } from "./transcriptRowHeader";
 
 let recovery: {
   scope: DocumentScope;
@@ -209,14 +207,25 @@ function incompleteTranscriptHeadersChanged(
 }
 
 /** The project with the words taken off its rows, as the wire holds them. */
-function rowHeaders(project: ProjectView): ProjectView {
-  if (!project.transcript) return project;
+function rowHeaders(project: ProjectView): {
+  project: ProjectView;
+  headerOrigin: WeakMap<WireRow, CombinedUtterance>;
+} {
+  const headerOrigin = new WeakMap<WireRow, CombinedUtterance>();
+  if (!project.transcript) return { project, headerOrigin };
   return {
-    ...project,
-    transcript: {
-      ...project.transcript,
-      utterances: project.transcript.utterances.map(transcriptRowHeader),
+    project: {
+      ...project,
+      transcript: {
+        ...project.transcript,
+        utterances: project.transcript.utterances.map((utterance) => {
+          const header = transcriptRowHeader(utterance);
+          headerOrigin.set(header, utterance);
+          return header;
+        }),
+      },
     },
+    headerOrigin,
   };
 }
 
@@ -334,7 +343,8 @@ export function applyDocumentSnapshot(
         !delta.words &&
         delta.operations.some((op) => op.section === "utterances");
       if (wordsOpMissing) return invalidate(seq, scope);
-      const basis = delta.words ? rowHeaders(previous) : previous;
+      const stripped = delta.words ? rowHeaders(previous) : null;
+      const basis = stripped ? stripped.project : previous;
       let project = withHeldHydration(
         applyProjectionDelta(basis, delta),
         previous,
@@ -347,12 +357,11 @@ export function applyDocumentSnapshot(
           ...project,
           transcript: {
             ...project.transcript,
-            utterances: reuseByKey(
-              previous.transcript?.utterances ?? [],
-              seatWords(project.transcript.utterances, words),
-              utteranceSourceKey,
-              sameRow,
-            ),
+            utterances: seatWords(project.transcript.utterances, words, {
+              previous: previous.transcript?.utterances ?? [],
+              keyOf: utteranceSourceKey,
+              headerOrigin: stripped?.headerOrigin,
+            }),
           },
         };
         facts = factsByRev(words);

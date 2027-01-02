@@ -8,6 +8,15 @@ export function transcriptRowHeader({
   return header;
 }
 
+function countKeys(obj: Record<string, unknown>, skipWords: boolean): number {
+  let count = 0;
+  for (const key in obj) {
+    if (skipWords && key === "words") continue;
+    if (Object.hasOwn(obj, key)) count += 1;
+  }
+  return count;
+}
+
 function sameHeaderValue(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (
@@ -26,15 +35,18 @@ function sameHeaderValue(left: unknown, right: unknown): boolean {
   }
   const leftFields = left as Record<string, unknown>;
   const rightFields = right as Record<string, unknown>;
-  const keys = Object.keys(leftFields);
-  return (
-    keys.length === Object.keys(rightFields).length &&
-    keys.every(
-      (key) =>
-        Object.hasOwn(rightFields, key) &&
-        sameHeaderValue(leftFields[key], rightFields[key]),
-    )
-  );
+  let leftCount = 0;
+  for (const key in leftFields) {
+    if (!Object.hasOwn(leftFields, key)) continue;
+    leftCount += 1;
+    if (
+      !Object.hasOwn(rightFields, key) ||
+      !sameHeaderValue(leftFields[key], rightFields[key])
+    ) {
+      return false;
+    }
+  }
+  return leftCount === countKeys(rightFields, false);
 }
 
 /** Same row, words included. */
@@ -46,7 +58,21 @@ export function sameRowHeader(
   a: CombinedUtterance,
   b: CombinedUtterance,
 ): boolean {
-  return sameHeaderValue(transcriptRowHeader(a), transcriptRowHeader(b));
+  if (a === b) return true;
+  const leftFields = a as unknown as Record<string, unknown>;
+  const rightFields = b as unknown as Record<string, unknown>;
+  let leftCount = 0;
+  for (const key in leftFields) {
+    if (key === "words" || !Object.hasOwn(leftFields, key)) continue;
+    leftCount += 1;
+    if (
+      !Object.hasOwn(rightFields, key) ||
+      !sameHeaderValue(leftFields[key], rightFields[key])
+    ) {
+      return false;
+    }
+  }
+  return leftCount === countKeys(rightFields, true);
 }
 
 export function sameIgnoredWords(
