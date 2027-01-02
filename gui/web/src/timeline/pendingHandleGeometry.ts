@@ -8,6 +8,7 @@ export function pendingHandleGeometry({
   zoomPxPerSec,
   start,
   end,
+  rootRemPx,
 }: {
   coarseHandles: boolean;
   coarseTargetPx: number;
@@ -16,8 +17,11 @@ export function pendingHandleGeometry({
   zoomPxPerSec: number;
   start: number;
   end: number;
+  rootRemPx?: number;
 }) {
-  const handleHalfWidth = coarseHandles ? coarseTargetPx / 2 : 0.25 * rootRem();
+  const handleHalfWidth = coarseHandles
+    ? coarseTargetPx / 2
+    : 0.25 * (rootRemPx ?? rootRem());
   const maxHandleCenter = Math.max(
     handleHalfWidth,
     timelineWidthPx - handleHalfWidth,

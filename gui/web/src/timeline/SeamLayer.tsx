@@ -1,10 +1,10 @@
 import {
   memo,
   type RefObject,
-  useCallback,
   useInsertionEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { commitSeamRoll, seamRollLimits } from "../commands/seamRoll";
 import { clipsTouch } from "../edit/joinRender";
@@ -12,7 +12,7 @@ import { type Seam, seamsForLane, seamTitle } from "../edit/seam";
 import { canApplyPass12 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
-import { Seam as SeamMark, type SeamRoll } from "../system/Seam";
+import { SeamDiamondView, type SeamRoll } from "../system/Seam";
 import type { RollPreview } from "../utils/clipEdgePreview";
 import { clipTimeScale } from "../utils/clipTiming";
 import { joinKind, markerLabel } from "../utils/editMarkerRegistry";
@@ -51,6 +51,17 @@ function announceSeamError(message: string): void {
   useDawStore.getState().announceStatus(message, { tone: "error" });
 }
 
+const seamTextCache = new WeakMap<Seam, { label: string; detail: string }>();
+
+function seamTexts(seam: Seam): { label: string; detail: string } {
+  let cached = seamTextCache.get(seam);
+  if (!cached) {
+    cached = { label: seamLabel(seam), detail: seamDetail(seam) };
+    seamTextCache.set(seam, cached);
+  }
+  return cached;
+}
+
 const SeamDiamond = memo(function SeamDiamond({
   seam,
   zoomPxPerSec,
@@ -72,48 +83,57 @@ const SeamDiamond = memo(function SeamDiamond({
 }) {
   // A roll moves source time; the left clip's rate turns it into timeline time.
   const leftScale = clipTimeScale(seam.left);
-  const label = useMemo(() => seamLabel(seam), [seam]);
-  const detail = useMemo(() => seamDetail(seam), [seam]);
-  const hit = useMemo(
-    () =>
-      hitTargetProps("roll", seam.right.id, seam.joinSec, {
-        selected,
-        fixed: !rollable,
-      }),
-    [seam.right.id, seam.joinSec, selected, rollable],
-  );
-  const handleSelect = useCallback(
-    () => onSelect(seam.id),
-    [onSelect, seam.id],
-  );
-  const roll = useMemo<SeamRoll>(
-    () => ({
-      getPxPerSec: () => zoomRef.current * leftScale,
+  const { label, detail } = seamTexts(seam);
+  const latestRef = useRef({
+    seam,
+    zoomRef,
+    leftScale,
+    onSelect,
+    onRollPreview,
+  });
+  latestRef.current = { seam, zoomRef, leftScale, onSelect, onRollPreview };
+  const [{ handleSelect, roll }] = useState(() => ({
+    handleSelect: () => {
+      const { seam: s, onSelect: select } = latestRef.current;
+      select(s.id);
+    },
+    roll: {
+      getPxPerSec: () =>
+        latestRef.current.zoomRef.current * latestRef.current.leftScale,
       acceptsPointer: dragMayStart,
-      limits: () => seamRollLimits(seam.id),
-      onCommit: (deltaMs) =>
-        commitSeamRoll(seam.id, deltaMs, announceSeamError),
-      onPreview: (deltaMs) =>
-        onRollPreview(
+      limits: () => seamRollLimits(latestRef.current.seam.id),
+      onCommit: (deltaMs: number) =>
+        commitSeamRoll(latestRef.current.seam.id, deltaMs, announceSeamError),
+      onPreview: (deltaMs: number | null) => {
+        const {
+          seam: s,
+          leftScale: sc,
+          onRollPreview: preview,
+        } = latestRef.current;
+        preview(
           deltaMs === null
             ? null
             : {
-                leftClipId: seam.left.id,
-                rightClipId: seam.right.id,
+                leftClipId: s.left.id,
+                rightClipId: s.right.id,
                 deltaSec: deltaMs / 1000,
-                ...(leftScale !== 1 && { leftScale }),
+                ...(sc !== 1 && { leftScale: sc }),
               },
-        ),
-    }),
-    [seam.id, seam.left.id, seam.right.id, zoomRef, leftScale, onRollPreview],
-  );
-  const style = useMemo(
-    () => ({ left: (seam.joinSec + rolledSec * leftScale) * zoomPxPerSec }),
-    [seam.joinSec, rolledSec, leftScale, zoomPxPerSec],
-  );
+        );
+      },
+    } satisfies SeamRoll,
+  }));
+  const hit = hitTargetProps("roll", seam.right.id, seam.joinSec, {
+    selected,
+    fixed: !rollable,
+  });
   return (
-    <span className="seam-mark" data-lane-seam-id={seam.id} style={style}>
-      <SeamMark
+    <span
+      className="seam-mark"
+      data-lane-seam-id={seam.id}
+      style={{ left: (seam.joinSec + rolledSec * leftScale) * zoomPxPerSec }}
+    >
+      <SeamDiamondView
         form="diamond"
         kind={seam.kind}
         label={label}

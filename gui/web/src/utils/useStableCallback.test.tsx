@@ -465,7 +465,6 @@ describe("stable callback source governance", () => {
       "system/useGrab.ts:onStart",
       "system/useGrab.ts:slopOf",
       "system/useGrab.ts:stopWatching",
-      "timeline/ClipBlock.tsx:cancelBodyDrag",
       "timeline/MarkerLaneHost.tsx:begin",
       "timeline/MarkerLaneHost.tsx:commit",
       "timeline/MarkerLaneHost.tsx:finish",

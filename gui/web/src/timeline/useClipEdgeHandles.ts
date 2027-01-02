@@ -3,7 +3,6 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -68,66 +67,80 @@ const IDLE_EDGE_VIEW: EdgeViewState = {
   altHeld: false,
 };
 
-export function useClipEdgeHandlesWithEnv(
-  context: Context & {
-    projectPath: string;
-    projectEpoch: number;
-    registerPrecision?: (
-      clipId: string,
-      getDriver: PrecisionHandleFactory,
-    ) => () => void;
-  },
-) {
-  const latest = useRef(context);
-  const draftRef = useRef<Draft | null>(null);
-  const watchRef = useRef<AbortController | null>(null);
-  const travel = useRef<(clientX: number) => number>(() => 0);
-  const [edgeView, setEdgeView] = useState<EdgeViewState>(IDLE_EDGE_VIEW);
-  const { draft, bumped, altHeld } = edgeView;
-  /** The key's auto-repeat stopped; only a fresh press steps on. */
-  const keyStopped = useRef(false);
-  /** A pointer drag is pressed against a hard limit. */
-  const atLimit = useRef(false);
-  const focusRef = useRef<{
-    handle: ClipHandle;
-    element: HTMLButtonElement;
-    path: string;
-    epoch: number;
-    clipId: string;
-    trackId: string;
-    dispose(): void;
-  } | null>(null);
-  const mounted = useRef(true);
+type EdgeContext = Context & {
+  projectPath: string;
+  projectEpoch: number;
+  registerPrecision?: (
+    clipId: string,
+    getDriver: PrecisionHandleFactory,
+  ) => () => void;
+};
 
+type EdgeFocus = {
+  handle: ClipHandle;
+  element: HTMLButtonElement;
+  path: string;
+  epoch: number;
+  clipId: string;
+  trackId: string;
+  dispose(): void;
+};
+
+type EdgeEngine = ReturnType<typeof createEdgeEngine>;
+
+type EdgeState = {
+  context: EdgeContext;
+  mounted: boolean;
+  draft: Draft | null;
+  watch: AbortController | null;
+  travel: (clientX: number) => number;
+  keyStopped: boolean;
+  atLimit: boolean;
+  focus: EdgeFocus | null;
+  engine: EdgeEngine | null;
+  setEdgeView: React.Dispatch<React.SetStateAction<EdgeViewState>>;
+};
+
+function commandForEdgeHandle(handle: ClipHandle) {
+  return handle.startsWith("fade") ? "edit.setClipFade" : "edit.trimClipEdge";
+}
+
+function createEdgeDraftOps(state: EdgeState) {
   const setBumped = (nextBumped: ClipHandle | null) => {
-    if (!mounted.current) return;
-    setEdgeView((prev) =>
+    if (!state.mounted) return;
+    state.setEdgeView((prev) =>
       prev.bumped === nextBumped ? prev : { ...prev, bumped: nextBumped },
     );
   };
   const setAltHeld = (nextAltHeld: boolean) => {
-    if (!mounted.current) return;
-    setEdgeView((prev) =>
+    if (!state.mounted) return;
+    state.setEdgeView((prev) =>
       prev.altHeld === nextAltHeld ? prev : { ...prev, altHeld: nextAltHeld },
     );
   };
+  const cancel = () => {
+    if (state.draft?.phase === "preview") {
+      useDawStore.getState().endGestureFeedback();
+      publish(null);
+    }
+  };
   const publish = (next: Draft | null) => {
     const watching = next?.phase === "preview" && next.input.kind === "pointer";
-    if (!watching && watchRef.current) {
-      watchRef.current.abort();
-      watchRef.current = null;
-    } else if (watching && !watchRef.current) {
+    if (!watching && state.watch) {
+      state.watch.abort();
+      state.watch = null;
+    } else if (watching && !state.watch) {
       const watch = new AbortController();
-      watchRef.current = watch;
+      state.watch = watch;
       listenForDragInterrupt(() => cancel(), watch.signal);
     }
-    const clearLimit = !next && atLimit.current;
+    const clearLimit = !next && state.atLimit;
     if (clearLimit) {
-      atLimit.current = false;
+      state.atLimit = false;
     }
-    draftRef.current = next;
-    if (mounted.current) {
-      setEdgeView((prev) =>
+    state.draft = next;
+    if (state.mounted) {
+      state.setEdgeView((prev) =>
         next == null && !clearLimit
           ? prev.draft == null && !prev.altHeld && prev.bumped == null
             ? prev
@@ -140,15 +153,9 @@ export function useClipEdgeHandlesWithEnv(
       );
     }
   };
-  const cancel = () => {
-    if (draftRef.current?.phase === "preview") {
-      useDawStore.getState().endGestureFeedback();
-      publish(null);
-    }
-  };
   const fresh = (capture: Capture) => {
     const s = useDawStore.getState();
-    const c = latest.current;
+    const c = state.context;
     const project = s.projectEditBasis();
     const lane = project?.clips.tracks[capture.clip.track_id] ?? [];
     const index = lane.findIndex((row) => row.id === capture.clip.id);
@@ -159,7 +166,7 @@ export function useClipEdgeHandlesWithEnv(
         sameGeometry(savedClip, capture.clip) &&
         sameTrimBounds(lane, index, capture));
     return (
-      mounted.current &&
+      state.mounted &&
       !s.joinMutationInFlight &&
       savedGeometryMatches &&
       s.projectPath === capture.projectPath &&
@@ -171,15 +178,21 @@ export function useClipEdgeHandlesWithEnv(
       c.neighborSourceHi === capture.neighborSourceHi
     );
   };
-  const begin = (handle: ClipHandle, input: Input): Draft | null => {
-    if (draftRef.current) return null;
+  return { setBumped, setAltHeld, publish, cancel, fresh };
+}
+
+type EdgeDraftOps = ReturnType<typeof createEdgeDraftOps>;
+
+function createEdgeBegin(state: EdgeState, ops: EdgeDraftOps) {
+  return (handle: ClipHandle, input: Input): Draft | null => {
+    if (state.draft) return null;
     const s = useDawStore.getState();
     if (
       s.joinMutationInFlight ||
       !canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities)
     )
       return null;
-    const c = latest.current;
+    const c = state.context;
     if (handle.startsWith("trim") && hasPendingLaneGeometry(c.trackId)) {
       s.announceStatus(TRIM_WAITS_LINE);
       return null;
@@ -209,7 +222,7 @@ export function useClipEdgeHandlesWithEnv(
       projectPath: s.projectPath,
       projectEpoch: s.projectEpoch,
     };
-    if (!fresh(capture)) return null;
+    if (!ops.fresh(capture)) return null;
     const next: Draft = handle.startsWith("fade")
       ? {
           phase: "preview",
@@ -232,13 +245,16 @@ export function useClipEdgeHandlesWithEnv(
             sourceEnd: c.clip.source_end,
           },
         };
-    publish(next);
+    ops.publish(next);
     c.onSelect(c.clip.id);
     return next;
   };
+}
+
+function createEdgeUpdateDrag(state: EdgeState, ops: EdgeDraftOps) {
   const update = (d: Draft, candidate: number) => {
-    if (!fresh(d.capture)) {
-      publish(null);
+    if (!ops.fresh(d.capture)) {
+      ops.publish(null);
       return;
     }
     const next = projectEdge(d, candidate);
@@ -256,7 +272,7 @@ export function useClipEdgeHandlesWithEnv(
           next.preview.mode,
         );
       }
-      publish(next);
+      ops.publish(next);
       return true;
     } catch (error) {
       useDawStore
@@ -284,10 +300,10 @@ export function useClipEdgeHandlesWithEnv(
           ? next.preview.sourceStart
           : next.preview.sourceEnd;
     const limited = Math.abs(value - candidate) > 1e-6;
-    if (limited !== atLimit.current) {
-      atLimit.current = limited;
+    if (limited !== state.atLimit) {
+      state.atLimit = limited;
       const handle: ClipHandle = `${d.kind}-${d.edge}`;
-      setBumped(limited ? handle : null);
+      ops.setBumped(limited ? handle : null);
       if (limited) {
         useDawStore
           .getState()
@@ -299,12 +315,16 @@ export function useClipEdgeHandlesWithEnv(
     }
     update(d, candidate);
   };
-  const finish = async () => {
-    const d = draftRef.current;
+  return { update, drag };
+}
+
+function createEdgeFinish(state: EdgeState, ops: EdgeDraftOps) {
+  return async () => {
+    const d = state.draft;
     if (!d || d.phase !== "preview") return;
     useDawStore.getState().endGestureFeedback();
-    if (!fresh(d.capture)) {
-      publish(null);
+    if (!ops.fresh(d.capture)) {
+      ops.publish(null);
       return;
     }
     const c = d.capture;
@@ -316,11 +336,11 @@ export function useClipEdgeHandlesWithEnv(
         : Math.abs(d.preview.sourceStart - clip.source_start) > 1e-9 ||
           Math.abs(d.preview.sourceEnd - clip.source_end) > 1e-9;
     if (!changed) {
-      publish(null);
+      ops.publish(null);
       return;
     }
     const owner: Draft = { ...d, phase: "committing" };
-    publish(owner);
+    ops.publish(owner);
     try {
       const saved = await saveClipEdge(
         c.projectPath,
@@ -334,7 +354,7 @@ export function useClipEdgeHandlesWithEnv(
               sourceSec:
                 d.edge === "in" ? d.preview.sourceStart : d.preview.sourceEnd,
             },
-        () => fresh(c),
+        () => ops.fresh(c),
       );
       if (!saved) return;
       // The saved reply has replaced the clip's geometry by now, so freshness
@@ -369,13 +389,22 @@ export function useClipEdgeHandlesWithEnv(
             { tone: "error" },
           );
     } finally {
-      if (draftRef.current === owner) publish(null);
+      if (state.draft === owner) ops.publish(null);
     }
   };
-  const run = (handle: ClipHandle, action: ClipHandleAction) => {
-    const focus = focusRef.current;
+}
+
+function createEdgeRun(
+  state: EdgeState,
+  ops: EdgeDraftOps,
+  begin: ReturnType<typeof createEdgeBegin>,
+  update: (d: Draft, candidate: number) => boolean | undefined,
+  finish: () => Promise<void>,
+) {
+  return (handle: ClipHandle, action: ClipHandleAction) => {
+    const focus = state.focus;
     const s = useDawStore.getState();
-    const c = latest.current;
+    const c = state.context;
     if (
       !focus ||
       focus.handle !== handle ||
@@ -387,7 +416,7 @@ export function useClipEdgeHandlesWithEnv(
       return { status: "disabled" as const, reason: "Clip focus changed" };
     }
     if (action.phase === "finish") {
-      const d = draftRef.current;
+      const d = state.draft;
       if (
         d?.input.kind !== "keyboard" ||
         (action.key && action.key !== d.input.key)
@@ -396,8 +425,8 @@ export function useClipEdgeHandlesWithEnv(
       return finish().then(() => ({ status: "ok" as const }));
     }
     const key = action.direction === -1 ? "ArrowLeft" : "ArrowRight";
-    if (!draftRef.current) keyStopped.current = false;
-    const d = draftRef.current ?? begin(handle, { kind: "keyboard", key });
+    if (!state.draft) state.keyStopped = false;
+    const d = state.draft ?? begin(handle, { kind: "keyboard", key });
     if (!d || d.phase !== "preview" || d.input.kind !== "keyboard")
       return { status: "disabled" as const, reason: "Clip edit in progress" };
     const current =
@@ -416,8 +445,8 @@ export function useClipEdgeHandlesWithEnv(
     // The sheet's held nudges and these keys share one step: hard limits
     // always stop it, and a held key stops at a soft boundary that a fresh
     // press then crosses (#1115).
-    if (action.held && keyStopped.current) return { status: "ok" as const };
-    keyStopped.current = false;
+    if (action.held && state.keyStopped) return { status: "ok" as const };
+    state.keyStopped = false;
     const project = s.projectEditBasis();
     const axis = project
       ? nudgeAxis(project, {
@@ -442,13 +471,13 @@ export function useClipEdgeHandlesWithEnv(
       action.held,
     );
     if (update(d, next.value) === false) {
-      keyStopped.current = true;
-      setBumped(handle);
+      state.keyStopped = true;
+      ops.setBumped(handle);
       return { status: "ok" as const };
     }
     if (next.stop && action.held) {
-      keyStopped.current = true;
-      setBumped(handle);
+      state.keyStopped = true;
+      ops.setBumped(handle);
       const name = HIT_KINDS[handle].label;
       s.announceStatus(
         next.stop.kind === "boundary"
@@ -463,48 +492,247 @@ export function useClipEdgeHandlesWithEnv(
     }
     return { status: "ok" as const };
   };
-  const precision = {
-    begin: (handle: ClipHandle) => begin(handle, { kind: "precision" }) != null,
-    show: (value: number) => {
-      const d = draftRef.current;
-      if (d?.phase === "preview" && d.input.kind === "precision") {
-        update(d, value);
-      }
-    },
-    commit: finish,
-    cancel: () => {
-      if (draftRef.current?.input.kind === "precision") cancel();
+}
+
+function createEdgePointerHandlers(
+  state: EdgeState,
+  ops: ReturnType<typeof createEdgeDraftOps>,
+  begin: ReturnType<typeof createEdgeBegin>,
+  update: ReturnType<typeof createEdgeUpdateDrag>["update"],
+  drag: ReturnType<typeof createEdgeUpdateDrag>["drag"],
+  finish: ReturnType<typeof createEdgeFinish>,
+) {
+  const latestAdapter = {
+    get current() {
+      return state.context;
     },
   };
-  const actions = useRef({
-    run,
-    cancel,
-    precision,
-    begin,
-    drag,
-    update,
-    finish,
-  });
+  return {
+    onPointerDown: (
+      handle: ClipHandle,
+      event: PointerEvent<HTMLButtonElement>,
+    ): boolean => {
+      event.stopPropagation();
+      event.preventDefault();
+      const live = state.draft;
+      if (
+        live?.input.kind === "pointer" &&
+        live.input.pointerId !== event.pointerId
+      )
+        return false;
+      ops.cancel();
+      const d = begin(handle, {
+        kind: "pointer",
+        pointerId: event.pointerId,
+        originX: event.clientX,
+      });
+      if (!d) return false;
+      state.travel = laneTravel(
+        event.currentTarget,
+        event.clientX,
+        latestAdapter,
+      );
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {}
+      return true;
+    },
+    onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
+      const d = state.draft;
+      if (
+        !d ||
+        d.phase !== "preview" ||
+        d.input.kind !== "pointer" ||
+        d.input.pointerId !== event.pointerId
+      )
+        return;
+      ops.setAltHeld(event.altKey);
+      drag(d, pointerCandidate(d, state.travel(event.clientX), event));
+    },
+    onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
+      const d = state.draft;
+      if (
+        !d ||
+        d.input.kind !== "pointer" ||
+        d.input.pointerId !== event.pointerId
+      )
+        return;
+      if (!isHandleDrag(d.input.originX, event.clientX)) {
+        ops.cancel();
+        return;
+      }
+      update(d, pointerCandidate(d, state.travel(event.clientX), event));
+      void finish();
+    },
+    onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => {
+      const d = state.draft;
+      if (
+        !d ||
+        d.input.kind !== "pointer" ||
+        d.input.pointerId !== event.pointerId
+      )
+        return;
+      ops.cancel();
+    },
+  };
+}
+
+function createEdgeFocusHandlers(
+  state: EdgeState,
+  ops: ReturnType<typeof createEdgeDraftOps>,
+  run: ReturnType<typeof createEdgeRun>,
+) {
+  return {
+    onFocus: (handle: ClipHandle, event: FocusEvent<HTMLButtonElement>) => {
+      const s = useDawStore.getState();
+      const c = state.context;
+      state.focus?.dispose();
+      const dispose = registerFocusedClipHandle({
+        kind: handle.startsWith("fade") ? "fade" : "trim",
+        run: (action) => run(handle, action),
+        cancel: () => ops.cancel(),
+      });
+      state.focus = {
+        handle,
+        element: event.currentTarget,
+        path: s.projectPath,
+        epoch: s.projectEpoch,
+        clipId: c.clip.id,
+        trackId: c.trackId,
+        dispose,
+      };
+    },
+    onBlur: (handle: ClipHandle) => {
+      if (state.focus?.handle !== handle) return;
+      void execute(commandForEdgeHandle(handle), { phase: "finish" });
+      state.focus.dispose();
+      state.focus = null;
+    },
+    onKeyUp: (handle: ClipHandle, event: KeyboardEvent<HTMLButtonElement>) => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        ops.setBumped(null);
+        void execute(commandForEdgeHandle(handle), {
+          phase: "finish",
+          key: event.key,
+        });
+      }
+    },
+    onKeyDown: (
+      _handle: ClipHandle,
+      event: KeyboardEvent<HTMLButtonElement>,
+    ) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        ops.cancel();
+      }
+    },
+  };
+}
+
+function createEdgeEngine(state: EdgeState) {
+  const ops = createEdgeDraftOps(state);
+  const begin = createEdgeBegin(state, ops);
+  const { update, drag } = createEdgeUpdateDrag(state, ops);
+  const finish = createEdgeFinish(state, ops);
+  const run = createEdgeRun(state, ops, begin, update, finish);
+  return {
+    ops,
+    precision: {
+      begin: (handle: ClipHandle) =>
+        begin(handle, { kind: "precision" }) != null,
+      show: (value: number) => {
+        const d = state.draft;
+        if (d?.phase === "preview" && d.input.kind === "precision") {
+          update(d, value);
+        }
+      },
+      commit: finish,
+      cancel: () => {
+        if (state.draft?.input.kind === "precision") ops.cancel();
+      },
+    },
+    ...createEdgeFocusHandlers(state, ops, run),
+    ...createEdgePointerHandlers(state, ops, begin, update, drag, finish),
+  };
+}
+
+function ensureEdgeEngine(state: EdgeState): EdgeEngine {
+  return (state.engine ??= createEdgeEngine(state));
+}
+
+function createEdgeHandlerShell(stateRef: { current: EdgeState }) {
+  return {
+    onFocus: (handle: ClipHandle, event: FocusEvent<HTMLButtonElement>) =>
+      ensureEdgeEngine(stateRef.current).onFocus(handle, event),
+    onBlur: (handle: ClipHandle) => stateRef.current.engine?.onBlur(handle),
+    onKeyUp: (handle: ClipHandle, event: KeyboardEvent<HTMLButtonElement>) =>
+      stateRef.current.engine?.onKeyUp(handle, event),
+    onKeyDown: (handle: ClipHandle, event: KeyboardEvent<HTMLButtonElement>) =>
+      stateRef.current.engine?.onKeyDown(handle, event),
+    onPointerDown: (
+      handle: ClipHandle,
+      event: PointerEvent<HTMLButtonElement>,
+    ) => ensureEdgeEngine(stateRef.current).onPointerDown(handle, event),
+    onPointerMove: (event: PointerEvent<HTMLButtonElement>) =>
+      stateRef.current.engine?.onPointerMove(event),
+    onPointerUp: (event: PointerEvent<HTMLButtonElement>) =>
+      stateRef.current.engine?.onPointerUp(event),
+    onPointerCancel: (event: PointerEvent<HTMLButtonElement>) =>
+      stateRef.current.engine?.onPointerCancel(event),
+  };
+}
+
+export function useClipEdgeHandlesWithEnv(context: EdgeContext) {
+  const [edgeView, setEdgeView] = useState<EdgeViewState>(IDLE_EDGE_VIEW);
+  const stateRef = useRef<EdgeState | null>(null);
+  if (stateRef.current === null) {
+    stateRef.current = {
+      context,
+      mounted: true,
+      draft: null,
+      watch: null,
+      travel: () => 0,
+      keyStopped: false,
+      atLimit: false,
+      focus: null,
+      engine: null,
+      setEdgeView,
+    };
+  } else {
+    stateRef.current.context = context;
+    stateRef.current.setEdgeView = setEdgeView;
+  }
+  const [handlers] = useState(() =>
+    createEdgeHandlerShell(stateRef as { current: EdgeState }),
+  );
+  const { draft, bumped, altHeld } = edgeView;
+
   const clipId = context.clip.id;
   const registerPrecision = context.registerPrecision;
   useLayoutEffect(() => {
-    mounted.current = true;
+    const state = stateRef.current;
+    if (!state) return;
+    state.mounted = true;
     let disposePrecision: () => void;
     if (registerPrecision) {
       disposePrecision = registerPrecision(clipId, (handle) => ({
-        begin: () => actions.current.precision.begin(handle as ClipHandle),
-        show: (value) => actions.current.precision.show(value),
-        commit: () => actions.current.precision.commit(),
-        cancel: () => actions.current.precision.cancel(),
+        begin: () =>
+          ensureEdgeEngine(state).precision.begin(handle as ClipHandle),
+        show: (value) => state.engine?.precision.show(value),
+        commit: () =>
+          state.engine ? state.engine.precision.commit() : Promise.resolve(),
+        cancel: () => state.engine?.precision.cancel(),
       }));
     } else {
       const handles = ["fade-in", "fade-out", "trim-in", "trim-out"] as const;
       const off = handles.map((handle) =>
         registerPrecisionDriver(driverKey(handle, clipId), {
-          begin: () => actions.current.precision.begin(handle),
-          show: (value) => actions.current.precision.show(value),
-          commit: () => actions.current.precision.commit(),
-          cancel: () => actions.current.precision.cancel(),
+          begin: () => ensureEdgeEngine(state).precision.begin(handle),
+          show: (value) => state.engine?.precision.show(value),
+          commit: () =>
+            state.engine ? state.engine.precision.commit() : Promise.resolve(),
+          cancel: () => state.engine?.precision.cancel(),
         }),
       );
       disposePrecision = () => {
@@ -513,154 +741,39 @@ export function useClipEdgeHandlesWithEnv(
     }
     return () => {
       disposePrecision();
-      mounted.current = false;
-      watchRef.current?.abort();
-      watchRef.current = null;
-      draftRef.current = null;
-      focusRef.current?.dispose();
-      focusRef.current = null;
+      state.mounted = false;
+      state.watch?.abort();
+      state.watch = null;
+      state.draft = null;
+      state.focus?.dispose();
+      state.focus = null;
     };
   }, [clipId, registerPrecision]);
+
   const { projectPath: path, projectEpoch: epoch } = context;
   useLayoutEffect(() => {
-    latest.current = context;
-    actions.current = { run, cancel, precision, begin, drag, update, finish };
-    const focus = focusRef.current;
+    const state = stateRef.current;
+    if (!state || !state.engine) return;
+    const focus = state.focus;
     if (focus) {
       if (
         !focus.element.isConnected ||
         document.activeElement !== focus.element
       ) {
         focus.dispose();
-        focusRef.current = null;
+        state.focus = null;
       } else {
         focus.path = path;
         focus.epoch = epoch;
-        focus.clipId = context.clip.id;
-        focus.trackId = context.trackId;
+        focus.clipId = state.context.clip.id;
+        focus.trackId = state.context.trackId;
       }
     }
-    if (draftRef.current && !fresh(draftRef.current.capture)) publish(null);
+    if (state.draft && !state.engine.ops.fresh(state.draft.capture)) {
+      state.engine.ops.publish(null);
+    }
   });
 
-  const command = (handle: ClipHandle) =>
-    handle.startsWith("fade") ? "edit.setClipFade" : "edit.trimClipEdge";
-  const handlers = useMemo(
-    () => ({
-      onFocus: (handle: ClipHandle, event: FocusEvent<HTMLButtonElement>) => {
-        const s = useDawStore.getState();
-        const c = latest.current;
-        focusRef.current?.dispose();
-        const dispose = registerFocusedClipHandle({
-          kind: handle.startsWith("fade") ? "fade" : "trim",
-          run: (action) => actions.current.run(handle, action),
-          cancel: () => actions.current.cancel(),
-        });
-        focusRef.current = {
-          handle,
-          element: event.currentTarget,
-          path: s.projectPath,
-          epoch: s.projectEpoch,
-          clipId: c.clip.id,
-          trackId: c.trackId,
-          dispose,
-        };
-      },
-      onBlur: (handle: ClipHandle) => {
-        if (focusRef.current?.handle !== handle) return;
-        void execute(command(handle), { phase: "finish" });
-        focusRef.current.dispose();
-        focusRef.current = null;
-      },
-      onKeyUp: (
-        handle: ClipHandle,
-        event: KeyboardEvent<HTMLButtonElement>,
-      ) => {
-        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-          setBumped(null);
-          void execute(command(handle), { phase: "finish", key: event.key });
-        }
-      },
-      onKeyDown: (
-        _handle: ClipHandle,
-        event: KeyboardEvent<HTMLButtonElement>,
-      ) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          actions.current.cancel();
-        }
-      },
-      onPointerDown: (
-        handle: ClipHandle,
-        event: PointerEvent<HTMLButtonElement>,
-      ) => {
-        event.stopPropagation();
-        event.preventDefault();
-        const live = draftRef.current;
-        if (
-          live?.input.kind === "pointer" &&
-          live.input.pointerId !== event.pointerId
-        )
-          return;
-        actions.current.cancel();
-        const d = actions.current.begin(handle, {
-          kind: "pointer",
-          pointerId: event.pointerId,
-          originX: event.clientX,
-        });
-        if (!d) return;
-        travel.current = laneTravel(event.currentTarget, event.clientX, latest);
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        } catch {}
-      },
-      onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
-        const d = draftRef.current;
-        if (
-          !d ||
-          d.phase !== "preview" ||
-          d.input.kind !== "pointer" ||
-          d.input.pointerId !== event.pointerId
-        )
-          return;
-        setAltHeld(event.altKey);
-        actions.current.drag(
-          d,
-          pointerCandidate(d, travel.current(event.clientX), event),
-        );
-      },
-      onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
-        const d = draftRef.current;
-        if (
-          !d ||
-          d.input.kind !== "pointer" ||
-          d.input.pointerId !== event.pointerId
-        )
-          return;
-        if (!isHandleDrag(d.input.originX, event.clientX)) {
-          actions.current.cancel();
-          return;
-        }
-        actions.current.update(
-          d,
-          pointerCandidate(d, travel.current(event.clientX), event),
-        );
-        void actions.current.finish();
-      },
-      onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => {
-        const d = draftRef.current;
-        if (
-          !d ||
-          d.input.kind !== "pointer" ||
-          d.input.pointerId !== event.pointerId
-        )
-          return;
-        actions.current.cancel();
-      },
-    }),
-    [],
-  );
   return {
     bumped,
     altHeld,

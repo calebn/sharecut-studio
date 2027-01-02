@@ -15,7 +15,7 @@ import {
 } from "./laneEntries";
 import { lodPendingPlan } from "./lodLaneItems";
 import { lanePendingHitAreas } from "./pendingHitAreas";
-import { pendingHitMinPx } from "./pendingOverlayViewport";
+import { pendingHitMinPx, rootRem } from "./pendingOverlayViewport";
 import {
   useLaneViewportWindow,
   VIRTUALIZE_MIN_CLIPS,
@@ -42,6 +42,7 @@ export interface PendingLaneEnv {
   readonly clipsByTrack: Record<string, ClipRow[]>;
   readonly onCommitSpan: PendingLaneCommitSpan;
   readonly edgeHintId: string;
+  readonly rootRemPx: number;
 }
 
 export async function commitPendingSpan(
@@ -97,83 +98,30 @@ export function usePendingLaneEnv(): PendingLaneEnv | null {
   return useContext(PendingLaneEnvContext);
 }
 
-/**
- * Subscribe once per lane and plan windowed + coalesced LOD pending overlays
- * with identity-stable `PendingHitArea` entries so unchanged overlays hit `memo`.
- */
-export function useTrackPendingLayout(opts: {
-  projectPath: string;
+function useWindowedTrackPending(opts: {
   trackId: string;
   clips: readonly ClipRow[];
   clipIndices: readonly number[];
   pendingEdits: readonly PendingEditView[];
   selection: Selection;
+  retimingEditId: string | null;
+  pointerKind: PointerKind;
   zoomPxPerSec: number;
   width: number;
   focusedId: string | null;
 }) {
   const {
-    projectPath,
     trackId,
     clips,
     clipIndices,
     pendingEdits,
     selection,
+    retimingEditId,
+    pointerKind,
     zoomPxPerSec,
     width,
     focusedId,
   } = opts;
-  const {
-    projectEpoch,
-    guestMode,
-    shareCapabilities,
-    shareAuthor,
-    frozenReview,
-  } = useDaw(
-    pickDaw(
-      "projectEpoch",
-      "guestMode",
-      "shareCapabilities",
-      "shareAuthor",
-      "frozenReview",
-    ),
-  );
-  const clipsByTrack = useDawStore(
-    (state) => state.project?.clips.tracks ?? EMPTY_OBJ,
-  );
-  const pointerKind = useDawStore((state) => state.pointerKind);
-  const retimingEditId = useDawStore((s) => s.pendingRetimeInFlight);
-
-  const canAdjust =
-    !frozenReview &&
-    canSuggestStructural(projectPath, guestMode, shareCapabilities);
-  const edgeHintId = useId();
-  const pendingEnv = useMemo<PendingLaneEnv>(
-    () => ({
-      projectPath,
-      projectEpoch,
-      shareCapabilities,
-      shareAuthor,
-      frozenReview,
-      canAdjust,
-      pointerKind,
-      clipsByTrack,
-      onCommitSpan: commitPendingSpan,
-      edgeHintId,
-    }),
-    [
-      projectPath,
-      projectEpoch,
-      shareCapabilities,
-      shareAuthor,
-      frozenReview,
-      canAdjust,
-      pointerKind,
-      clipsByTrack,
-      edgeHintId,
-    ],
-  );
-
   const pendingEntries = useMemo(
     () => pendingLaneEntries(pendingEdits, trackId),
     [pendingEdits, trackId],
@@ -234,12 +182,103 @@ export function useTrackPendingLayout(opts: {
       ),
     [interactivePendingEntries, zoomPxPerSec, hitMinPx, width],
   );
-
   return {
-    pendingEnv,
     entries,
     coalescedPendingRuns: lodPending.coalescedRuns,
     pendingHitAreas,
     selectedEditId,
   };
+}
+
+/**
+ * Subscribe once per lane and plan windowed + coalesced LOD pending overlays
+ * with identity-stable `PendingHitArea` entries so unchanged overlays hit `memo`.
+ */
+export function useTrackPendingLayout(opts: {
+  projectPath: string;
+  trackId: string;
+  clips: readonly ClipRow[];
+  clipIndices: readonly number[];
+  pendingEdits: readonly PendingEditView[];
+  selection: Selection;
+  zoomPxPerSec: number;
+  width: number;
+  focusedId: string | null;
+}) {
+  const {
+    projectPath,
+    trackId,
+    clips,
+    clipIndices,
+    pendingEdits,
+    selection,
+    zoomPxPerSec,
+    width,
+    focusedId,
+  } = opts;
+  const {
+    projectEpoch,
+    guestMode,
+    shareCapabilities,
+    shareAuthor,
+    frozenReview,
+  } = useDaw(
+    pickDaw(
+      "projectEpoch",
+      "guestMode",
+      "shareCapabilities",
+      "shareAuthor",
+      "frozenReview",
+    ),
+  );
+  const clipsByTrack = useDawStore(
+    (state) => state.project?.clips.tracks ?? EMPTY_OBJ,
+  );
+  const pointerKind = useDawStore((state) => state.pointerKind);
+  const retimingEditId = useDawStore((s) => s.pendingRetimeInFlight);
+  const canAdjust =
+    !frozenReview &&
+    canSuggestStructural(projectPath, guestMode, shareCapabilities);
+  const edgeHintId = useId();
+  const rootRemPx = rootRem();
+  const pendingEnv = useMemo<PendingLaneEnv>(
+    () => ({
+      projectPath,
+      projectEpoch,
+      shareCapabilities,
+      shareAuthor,
+      frozenReview,
+      canAdjust,
+      pointerKind,
+      clipsByTrack,
+      onCommitSpan: commitPendingSpan,
+      edgeHintId,
+      rootRemPx,
+    }),
+    [
+      projectPath,
+      projectEpoch,
+      shareCapabilities,
+      shareAuthor,
+      frozenReview,
+      canAdjust,
+      pointerKind,
+      clipsByTrack,
+      edgeHintId,
+      rootRemPx,
+    ],
+  );
+  const layout = useWindowedTrackPending({
+    trackId,
+    clips,
+    clipIndices,
+    pendingEdits,
+    selection,
+    retimingEditId,
+    pointerKind,
+    zoomPxPerSec,
+    width,
+    focusedId,
+  });
+  return { pendingEnv, ...layout };
 }

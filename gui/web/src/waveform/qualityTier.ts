@@ -193,10 +193,36 @@ function nowMs(): number {
     : Date.now();
 }
 
+let cachedNavFloor: {
+  concurrency: unknown;
+  memory: unknown;
+  belowFloor: boolean;
+} | null = null;
+
 function currentBelowFloor(): boolean {
-  return isBelowHardwareFloor(
-    hardwareOverride ?? readBrowserHardwareEnvironment(),
-  );
+  if (hardwareOverride !== null) {
+    return isBelowHardwareFloor(hardwareOverride);
+  }
+  if (typeof navigator === "undefined") {
+    return false;
+  }
+  const nav = navigator as NavigatorWithMemory;
+  const concurrency = nav.hardwareConcurrency;
+  const memory = nav.deviceMemory;
+  if (
+    cachedNavFloor !== null &&
+    cachedNavFloor.concurrency === concurrency &&
+    cachedNavFloor.memory === memory
+  ) {
+    return cachedNavFloor.belowFloor;
+  }
+  const belowFloor = isBelowHardwareFloor({
+    hardwareConcurrency:
+      typeof concurrency === "number" ? concurrency : undefined,
+    deviceMemory: typeof memory === "number" ? memory : undefined,
+  });
+  cachedNavFloor = { concurrency, memory, belowFloor };
+  return belowFloor;
 }
 
 /** Active waveform quality tier (`"lite"` below floor or under sustained pressure). */

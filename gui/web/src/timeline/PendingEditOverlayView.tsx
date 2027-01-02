@@ -1,48 +1,36 @@
-import type { CSSProperties, RefObject } from "react";
-import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { useTriggerEffect } from "../hooks/useTriggerEffect";
+import type { CSSProperties } from "react";
+import { memo, useId, useMemo, useRef, useState } from "react";
 import { SPACE_PLAYS } from "../keymap/typing";
 import { canRetimePendingEdit } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { pickDaw, useDaw } from "../state/useDaw";
 import type { PointerKind } from "../types/pointerKind";
 import type { ClipRow, PendingEditView } from "../types/project";
-import { tip } from "../ui/tip";
 import { describedBy } from "../ui/tipStore";
-import { useResizeObserver } from "../ui/useResizeObserver";
 import { markerVariant, pendingKind } from "../utils/editMarkerRegistry";
 import { isPendingProposalOp, pendingEditTrackIds } from "../utils/edits";
-import { pendingReasonLabel } from "../utils/pendingEditLabels";
-import { clipsForOriginTrack } from "../utils/timebase";
 import { hitTargetProps, OWN_TAP_HIT_SURFACE_PROPS } from "./hitTargets";
 import { LANE_ITEM_HINT, returnFocusOnEscape } from "./itemFocus";
-import {
-  canShowPendingCoarseHandles,
-  pendingCoarseHandleCenters,
-} from "./pendingCoarseControls";
-import {
-  type PendingDragEdge,
-  pendingEdgePlacement,
-  pendingOuterEndpoint,
-  previewedSpan,
-} from "./pendingEdgeDrag";
-import { pendingHandleGeometry } from "./pendingHandleGeometry";
-import { type PendingHitArea, pendingHitBox } from "./pendingHitAreas";
+import { PendingPortalLayer } from "./PendingPortalLayer";
+import type { PendingDragEdge } from "./pendingEdgeDrag";
+import type { PendingHitArea } from "./pendingHitAreas";
 import type { PendingLaneEnv } from "./pendingLaneEnv";
 import {
   PENDING_EDGE_HINT,
   pendingOverlayLabel,
   pendingOverlayName,
 } from "./pendingOverlayLabel";
+import { rootRem } from "./pendingOverlayViewport";
 import {
-  floatBounds,
-  rootRem,
-  touchTargetPx,
-  viewportPosition,
-} from "./pendingOverlayViewport";
-import { pendingOverlayWidthPx } from "./pendingOverlayWidth";
-import { usePendingEdgeDragGesture } from "./usePendingEdgeDragGesture";
+  attachPendingHandleListeners,
+  computePendingRegionGeometry,
+  pendingReasonTip,
+  usePendingOriginPlacements,
+} from "./pendingRegionControls";
+import {
+  PendingEdgeDragActiveEffects,
+  usePendingEdgeDragGesture,
+} from "./usePendingEdgeDragGesture";
 import "./PendingEditOverlay.css";
 
 export interface PendingEditOverlayViewProps {
@@ -74,86 +62,200 @@ export interface PendingEditOverlayViewProps {
 
 const LABEL_INLINE_WIDTH_REM = 9;
 
-function PendingInspectorSync({ onSync }: { onSync: () => void }) {
-  const inspectorKey = useDawStore((s) => s.inspectorKey);
-  useTriggerEffect(() => {
-    onSync();
-  }, [inspectorKey]);
-  return null;
-}
-
-function PendingLabelPortalEffects({
-  regionRef,
-  left,
-  width,
-  labelInPortal,
-  selected,
-  onMeasure,
-}: {
-  regionRef: RefObject<HTMLDivElement | null>;
-  left: number;
-  width: number;
-  labelInPortal: boolean;
+function renderPendingHandleButton(opts: {
+  edge: PendingDragEdge;
+  available: boolean;
+  edit: PendingEditView;
+  start: number;
+  end: number;
   selected: boolean;
-  onMeasure: (heightPx: number, pos: { left: number; top: number }) => void;
+  edgeHintId: string;
+  stopMap: Map<number, () => void>;
+  currentGesture: ReturnType<
+    typeof usePendingEdgeDragGesture
+  >["currentGesture"];
+  onSelect: (id: string) => void;
+  beginDrag: ReturnType<typeof usePendingEdgeDragGesture>["beginDrag"];
+  moveDrag: ReturnType<typeof usePendingEdgeDragGesture>["moveDrag"];
+  finishDrag: ReturnType<typeof usePendingEdgeDragGesture>["finishDrag"];
+  cancelGesture: () => void;
 }) {
-  const scheduleRef = useRef<(() => void) | null>(null);
-  useResizeObserver(
-    [regionRef, ...floatBounds],
-    () => scheduleRef.current?.(),
-    true,
+  const {
+    edge,
+    available,
+    edit,
+    start,
+    end,
+    selected,
+    edgeHintId,
+    stopMap,
+    currentGesture,
+    onSelect,
+    beginDrag,
+    moveDrag,
+    finishDrag,
+    cancelGesture,
+  } = opts;
+  if (!available) return null;
+  return (
+    <button
+      type="button"
+      className={`pending-handle ${edge}`}
+      {...hitTargetProps(
+        edge === "start" ? "pending-start" : "pending-end",
+        edit.id,
+        edge === "start" ? start : end,
+        { selected, detail: edit.type },
+      )}
+      tabIndex={-1}
+      aria-label={edge === "start" ? "Start edge" : "End edge"}
+      aria-describedby={edgeHintId}
+      onClick={(event) => {
+        event.stopPropagation();
+        onSelect(edit.id);
+      }}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        const target = event.currentTarget;
+        try {
+          target.setPointerCapture(event.pointerId);
+        } catch {
+          return;
+        }
+        if (!beginDrag(edge, event.pointerId, event.clientX, event.altKey)) {
+          try {
+            target.releasePointerCapture?.(event.pointerId);
+          } catch {}
+          return;
+        }
+        attachPendingHandleListeners({
+          target,
+          pid: event.pointerId,
+          stopMap,
+          currentGesture,
+          moveDrag,
+          finishDrag,
+          cancelGesture,
+        });
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          const dragging = currentGesture.current.kind !== "idle";
+          cancelGesture();
+          if (!dragging) returnFocusOnEscape(event);
+        }
+      }}
+    />
   );
-  useEffect(() => {
-    const el = regionRef.current;
-    if (!el) {
-      return;
-    }
-    let frame = 0;
-    const update = () => {
-      if (regionRef.current) {
-        onMeasure(
-          regionRef.current.getBoundingClientRect().height,
-          viewportPosition(regionRef.current),
-        );
-      }
-    };
-    const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(update);
-    };
-    scheduleRef.current = schedule;
-    schedule();
-    window.addEventListener("scroll", schedule, true);
-    window.addEventListener("resize", schedule);
-    return () => {
-      cancelAnimationFrame(frame);
-      scheduleRef.current = null;
-      window.removeEventListener("scroll", schedule, true);
-      window.removeEventListener("resize", schedule);
-    };
-  }, [regionRef, labelInPortal, selected, left, width, onMeasure]);
-  return <PendingInspectorSync onSync={() => scheduleRef.current?.()} />;
 }
 
-const PendingEditRegion = memo(function PendingEditRegion({
-  edit,
-  span,
-  spanIndex,
-  hitArea,
-  trackId,
-  zoomPxPerSec,
-  selected,
-  projectPath,
-  projectEpoch,
-  pointerKind,
-  timelineWidthPx,
-  clipsByTrack,
-  canAdjust,
-  tabStop,
-  edgeHintId,
-  onSelect,
-  onCommitSpan,
-}: {
+function renderPendingRegionOverlay(opts: {
+  regionRef: React.RefObject<HTMLDivElement | null>;
+  edit: PendingEditView;
+  span: PendingEditView["timeline_spans"][number];
+  start: number;
+  selected: boolean;
+  isSplit: boolean;
+  tabStop: boolean;
+  coarseHandles: boolean;
+  coarsePointer: boolean;
+  regionStyle: CSSProperties;
+  inlineLabel: boolean;
+  regionLabel: string;
+  canDragStart: boolean;
+  canDragEnd: boolean;
+  setLabelActive: (next: boolean) => void;
+  onSelect: (id: string) => void;
+  handleBtnOpts: Omit<
+    Parameters<typeof renderPendingHandleButton>[0],
+    "edge" | "available"
+  >;
+}) {
+  const {
+    regionRef,
+    edit,
+    span,
+    start,
+    selected,
+    isSplit,
+    tabStop,
+    coarseHandles,
+    coarsePointer,
+    regionStyle,
+    inlineLabel,
+    regionLabel,
+    canDragStart,
+    canDragEnd,
+    setLabelActive,
+    onSelect,
+    handleBtnOpts,
+  } = opts;
+  return (
+    <div
+      ref={regionRef}
+      className={`pending-overlay ${markerVariant(pendingKind(edit.type))}${selected ? " selected" : ""}`}
+      data-pending-id={edit.id}
+      style={regionStyle}
+      data-coarse-handles={coarseHandles ? "ready" : undefined}
+      data-coarse-pointer={coarsePointer ? "true" : undefined}
+      onPointerEnter={() => setLabelActive(true)}
+      onPointerLeave={() =>
+        setLabelActive(
+          Boolean(regionRef.current?.contains(document.activeElement)),
+        )
+      }
+      onFocusCapture={() => setLabelActive(true)}
+      onBlurCapture={(event) => {
+        const next = event.relatedTarget;
+        if (!(next instanceof Node && regionRef.current?.contains(next))) {
+          setLabelActive(false);
+        }
+      }}
+      {...pendingReasonTip(edit.reason, edit.kind)}
+    >
+      <button
+        type="button"
+        className="pending-hit"
+        {...SPACE_PLAYS}
+        {...(isSplit
+          ? hitTargetProps("pending-flag", edit.id, start, {
+              selected,
+              detail: edit.type,
+            })
+          : OWN_TAP_HIT_SURFACE_PROPS)}
+        aria-label={pendingOverlayName(edit)}
+        aria-pressed={selected}
+        tabIndex={tabStop ? 0 : -1}
+        data-lane-start={span.start}
+        data-lane-end={span.end}
+        {...describedBy(LANE_ITEM_HINT)}
+        onClick={(event) => {
+          event.stopPropagation();
+          event.currentTarget.focus({ preventScroll: true });
+          onSelect(edit.id);
+        }}
+      />
+      {inlineLabel ? (
+        <span className="pending-label" aria-hidden="true">
+          {regionLabel}
+        </span>
+      ) : null}
+      {renderPendingHandleButton({
+        ...handleBtnOpts,
+        edge: "start",
+        available: canDragStart,
+      })}
+      {renderPendingHandleButton({
+        ...handleBtnOpts,
+        edge: "end",
+        available: canDragEnd,
+      })}
+    </div>
+  );
+}
+
+type PendingRegionProps = {
   edit: PendingEditView;
   span: PendingEditView["timeline_spans"][number];
   spanIndex: number;
@@ -169,305 +271,107 @@ const PendingEditRegion = memo(function PendingEditRegion({
   canAdjust: boolean;
   tabStop: boolean;
   edgeHintId: string;
+  rootRemPx: number;
   onSelect: (id: string) => void;
   onCommitSpan: PendingEditOverlayViewProps["onCommitSpan"];
-}) {
+};
+
+const PendingEditRegion = memo(function PendingEditRegion(
+  props: PendingRegionProps,
+) {
+  const {
+    edit,
+    span,
+    hitArea,
+    zoomPxPerSec,
+    selected,
+    pointerKind,
+    timelineWidthPx,
+    tabStop,
+    edgeHintId,
+    rootRemPx,
+    onSelect,
+  } = props;
   const regionRef = useRef<HTMLDivElement>(null);
-  const [portalPosition, setPortalPosition] = useState({ left: 0, top: 0 });
-  const [portalReady, setPortalReady] = useState(false);
   const [overlayHeightPx, setOverlayHeightPx] = useState(0);
   const [labelActive, setLabelActive] = useState(false);
 
-  const isSplit = edit.type === "split";
-  const isTimelineProposal =
-    edit.timebase === "timeline" || isPendingProposalOp(edit.type);
-  const originClips = useMemo(
-    () => clipsForOriginTrack(clipsByTrack, edit.track_id),
-    [clipsByTrack, edit.track_id],
-  );
-  const isOriginLane = trackId === edit.track_id;
-  const startPlacement =
-    isOriginLane &&
-    !isTimelineProposal &&
-    edit.source_start != null &&
-    !edit.exact_range
-      ? pendingEdgePlacement(
-          originClips,
-          edit.source_start,
-          edit.source_start_timeline ?? Number.NaN,
-        )
-      : null;
-  const endPlacement =
-    isOriginLane &&
-    !isTimelineProposal &&
-    edit.source_end != null &&
-    !edit.exact_range
-      ? pendingEdgePlacement(
-          originClips,
-          edit.source_end,
-          edit.source_end_timeline ?? Number.NaN,
-        )
-      : null;
-  const canDragStart =
-    !isSplit &&
-    !isTimelineProposal &&
-    canAdjust &&
-    pendingOuterEndpoint(
-      "start",
-      edit.source_start_timeline,
-      edit.timeline_spans[0]?.start ?? span.start,
-      edit.timeline_spans.at(-1)?.end ?? span.end,
-    ) &&
-    edit.source_start_timeline != null &&
-    startPlacement != null &&
-    spanIndex === 0;
-  const canDragEnd =
-    !isSplit &&
-    !isTimelineProposal &&
-    canAdjust &&
-    pendingOuterEndpoint(
-      "end",
-      edit.source_end_timeline,
-      edit.timeline_spans[0]?.start ?? span.start,
-      edit.timeline_spans.at(-1)?.end ?? span.end,
-    ) &&
-    edit.source_end_timeline != null &&
-    endPlacement != null &&
-    spanIndex === edit.timeline_spans.length - 1;
-  const {
-    currentGesture,
-    gesture,
-    dragging,
-    livePreview,
-    cancelGesture,
-    beginDrag,
-    moveDrag,
-    finishDrag,
-  } = usePendingEdgeDragGesture({
-    edit,
-    projectPath,
-    projectEpoch,
-    zoomPxPerSec,
-    selected,
-    canAdjust,
+  const { isSplit, startPlacement, endPlacement, canDragStart, canDragEnd } =
+    usePendingOriginPlacements(props);
+  const drag = usePendingEdgeDragGesture({
+    ...props,
     startPlacement,
     endPlacement,
-    onSelect,
-    onCommitSpan,
   });
-  const { start, end } = previewedSpan(
-    span,
-    livePreview && gesture.kind !== "idle" ? gesture.edge : null,
-    livePreview?.timelinePoint,
-  );
-  const visibleWidth = pendingOverlayWidthPx(
-    edit.type,
-    (end - start) * zoomPxPerSec,
-  );
-  const regionCenter = ((start + end) / 2) * zoomPxPerSec;
-  const box = pendingHitBox(hitArea, dragging, regionCenter, visibleWidth);
-  const coarsePointer = pointerKind === "coarse";
-  // Read only where it is used: it asks the browser for a style.
-  const coarseTargetPx = coarsePointer && selected ? touchTargetPx() : 0;
-  const coarseHandleGeometryReady =
-    coarsePointer &&
-    selected &&
-    canShowPendingCoarseHandles(visibleWidth, overlayHeightPx, coarseTargetPx);
-  const coarseCenters = coarseHandleGeometryReady
-    ? pendingCoarseHandleCenters(
-        start * zoomPxPerSec,
-        end * zoomPxPerSec,
-        timelineWidthPx,
-        coarseTargetPx,
-      )
-    : null;
-  const coarseHandles = coarseCenters !== null;
-  const { handleHalfWidth, startHandleOffset, endHandleOffset } =
-    pendingHandleGeometry({
-      coarseHandles,
-      coarseTargetPx,
-      coarseCenters,
-      timelineWidthPx,
+  const { start, end, left, width, coarsePointer, coarseHandles, regionStyle } =
+    computePendingRegionGeometry({
+      edit,
+      span,
+      hitArea,
       zoomPxPerSec,
-      start,
-      end,
+      dragging: drag.dragging,
+      gesture: drag.gesture,
+      livePreview: drag.livePreview,
+      pointerKind,
+      selected,
+      overlayHeightPx,
+      timelineWidthPx,
+      rootRemPx,
     });
-  const regionOffset = regionCenter - box.left;
-  const { left, width } = box;
-  const regionStyle: CSSProperties & {
-    "--pending-region-width": string;
-    "--pending-region-offset": string;
-    "--pending-handle-start-offset": string;
-    "--pending-handle-end-offset": string;
-    "--pending-handle-half-width": string;
-  } = {
-    left,
-    width,
-    "--pending-region-width": `${visibleWidth}px`,
-    "--pending-region-offset": `${regionOffset}px`,
-    "--pending-handle-start-offset": `${startHandleOffset}px`,
-    "--pending-handle-end-offset": `${endHandleOffset}px`,
-    "--pending-handle-half-width": `${handleHalfWidth}px`,
-  };
+  const inlineLabel = width >= LABEL_INLINE_WIDTH_REM * rootRemPx;
+  const labelInPortal = !inlineLabel && (labelActive || selected);
   const regionLabel = pendingOverlayLabel(edit);
-
-  const focusRemainsInRegion = (relatedTarget: EventTarget | null) =>
-    relatedTarget instanceof Node && regionRef.current?.contains(relatedTarget);
-
-  const labelInPortal =
-    width < LABEL_INLINE_WIDTH_REM * rootRem() && (labelActive || selected);
-  const handleMeasurePortal = useMemo(
-    () => (heightPx: number, pos: { left: number; top: number }) => {
-      setOverlayHeightPx(heightPx);
-      setPortalPosition(pos);
-      setPortalReady(true);
-    },
-    [],
-  );
-  const reasonTip = useMemo(
-    () => tip(pendingReasonLabel(edit.reason, edit.kind)),
-    [edit.reason, edit.kind],
-  );
-
-  const buttonFor = (edge: PendingDragEdge, available: boolean) =>
-    available ? (
-      <button
-        type="button"
-        className={`pending-handle ${edge}`}
-        {...hitTargetProps(
-          edge === "start" ? "pending-start" : "pending-end",
-          edit.id,
-          edge === "start" ? start : end,
-          { selected, detail: edit.type },
-        )}
-        tabIndex={-1}
-        aria-label={edge === "start" ? "Start edge" : "End edge"}
-        aria-describedby={edgeHintId}
-        onClick={(event) => {
-          event.stopPropagation();
-          onSelect(edit.id);
-        }}
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          try {
-            event.currentTarget.setPointerCapture(event.pointerId);
-          } catch {
-            return;
-          }
-          beginDrag(edge, event.pointerId, event.clientX, event.altKey);
-        }}
-        onPointerMove={(event) =>
-          moveDrag(event.pointerId, event.clientX, event.altKey)
-        }
-        onPointerUp={(event) =>
-          void finishDrag(event.pointerId, event.clientX, event.altKey)
-        }
-        onPointerCancel={(event) => {
-          if (
-            currentGesture.current.kind === "dragging" &&
-            currentGesture.current.pointerId === event.pointerId
-          ) {
-            cancelGesture();
-          }
-        }}
-        onLostPointerCapture={(event) => {
-          if (
-            currentGesture.current.kind === "dragging" &&
-            currentGesture.current.pointerId === event.pointerId
-          ) {
-            cancelGesture();
-          }
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            const dragging = currentGesture.current.kind !== "idle";
-            cancelGesture();
-            if (!dragging) returnFocusOnEscape(event);
-          }
-        }}
-      />
-    ) : null;
-
-  const visibleLabel =
-    width >= LABEL_INLINE_WIDTH_REM * rootRem() ? (
-      <span className="pending-label" aria-hidden="true">
-        {regionLabel}
-      </span>
-    ) : null;
-  const portaledLabel =
-    labelInPortal && portalReady && typeof document !== "undefined"
-      ? createPortal(
-          <span
-            className="pending-label pending-label--floating"
-            style={{ left: portalPosition.left, top: portalPosition.top }}
-            aria-hidden="true"
-          >
-            {regionLabel}
-          </span>,
-          document.body,
-        )
-      : null;
+  const handleDragStopRef = useRef(new Map<number, () => void>());
   return (
     <>
+      {drag.activeEffectsProps ? (
+        <PendingEdgeDragActiveEffects {...drag.activeEffectsProps} />
+      ) : null}
       {selected || labelInPortal ? (
-        <PendingLabelPortalEffects
+        <PendingPortalLayer
           regionRef={regionRef}
           left={left}
           width={width}
           labelInPortal={labelInPortal}
           selected={selected}
-          onMeasure={handleMeasurePortal}
+          regionLabel={regionLabel}
+          onCoarseHeight={
+            coarsePointer && selected ? setOverlayHeightPx : undefined
+          }
         />
       ) : null}
-      <div
-        ref={regionRef}
-        className={`pending-overlay ${markerVariant(pendingKind(edit.type))}${selected ? " selected" : ""}`}
-        data-pending-id={edit.id}
-        style={regionStyle}
-        data-coarse-handles={coarseHandles ? "ready" : undefined}
-        data-coarse-pointer={coarsePointer ? "true" : undefined}
-        onPointerEnter={() => setLabelActive(true)}
-        onPointerLeave={() =>
-          setLabelActive(
-            Boolean(regionRef.current?.contains(document.activeElement)),
-          )
-        }
-        onFocusCapture={() => setLabelActive(true)}
-        onBlurCapture={(event) => {
-          if (!focusRemainsInRegion(event.relatedTarget)) {
-            setLabelActive(false);
-          }
-        }}
-        {...reasonTip}
-      >
-        <button
-          type="button"
-          className="pending-hit"
-          {...SPACE_PLAYS}
-          {...(isSplit
-            ? hitTargetProps("pending-flag", edit.id, start, {
-                selected,
-                detail: edit.type,
-              })
-            : OWN_TAP_HIT_SURFACE_PROPS)}
-          aria-label={pendingOverlayName(edit)}
-          aria-pressed={selected}
-          tabIndex={tabStop ? 0 : -1}
-          data-lane-start={span.start}
-          data-lane-end={span.end}
-          {...describedBy(LANE_ITEM_HINT)}
-          onClick={(event) => {
-            event.stopPropagation();
-            event.currentTarget.focus({ preventScroll: true });
-            onSelect(edit.id);
-          }}
-        />
-        {visibleLabel}
-        {buttonFor("start", canDragStart)}
-        {buttonFor("end", canDragEnd)}
-      </div>
-      {portaledLabel}
+      {renderPendingRegionOverlay({
+        regionRef,
+        edit,
+        span,
+        start,
+        selected,
+        isSplit,
+        tabStop,
+        coarseHandles,
+        coarsePointer,
+        regionStyle,
+        inlineLabel,
+        regionLabel,
+        canDragStart,
+        canDragEnd,
+        setLabelActive,
+        onSelect,
+        handleBtnOpts: {
+          edit,
+          start,
+          end,
+          selected,
+          edgeHintId,
+          stopMap: handleDragStopRef.current,
+          currentGesture: drag.currentGesture,
+          onSelect,
+          beginDrag: drag.beginDrag,
+          moveDrag: drag.moveDrag,
+          finishDrag: drag.finishDrag,
+          cancelGesture: drag.cancelGesture,
+        },
+      })}
     </>
   );
 });
@@ -493,14 +397,17 @@ function PendingEditOverlayViewContent({
   onlySpan,
   onSelect,
   onCommitSpan,
+  rootRemPx: rootRemPxProp,
 }: PendingEditOverlayViewProps & {
   projectEpoch: number;
   shareCapabilities: string[] | null;
   shareAuthor: string | null;
   frozenReview: boolean;
   pointerKind: PointerKind;
+  rootRemPx?: number;
 }) {
   const edgeHintId = useId();
+  const rootRemPx = rootRemPxProp ?? rootRem();
   const trackEdits = useMemo(
     () =>
       edits.filter(
@@ -549,6 +456,7 @@ function PendingEditOverlayViewContent({
               }
               tabStop={tabStop}
               edgeHintId={edgeHintId}
+              rootRemPx={rootRemPx}
               onSelect={onSelect}
               onCommitSpan={onCommitSpan}
             />
@@ -623,6 +531,7 @@ export function PendingEditOverlayView(props: PendingEditOverlayViewProps) {
           }
           tabStop={props.tabStop ?? true}
           edgeHintId={env.edgeHintId}
+          rootRemPx={env.rootRemPx}
           onSelect={props.onSelect}
           onCommitSpan={props.onCommitSpan}
         />
@@ -636,6 +545,7 @@ export function PendingEditOverlayView(props: PendingEditOverlayViewProps) {
         shareAuthor={env.shareAuthor}
         frozenReview={env.frozenReview}
         pointerKind={env.pointerKind}
+        rootRemPx={env.rootRemPx}
       />
     );
   }
