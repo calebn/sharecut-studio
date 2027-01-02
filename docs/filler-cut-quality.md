@@ -133,6 +133,23 @@ Cleanup on success and failure is required; durable publication on rejection is 
 
 ## Policy
 
+### Decision: Retake detection proposes both adjacent restarts and separated multi-sentence retakes as reviewable pending edits
+
+<!-- decision
+id: D-separated-retakes-proposed-for-review
+status: accepted
+date: 2026-12-05
+decided-by: calebn
+evidence:
+- #4457 (2026-12-05): expand retake detection beyond adjacent restarts and repetitions to propose separated and multi-sentence retakes as reviewable pending edits, guarded against polarity flips, closed-class contrasts, and Q&A pairs so real speech is never silently cut
+enforced-by:
+- tests/test_retake_detection.py::test_positive_separated_single_sentence_retake_across_pause
+- tests/test_retake_detection.py::test_positive_multi_sentence_paragraph_retake_emitted_as_one_cut
+- tests/test_retake_detection.py::test_negative_polarity_and_closed_class_contrasts_rejected
+- tests/test_retake_detection.py::test_negative_rhetorical_question_and_negative_answer_rejected
+- docs-sync: decision-filler-cuts
+-->
+
 - **Repetition and restart proposals** (off with `tighten.repetition_candidates: false`, as at `light`). Tighten proposes same-track exact word repeats that are close in time (`repetition:word:*`, gap set by `tighten.repeat_max_gap_sec`, default 0.45 s, at most 2 s), repeated prefixes of up to four words (`restart:phrase:*`), explicitly marked cut-off words (`stor- store`, `restart:partial:*`) and, with `tighten.retake_candidates` (default on), separated and multi-sentence retakes (`restart:retake:*`, up to `tighten.retake_max_gap_sec` apart). A retake pair interrupted by substantial peer speech or unrelated sentences is rejected, and the final take is never cut. A same-track filler, pause, repetition or non-retake restart cut that overlaps a surviving `restart:retake:` cut, or lies inside the words that retake removes, is dropped whole (`retake:overlaps_cut`). Words that are correct twice (one Chinese letter as in 妈妈, except pronouns and the like; French `nous nous` and `vous vous`), suppressed words and filler-lexicon phrases are not exact repeats, and repeats are never compared across tracks. Exact repeats and restarts stay inside the silence around the words they remove and must still cover at least half of those words. All of these are review-only, because emphasis and semantic repairs ("store, no, park") cannot be inferred from text. The rules are in `edits/tighten/repeats.py` and `retakes.py`.
 - **Changed words.** A waiting filler, pause or repeated-word cut is dropped when a correction, Replace or a new transcription changes the words it was found by. A changed case or comma keeps it, and so do restarts and cuts somebody asked for (`edits/reworded_cuts.py`).
 - **Lexicon matching.** ASR words are compared with `tighten.filler_words`, `tighten.discourse_markers` and `tighten.backchannels` in one form (`util/text.lexicon_form`): lowercase, accents as one letter with its base, leading and trailing punctuation stripped, inner apostrophes and hyphens kept. Whisper's `Um.` and `-huh.` read as `um` and `huh`.

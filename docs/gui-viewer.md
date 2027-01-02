@@ -754,6 +754,23 @@ With a non-Deliver-Listen review link (live or pinned), or any recorded guest ap
 
 ## Review stage: Find more and Cut all
 
+### Decision: Review yields Tab to browser focus, keeps lone Enter on reversible cards, and counts transcript Checks in the Review badge
+
+<!-- decision
+id: D-review-keyboard-and-badge-rules
+status: accepted
+date: 2026-12-03
+decided-by: calebn
+evidence:
+- #4999 (2026-12-03): yield Tab to native browser focus traversal on the stage root and interactive controls (hint "↓ for later", never "Tab for later"), keep lone Enter as the immediate reversible decide shortcut backed by Undo, and count open transcript Checks and unsure words (deduplicated against pending cuts) in the host Review stage badge
+enforced-by:
+- gui/web/src/review/reviewKeys.test.ts::passes through on the root, so focus can leave
+- gui/web/src/review/reviewKeys.test.ts::passes through on a button and on the Undo toast button
+- gui/web/src/review/ReviewStage.test.tsx::decides with Enter and advances in the same frame
+- gui/web/src/stage/frame/useStageBadges.test.tsx::counts host open check and unsure words without double-counting words covered by a pending cut
+- gui/web/e2e/review-unsure.spec.ts::Review stage tab badge counts open Check and unsure words on Edit and clears when resolved
+-->
+
 **Find more** (host only) reruns suggestion finding through `POST /api/pipeline/run` with `only_step: analyze_fillers_pauses` and the saved **How tight** (`tighten.intensity`, set in Prepare Cleanup). It forces `tighten.enabled` for that run only and asks before replacing pending hits, nudged ones included. A missing model shows the Model need row in the job slot and Find more runs again by itself when it lands, even after leaving Review. The button is disabled with a reason while the pipeline slot is busy.
 
 While any pipeline job runs the Queue shows a top **Job row** ("Finding more suggestions" for Find more's job, "Finding suggestions" otherwise; a percent only when the job reports a total). A failed Find more reads "Could not find more suggestions" with Details and Try again.
@@ -921,6 +938,22 @@ In the host's **Episode file** section, **Project default** omits the target; **
 
 ### Export files
 
+#### Decision: Deliver Save a copy uses the native Save File dialog and keeps episode export canonical
+
+<!-- decision
+id: D-deliver-save-a-copy-keeps-export-canonical
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- #2455 (2026-12-03 and 2026-12-06): keep the episode's canonical `export/` folder fixed; desktop Save a copy opens the native OS Save File dialog (pre-filled filename, overwrite confirmation, atomic write, refusing writes back into `export/`) rather than a folder picker, while browser keeps Download
+enforced-by:
+- tests/test_export_files.py::test_desktop_save_copy_renames_overwrites_atomically_and_guards_export_dir
+- tests/test_export_files.py::test_desktop_save_copy_cancel_does_not_write
+- tests/test_host_file_dialog.py::test_pick_save_path_macos_uses_argv_and_handles_cancel_and_error
+- gui/web/src/stage/hosts/useDeliverFiles.test.tsx::announces save-copy outcomes via toastCatalog in desktop mode
+-->
+
 **`GET /api/export/files?path=`** returns `{ files: [{ id, name, kind, label, bytes, current, format, exported_at, ticket }], archive: {name, count, bytes, ticket} | null, last_exported_at, folder }`:
 
 - A closed set of writer outputs in `export/`: episode audio (`mp3,m4a,aac,opus,ogg,flac,wav`), `export/clips/`, transcript sidecars, `<stem>.chapters.json`, `<stem>.feed.xml`, named-loudness variants (`variants/`), the feed cover picture, and (host only) `export/bounces/` ("Unmastered export", listed under Exports of a selection), Part files, video exports and caption files; never dot, `.partial.`, sidecar `.json` or symlink files, nor clip names with control or bidi characters. `id` is folder-relative, never a host path; `folder` is `<parent>/export` (left out for a nameless parent and on the Editor listing). Completed DAW archives (`daw`) are host only, newest first, each with when it was exported (`exported_at`, UTC; shown in local time).
@@ -954,7 +987,38 @@ Any change that leaves the mix behind (opening a project with no mix, an edit, a
 
 A project with no source media or timeline clips stays **Mix up to date** despite empty-track creation invalidations; it does not show an audio error for the absent premix. The project view includes a non-sensitive `has_source_audio` track flag so guest shares still identify playable media after local media paths are redacted, including when source duration is unknown. Opening a different project resets per-project transport and error state; refreshing the same project preserves it. A refresh started for an earlier project cannot apply its result to the currently open project or clear that project's refresh progress.
 
+### Decision: Single discrete edits trigger preview rebuild immediately, with a 1.5 s trailing debounce on bursts
+
+<!-- decision
+id: D-preview-leading-edge-immediate-rebuild
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- #2362 (2026-12-06): trigger preview auto-refresh immediately (leading edge) on a single discrete edit instead of waiting 1.5 s, while coalescing rapid bursts into a 1.5 s trailing debounce with cooperative `render_cancel_scope` cancellation
+enforced-by:
+- gui/web/src/hooks/useAutoRefreshMix.test.tsx::rebuilds a mix that an edit left behind, with no click, right away
+- gui/web/src/hooks/useAutoRefreshMix.test.tsx::cancels an in-flight auto rebuild once and coalesces a rapid burst into one trailing rebuild
+-->
+
 ## Clip and pending-edit Inspector
+
+### Decision: Clip Inspector toggles per-clip auto reduction in place and applies relative multi-clip Gain
+
+<!-- decision
+id: D-clip-inspector-auto-reduction-and-relative-gain
+status: accepted
+date: 2026-12-16
+decided-by: calebn
+evidence:
+- #5910 (2026-12-16): Clip Inspector Auto reduction controls a per-clip `auto_reduction` boolean in place alongside Show regions rather than silently toggling track-wide reduction, and multi-clip Gain applies relative dB deltas ("Mixed" until changed) to preserve relative clip balance
+enforced-by:
+- tests/test_clip_auto_reduction.py::test_service_and_stale_baseline_and_undo
+- tests/test_clip_auto_reduction.py::test_timeline_render_and_stem_staleness_honor_clip_auto_reduction
+- gui/web/src/stage/edit/clipSections.test.tsx::toggles Auto reduction and reveals regions inside the Clip inspector
+- gui/web/e2e/clip-gain.spec.ts::several clips adjust Gain by a relative delta, show Mixed, and reset together
+- gui/web/e2e/clip-gain.spec.ts::Clip inspector Auto reduction switch toggles bypass and Show regions keeps the clip inspector open
+-->
 
 While a coupled join change saves, competing fade, trim, roll and move gestures wait. Clip labels use the speaker, else a track label or role, plus duration (`Avery · 17m 26s`); the accessible name adds position and duration. Ripple delete is in the More section; Cut is on the Action bar.
 
@@ -987,6 +1051,23 @@ One 24 px marker row holds chapters, comments and clip ideas; markers, comments 
 **Lane geometry.** Lanes follow the stage fit unless a fixed height is stored (`sharecut.laneHeight`, not a project store; default 104px). **Fit tracks to window height** (`view.fitTracksHeight`, commands only) grows lanes 72–240px when all fit, else 72px with scroll. **Alt+= / Alt+-** (`LANE_HEIGHT_STEPS` 72/104/144/192/240px) leave fit mode, stepping from the drawn height so increase never shrinks. A coarse pointer or the phone's fixed playhead raises lanes to 104px; a short (≤40rem tall) coarse-primary screen uses 72px (3.25rem with large text) for any height, and when two or more tracks would be whole at 64px or more it draws them that short, header trimmed to 45px. Refit follows resize (and, on short touch screens, stacked-workspace resize or blur) only; during a clip move, trim, fade, roll or envelope drag the drawn geometry is held so a collaborator's update cannot move lanes under the pointer, and a move drops on the lane its ghost showed. The ruler and marker lane stay pinned at the top; the header corner (Solo chip, Snap magnet) stays level with them, and the magnet is at most 44px (32px mouse, set in px since the cell is px). The marker lane folds overlaps into `+N`, adds a `clipping` row when a recording has clipping flags (click selects and seeks), and is one quiet row when empty.
 
 Undo and Redo are in the app header (`history.undo`, `history.redo`; "Nothing to undo", "Nothing to redo"). Zoom out/in sit beside Fit ("Fully zoomed out", "Fully zoomed in"). There is no transport bar, Blade button or Timeline tools menu, and **no tool modes**: Split is S (also the selected words or range) or Mod+K at the playhead, or Alt-click (mouse); a comment starts from C or the Player bar; Fit, Zoom and Script toggle are in the Edit corner.
+
+### Decision: Share Dialog tucks AI assistant links under More in plain language and uses the native phone share sheet
+
+<!-- decision
+id: D-share-dialog-ai-links-under-more
+status: accepted
+date: 2026-12-16
+decided-by: calebn
+evidence:
+- #5620 (2026-12-16): tuck AI assistant link controls inside each row's `More` menu with plain-language "Allow AI assistants" and "Copy assistant link" labels (keeping "MCP" in secondary/tooltip copy), show compact single-line metadata on created link rows, and use `navigator.share` with clipboard Copy fallback on phones (UI placement and copy only, not permissions)
+enforced-by:
+- gui/web/src/stage/frame/InviteSheet.test.tsx::renames MCP URL copy to Copy assistant link with MCP in secondary/tooltip text inside More (H6b)
+- gui/web/src/stage/frame/InviteSheet.test.tsx::keeps made link rows compact with single-line meta and trims redundant helper paragraphs (H8, H9)
+- gui/web/src/system/linkElements.test.tsx::opens a More menu of what the row can do, closes it on a pick and runs the pick
+- gui/web/src/stage/hosts/shareFlow.test.tsx::shares an existing link via navigator.share without touching the clipboard
+- gui/web/src/stage/hosts/shareFlow.test.tsx::falls back to clipboard copy on NotAllowedError, then blocked selection if copy is refused
+-->
 
 **Invite** (host, header) opens the Invite sheet: Review links, Record links and the Listen link. **Copy** creates a new Review or Listen link; **Create record links** for Record links. A `no_mix` conflict (409) says "This project has no mix yet. Refresh the mix to create the link."; `no_mix` and `stale_mix` show **Refresh mix**, which retries the captured request after success; stale-master errors say to re-master.
 

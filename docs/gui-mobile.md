@@ -17,6 +17,21 @@ An open project renders `StageFrame` (`src/stage/frame/`) at every viewport size
 
 ## Phone guest Listen
 
+### Decision: Phone Listen keeps 15 s skips outside the folded dock and concise accessible controls
+
+<!-- decision
+id: D-phone-listen-layout-choices
+status: accepted
+date: 2026-12-03
+decided-by: calebn
+evidence:
+- #3858 (2026-12-03): keep the icon-only Role chip with its accessible explanation, keep 15 s skip buttons out of the folded dock, keep "Comment from [author]" thread headings, and keep "In time order" for a one-kind queue to preserve 44 px touch targets on 390 px phones
+enforced-by:
+- gui/web/e2e/guest-phone-listen.spec.ts::a Commenter can scrub a folded dock with Chapters at 32 px text on a 320 px phone
+- gui/web/src/stages/guest/GuestListen.test.tsx::opens the Comments sheet from the row and a thread on its row
+- gui/web/src/stage/frame/StageFrame.test.tsx::leaves the header's edge to the Role chip hint for a guest editor
+-->
+
 On the phone shell, or on a handheld phone held sideways (a coarse pointer and a screen short side of at most 480 px; that case keeps the tablet shell for the chrome), a **Viewer or Commenter** link gets the Listen layout on Review. Tablets and hosts are unaffected.
 
 What the Listen layout shows is chosen from what the link really carries, never from the role.
@@ -179,6 +194,21 @@ The timeline loads with time 0 right after the track headers and the playhead on
 
 ### Large text in the Edit stage
 
+#### Decision: Short frames at 200% text cap fixed chrome to single touch rows, scroll the Script sub-header, and keep the Player visible
+
+<!-- decision
+id: D-short-frame-single-row-chrome-keeps-player
+status: accepted
+date: 2026-12-13
+decided-by: calebn
+evidence:
+- #5061 / #5810 (2026-12-13, Option 1): at short landscape heights with 200% text (short-frame mode), cap fixed chrome (App header and collapsed Player) to single 44 to 48 px touch rows, fold stages into the Stage menu, let the Script sub-header scroll with the Script body, and keep the Player visible during selection so editors can audition cuts before committing
+enforced-by:
+- gui/web/src/App.styles.test.ts::keeps short-frame header, player, and stacked lanes compact under 200% text
+- gui/web/src/system/ScriptPane.test.tsx::moves the sub-header inside the scrolling body when data-frame-short is active
+- gui/web/src/system/Player.test.tsx::keeps Clear solo out of every fit, narrow and short-frame rule that drops Stop following
+-->
+
 From a 24px root (150% text) the tablet and desktop Edit stage marks itself large text (`useLargeTextLayout`; a rem container query cannot tell that from a narrow pane). In a pane under 30rem the track header is then capped at 200px and keeps at least 8 characters of name in a 72px lane; Mute and Solo are then in the Track inspector. Nothing changes below 24px. (`e2e/timeline-large-text.spec.ts`.)
 
 Timeline z-index roles keep mixer layer order across shells ([design tokens](design-tokens.md#elevation)).
@@ -215,6 +245,22 @@ Touch has no Alt, so it splits with the Action bar's **Split**, the S key or the
 
 **Host Record room** (#4660):
 
+### Decision: Tiny-phone host Record at 150 to 200% text requires closing Comments before reaching End room
+
+<!-- decision
+id: D-tiny-phone-record-comments-before-end-room
+status: accepted
+date: 2026-12-03
+decided-by: calebn
+evidence:
+- #4660 (2026-12-03): on tiny phones (360x480) at 150% and 200% text, the Comments sheet starts closed and when opened covers End room until closed to prevent accidental mis-taps and preserve readable Comments space, while 100%-text one-strip layouts keep End room reachable above the open sheet
+enforced-by:
+- gui/web/e2e/record-end-room.spec.ts::360x480 live phase at 100% text: the Comments sheet is one strip and keeps to the slot under the header
+- gui/web/e2e/record-end-room.spec.ts::360x480 live phase at ${percent}% text: the sheet keeps its usual slot and covers End room
+- gui/web/src/system/useRoomSheetFloor.test.tsx::keeps the usual slot just under the peek's own 4 rem
+- gui/web/src/system/useRoomSheetFloor.test.tsx::measures the floor in the live text size
+-->
+
 - On a host phone 30rem (480px) tall or less the Comments sheet starts closed, so **End room** stays reachable. Where it starts under the room header (below) and a microphone is allowed, End room stays one tap away even at full. Where half and full draw at the same height (200% text and above), the drawer offers the strip and full height.
 - The room floor is 15.25rem and replaces Edit's lane floor on every viewport.
 - Known limits: in a one-strip slot (360x480 at 100% text) the Comments/Takes tab row only partly shows and the composer needs a scroll. The resize controls can be stale after a strip grows or a header rewraps, until the next resize.
@@ -249,6 +295,20 @@ Host offline command attention occupies its own shell row on phone, tablet, and 
 See [`gui/web/README.md`](../gui/web/README.md) and [gui-integration.md](gui-integration.md) § Responsive shells.
 
 ## Lock screen and background playback on share links (#3785)
+
+### Decision: Lock-screen MediaSession hides paused episode position while a source preview plays
+
+<!-- decision
+id: D-lockscreen-hides-position-during-source-preview
+status: accepted
+date: 2026-12-03
+decided-by: calebn
+evidence:
+- #3812 (2026-12-03): clear paused episode position state on the lock-screen MediaSession while a source preview plays and restore episode position when the preview ends so lock-screen metadata matches audible playback
+enforced-by:
+- gui/web/src/hooks/useOsMediaSession.test.tsx::declares no progress during a source preview, which plays at 1x
+- gui/web/src/audio/osMediaSession.test.ts::keeps episode progress cleared after a preview fails
+-->
 
 A guest on a share link can lock the phone and keep listening. Host pages register no Media Session yet.
 

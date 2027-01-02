@@ -645,6 +645,23 @@ fraction is half.
 
 ## Automatic cleanup bypass
 
+### Decision: Proven clean dialogue bypasses automatic cleanup
+
+<!-- decision
+id: D-clean-track-automatic-bypass
+status: accepted
+date: 2026-12-05
+decided-by: calebn
+evidence:
+- #4456 (2026-12-05): retain the -60 dB relative-RMS clean-track null bar in the cleanup scorecard rather than loosening it, and bypass clean_audio and compress_tracks automatically when fresh mono dialogue proves clean
+enforced-by:
+- tests/test_cleanup_detection.py::test_real_source_and_exact_gain_only_float_conversion
+- tests/test_cleanup_detection.py::test_uncertain_or_locally_dirty_sources_keep_cleanup
+- tests/test_cleanup_detection.py::test_short_noisy_tail_cannot_hide_in_previous_clean_window
+- tests/test_pipeline_steps.py::test_fresh_clean_dialogue_keeps_empty_chain
+- tests/test_benchmark_cleanup_scorecard.py::test_null_exact_and_known_scalar
+-->
+
 For a fresh dialogue track with no effects, the default Prepare cleanup (`clean_audio` and
 `compress_tracks`) leaves an objectively low-noise recording unfiltered and uncompressed. The
 summary names the tracks left unchanged; `balance_tracks` still measures and gains them.
