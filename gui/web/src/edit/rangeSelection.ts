@@ -6,9 +6,11 @@ import type {
   ProjectView,
   Selection,
   TimelineSpan,
+  TrackView,
   TranscriptWordView,
 } from "../types/project";
 import { isShareProjectKey } from "../utils/can";
+import { clipIndex } from "../utils/clipIndex";
 import { clipFadeCurves } from "../utils/fadeCurves";
 import { memoByRef } from "../utils/memoByRef";
 import { sourceSecOnClipToTimeline } from "../utils/timebase";
@@ -72,18 +74,139 @@ export function canonicalIntervals(spans: TimelineSpan[]): TimelineSpan[] {
   return merged;
 }
 
-export function rangeClips(project: ProjectView): ClipRow[] {
-  return project.tracks.flatMap((track) => {
-    const clips = project.clips.tracks[track.id] ?? [];
+type LaneSnapshot = {
+  readonly trackId: string;
+  readonly ref: readonly ClipRow[] | undefined;
+  readonly length: number;
+  readonly timelineEmpty: boolean | undefined;
+  readonly hasSourceAudio: boolean | undefined;
+  readonly durationSec: number | null | undefined;
+};
+
+type RangeProjectIndex = {
+  readonly tracksLength: number;
+  readonly laneSnapshots: readonly LaneSnapshot[];
+  readonly allClips: ClipRow[];
+  readonly trackById: ReadonlyMap<string, TrackView>;
+  readonly byClipTrackId: ReadonlyMap<string, readonly ClipRow[]>;
+  readonly byClipTrackFinite: ReadonlyMap<string, boolean>;
+  readonly byOriginSource: ReadonlyMap<
+    string,
+    ReadonlyMap<string | null, readonly ClipRow[]>
+  >;
+  readonly byOriginSourceFinite: ReadonlyMap<
+    string,
+    ReadonlyMap<string | null, boolean>
+  >;
+};
+
+const EMPTY_CLIPS: readonly ClipRow[] = [];
+const rangeIndexCache = new WeakMap<
+  ProjectView["clips"]["tracks"],
+  WeakMap<ProjectView["tracks"], RangeProjectIndex>
+>();
+
+function isRangeIndexFresh(
+  cached: RangeProjectIndex,
+  project: ProjectView,
+): boolean {
+  if (cached.tracksLength !== project.tracks.length) return false;
+  const tracksMap = project.clips.tracks;
+  for (let i = 0; i < cached.laneSnapshots.length; i += 1) {
+    const snap = cached.laneSnapshots[i]!;
+    const track = project.tracks[i]!;
+    if (
+      track.id !== snap.trackId ||
+      track.timeline_empty !== snap.timelineEmpty ||
+      track.has_source_audio !== snap.hasSourceAudio ||
+      track.duration_sec !== snap.durationSec
+    ) {
+      return false;
+    }
+    const current = tracksMap[snap.trackId];
+    if (current !== snap.ref) return false;
+    if (current && current.length !== snap.length) return false;
+  }
+  return true;
+}
+
+function buildRangeProjectIndex(project: ProjectView): RangeProjectIndex {
+  const tracksMap = project.clips.tracks;
+  const laneSnapshots: LaneSnapshot[] = new Array(project.tracks.length);
+  const allClips: ClipRow[] = [];
+  const trackById = new Map<string, TrackView>();
+  const byClipTrackId = new Map<string, ClipRow[]>();
+  const byClipTrackFinite = new Map<string, boolean>();
+  const byOriginSource = new Map<string, Map<string | null, ClipRow[]>>();
+  const byOriginSourceFinite = new Map<string, Map<string | null, boolean>>();
+
+  const addClip = (clip: ClipRow) => {
+    allClips.push(clip);
+    let trackList = byClipTrackId.get(clip.track_id);
+    if (!trackList) {
+      trackList = [];
+      byClipTrackId.set(clip.track_id, trackList);
+      byClipTrackFinite.set(clip.track_id, true);
+    }
+    trackList.push(clip);
+    if (
+      !Number.isFinite(clip.timeline_start) ||
+      !Number.isFinite(clip.timeline_end)
+    ) {
+      byClipTrackFinite.set(clip.track_id, false);
+    }
+
+    const originTrack = clip.origin_track_id ?? clip.track_id;
+    const sourceId = clip.source_id ?? null;
+    let bySource = byOriginSource.get(originTrack);
+    let finiteBySource = byOriginSourceFinite.get(originTrack);
+    if (!bySource || !finiteBySource) {
+      bySource = new Map();
+      finiteBySource = new Map();
+      byOriginSource.set(originTrack, bySource);
+      byOriginSourceFinite.set(originTrack, finiteBySource);
+    }
+    let originList = bySource.get(sourceId);
+    if (!originList) {
+      originList = [];
+      bySource.set(sourceId, originList);
+      finiteBySource.set(sourceId, true);
+    }
+    originList.push(clip);
+    if (
+      !Number.isFinite(clip.source_start) ||
+      !Number.isFinite(clip.source_end)
+    ) {
+      finiteBySource.set(sourceId, false);
+    }
+  };
+
+  for (let i = 0; i < project.tracks.length; i += 1) {
+    const track = project.tracks[i]!;
+    if (!trackById.has(track.id)) {
+      trackById.set(track.id, track);
+    }
+    const ref = tracksMap[track.id];
+    laneSnapshots[i] = {
+      trackId: track.id,
+      ref,
+      length: ref ? ref.length : 0,
+      timelineEmpty: track.timeline_empty,
+      hasSourceAudio: track.has_source_audio,
+      durationSec: track.duration_sec,
+    };
+    const clips = ref ?? [];
     if (
       clips.length ||
       track.timeline_empty ||
       !track.has_source_audio ||
       !(track.duration_sec && track.duration_sec > 0)
-    )
-      return clips;
-    return [
-      {
+    ) {
+      for (let j = 0; j < clips.length; j += 1) {
+        addClip(clips[j]!);
+      }
+    } else {
+      addClip({
         id: `clip_${track.id}_full`,
         track_id: track.id,
         source_id: null,
@@ -97,9 +220,114 @@ export function rangeClips(project: ProjectView): ClipRow[] {
         fade_out_ms: 0,
         join_in_mode: "fade",
         mute_regions: [],
-      },
-    ];
-  });
+      });
+    }
+  }
+
+  return {
+    tracksLength: project.tracks.length,
+    laneSnapshots,
+    allClips,
+    trackById,
+    byClipTrackId,
+    byClipTrackFinite,
+    byOriginSource,
+    byOriginSourceFinite,
+  };
+}
+
+function getRangeIndex(project: ProjectView): RangeProjectIndex {
+  let byTracks = rangeIndexCache.get(project.clips.tracks);
+  if (byTracks) {
+    const cached = byTracks.get(project.tracks);
+    if (cached && isRangeIndexFresh(cached, project)) {
+      return cached;
+    }
+  } else {
+    byTracks = new WeakMap();
+    rangeIndexCache.set(project.clips.tracks, byTracks);
+  }
+  const built = buildRangeProjectIndex(project);
+  byTracks.set(project.tracks, built);
+  return built;
+}
+
+export function rangeClips(project: ProjectView): ClipRow[] {
+  return getRangeIndex(project).allClips;
+}
+
+function firstIntervalEndingAfter(
+  intervals: readonly TimelineSpan[],
+  sec: number,
+): number {
+  let lo = 0;
+  let hi = intervals.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (intervals[mid]!.end <= sec) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function matchingTrackClips(
+  lane: readonly ClipRow[],
+  finiteTimeline: boolean,
+  intervals: readonly TimelineSpan[],
+  out: ClipRow[],
+): void {
+  if (lane.length === 0) return;
+  if (!finiteTimeline) {
+    for (let i = 0; i < lane.length; i += 1) {
+      const c = lane[i]!;
+      for (let j = 0; j < intervals.length; j += 1) {
+        const r = intervals[j]!;
+        if (c.timeline_start < r.end && c.timeline_end > r.start) {
+          out.push(c);
+          break;
+        }
+      }
+    }
+    return;
+  }
+  if (intervals.length === 1) {
+    const r = intervals[0]!;
+    const hits = clipIndex(lane).overlappingTimeline(r.start, r.end);
+    for (let i = 0; i < hits.length; i += 1) {
+      const c = hits[i]!.clip;
+      if (c.timeline_start < r.end && c.timeline_end > r.start) {
+        out.push(c);
+      }
+    }
+    return;
+  }
+  if (intervals.length * 8 < lane.length) {
+    const ci = clipIndex(lane);
+    const seen = new Set<number>();
+    for (let j = 0; j < intervals.length; j += 1) {
+      const r = intervals[j]!;
+      const hits = ci.overlappingTimeline(r.start, r.end);
+      for (let i = 0; i < hits.length; i += 1) {
+        const hit = hits[i]!;
+        if (
+          !seen.has(hit.order) &&
+          hit.clip.timeline_start < r.end &&
+          hit.clip.timeline_end > r.start
+        ) {
+          seen.add(hit.order);
+          out.push(hit.clip);
+        }
+      }
+    }
+    return;
+  }
+  for (let i = 0; i < lane.length; i += 1) {
+    const c = lane[i]!;
+    const at = firstIntervalEndingAfter(intervals, c.timeline_start);
+    if (at < intervals.length && intervals[at]!.start < c.timeline_end) {
+      out.push(c);
+    }
+  }
 }
 
 export function makeRangeTarget(
@@ -108,49 +336,71 @@ export function makeRangeTarget(
   trackIds: readonly string[],
 ): ExactRangeTarget | null {
   const intervals = canonicalIntervals(spans);
-  const tracks = [...new Set(trackIds)].filter((id) =>
-    project.tracks.some((t) => t.id === id),
-  );
-  if (!intervals.length || !tracks.length) return null;
-  const clips = rangeClips(project)
-    .filter(
-      (c) =>
-        tracks.includes(c.track_id) &&
-        intervals.some(
-          (r) => c.timeline_start < r.end && c.timeline_end > r.start,
-        ),
-    )
-    .sort((a, b) => (a.id < b.id ? -1 : 1));
-  const sent = clips.map((c) => ({
-    id: c.id,
-    track_id: c.track_id,
-    source_id: c.source_id,
-    source_start: c.source_start,
-    source_end: c.source_end,
-    timeline_start: c.timeline_start,
-    fade_in_ms: c.fade_in_ms,
-    fade_out_ms: c.fade_out_ms,
-    ...clipFadeCurves(c),
-    ...(c.gain_db ? { gain_db: c.gain_db } : {}),
-    join_in_mode: c.join_in_mode,
-    mute_regions: c.mute_regions ?? [],
-  }));
+  if (!intervals.length || !trackIds.length) return null;
+  const idx = getRangeIndex(project);
+  const tracks: string[] = [];
+  const seenTracks = new Set<string>();
+  for (let i = 0; i < trackIds.length; i += 1) {
+    const id = trackIds[i]!;
+    if (!seenTracks.has(id) && idx.trackById.has(id)) {
+      seenTracks.add(id);
+      tracks.push(id);
+    }
+  }
+  if (!tracks.length) return null;
+  const clips: ClipRow[] = [];
+  for (let i = 0; i < tracks.length; i += 1) {
+    const trackId = tracks[i]!;
+    const lane = idx.byClipTrackId.get(trackId);
+    if (lane) {
+      matchingTrackClips(
+        lane,
+        idx.byClipTrackFinite.get(trackId) ?? false,
+        intervals,
+        clips,
+      );
+    }
+  }
+  clips.sort((a, b) => (a.id < b.id ? -1 : 1));
+  const sealsByTrack = new Map<string, string[]>();
+  const sent = clips.map((c) => {
+    if (c.range_seal) {
+      let seals = sealsByTrack.get(c.track_id);
+      if (!seals) {
+        seals = [];
+        sealsByTrack.set(c.track_id, seals);
+      }
+      seals.push(c.range_seal);
+    }
+    return {
+      id: c.id,
+      track_id: c.track_id,
+      source_id: c.source_id,
+      source_start: c.source_start,
+      source_end: c.source_end,
+      timeline_start: c.timeline_start,
+      fade_in_ms: c.fade_in_ms,
+      fade_out_ms: c.fade_out_ms,
+      ...clipFadeCurves(c),
+      ...(c.gain_db ? { gain_db: c.gain_db } : {}),
+      join_in_mode: c.join_in_mode,
+      mute_regions: c.mute_regions ?? [],
+    };
+  });
+  const media_seals: Record<string, string> = {};
+  for (let i = 0; i < tracks.length; i += 1) {
+    const id = tracks[i]!;
+    const media = idx.trackById.get(id)?.range_media_seal ?? "";
+    const seals = sealsByTrack.get(id);
+    // `selected_ranges` in edits/range_target.py reads it back.
+    media_seals[id] = seals?.length ? `${media}+${seals.join(".")}` : media;
+  }
   return {
     kind: "exact_range",
     intervals,
     track_ids: tracks,
     clips: sent,
-    media_seals: Object.fromEntries(
-      tracks.map((id) => {
-        const media =
-          project.tracks.find((t) => t.id === id)?.range_media_seal ?? "";
-        const seals = clips.flatMap((c) =>
-          c.track_id === id && c.range_seal ? [c.range_seal] : [],
-        );
-        // `selected_ranges` in edits/range_target.py reads it back.
-        return [id, seals.length ? `${media}+${seals.join(".")}` : media];
-      }),
-    ),
+    media_seals,
   };
 }
 
@@ -262,7 +512,7 @@ type RangeFragment = { start: number; end: number; placements: ClipRow[] };
 const POINT_WORD_PAD_SEC = 0.001;
 
 function pointWordFragment(
-  clips: ClipRow[],
+  clips: readonly ClipRow[],
   word: TranscriptWordView,
 ): RangeFragment | null {
   const point = word.start;
@@ -355,21 +605,41 @@ function resolveWordRange(
   type Placement = { spans: TimelineSpan[]; tracks: string[] };
   let candidates: Placement[] = [{ spans: [], tracks: [] }];
   const fragments: RangeFragment[] = [];
+  const rangeIdx = getRangeIndex(project);
   for (const [source, phrase] of sources) {
-    const recordingClips = rangeClips(project).filter(
-      (clip) =>
-        (clip.origin_track_id ?? clip.track_id) === selection.trackId &&
-        clip.source_id === source,
-    );
+    const recordingClips =
+      rangeIdx.byOriginSource.get(selection.trackId)?.get(source) ??
+      EMPTY_CLIPS;
+    const finiteSource =
+      rangeIdx.byOriginSourceFinite.get(selection.trackId)?.get(source) ??
+      false;
     if (pointWord) {
-      const fragment = pointWordFragment(recordingClips, pointWord);
+      const pointCandidates = finiteSource
+        ? clipIndex(recordingClips)
+            .overlappingSource(
+              pointWord.start - POINT_WORD_PAD_SEC,
+              pointWord.start + POINT_WORD_PAD_SEC,
+            )
+            .sort((a, b) => a.order - b.order)
+            .map((entry) => entry.clip)
+        : recordingClips;
+      const fragment = pointWordFragment(pointCandidates, pointWord);
       if (fragment) fragments.push(fragment);
       continue;
     }
-    const clips = recordingClips.filter(
-      (clip) =>
-        clip.source_start < phrase.end && clip.source_end > phrase.start,
-    );
+    const clips = finiteSource
+      ? clipIndex(recordingClips)
+          .overlappingSource(phrase.start, phrase.end)
+          .sort((a, b) => a.order - b.order)
+          .map((entry) => entry.clip)
+          .filter(
+            (clip) =>
+              clip.source_start < phrase.end && clip.source_end > phrase.start,
+          )
+      : recordingClips.filter(
+          (clip) =>
+            clip.source_start < phrase.end && clip.source_end > phrase.start,
+        );
     const edges = [
       ...new Set([
         phrase.start,

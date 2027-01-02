@@ -9,6 +9,11 @@ import type {
   TranscriptWordView,
 } from "../types/project";
 import { memoByRef } from "./memoByRef";
+import {
+  getLaneWordIndex,
+  laneWordsInOrder,
+  visitFirstWordsInRange,
+} from "./transcriptWordIndex";
 
 /** First indexed word on a track among these utterances, in transcript order. */
 export function findTranscriptWordIn(
@@ -17,20 +22,9 @@ export function findTranscriptWordIn(
   wordIndex: number,
   sourceId?: string | null,
 ): TranscriptWordView | null {
-  for (const utterance of utterances) {
-    if (
-      utterance.track_id !== trackId ||
-      (utterance.source_id ?? null) !== (sourceId ?? null)
-    ) {
-      continue;
-    }
-    for (const word of utterance.words ?? []) {
-      if (word.word_index === wordIndex) {
-        return word;
-      }
-    }
-  }
-  return null;
+  if (Number.isNaN(wordIndex)) return null;
+  const lane = getLaneWordIndex(utterances, trackId, sourceId);
+  return lane ? (lane.firstByIndex.get(wordIndex) ?? null) : null;
 }
 
 /** First indexed word on a track, in transcript order. For display; the #650 guard text goes through `transcriptSpanText`, which rejects disagreeing duplicates. */
@@ -56,20 +50,17 @@ function* trackWordsInRange(
   hi: number,
   sourceId?: string | null,
 ): Generator<{ index: number; word: TranscriptWordView }> {
-  for (const utterance of project?.transcript?.utterances ?? []) {
-    if (
-      utterance.track_id !== trackId ||
-      (utterance.source_id ?? null) !== (sourceId ?? null)
-    ) {
+  const entries = laneWordsInOrder(
+    project?.transcript?.utterances,
+    trackId,
+    sourceId,
+  );
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i]!;
+    if (entry.index < lo || entry.index > hi) {
       continue;
     }
-    for (const word of utterance.words ?? []) {
-      const index = word.word_index;
-      if (index == null || index < lo || index > hi) {
-        continue;
-      }
-      yield { index, word };
-    }
+    yield entry;
   }
 }
 
@@ -82,16 +73,15 @@ export function findTranscriptWords(
   sourceId?: string | null,
 ): ReadonlyMap<number, TranscriptWordView> {
   const found = new Map<number, TranscriptWordView>();
-  for (const { index, word } of trackWordsInRange(
-    project,
+  const lane = getLaneWordIndex(
+    project?.transcript?.utterances,
     trackId,
-    lo,
-    hi,
     sourceId,
-  )) {
-    if (!found.has(index)) found.set(index, word);
-    if (found.size > hi - lo) break;
-  }
+  );
+  if (!lane) return found;
+  visitFirstWordsInRange(lane, lo, hi, (index, word) => {
+    found.set(index, word);
+  });
   return found;
 }
 
@@ -256,15 +246,20 @@ function collectWordTexts(
   sourceId?: string | null,
 ): Map<number, string | null> {
   const texts = new Map<number, string | null>();
-  for (const { index, word } of trackWordsInRange(
-    project,
+  const lane = getLaneWordIndex(
+    project?.transcript?.utterances,
     trackId,
-    lo,
-    hi,
     sourceId,
-  )) {
-    if (!addIndexedText(texts, index, word.text)) {
-      texts.set(index, null);
+  );
+  if (!lane) return texts;
+  visitFirstWordsInRange(lane, lo, hi, (index, word) => {
+    texts.set(index, word.text);
+  });
+  if (lane.conflictingIndices.size > 0) {
+    for (const idx of lane.conflictingIndices) {
+      if (texts.has(idx)) {
+        texts.set(idx, null);
+      }
     }
   }
   return texts;
