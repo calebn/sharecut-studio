@@ -29,7 +29,6 @@ import uvicorn
 from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
 from mcp.types import CallToolResult
 
-from podcast_mcp.gui.bind import exclusive_listen_socket
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.server import mcp as real_mcp
 from podcast_mcp.mcp.studio_handoff import install_studio_handoff
@@ -39,6 +38,7 @@ from podcast_mcp.services.app import (
     StudioHost,
     announce_studio_host,
     ensure_local_tls_cert,
+    exclusive_listen_socket,
     studio_host_path,
 )
 from studio_ping_helpers import ping_answering

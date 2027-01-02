@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.gui import embedded
-from podcast_mcp.gui.bind import BOOT_TOKEN_ENV
+from podcast_mcp.services.app import BOOT_TOKEN_ENV
 from podcast_mcp.util import native_ffmpeg
 from podcast_mcp.util.host_platform import IOS, MACOS
 

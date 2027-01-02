@@ -3977,7 +3977,7 @@ def test_cli_gui_missing_uvicorn(minimal_project) -> None:
     from podcast_mcp.cli.main import app
 
     runner = CliRunner()
-    with patch("podcast_mcp.gui.bind.gui_server_deps_available", return_value=False):
+    with patch("podcast_mcp.cli.gui.gui_server_deps_available", return_value=False):
         result = runner.invoke(
             app,
             ["gui", "--project", str(minimal_project), "--no-open"],

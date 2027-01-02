@@ -14,7 +14,7 @@ from websockets.sync.client import connect
 
 from host_session_helpers import OWNER_TOKEN, UNTRUSTED
 from podcast_mcp.gui import embedded, request_audit
-from podcast_mcp.gui.bind import BOOT_TOKEN_ENV
+from podcast_mcp.services.app import BOOT_TOKEN_ENV
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.host_platform import IOS, MACOS, UNKNOWN

@@ -355,8 +355,9 @@ _SIGNALLED_HOLDING_LOCK = """
 import signal, sys
 from pathlib import Path
 
-from podcast_mcp.gui.bind import build_gui_server, exclusive_listen_socket
+from podcast_mcp.gui.bind import build_gui_server
 from podcast_mcp.gui.server import create_app
+from podcast_mcp.services.app import exclusive_listen_socket
 from podcast_mcp.services.app.workspace_quiescence import get_quiescence_coordinator
 
 sock = exclusive_listen_socket("127.0.0.1", 0)

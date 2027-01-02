@@ -80,7 +80,7 @@ def test_ensure_viewer_missing_uvicorn(tmp_path: Path) -> None:
     with (
         patch("podcast_mcp.services.app.gui_launch.is_viewer_up", return_value=False),
         patch("podcast_mcp.services.app.gui_launch._port_in_use", return_value=False),
-        patch("podcast_mcp.gui.bind.gui_server_deps_available", return_value=False),
+        patch("podcast_mcp.services.app.gui_launch.gui_server_deps_available", return_value=False),
     ):
         result = ensure_viewer(proj, open_browser=False)
     assert result.ok is False

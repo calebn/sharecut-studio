@@ -26,7 +26,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--ssl-keyfile", type=Path, default=None)
     args = parser.parse_args(argv)
 
-    from podcast_mcp.gui.bind import gui_server_deps_available, run_gui_server
+    from podcast_mcp.gui.bind import run_gui_server
+    from podcast_mcp.services.app import gui_server_deps_available
 
     if not gui_server_deps_available():
         raise SystemExit("GUI dependencies missing. Install with: uv sync --extra gui")

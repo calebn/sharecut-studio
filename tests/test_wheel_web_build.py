@@ -18,7 +18,7 @@ from hatchling.builders.wheel import WheelBuilder
 from packaging.requirements import Requirement
 
 import podcast_mcp
-from podcast_mcp.gui.static_assets import packaged_gui_dist
+from podcast_mcp.services.app import packaged_gui_dist
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location(

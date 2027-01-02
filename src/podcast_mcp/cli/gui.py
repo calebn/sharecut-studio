@@ -11,9 +11,13 @@ from podcast_mcp.models.actor import without_actor
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path
 from podcast_mcp.services.app import (
     ProjectWorkspace,
+    gui_server_deps_available,
+    missing_bundle_message,
     no_link_message,
     packaged_cli_gui_refusal,
     port_is_taken,
+    resolve_gui_static_root,
+    static_bundle_ready,
     studio_on_port_links,
     viewer_url,
 )
@@ -147,8 +151,6 @@ def gui_cmd(
         project, host=host, port=port, open_browser=not no_open, tls=tls
     )
 
-    from podcast_mcp.gui.bind import gui_server_deps_available
-
     if not gui_server_deps_available():
         typer.echo(
             "GUI dependencies missing. Install with: uv sync --extra gui",
@@ -178,11 +180,6 @@ def _run_foreground_viewer(
 ) -> None:
     from podcast_mcp.gui.bind import run_gui_server
     from podcast_mcp.gui.server import create_app
-    from podcast_mcp.gui.static_assets import (
-        missing_bundle_message,
-        resolve_gui_static_root,
-        static_bundle_ready,
-    )
     from podcast_mcp.services.app import ensure_local_tls_cert
     from podcast_mcp.services.session_sync import ensure_non_loopback_session_auth, is_bind_loopback
 

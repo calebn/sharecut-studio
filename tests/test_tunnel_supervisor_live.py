@@ -21,9 +21,10 @@ from tests.record_links import make_project, mint_record_link
 from tests.relay_live import live_relay
 
 from podcast_mcp.config.runtime import RelayConfig, load_relay_config, relay_host_id_path
-from podcast_mcp.gui.bind import build_gui_server, exclusive_listen_socket
+from podcast_mcp.gui.bind import build_gui_server
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
+from podcast_mcp.services.app import exclusive_listen_socket
 from podcast_mcp.services.collaboration import tunnel_supervisor
 from podcast_mcp.services.collaboration.review_shares import usable_share_tokens
 from podcast_mcp.services.collaboration.tunnel import TunnelClient

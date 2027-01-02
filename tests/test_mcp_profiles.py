@@ -23,14 +23,13 @@ from typer.testing import CliRunner
 from websockets.sync.client import connect
 
 from podcast_mcp.cli.main import app as cli_app
-from podcast_mcp.gui.bind import exclusive_listen_socket
 from podcast_mcp.gui.host_mcp import HOST_MCP_PATH, host_mcp_lifespan
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.studio_handoff import install_studio_handoff
 from podcast_mcp.mcp.tools.review import create_review_share_tool
 from podcast_mcp.models import EpisodeProject, load_project, save_project
-from podcast_mcp.services.app import ProjectWorkspace, read_studio_host
+from podcast_mcp.services.app import ProjectWorkspace, exclusive_listen_socket, read_studio_host
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role

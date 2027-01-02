@@ -99,8 +99,6 @@ from podcast_mcp.gui.routes.session import apply_ws_client_message, apply_ws_vie
 from podcast_mcp.gui.static_assets import (
     ImmutableAssetsStaticFiles,
     missing_bundle_response,
-    resolve_gui_static_root,
-    static_bundle_ready,
 )
 from podcast_mcp.gui.validation_errors import format_validation_errors
 from podcast_mcp.models.episode import ProjectUnreadableError
@@ -109,7 +107,12 @@ from podcast_mcp.models.project_format import (
     ProjectVersionUnsupportedError,
 )
 from podcast_mcp.project.io import adopt_retired_entry_file
-from podcast_mcp.services.app import WorkspaceQuiescingError, reconcile_pending_relocations
+from podcast_mcp.services.app import (
+    WorkspaceQuiescingError,
+    reconcile_pending_relocations,
+    resolve_gui_static_root,
+    static_bundle_ready,
+)
 from podcast_mcp.services.collaboration import sweep_all_pending
 from podcast_mcp.services.document import cross_process_bridge
 from podcast_mcp.services.jobs import SetupRunQueue, shared_job_manager

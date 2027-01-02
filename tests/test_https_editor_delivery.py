@@ -19,7 +19,7 @@ from mcp.types import Implementation, TextContent
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app as cli_app
-from podcast_mcp.gui.bind import build_gui_server, exclusive_listen_socket
+from podcast_mcp.gui.bind import build_gui_server
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
@@ -46,6 +46,7 @@ from podcast_mcp.services.app import (
     GuiLaunchResult,
     ProjectWorkspace,
     ensure_local_tls_cert,
+    exclusive_listen_socket,
     is_viewer_up,
     viewer_url,
 )

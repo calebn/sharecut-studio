@@ -18,6 +18,18 @@ from podcast_mcp import settings
 from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path, resolve_project_path
+from podcast_mcp.services.app.gui_assets import (
+    missing_bundle_message,
+    resolve_gui_static_root,
+    static_bundle_ready,
+)
+from podcast_mcp.services.app.gui_bind import (
+    BOOT_TOKEN_ENV,
+    BOOT_TOKEN_HEADER,
+    exclusive_listen_socket,
+    gui_server_deps_available,
+    resolved_bind_port,
+)
 from podcast_mcp.services.app.local_tls import LocalTlsCert, ensure_local_tls_cert
 from podcast_mcp.services.app.studio_handoff import own_page_session, serves_here
 from podcast_mcp.services.app.studio_host import RunningPageSession, running_page_session
@@ -48,13 +60,6 @@ def packaged_cli_gui_refusal() -> str | None:
     if settings.text(PACKAGED_CLI_ENV) == "1":
         return PACKAGED_CLI_GUI_REFUSAL
     return None
-
-
-def resolve_gui_static_root() -> Path:
-    """Defer gui import so ``services.__init__`` can finish loading."""
-    from podcast_mcp.gui.static_assets import resolve_gui_static_root as impl
-
-    return impl()
 
 
 @dataclass(frozen=True)
@@ -143,8 +148,6 @@ def is_viewer_up(
 ) -> bool:
     """Whether a viewer answers ``path`` with 200 and a truthy ``field``."""
     try:
-        from podcast_mcp.gui.bind import BOOT_TOKEN_ENV, BOOT_TOKEN_HEADER
-
         token = settings.text(BOOT_TOKEN_ENV)
         if tls:
             return _is_https_viewer_up(
@@ -190,8 +193,6 @@ _ADDRESS_TAKEN = {
 
 def port_is_taken(host: str, port: int) -> bool:
     """Whether a server's own bind of ``host`` and ``port`` would find the port already held."""
-    from podcast_mcp.gui.bind import exclusive_listen_socket, resolved_bind_port
-
     try:
         exclusive_listen_socket(host, resolved_bind_port(port)).close()
     except OSError as exc:
@@ -277,7 +278,6 @@ def _prepare_launch_context(
     open_browser: bool,
     tls: bool = False,
 ) -> _ViewerLaunchContext:
-    from podcast_mcp.gui.static_assets import missing_bundle_message, static_bundle_ready
     from podcast_mcp.services.session_sync import ensure_non_loopback_session_auth
 
     session_token = ensure_non_loopback_session_auth(host)
@@ -592,8 +592,6 @@ def ensure_viewer(
     # A Studio on one network address answers no wildcard check, yet holds the port.
     if ctx.session_token is not None and port and port_is_taken(host, port):
         return _no_link_failure(ctx)
-
-    from podcast_mcp.gui.bind import gui_server_deps_available
 
     if not gui_server_deps_available():
         return _launch_failure(
