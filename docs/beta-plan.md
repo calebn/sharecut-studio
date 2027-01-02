@@ -256,7 +256,8 @@ or a decision that proved harmful:
    the evidence.
 3. Keep the PR unmerged if the answer could change it. Otherwise proceed on the
    default and say so in the comment.
-4. Move to other work.
+4. If blocked, [hand the PR back to the coordinator](../.agents/skills/sharecut-poteto/references/git-workflow.md#pause-and-resume).
+   The coordinator can dispatch other work to fresh lanes.
 
 The owner answers in a comment when convenient. The next coordinator or agent
 pass removes `needs-user-input`, applies the answer, and records it. Do not pick
