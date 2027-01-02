@@ -91,3 +91,28 @@ it("keeps a whole uncertain segment when only the upper bound is beyond Stop", a
     pending(await sink.read(keeperMetaPath(path(0))), path(0)),
   ).toBeTruthy();
 });
+it("keeps pending bytes for missing, rejected or malformed authority", async () => {
+  const { sink, path } = await capture("untrusted", 0);
+  const take = {
+    take_index: 0,
+    session_start_wall_ms: t,
+    stopped_wall_ms: t + 30,
+    pauses: [],
+  };
+  const original = await sink.read(path(0));
+  for (const authority of [
+    {},
+    { consented_participant_ids: [] },
+    { consent_windows: {} },
+    { consent_lead_ms: null, declined_spans: [] },
+    { consent_lead_ms: 0, declined_spans: [{ start_ms: 10, duration_ms: -1 }] },
+  ]) {
+    await reconcileInventory(sink, "untrusted", "p_guest", [
+      { ...take, ...authority },
+    ]);
+    expect(await sink.read(path(0))).toEqual(original);
+    expect(
+      pending(await sink.read(keeperMetaPath(path(0))), path(0)),
+    ).toBeTruthy();
+  }
+});

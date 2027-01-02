@@ -30,7 +30,13 @@ export function roomWord(
           pause_wall_ms: TAKE_START + pauseMs,
           resume_wall_ms: resumeMs === null ? null : TAKE_START + resumeMs,
         })),
-        consented_participant_ids: [],
+        consented_participant_ids: [
+          "p_g",
+          "p_guest",
+          "p_host",
+          "p",
+          "p_0a1b2c3d",
+        ],
       },
     ],
   });

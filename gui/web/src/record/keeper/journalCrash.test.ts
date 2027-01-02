@@ -633,6 +633,7 @@ it("keeps provisional PCM out of the legacy WAV inventory across a crash and a c
     {
       take_index: 0,
       session_start_wall_ms: 1000,
+      consented_participant_ids: ["p"],
       stopped_wall_ms: 1001,
       pauses: [],
     },

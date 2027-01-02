@@ -171,15 +171,17 @@ describe("KeeperSession", () => {
   });
 
   it("reloads clean after a tab dies with an empty pending segment", async () => {
-    const sink = new MemorySink();
-    const session = new KeeperSession(sink);
+    const active = new MemorySink();
+    const session = new KeeperSession(active);
     await session.apply(recordingGate());
     session.push(tone(440, 0.1), KEEPER_SAMPLE_RATE);
     await session.flush();
     await session.apply(recordingGate({ roomState: "paused" }));
     await session.apply(recordingGate());
     await session.flush();
-    expect(sink.files.has(segmentPath(1))).toBe(true);
+    expect(active.files.has(segmentPath(1))).toBe(true);
+    const sink = new MemorySink();
+    for (const [path, bytes] of active.files) await sink.write(path, bytes);
     const reloaded = new KeeperSession(sink);
     await reloaded.restoreCursor(ids.sessionId, 0, ids.participantId);
     expect(reloaded.segmentsOpened(0)).toBe(1);
@@ -211,16 +213,18 @@ describe("KeeperSession", () => {
   });
 
   it("drops a header-only WAV with no metadata on reload", async () => {
-    const sink = new MemorySink();
-    const session = new KeeperSession(sink);
+    const active = new MemorySink();
+    const session = new KeeperSession(active);
     await session.apply(recordingGate());
     session.push(tone(440, 0.1), KEEPER_SAMPLE_RATE);
     await session.flush();
     await session.apply(recordingGate({ roomState: "paused" }));
     await session.apply(recordingGate());
     await session.flush();
-    sink.files.delete(keeperMetaPath(segmentPath(1)));
-    expect(sink.files.has(segmentPath(1))).toBe(true);
+    active.files.delete(keeperMetaPath(segmentPath(1)));
+    expect(active.files.has(segmentPath(1))).toBe(true);
+    const sink = new MemorySink();
+    for (const [path, bytes] of active.files) await sink.write(path, bytes);
     const reloaded = new KeeperSession(sink);
     await reloaded.restoreCursor(ids.sessionId, 0, ids.participantId);
     expect(reloaded.segmentsOpened(0)).toBe(1);

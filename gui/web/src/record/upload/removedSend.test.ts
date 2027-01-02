@@ -3,9 +3,12 @@ import { commandLocks } from "../../test/commandLocks";
 import { createFakeSyncOpfs } from "../../test/fakeSyncOpfs";
 import { fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
 import { PARTICIPANT, SESSION, seedKeeper } from "../../test/inbox/keeperRig";
+import { roomWord } from "../../test/roomWord";
 import { scriptedUpload, videoSource } from "../../test/videoSend";
 import { ApiError } from "../../utils/apiError";
 import { concatBytes } from "../keeper/fmp4";
+import { observeStatus, received } from "../keeper/receipt";
+import { KeeperSession } from "../keeper/session";
 import { MemorySink } from "../keeper/store";
 import { videoSegmentLockName } from "../keeper/videoKeeperWriterHelpers";
 import { RECORD_UPLOAD_PART_PCM_BYTES } from "./chunker";
@@ -120,6 +123,80 @@ const bytesSent = (puts: RecordUploadPutArgs[], take = 0, segment = 0) =>
     .reduce((sum, p) => sum + p.data.byteLength, 0);
 
 describe("sendRemovedRecording", () => {
+  it.each([false, true])(
+    "reconciles waiting PCM before a removed send, missed pause %s",
+    async (paused) => {
+      const sink = new MemorySink();
+      const session = new KeeperSession(sink);
+      const clock = vi.spyOn(performance, "now").mockReturnValue(100);
+      const start = received(roomWord(SESSION, 0));
+      const take = start.takes![0]!;
+      const wall = take.session_start_wall_ms;
+      take.consented_participant_ids = [PARTICIPANT];
+      take.consent_windows = {
+        [PARTICIPANT]: [{ start_wall_ms: wall, end_wall_ms: null }],
+      };
+      const base = performance.timeOrigin + 100;
+      observeStatus(start, base);
+      clock.mockRestore();
+      session.hear(start, base);
+      await session.apply(
+        {
+          sessionId: SESSION,
+          participantId: PARTICIPANT,
+          takeIndex: 0,
+          role: "guest",
+          consented: true,
+          roomState: "recording",
+          recordingMs: 0,
+          streamAvailable: true,
+          muted: false,
+        },
+        base,
+      );
+      for (let n = 0; n < 3; n++)
+        session.push(
+          new Float32Array(480).fill((n + 1) / 8),
+          48000,
+          base + n * 10,
+        );
+      await session.dispose(base + 30);
+      const before = new Map(sink.files);
+      const old = removedGuestHost(grant([0, 20, 520]));
+      expect(await send(sink, old.transport)).toBe("unsent");
+      expect(old.puts).toEqual([]);
+      expect(sink.files).toEqual(before);
+      const current = grant([0, 20, 520]);
+      const cutoff = wall + (paused ? 30 : 20);
+      current.takes[0]!.pauses = paused ? [{ at_ms: 10, length_ms: 10 }] : [];
+      current.takes[0]!.timing = {
+        session_start_wall_ms: wall,
+        stopped_wall_ms: cutoff,
+        pauses: paused
+          ? [{ seq: 0, pause_wall_ms: wall + 10, resume_wall_ms: wall + 20 }]
+          : [],
+        consent_windows: {
+          [PARTICIPANT]: [{ start_wall_ms: wall, end_wall_ms: cutoff }],
+        },
+      };
+      const host = removedGuestHost(current);
+      expect(await send(sink, host.transport)).toBe("saved");
+      const data = new Uint8Array(host.puts.flatMap((p) => [...p.data]));
+      const pcm = new Int16Array(data.buffer);
+      expect(pcm).toHaveLength(960);
+      expect(pcm.slice(0, 480)).toEqual(new Int16Array(480).fill(4096));
+      expect(pcm.slice(480)).toEqual(
+        new Int16Array(480).fill(paused ? 12288 : 8192),
+      );
+      expect(host.memory.joinOffsets).toEqual(paused ? [0, 10] : [0]);
+      const after = new Map(sink.files);
+      const sent = host.puts.length;
+      expect(await send(sink, host.transport)).toBe("saved");
+      expect(host.puts).toHaveLength(sent);
+      expect(sink.files).toEqual(after);
+    },
+  );
+
   it("sends up to the cut and leaves the device file byte-identical", async () => {
     const sink = new MemorySink();
     const { wavPath, wav } = await seedKeeper(sink, {
