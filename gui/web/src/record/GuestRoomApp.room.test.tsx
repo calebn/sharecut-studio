@@ -834,6 +834,18 @@ describe("GuestRoomApp in the room", () => {
     );
   });
 
+  it("keeps the guest's audio gap visible after Stop without asking for a mic check", async () => {
+    fakeRoom({ keeper: { incompleteTake: 0 } });
+    const view = render(<GuestRoomApp token="t" />);
+    const message = "Part of your audio is missing from take 1.";
+    expect(screen.getByText(message)).toBeVisible();
+    fakeRoom({ snapshot: stopped, keeper: { incompleteTake: 0 } });
+    view.rerender(<GuestRoomApp token="t" />);
+    expect(screen.getByText(message).closest('[role="status"]')).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Check mic" })).toBeNull();
+    await expectNoA11yViolations(view.container);
+  });
+
   describe("no audio", () => {
     it("shows a persistent alert with Check mic", async () => {
       const room = fakeRoom({ keeper: { noAudio: true } });
