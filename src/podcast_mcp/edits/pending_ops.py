@@ -13,6 +13,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.chapter_rules import chapter_edit_refusal
 from podcast_mcp.edits.chapters import add_chapter, validate_chapter_inputs
 from podcast_mcp.edits.cut_labels import cut_label
+from podcast_mcp.edits.cut_policy import SAFETY_LABELS, action_for_safety_observation
 from podcast_mcp.edits.ducking import DuckingPlans, plan_ducking
 from podcast_mcp.edits.edit_author import current_queued_under
 from podcast_mcp.edits.edit_log_archive import archive_decision
@@ -49,6 +50,13 @@ class HeldEdit:
     label: str
     reason: str
     code: str = ""
+
+    @property
+    def audio_overridable(self) -> bool:
+        return self.code == "needs_confirmation" or (
+            self.code in SAFETY_LABELS
+            and action_for_safety_observation(self.code, "ripple").acoustic_override
+        )
 
 
 PENDING_OP_TYPES = frozenset(

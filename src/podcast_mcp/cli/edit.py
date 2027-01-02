@@ -25,7 +25,6 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     NL_RANGE_REASON,
     POOL_WAIT_SEC,
-    STALE_REASON,
     UNSURE_WORD_REASON,
     AnalysisService,
     AskedEdits,
@@ -130,7 +129,7 @@ def restore_edit_cmd(
         raise typer.Exit(2)
 
 
-def _audit_proposed(project: Path, ids: list[str]) -> tuple[dict[str, str], bool]:
+def _audit_proposed(project: Path, ids: list[str]) -> tuple[dict[str, str | None], bool]:
     try:
         return EditService(ProjectWorkspace.open(project)).check_proposed(ids)
     except (OSError, ValueError):
@@ -319,7 +318,6 @@ def edit_approve_cmd(
     running = [h for h in held_all if h.code == "running"]
     held_all = [h for h in held_all if h.code != "running"]
     unsure = [h for h in held_all if h.reason == UNSURE_WORD_REASON]
-    held = [h for h in held_all if h.reason != UNSURE_WORD_REASON]
     asked = (
         [
             AskedEdits(
@@ -346,16 +344,7 @@ def edit_approve_cmd(
             "then approve one by name: --ids <id>.",
             err=True,
         )
-    if asked or any(
-        item.reason not in (STALE_REASON, UNSURE_WORD_REASON)
-        and item.code not in ("approval_needs_studio", "job_slot_busy")
-        for item in held
-    ):
-        typer.echo(
-            "Held edits stay pending. Repeat with --ids <id,...> --override-audio-checks "
-            "to apply them as they are.",
-            err=True,
-        )
+    _echo_audio_override(held_all, asked, err=True)
     _refuse_unknown_ids(unknown)
     if n == 0 and not (held_all or asked or running):
         typer.echo("Warning: no edits were approved — check the edit ids.", err=True)
@@ -375,6 +364,15 @@ def _refuse_unknown_ids(unknown: list[str]) -> None:
 
 
 _HELD_LINES_SHOWN = 8
+
+
+def _echo_audio_override(held: list[HeldEdit], asked: list[AskedEdits], *, err: bool) -> None:
+    if asked or any(item.audio_overridable for item in held):
+        typer.echo(
+            "To override an audio hold after review, use "
+            "edit approve --ids <id> --override-audio-checks. Other holds still apply.",
+            err=err,
+        )
 
 
 def _echo_held(held: list[HeldEdit], asked: list[AskedEdits]) -> None:
@@ -401,28 +399,61 @@ def edit_held_cmd(
     ids: str | None = typer.Option(None, "--ids", help="Comma-separated edit ids (default: all)"),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
-    """List the pending proposals the audio checks would hold, and why. Changes nothing."""
+    """List the pending proposals approval would hold, and why. Changes nothing.
+
+    With held agent commands, also lists what approving would drop, and what was not checked.
+    """
     ws = ProjectWorkspace.open(project)
     id_list = [x.strip() for x in ids.split(",") if x.strip()] if ids else None
-    held, asked = EditService(ws).held_by_checks(id_list)
-    rows = [{"id": h.edit_id, "label": h.label, "reason": h.reason} for h in held]
+    unchecked: list[HeldEdit] = []
+    held, asked = EditService(ws).held_by_checks(
+        id_list,
+        unchecked_out=unchecked,
+        skip_unsure=id_list is None or len(set(id_list)) > 1,
+    )
+    rows = [{"id": h.edit_id, "label": h.label, "reason": h.reason, "status": "held"} for h in held]
     rows += [
-        {"id": i, "label": "cuts other speech", "reason": group.confirmation.message}
+        {
+            "id": i,
+            "label": "cuts other speech",
+            "reason": group.confirmation.message,
+            "status": "held",
+        }
         for group in asked
         for i in group.edit_ids
     ]
+    skipped = [
+        {"id": h.edit_id, "label": h.label, "reason": h.reason, "status": h.code} for h in unchecked
+    ]
     if as_json:
-        typer.echo(json.dumps(rows, indent=2))
-        return
-    if not rows:
-        typer.echo("Nothing is held: approve --all would apply every pending proposal.")
+        typer.echo(json.dumps(rows + skipped, indent=2))
         return
     for row in rows:
         typer.echo(f"{row['id']}: {row['label']} ({row['reason']})")
-    typer.echo(
-        f"{len(rows)} held. Apply them as they are with: "
-        "edit approve --ids <id,...> --override-audio-checks"
-    )
+    unsure = any(h.reason == UNSURE_WORD_REASON for h in held)
+    if rows:
+        typer.echo(f"{len(rows)} held.")
+        _echo_audio_override(held, asked, err=False)
+    if unsure:
+        typer.echo(
+            "Edits over an unsure word stay pending. Check the words (`podcast transcript review`), "
+            "then approve one by name: --ids <id>."
+        )
+    for row in skipped:
+        verb = "Dropped" if row["status"] == document_sync.DROPPED else "Not checked"
+        typer.echo(f"{verb} {row['id']}: {row['label']} ({row['reason']})")
+    if any(
+        row["status"] != document_sync.DROPPED and row["reason"] != document_sync.STOPPED_REASON
+        for row in skipped
+    ):
+        typer.echo(
+            "Approving still runs what was not checked, and one that cannot apply stays pending."
+        )
+    elif not rows and not skipped:
+        if id_list is not None:
+            typer.echo("No holds found for the requested IDs.")
+        else:
+            typer.echo("Nothing is held: approve --all would apply every pending proposal.")
 
 
 @edit_app.command("apply-suggested")

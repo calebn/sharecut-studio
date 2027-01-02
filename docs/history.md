@@ -62,7 +62,7 @@ CLI undo and redo use the shared command progress scope. Progress stays on stder
 | Concern | Code |
 | --- | --- |
 | Recording steps, Undo, Redo, snapshots | `project/history/manager.py` |
-| One mutation as one step | `project/history/session.py` (`run_mutation`), `ProjectWorkspace.mutate()` and `save_merged()` |
+| One mutation as one step | `project/history/session.py` (`run_mutation`, `apply_step`), `ProjectWorkspace.mutate()` and `save_merged()` |
 | Failure recovery | `project/history/rollback.py` |
 | Files on disk, index adoption, pruning | `project/store.py` |
 | Undo, Redo, Go back and diff for every surface | `services/document/history.py` (`HistoryService`) |
@@ -112,6 +112,8 @@ A published review version is made once, like the feed's guid, and is not undoab
 - Go back and Undo restore the sign-offs of the step. For a check the step holds no sign-off for, an older build's status file counts, if the episode has one ([persistence.md](persistence.md)). The preview names a check that changed, without its notes.
 - When two writers change one sign-off at once, the one already saved wins.
 - When a save merges another request's change into a long job, History records `after merging concurrent edits`. When another writer undid or redid state independent of the active job (such as a comment, a video edit, or a fader during an audio-only step), the save merges onto the moved state and records one clean step so a later Undo never resurrects the undone edit. An Undo or Redo that changes an input facet the active run depends on stops an in-process Studio job immediately and attaches an `invalidated_run` notice with rerun details (and an external process run refuses to save its stale result with `merge_conflict`). If the job's base history entry was pruned or truncated, the save still conflicts (`history.lineage`) and asks to be run again.
+
+`apply_step` is the in-memory part of a step: the edit and everything that follows it, from the director's re-cut to retiring a pending proposal with no audio left. `run_mutation` records and commits around it. When held agent commands are among the items, the approval preview behind `podcast edit held` runs the same function on a copy of the project, with the History steps and their snapshots held in memory, so it writes nothing ([nl-editing.md](nl-editing.md#audio-checks-and-the-owner-override)).
 
 ## Undo, Redo and stale audio
 

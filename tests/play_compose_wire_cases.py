@@ -241,7 +241,7 @@ def visual_events(tmp: Path) -> ProjectWorkspace:
 def unreadable_check(monkeypatch: Any, ws: ProjectWorkspace) -> None:
     from podcast_mcp.services.document import EditService
 
-    def boom(self: Any, ids: Any = None) -> Any:
+    def boom(self: Any, ids: Any = None, **_: Any) -> Any:
         raise OSError("audio unreadable")
 
     monkeypatch.setattr(EditService, "held_by_checks", boom)

@@ -9,6 +9,7 @@ from typing import Any, Literal, TypeVar
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.edits.decisions import HeldEdit
 from podcast_mcp.edits.review_triage import (
     EditChecks,
     build_review_triage_bundle,
@@ -25,6 +26,7 @@ from podcast_mcp.services.document.audio_clip import (
 from podcast_mcp.services.document.edit import EditService
 from podcast_mcp.services.document.timeline import TimelineService
 from podcast_mcp.services.document_sync import (
+    DROPPED,
     SystemHistorySpec,
     submit_system_mutation,
     with_held_shown,
@@ -178,11 +180,23 @@ class ReviewTriageService:
     def _check(self, edit_ids: list[str]) -> EditChecks:
         if not edit_ids:
             return EditChecks()
-        return EditChecks(self._advisory_held_reasons(edit_ids), self._advisory_join_qa(edit_ids))
+        held, unvouched = self._advisory_held_reasons(edit_ids)
+        return EditChecks(held, unvouched, self._advisory_join_qa(edit_ids))
 
-    def _advisory_held_reasons(self, pending_ids: list[str]) -> Mapping[str, str]:
+    def _advisory_held_reasons(
+        self, pending_ids: list[str]
+    ) -> tuple[Mapping[str, str], Mapping[str, str]]:
+        """Hold reasons, and why the preview vouches for neither a hold nor a clean approval."""
+        commands = [
+            e.id
+            for e in self.ws.project.edit_decisions
+            if e.command_proposal is not None and e.id not in pending_ids
+        ]
+        skipped: list[HeldEdit] = []
         try:
-            held, asked = EditService(self.ws).held_by_checks(pending_ids)
+            held, asked = EditService(self.ws).held_by_checks(
+                [*pending_ids, *commands], unchecked_out=skipped, skip_unsure=True
+            )
             reasons: dict[str, str] = {
                 eid: f"cuts_other_speech: {group.confirmation.message}"
                 for group in asked
@@ -190,12 +204,16 @@ class ReviewTriageService:
             }
             for item in held:
                 reasons[item.edit_id] = f"{item.code}: {item.reason}" if item.code else item.reason
-            return reasons
+            unvouched = {
+                item.edit_id: f"{'Dropped' if item.code == DROPPED else 'Not checked'}: {item.reason}"
+                for item in skipped
+            }
+            return reasons, unvouched
         except SourceReleasedError as exc:
-            return {eid: f"{exc.code}: {exc}" for eid in pending_ids}
+            return {eid: f"{exc.code}: {exc}" for eid in pending_ids}, {}
         except Exception:
             log.debug("Advisory held_by_checks skipped during triage", exc_info=True)
-            return {}
+            return {}, dict.fromkeys(pending_ids, "Not checked: the approval preview failed")
 
     def _advisory_join_qa(self, edit_ids: list[str]) -> Mapping[str, dict[str, Any]]:
         wanted = set(edit_ids)

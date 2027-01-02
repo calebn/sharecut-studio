@@ -30,6 +30,14 @@ from .play_stems import _PlayStems
 from .play_support import PlayRequest, PlayResult, _compose_gain_db, _mix_cache_extra
 
 
+def _stamp_audio_checks(rows: Sequence[Any], reasons: Mapping[str, str | None]) -> None:
+    from podcast_mcp.services.document.edit import audio_check_of
+
+    for row in rows:
+        if (check := audio_check_of(row["id"], reasons)) is not None:
+            row["audio_check"] = check
+
+
 class _PlayCompose(_PlayStems):
     @_with_workspace
     def audition_context(
@@ -134,14 +142,8 @@ class _PlayCompose(_PlayStems):
             if edit.id not in ids:
                 ids.append(edit.id)
         reasons, checked = service.check_proposed(ids)
-        if not checked:
-            return
-        for row in pending_rows:
-            row["audio_check"] = (
-                {"status": "held", "reason": reasons[row["id"]]}
-                if row["id"] in reasons
-                else {"status": "clean"}
-            )
+        if checked:
+            _stamp_audio_checks(pending_rows, reasons)
 
     def _add_hold_reasons(self, ctx: AuditionContextReport) -> None:
         """Give each pending edit in the window the audio check `edit held` runs (#3843).
@@ -151,7 +153,8 @@ class _PlayCompose(_PlayStems):
         review) plus the window's own, since a cut beside a held one outside the window waits
         with it. Each window row gets ``audio_check`` as a proposal row does:
         ``{"status": "held", "reason"}`` or ``{"status": "clean"}``. When the check cannot
-        read the audio, no row claims either.
+        read the audio, no row claims either, nor does a row the check could not cover or
+        that approval would drop.
         """
         from podcast_mcp.services.document.edit import EditService
 
@@ -166,14 +169,8 @@ class _PlayCompose(_PlayStems):
             if e.id not in ids
         ]
         reasons, checked = service.check_proposed(ids)
-        if not checked:
-            return
-        for row in pending:
-            row["audio_check"] = (
-                {"status": "held", "reason": reasons[row["id"]]}
-                if row["id"] in reasons
-                else {"status": "clean"}
-            )
+        if checked:
+            _stamp_audio_checks(pending, reasons)
 
     @_with_workspace
     def prosody_overlay(self) -> ProsodyOverlayReport:

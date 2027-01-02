@@ -328,13 +328,32 @@ def test_ac1_single_call_triage_bundle_evidence_and_bucket_ranking(tmp_path: Pat
     assert bad_bucket.value.code == "invalid_arguments"
 
 
+def test_triage_keeps_an_unsure_filler_out_of_bulk_clearance(tmp_path: Path) -> None:
+    path = _make_triage_workspace(tmp_path)
+    project = load_project(path)
+    project.meta.agent_review = "required"
+    word = next(w for w in project.transcripts[0].words if w.text == "um")
+    word.alignment_score = 0.82
+    save_project(project)
+
+    bundle = json.loads(str(triage_review_queue_tool(str(path))))
+    row = next(item for item in bundle["items"] if item["item_id"] == "edit:e_unsure")
+    approved = json.loads(approve_edits_tool(str(path), all_pending=True))
+
+    assert any(h["id"] == "e_unsure" and h["reason"] == "unsure_word" for h in approved["held"])
+    assert row["bucket"] == "agent_triage"
+    assert "unsure_word" in row["recommendation"]
+
+
 def test_the_audio_checks_run_on_the_returned_edits_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project_path = _make_triage_workspace(tmp_path)
     asked: list[list[str]] = []
 
-    def held_by_checks(_self: EditService, ids: list[str]) -> tuple[list[HeldEdit], list[object]]:
+    def held_by_checks(
+        _self: EditService, ids: list[str], **_: object
+    ) -> tuple[list[HeldEdit], list[object]]:
         asked.append(ids)
         return [HeldEdit(i, i, "This cut crosses speech.", "speech_crosses_cut") for i in ids], []
 
@@ -701,7 +720,9 @@ def test_real_human_speech_fixture_triage_and_audio_clip(tmp_path: Path) -> None
     assert int(np.max(np.abs(pcm_aud))) > 0
 
 
-def test_clear_unsure_preserves_review_required_for_all_pending_approval(tmp_path: Path) -> None:
+def test_clear_unsure_preserves_review_required_for_all_pending_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """B7: clear_unsure keeps review_required=True so approve_edits_tool(all_pending=True) applies it."""
     project_path = _make_triage_workspace(tmp_path)
     project = load_project(project_path)
@@ -724,6 +745,16 @@ def test_clear_unsure_preserves_review_required_for_all_pending_approval(tmp_pat
     bundle = json.loads(str(triage_review_queue_tool(str(project_path))))
     by_id = {row["item_id"]: row for row in bundle["items"]}
     assert by_id["edit:e_unsure"]["bucket"] == "auto_clearable"
+
+    def unreadable(*args: object, **kwargs: object) -> None:
+        raise OSError("audio unreadable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(EditService, "held_by_checks", unreadable)
+        unchecked = json.loads(str(triage_review_queue_tool(str(project_path))))
+        row = next(item for item in unchecked["items"] if item["item_id"] == "edit:e_unsure")
+        assert row["bucket"] == "agent_triage"
+        assert "Not checked" in row["recommendation"]
 
     # approve_edits_tool(all_pending=True) picks it up and applies it with edit_log provenance
     approved = json.loads(approve_edits_tool(str(project_path), all_pending=True))

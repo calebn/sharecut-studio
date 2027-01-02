@@ -152,25 +152,32 @@ def held_summary_suffix(count: int) -> str:
     )
 
 
+def audio_check_of(edit_id: str, held: Mapping[str, str | None]) -> dict[str, str] | None:
+    """The ``audio_check`` of one row; ``None`` when the check claims nothing about it."""
+    if edit_id not in held:
+        return {"status": "clean"}
+    reason = held[edit_id]
+    return None if reason is None else {"status": "held", "reason": reason}
+
+
+def _held_suffix(held: Mapping[str, str | None]) -> str:
+    count = sum(reason is not None for reason in held.values())
+    return held_summary_suffix(count) if count else ""
+
+
 def with_audio_check(
-    payload: dict[str, Any], held: dict[str, str], checked: bool
+    payload: dict[str, Any], held: dict[str, str | None], checked: bool
 ) -> dict[str, Any]:
     """The proposal payload with each row's audio check and the hold suffix, as ``TightenProposal`` builds it."""
     if not checked:
         return payload
     edits = [
-        {
-            **row,
-            "audio_check": (
-                {"status": "held", "reason": held[row["id"]]}
-                if row["id"] in held
-                else {"status": "clean"}
-            ),
-        }
+        {**row, "audio_check": check}
+        if (check := audio_check_of(row["id"], held)) is not None
+        else row
         for row in payload["edits"]
     ]
-    summary = payload["summary"] + held_summary_suffix(len(held)) if held else payload["summary"]
-    return {**payload, "edits": edits, "summary": summary}
+    return {**payload, "edits": edits, "summary": payload["summary"] + _held_suffix(held)}
 
 
 @dataclass(frozen=True)
@@ -181,22 +188,15 @@ class TightenProposal:
     skip_counts: dict[str, int]
     # Edit id -> why Approve all would hold it, from running the approval on a scratch copy.
     # ``checked`` is False when that run could not read the audio: no row then claims "clean".
-    held: dict[str, str] = field(default_factory=dict)
+    held: dict[str, str | None] = field(default_factory=dict)
     checked: bool = False
 
     def audio_check(self, decision: EditDecision) -> dict[str, str] | None:
-        if not self.checked:
-            return None
-        reason = self.held.get(decision.id)
-        if reason is None:
-            return {"status": "clean"}
-        return {"status": "held", "reason": reason}
+        return audio_check_of(decision.id, self.held) if self.checked else None
 
     def summary(self) -> str:
         text = format_tighten_propose_summary(self.decisions, self.skip_counts)
-        if self.held:
-            text += held_summary_suffix(len(self.held))
-        return text
+        return text + _held_suffix(self.held)
 
     def to_payload(self) -> dict[str, Any]:
         """JSON-ready payload matching the ``propose_edits`` MCP tool's shape."""

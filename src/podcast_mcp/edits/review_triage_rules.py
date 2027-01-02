@@ -93,6 +93,29 @@ def classify_edit_item(
     held_reason: str | None,
     acoustic: Mapping[str, Any],
     model: Mapping[str, Any],
+    unvouched: str | None = None,
+) -> tuple[TriageBucket, str]:
+    """Classify a pending edit; ``unvouched`` keeps it out of ``auto_clearable``."""
+    bucket, recommendation = _classify_edit(
+        edit, unsure_words=unsure_words, held_reason=held_reason, acoustic=acoustic, model=model
+    )
+    if held_reason is not None and bucket == "auto_clearable":
+        bucket = "agent_triage"
+        recommendation = f"Agent triage: approval holds this ({held_reason})."
+    if unvouched is None:
+        return bucket, recommendation
+    if bucket == "auto_clearable":
+        return "agent_triage", f"Agent triage: {unvouched}."
+    return bucket, f"{recommendation} {unvouched}."
+
+
+def _classify_edit(
+    edit: EditDecision,
+    *,
+    unsure_words: Sequence[Mapping[str, Any]],
+    held_reason: str | None,
+    acoustic: Mapping[str, Any],
+    model: Mapping[str, Any],
 ) -> tuple[TriageBucket, str]:
     """Classify a pending edit into a risk bucket with a one-line recommendation."""
     reason = edit.reason or ""

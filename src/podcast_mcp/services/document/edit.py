@@ -34,11 +34,11 @@ from podcast_mcp.edits.decisions import (
 from podcast_mcp.edits.envelopes import volume_envelope_baseline
 from podcast_mcp.edits.join_continuity import assess_existing_join
 from podcast_mcp.edits.part_times import check_starts_in_the_show
-from podcast_mcp.edits.pending_ops import is_pending_op
 from podcast_mcp.edits.project_copy import cut_copy
 from podcast_mcp.edits.range_edits import RangeAction, RangeEditResult
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.suggested_actions import reject_and_remember
+from podcast_mcp.edits.tighten.propose import audio_check_of as audio_check_of
 from podcast_mcp.edits.tighten.propose import with_audio_check as with_audio_check
 from podcast_mcp.edits.timeline_moves import note_moves, take_moves, watching_moves
 from podcast_mcp.edits.timeline_ops import plan_ripple_delete, plan_ripple_delete_text
@@ -57,6 +57,7 @@ from podcast_mcp.project.history.manager import (
 )
 from podcast_mcp.project.history.rollback import RollbackOutcome
 from podcast_mcp.services.document import cut_range_results as crr
+from podcast_mcp.services.document.approval_gates import ApprovalGatesMixin
 from podcast_mcp.services.document.edit_results import SuggestedActionsApplied
 from podcast_mcp.services.document.edit_suggest import suggest_mutation
 from podcast_mcp.services.document.edit_wire_results import (
@@ -92,7 +93,9 @@ T = TypeVar("T")
 SEARCH_LIMIT = 100
 
 
-class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingService):
+class EditService(
+    ApprovalGatesMixin, StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingService
+):
     def _require_refine_clear(self) -> None:
         REFINE_GATE.assert_clear(self.ws.project, defaults=self.ws.effective_config())
 
@@ -224,41 +227,44 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
         return build_range_target(self.ws.project, [RangeInterval(start=start, end=end)], track_ids)
 
     def held_by_checks(
-        self, ids: list[str] | None = None
+        self,
+        ids: list[str] | None = None,
+        *,
+        unchecked_out: list[HeldEdit] | None = None,
+        skip_unsure: bool = False,
     ) -> tuple[list[HeldEdit], list[AskedEdits]]:
         """Which pending proposals the audio checks would hold, found on a private copy.
 
         Nothing is saved: this is Approve all run on a scratch copy, so each held edit comes
-        with the reason the real approval would give.
+        with the reason the real approval would give, including a refusal such as a stale
+        transcript refine. ``skip_unsure`` mirrors the bulk guard. With held agent commands
+        selected, ``unchecked_out`` gets what approval would drop, never reach, or what
+        could not be checked.
         """
-        from podcast_mcp.edits.cut_application import approve_edits as apply_on_copy
-
-        scratch = cut_copy(self.ws.project)
         wanted = (
             ids
             if ids is not None
-            else [e.id for e in list_edit_decisions(scratch, applied=False, review_required=True)]
+            else [
+                e.id
+                for e in list_edit_decisions(self.ws.project, applied=False, review_required=True)
+            ]
         )
+        selected = set(wanted)
+        if any(
+            e.command_proposal is not None and e.id in selected
+            for e in self.ws.project.edit_decisions
+        ):
+            from podcast_mcp.services.document_sync import preview_held_approval
+
+            return preview_held_approval(
+                self.ws,
+                wanted,
+                lambda ws, *args: EditService(ws)._check_edits(*args, skip_unsure=skip_unsure),
+                unchecked_out,
+            )
         held: list[HeldEdit] = []
         asked: list[AskedEdits] = []
-        try:
-            apply_on_copy(
-                scratch, wanted, held_out=held, asked_out=asked, defaults=self.ws.effective_config()
-            )
-        except ScopeChangedAtApproval as refused:
-            # A batch that is not partial still refuses whole on a hold;
-            # for a listing, name each hold instead of failing.
-            listed = {item.edit_id for item in held}
-            held.extend(
-                HeldEdit(
-                    hold.edit_id,
-                    refused.cuts.get(hold.edit_id) or self._edit_label(hold.edit_id),
-                    refused.reason_for(hold),
-                    hold.reason,
-                )
-                for hold in refused.held
-                if hold.edit_id not in listed
-            )
+        self._check_edits(cut_copy(self.ws.project), wanted, held, asked, skip_unsure=skip_unsure)
         return held, asked
 
     def warm_approval_checks(self) -> int:
@@ -266,27 +272,6 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
         from .approval_warm import warm_pending_checks
 
         return warm_pending_checks(self.ws)
-
-    def _all_unplayed(self, ids: list[str], held_out: list[HeldEdit]) -> bool:
-        """True (after listing them as held) when every selected proposal's audio is cut away."""
-        from podcast_mcp.edits.decisions import unplayed_pending_ids
-        from podcast_mcp.edits.source_removals import STALE_REASON
-
-        project = self.ws.project
-        selected = {e.id for e in project.edit_decisions if e.id in set(ids)}
-        stale = set(unplayed_pending_ids(project, selected))
-        if not selected or stale != selected:
-            return False
-        held_out.extend(
-            HeldEdit(i, self._edit_label(i), STALE_REASON, "stale") for i in sorted(stale)
-        )
-        return True
-
-    def _edit_label(self, edit_id: str) -> str:
-        from podcast_mcp.edits.source_removals import cut_label
-
-        edit = next((e for e in self.ws.project.edit_decisions if e.id == edit_id), None)
-        return cut_label(self.ws.project, edit) if edit is not None else edit_id
 
     def approve(
         self,
@@ -322,11 +307,8 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
                 ids = hold_unsure_cuts(p, ids, line, unsure_out)
                 if not ids:
                     raise NothingLeftToApply
+            self._require_refine_for(p, ids)
             selected = [e for e in p.edit_decisions if e.id in ids]
-            if not selected or any(
-                e.exact_range is None and not is_pending_op(e) for e in selected
-            ):
-                self._require_refine_clear()
             if not allow_exact and any(e.exact_range is not None for e in selected):
                 raise CodedPermissionError(
                     "Only the interactive host or an Editor can approve exact range proposals",
@@ -553,8 +535,10 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
 
         return self.ws.mutate("before propose edits", "after propose edits", self._binding(mutate))
 
-    def check_proposed(self, ids: list[str]) -> tuple[dict[str, str], bool]:
+    def check_proposed(self, ids: list[str]) -> tuple[dict[str, str | None], bool]:
         """Which of ``ids`` Approve all would hold, found on a scratch copy; ``({}, False)`` if unread.
+
+        A reason of ``None`` marks an item that is neither held nor known to be clean.
 
         One pass lists them all (#2360); verify mode approves the rest too and fails on more holds.
         """
@@ -562,8 +546,9 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
             return {}, False
         try:
             reasons = dict(self._held_reasons(ids))
-            rest = [i for i in ids if i not in reasons]
+            rest = [i for i in ids if reasons.get(i) is None]
             more = self._held_reasons(rest) if rest and verdict_cache.verifying() else {}
+            more = {i: reason for i, reason in more.items() if reason is not None}
         except Exception:  # advisory: the proposals are saved, the check must not fail the call
             log.warning("propose_edits: could not run the approval check", exc_info=True)
             return {}, False
@@ -571,10 +556,20 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
             raise AssertionError(f"approving the rest would also hold {sorted(more)} (#2360)")
         return reasons, True
 
-    def _held_reasons(self, ids: list[str]) -> Mapping[str, str]:
-        held, asked = self.held_by_checks(ids)
-        reasons = {i: g.confirmation.message for g in asked for i in g.edit_ids}
+    def _held_reasons(self, ids: list[str]) -> Mapping[str, str | None]:
+        unchecked: list[HeldEdit] = []
+        held, asked = self.held_by_checks(ids, unchecked_out=unchecked, skip_unsure=True)
+        reasons: dict[str, str | None] = dict.fromkeys(self._unchecked_commands(ids))
+        reasons |= {h.edit_id: None for h in unchecked}
+        reasons |= {i: g.confirmation.message for g in asked for i in g.edit_ids}
         return reasons | {h.edit_id: h.reason for h in held}
+
+    def _unchecked_commands(self, ids: list[str]) -> list[str]:
+        from podcast_mcp.services.document_sync import is_unchecked_command
+
+        return [
+            e.id for e in self.ws.project.edit_decisions if e.id in ids and is_unchecked_command(e)
+        ]
 
     def _with_audio_check(self, proposal: TightenProposal) -> TightenProposal:
         reasons, checked = self.check_proposed([d.id for d in proposal.decisions])
