@@ -450,6 +450,7 @@ export function useKeeperCapture({
     resetKey,
     sink,
     initializationAttempt,
+    mountedRef,
     applyGate,
     captureGate,
     disposeSession,
@@ -508,8 +509,7 @@ export function useKeeperCapture({
           return;
         }
         session.attachDrain(
-          reader?.drain ??
-            (tap.drain ? async (until) => tap.drain?.(until, gap) : undefined),
+          tap.drain ? async (until) => tap.drain?.(until, gap) : undefined,
         );
         tapRef.current = tap;
         setOpenTap({ tap, stream });
