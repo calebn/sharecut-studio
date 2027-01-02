@@ -9,7 +9,7 @@ Agent skill hub: [podcast-transcript-workflow](../.agents/skills/podcast-transcr
 
 | Layer | What it does | Changes text | Changes audio | Skill |
 | --- | --- | --- | --- | --- |
-| **1. Acoustic** | Word-level RMS; tag bleed (along a measured bleed path) or inaudible; omit in `combined.json` | No | No | `podcast-transcript-reconcile` |
+| **1. Acoustic** | Word-level RMS; tag bleed (along a measured bleed path) or inaudible; omit in the combined transcript | No | No | `podcast-transcript-reconcile` |
 | **2. Rules** | Glossary, homophones, cross-track sync | Yes (rules) | No | `podcast-transcript-precorrect` |
 | **3. Refine** | Agent context and grammar fixes from `deferred_queue` | Yes (reviewed) | No | `podcast-transcript-refine` |
 | **4. Escalate** | Listen-first single-span decisions | Yes (one span) | No | `podcast-transcript-audition` |
@@ -38,7 +38,7 @@ podcast pipeline run --project episode.sharecut --unattended              # auto
 
 ## What reconcile fixes (and does not)
 
-**Fixes:** Words tagged `bleed` or `inaudible` get `suppressed: true` and are omitted from `combined.json`, transcript search, and caption/reading exports. Per-track transcripts still keep every word. Reconcile is idempotent on an unchanged project; see [transcript-reconcile.md](transcript-reconcile.md) for the scoring rules.
+**Fixes:** Words tagged `bleed` or `inaudible` get `suppressed: true` and are omitted from the combined transcript (`transcripts.combined` in `episode.sharecut`), transcript search, and caption/reading exports. Per-track transcripts still keep every word. Reconcile is idempotent on an unchanged project; see [transcript-reconcile.md](transcript-reconcile.md) for the scoring rules.
 
 **Does not overwrite manual locks:** `set_word_suppressed_tool`, explicit-list `apply_bleed_suppression_tool` or `apply_low_audibility_suppression_tool`, and Studio's Suppress toggle set `audibility_locked: true`. Neither reconcile (pass 1 or pass 2) nor speaker attribution overwrites a locked word or an `ignored` word. Clear the lock with `set_word_automatic_tool`, `podcast transcript suppress-word --automatic`, or `SetTranscriptWordAutomatic` so the next reconcile pass recomputes it.
 
@@ -71,7 +71,7 @@ podcast pipeline run --project episode.sharecut --unattended              # auto
 | `artifacts/transcript_precorrect_report.json` | Latest precorrect summary (`deferred_queue`, `garble_hits`, glossary/cross-track counts) |
 | `setup.sign_offs.refine` in `episode.sharecut` | Refine gate status (`pending`, `done`, `waived`) and `transcript_fingerprint` (legacy projects without it fall back to `artifacts/transcript_refine_status.json`) |
 
-**Transcription reuse and hand-edit protection (`user_edited`):** `transcribe_tracks` reuses stored transcripts when `audio_sha256` and language match, and re-runs when media changes, `--force` / `force_transcribe` is set, or `transcribe.language` changes to another explicit language (`en` by default; `null` or `"auto"` auto-detects, and YAML `no` must be quoted as `"no"`). Unattended runs refuse to replace `user_edited` transcripts (`transcript_overwrite_refused`). Manual word edits (`correct_word`, `correct_phrase`, `set_word_suppressed`, `set_word_automatic`, `set_words_ignored`, `verify_transcript`, word actions in `resolve_triage_item_tool`, and cleanup) set `user_edited: true`; automated passes (`precorrect`, `reconcile`, speaker attribution) do not.
+**Transcription reuse and hand-edit protection (`user_edited`):** `transcribe_tracks` reuses stored transcripts when `audio_sha256` and language match, and re-runs when media changes, `--force` / `force_transcribe` is set, or `transcribe.language` changes to another explicit language (`en` by default; `null` or `"auto"` auto-detects, and YAML `no` must be quoted as `"no"`). Unattended runs refuse to replace `user_edited` transcripts (`transcript_overwrite_refused`). Manual word edits (`correct_word`, `correct_phrase`, `set_word_timing`, `find-replace`, `set_word_suppressed`, `set_word_automatic`, `set_words_ignored`, `verify_transcript`, word actions in `resolve_triage_item_tool`, and cleanup) set `user_edited: true`; automated passes (`precorrect`, `reconcile`, speaker attribution) do not. Each word also records `text_source` (`"asr"`, `"person"`, `"agent"`, `"auto"`, `"unknown"`): automatic passes cannot replace deliberate wording (`text_is_deliberate`: `"person"`, `"agent"`, or `"unknown"`), whereas hand-authored glossary rules keep the existing deliberate source (`next_text_source`).
 
 **Vocabulary and prompt priming (#769, #804):** `TranscriptContext.initial_prompt_text()` prepends `DEFAULT_PROMPT_PRIMER` (`"Podcast episode transcript."`, 27 characters) before show title, terms, and guest names unless `transcribe.initial_prompt` is `false`. Without a punctuated first window, `condition_on_previous_text` can lock ambiguous tracks into unpunctuated lowercase text. The default budget `transcribe.initial_prompt_max_chars` is 400 characters; vocabulary truncates at comma boundaries without splitting the primer or any term mid-word. Manage episode vocabulary with:
 
@@ -88,7 +88,7 @@ podcast transcript context set --project episode.sharecut \
 
 **Stale-index guard and multi-take identity (#650, #744, #1486):** Word indices are keyed by `(track_id, source_id, word_index)`; multi-take tracks require `source_id` (`word_source_required`). Correction, suppression, unlock, and ignore commands accept `expected_text` (`--expected-text`) and refuse the mutation with `transcript_changed` (HTTP 409) when the current words differ.
 
-**Ignore vs. suppress (#633):** `set_words_ignored_tool` (and Studio Mute/Restore ignored words) hides words in the script and mutes their audio at render time without creating `Clip.mute_regions` or `EditDecision` rows. `set_word_suppressed_tool` hides a word from `combined.json` only and leaves audio untouched.
+**Ignore vs. suppress (#633):** `set_words_ignored_tool` (and Studio Mute/Restore ignored words) hides words in the script and mutes their audio at render time without creating `Clip.mute_regions` or `EditDecision` rows. `set_word_suppressed_tool` hides a word from the combined transcript only and leaves audio untouched.
 
 ### Example `show_glossary.yaml`
 
@@ -117,13 +117,13 @@ After `precorrect_transcript`, `require_transcript_refine` blocks focus, tighten
 
 `notes` and `reason` are capped at 2000 characters (`GATE_TEXT_MAX_CHARS`). Pass `--expected-fingerprint` (`expected_fingerprint` in MCP/HTTP) to refuse with `transcript_changed` (HTTP 409) if words changed after review. Each status change that modifies the record is one History step. On HTTP `POST /api/transcript/refine/done`, repeating `done` while already `done` and current is a no-op, whereas `done` after a waiver replaces the waiver.
 
-**One unsure-word line:** `analysis.unsure_word_confidence` (0.7 in `.agents/defaults/pipeline.yaml`) defines unsure words (`is_unsure_word`: non-suppressed words with `confidence < threshold`). `low_confidence_words_tool`, `podcast transcript review --threshold`, `refine-brief` (`low_confidence_open_words`), `refine-status` (`low_confidence_words`), mapped word `unsure` flags, pending cut `unsure_words`, and bulk-approve `skip_unsure` all share this rule. See [gui-integration.md § Unsure words](gui-integration.md#unsure-words).
+**One unsure-word line:** `analysis.unsure_word_confidence` (0.7 in `.agents/defaults/pipeline.yaml`) defines unsure words (`is_unsure_word`: non-suppressed, non-ignored words with `confidence < threshold`). `low_confidence_words_tool`, `podcast transcript review --threshold`, `refine-brief` (`low_confidence_open_words`), `GET /api/transcript/refine/status` (`low_confidence_words`), mapped word `unsure` flags, pending cut `unsure_words`, and bulk-approve `skip_unsure` all share this rule. See [gui-integration.md § Unsure words](gui-integration.md#unsure-words).
 
 Mode (`analysis.transcript_refine.mode` in `.agents/defaults/pipeline.yaml`):
 
 | Mode | Behavior |
 | --- | --- |
-| `waive_unattended` (default) | Hard-fail interactive and MCP; auto-waive on `PODCAST_BATCH=1` or `--unattended` |
+| `waive_unattended` (default) | Hard-fail interactive and MCP; auto-waive on `PODCAST_BATCH=1` or `--unattended`, never in an assistant's `pipeline_run` |
 | `require` | Always hard-fail until `done` or `waived` |
 | `off` | Skip the gate step |
 
@@ -156,7 +156,7 @@ Mode (`analysis.transcript_refine.mode` in `.agents/defaults/pipeline.yaml`):
 - **Formats:** `txt`, `md` (default with `srt`), `readable.txt` (see [readable-transcript-export.md](readable-transcript-export.md)), `srt`, and `vtt`.
 - **Timeline clock:** Cut and muted words are omitted, and timestamps reflect deliverable timeline seconds.
 - **Atomicity and errors:** Files in one export call write all-or-nothing. `--dry-run` takes no lock and writes nothing. Real exports fail with `transcript_missing` when nobody has transcribed the episode, `transcript_empty` when no turns remain, `export_target_not_file` if a destination is not a file, and `export_busy` when another render holds the lock past timeout or concurrent writes hit `EXPORT_SLOTS` (2 global, with guests capped at `GUEST_EXPORT_SLOTS` = 1).
-- **Listing:** `podcast transcript exports`, MCP `list_exported_transcripts`, HTTP `GET /api/transcript/exports`, and `GET /api/export/files` inspect existing export files (`<stem>.{txt,md,readable.txt,srt,vtt}`) and report `current: false` when the transcript changed after export.
+- **Listing:** `podcast transcript exports`, MCP `list_exported_transcripts`, and HTTP `GET /api/export/files` inspect existing export files (`<stem>.{txt,md,readable.txt,srt,vtt}`) and report `current: false` when the transcript changed after export.
 
 ## Captions (SRT/VTT)
 
