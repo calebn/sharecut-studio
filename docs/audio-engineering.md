@@ -1074,6 +1074,28 @@ The first default turned every copy down about 20 dB. On the gated Zoom lanes
 the owner still heard the copy as an echo ahead of the speaker, so those lanes
 now mute.
 
+### Decision: Restore original audio only in the selected clip
+
+<!-- decision
+id: D-bleed-restore-selected-occurrence
+status: accepted
+date: 2026-10-18
+decided-by: calebn
+evidence:
+- #1737 owner decision: https://github.com/calebn/sharecut-studio/issues/1737#issuecomment-6253281842
+enforced-by:
+- tests/test_bleed_restore_core.py::test_restore_roundtrip_canonical_intervals_and_independent_lifecycle
+- tests/test_bleed_restore_core.py::test_history_snapshot_roundtrip_restores_clip_choice
+- tests/test_bleed_restore_inspection.py::test_artifact_freshness_is_independent_from_plan_and_saved_choice
+-->
+
+In the selected clip's Inspector, choose **Show regions**, select a labeled
+region of automatic reduction and choose **Keep** to hear the original audio.
+Only that region in that clip changes. Other copies stay as they were, even
+when clips overlap. The choice survives another run of automatic bleed
+reduction on the same recording. **Undo Restore** reverses the change.
+Restoring matching regions elsewhere would require a separate explicit action.
+
 ### Occurrence Restore rendering
 
 `Clip.bleed_restore` choices apply to primary track clips: the renderer blends the raw source

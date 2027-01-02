@@ -70,6 +70,32 @@ Transcript quality runs **before** focus/tighten so search and narrative edits u
 - Turn it off in Prepare's Advanced list (**Clean and level**) or with `--set room_tone.extract_bed=false`. It can run alone with `--only` or MCP `pipeline_run`.
 - A run that extracts beds records an `extract_room_tone_beds` entry in `editorial.edit_log` that Restore can clear; replacing an existing extracted bed is history-only. One track can be extracted or cleared with `ExtractRoomToneBed` / `ClearExtractedRoomToneBed`.
 
+### Decision: Extract room tone only for a track that needs it
+
+<!-- decision
+id: D-room-tone-extract-missing-beds
+status: accepted
+date: 2026-10-09
+decided-by: calebn
+evidence:
+- #1216 owner direction: keep existing beds and reuse only clean audio from the right recording setup
+enforced-by:
+- tests/test_room_tone_extract.py::test_the_bed_is_cut_from_the_clean_stretch_and_describes_its_source
+- tests/test_room_tone_extract.py::test_a_recorded_bed_is_never_replaced
+- tests/test_room_tone_extract.py::test_no_clean_audio_leaves_the_track_untouched_and_says_why
+- tests/test_record_landing.py::test_missing_acked_room_tone_lands_only_with_registered_bed
+-->
+
+Use a clean sample of [3 to 8 seconds](audio-engineering.md#extracted-room-tone-bed) from the track's own recording. A gap in
+the transcript alone cannot establish that the audio is clean. If no sample
+qualifies, leave the track without a bed and explain why. Report a problem
+with a recorded or assigned bed instead of silently replacing it.
+
+For recorded beds, distinguish capture, upload and confirmed registration in
+the project. Keep the audio recoverable if registration fails. Include available
+beds in the full-quality ZIP and carry referenced audio in portable projects.
+Check the session and microphone before [reusing a recorded bed](recording-session.md#decision-a-recorded-room-tone-is-kept-a-new-session-asks-the-host-first).
+
 ### Decision: Explicit removal of an extracted room-tone bed persists
 
 <!-- decision
@@ -365,6 +391,20 @@ export:
     - ext: flac
       codec: flac
 ```
+
+### Decision: Studio offers a short list of tested audio presets
+
+<!-- decision
+id: D-studio-audio-presets
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- #2260 owner answer (comment 7462212031) settled the Deliver and range export lists, including AAC in M4A and preserving configured variants.
+enforced-by:
+- tests/test_studio_export_presets.py::test_catalogue_uses_exact_existing_recipes_and_reports_independent_availability
+- tests/test_studio_export_presets.py::test_legacy_configured_recipes_do_not_pick_up_ordinary_preset_defaults
+-->
 
 The server supplies the ordinary Studio format choices: MP3 (128 kbps), WAV, FLAC and **M4A (AAC)** in Deliver; WAV (default), MP3 (192 kbps) and M4A in Edit's range Export options. Select one or more available formats. Deliver continues to write WAV automatically when the project enables it; existing configured recipes are retained without substituting another codec. Unavailable presets show why. M4A is offered beside MP3 and FLAC. It is one tested codec and container pair: AAC-LC from FFmpeg's `aac` encoder in an `ipod` (M4A) container at 128 kbps (a low-rate source such as 8 kHz mono comes out lower, because the encoder caps its rate), keeping the source's channel count and tagging title and album (`M4A_AAC`, pinned to the Deliver export settings by `contracts/export-presets.json`). A bare `{ext: m4a}` entry in `export.formats` or `export-audio --formats`, or `m4a` in a bounce's `formats`, gives it; an `m4a` entry that sets other keys is encoded as written, and still needs its codec and the `ipod` muxer in the build. Hosts differ: Apple Podcasts' RSS feed and Spotify for Creators accept M4A/AAC, while Apple's subscriber upload takes WAV, FLAC or MP3. A raw `.aac` stream is not offered. A build without the encoder or the `ipod` muxer, or one whose encoder listing cannot be read, refuses an `m4a` export by name before it encodes. Opus, Vorbis and AIFF are not ordinary picker presets; existing configured recipes remain available.
 

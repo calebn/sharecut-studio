@@ -221,6 +221,34 @@ Search, GUI snapshot assembly, CLI/MCP combined reads, focus and social clip pro
 
 ## Individual Restore and whole-action Undo
 
+### Decision: Restore an automatic edit where it took effect
+
+<!-- decision
+id: D-restore-automatic-edits-in-place
+status: accepted
+date: 2026-12-05
+decided-by: calebn
+evidence:
+- #3114 owner decision: https://github.com/calebn/sharecut-studio/issues/3114#issuecomment-7442782433
+enforced-by:
+- tests/test_applied_edit_restore.py::test_one_mute_record_restores_identically_on_web_mcp_and_cli
+- tests/test_applied_edit_restore.py::test_balance_levels_restore_parity_and_idempotent_rerun
+- tests/test_applied_edit_restore.py::test_extract_room_tone_beds_restore_parity_conflicts_and_consecutive
+- tests/test_applied_edit_restore.py::test_fill_gate_holes_restore_parity_conflicts_and_consecutive
+-->
+
+Select a restorable automatic mute on the affected timeline track and choose
+**Restore** in the Inspector. For automatic level balance, gate fill or room-tone
+extraction, follow the stage summary to the affected Track Inspector.
+
+Studio, the CLI and MCP must restore the same saved state for that edit and
+preserve later unrelated work. Refuse a conflicting Restore rather than guess.
+Use History Undo for manual timeline cuts that leave a gap, ripple deletes
+without an exact inverse and speaker-split lane moves. A [Script cut](daw-editing.md#decision-a-script-cut-ripples-every-dialogue-track-and-a-timeline-range-cut-punches)
+records the clips needed to restore its span.
+Measure project size and save and reopen times before compacting undo data.
+Any smaller representation must still restore the edit exactly.
+
 Restore puts back one applied edit without undoing the others. It works for approved cuts, clip splits, source and range mutes, Script or bar Cuts on words, and the level, room-tone, gate-fill and de-bleed pipeline edits. It does not work for a timeline range Cut that leaves a gap, track punches, parked recordings, take replacements, or a mute that overlapped or touched another mute: use History Undo, which restores the whole action (including its other edits, after undoing later ones). Restore also refuses when a later edit changed what it would put back, naming what to restore first where there is one; otherwise use History Undo or leave the later change. A refused or dry-run Restore writes nothing. `edits/edit_log.py` plans it. With agent review off, an agent restores only edits it applied.
 
 A ripple cut that named a music track also opens the time there again. When later edits put that music out of step with the cut, Restore refuses and says what to move first, or to use History Undo. Restoring an automatic room-tone extraction does not opt the track out of extraction. Only an explicit Remove opts it out, and Undo and Redo restore that choice with the bed.

@@ -197,6 +197,8 @@ status: accepted
 date: 2026-10-05
 decided-by: calebn
 evidence:
+- 2026-10-16 owner listening rule: judge whether the words sound intact across runs
+- #1658 native pad fades and stored pause bounds: https://github.com/calebn/sharecut-studio/pull/1658#issuecomment-6234595553
 - #977 owner: uh-huh and mm-hmm are acknowledgments to preserve
 - #978 owner: "keep the first phoneme for the word after, plosives will be important to keep all of"
 - #978 owner, on a cut that removed all of "we": "not acceptable, just cut the uh"
@@ -204,6 +206,8 @@ evidence:
 - #987 lab: filler hits went from 0 to exactly the five the owner approved, none on a kept word or an uh-huh
 - #1061, #1075 owner listening check (2026-10-06): starting at the filler's voice approved, removing 330 ms and 310 ms of audible "uh"
 enforced-by:
+- tests/test_filler_pacing.py::test_apply_auto_edits_preserves_native_pad_edges
+- tests/test_source_remove_geometry.py::test_saved_final_bounds_are_not_reoptimized_into_neighboring_media
 - tests/test_fillers.py::test_split_uh_huh_is_a_backchannel_skip_not_a_filler
 - tests/test_lab_tighten_fixtures.py::test_cut_filler_verdict_gets_filler_hit
 - tests/test_fillers.py::test_audio_padded_filler_cut_ends_before_a_plosive_burst
@@ -213,6 +217,11 @@ enforced-by:
 - tests/test_fillers.py::test_filler_pad_is_paced_from_the_span_the_cut_removes
 - docs-sync: decision-filler-cuts
 -->
+
+Independent runs can choose different edit points. Listen for clipped words
+and rough joins. Each run still has to pass the structural and equivalence
+checks. Apply the stored bounds and keep the pad's own fades where it meets
+the cut. A generic join fade must not overwrite them.
 
 The owner set these rules by listening to the lab tape. Backchannels stay
 (**Backchannels are speech**). A real `um` or `uh` goes, alone or not
@@ -317,6 +326,7 @@ date: 2026-10-08
 decided-by: calebn
 supersedes: D-pause-trims-cut-only-air
 evidence:
+- 2026-10-09 #1212 owner direction: preserve enough of the original pause to keep the beat or leave the trim for review
 - Owner listening, rounds 4 to 7 of #1179: every clip set was listened to and approved (round 7: 107 clips), and the edges were checked inaudible after the render's 80 Hz high-pass. The review-only rule of D-pause-trims-cut-only-air held pause trims until then; the owner decided they apply by the rules a filler does
 - Owner direction, round 8 of #1179: round 7 proposed 138 trims at medium that removed 62.6 s over about 28 minutes, the median 130 ms, 84 under 200 ms and 102 under a tenth of their pause; "far too many cuts for the time saved", and sound that cannot be told from room tone does not matter. A trim is proposed only when a listener would hear the pause shorten, and audibility after the high-pass (ISO 226, speech at 80 dB SPL), not a detector's flag, is what blocks
 - #1179 round 8 audit: a recording that speaks but has no live transcript words took its room from session silence, which holds its own speech. Lab host with his transcript removed in memory: speech-band room -90.7 dBFS and line -83.9 dBFS with the transcript, -84.0 and -67.0 without it in round 7 (low-band line -73.9, then -44.0), -89.8 and -83.0 now (low band -72.6); the mode prior read 4.25 dB of spread for want of a speech level where 1.70 was right. Synthetic conversation scenes with an untranscribed guest, 30 trials, edges audible by the smear-free judge (`gated.py`), round 6, round 7, now: natural speech `guest` 1, 3, 3; `guest:-15` 2, 3, 3; `mid` 1, 8, 1; `nosil` 3, 10, 4; compressed speech 0 in every scene in rounds 6 and 8 and 0 to 9 in round 7. The same scenes with the guest transcribed read 3, 3, 1 and 2 in round 7, so most of what is left is the scene (a third octave at 200 Hz in a word's last 150 ms), not the missing words; `nosil` keeps two more
@@ -445,6 +455,7 @@ enforced-by:
 - tests/test_pause_every_stretch.py::test_a_cut_already_in_the_pause_hides_no_quiet_on_either_side
 - tests/test_shared_pause.py::test_a_listeners_trim_goes_when_an_owner_takes_any_of_the_same_air
 - tests/test_approve_together.py::test_a_trim_leaves_the_silent_tail_of_another_persons_word
+- tests/test_fillers.py::test_a_pause_with_a_source_hole_retains_original_air_or_holds
 - tests/test_approve_together.py::test_a_pause_trim_goes_when_a_filler_cut_takes_the_same_silence
 - tests/test_approve_together.py::test_a_pause_trim_moves_off_a_filler_cut_that_only_touches_it
 - tests/test_approve_together.py::test_an_approval_allows_for_a_sound_edge_that_moved_a_few_milliseconds
@@ -471,7 +482,7 @@ definitions in `util/dsp.py` describe how it is read. In outline:
 - A trim is proposed only when the time it takes out is at least a tenth of the pause as heard on the session clock (`imperceptible` otherwise; a `:part` trim is exempt from the tenth and held to the minimum cut length alone, since the trims of one pause are heard together). This is a design threshold, not a measured one (`PAUSE_JND_FRACTION` in `edits/filler_pacing.py`).
 - A trim that passes the checks a filler passes applies; one that does not stays for review. `:air_edges` only labels an edge that moved more than 10 ms off the paced span. A trim is never merged into a neighbouring cut.
 - Approval reads what the lanes play now: the speech guard uses a rendered stem only while it is fresh. It never turns a session cut into a one-track punch. An approval lets an edge reach 10 ms into a sound, because each approved cut moves the room reading a little.
-- A pause trim inserts no room-tone or silence pad, and `filler_pad_mode` does not change that.
+- Narrow the trim to retain enough of the original pause for the minimum beat. If no clean trim can keep that beat, leave it for review. A pause trim inserts no room-tone or silence pad, and `filler_pad_mode` does not change that.
 
 What this means for listening:
 

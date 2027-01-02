@@ -35,14 +35,31 @@ surfaces must name both extensions explicitly.
 [compatibility-paths.md](compatibility-paths.md) lists the removed and kept
 compatibility paths, including the old `online` implication.
 
+### Decision: A shared feature ID triggers a warning and keeps both contributions
+
+<!-- decision
+id: D-extension-feature-id-warning
+status: accepted
+date: 2026-12-03
+decided-by: calebn
+evidence:
+- #4410 owner decision confirmed in the issue closeout (comment 7376495127).
+enforced-by:
+- tests/test_extension_matrix.py::test_second_owner_of_a_share_slot_is_kept_and_warned
+- tests/test_extensions.py::test_loader_skips_duplicate_canonical_backend_names
+-->
+
+When two extensions contribute the same stable feature ID, the registry keeps
+both contributions and logs the ID and both sources. The warning stays out of
+the episode editor. An ID alone does not establish a conflict in behavior.
+The separate rule above still applies to duplicate backend names.
+
 ## Authoring an extension
 
 1. Implement `ExtensionBackend` (`api_version`, `name`, `compatible()`, `contribute(registry)`).
 2. Register an entry point under group `podcast_mcp.extensions`.
 3. Contribute only known feature IDs (unknown IDs are ignored). Each ID should have one
-   owner. When a second extension contributes an ID that another already contributes, the
-   registry keeps both and logs a warning, because a second owner usually means
-   duplicate surfaces.
+   owner.
    `add_mcp_registrar` and `add_cli_registrar` contribute `share.mcp_tools` and
    `share.cli` unless you pass `feature_id`. An extension that is not the share
    surface passes its own ID, or `feature_id=None` when another call already contributes it.

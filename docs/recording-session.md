@@ -136,6 +136,27 @@ When a guest has unsent local audio after a room ends, or after a newer room ope
 - **Camera video** (while `PODCAST_VIDEO` is on) is shown per person in lengths, never segment counts ("Camera video: 24:00 saved, 5:00 still to arrive."); "saved" is what this computer holds, on the timeline or, while the room is open, waiting for it with nothing holding it up. Each waiting reason has a line, what the host can fix first (`disk_full`, `probe_tool_missing`, `store_unreachable`, `probe_unreadable`, `waiting_audio`, which never ends if that audio never comes). Video that is dropped is named by cause: not kept because it includes time they had not agreed to be recorded, not finished uploading, or couldn't be added to the project. Then one sentence says it can still arrive, or they can save a copy and send it. A session whose ledger can't be read says "Camera video couldn't be checked." A card with video that may never arrive, or that the project does not use, stays beside a newer session with **Dismiss**; dismissal is per browser and project and changes nothing in the project, so the CLI and MCP have no twin. While the room is open the host has one **Camera video** line under the room that only the host sees (a bottom sheet on a phone); video a device hasn't started to send isn't counted.
 - **Video the project does not use** is listed as `not_added`, `discarded`, `damaged` or `unreadable` (the host's own). The host can add a `not_added` segment back (**Add to timeline**; refused while a take records; audio must be on the timeline first; one undo step per take), show it in its folder, or **Delete** it, which confirms with length and size and says it may be the only copy (`podcast record video-add` / `video-delete`, `record_video_add_tool` / `record_video_delete_tool`). The guest is not told of a delete. Undo, redo or go back leave a deleted camera file out. Over MCP and the CLI an assistant may not delete at either agent review setting, or add at `required`. `podcast record video` and `record_video_tool` report the same sums and list per person, without any link.
 
+### Decision: Guests can finish sending audio for free when Studio is online
+
+<!-- decision
+id: D-record-recovery-direct
+status: accepted
+date: 2026-12-04
+decided-by: calebn
+evidence:
+- #5267 owner scope: resume from the original device without rejoining, including for paid hosts
+enforced-by:
+- tests/test_record_recovery.py::test_ended_room_recovery_resume_chunks_and_land_exact_audio
+- tests/test_record_recovery.py::test_recovery_succeeds_after_later_session_opens_without_touching_new_room
+-->
+
+Use the direct route first whenever the host's Studio is reachable, even on
+a paid plan. Guests can resume from the original browser and device without
+an account, a mic check or a return to the call. This works independently of
+the [planned hosted inbox](guest-inbox.md). While the host is offline,
+keep the local recording, show **Waiting for host to come online** and
+offer **Save a copy**.
+
 ## Session kind and URLs
 
 A record session is a **second share kind**, not a review-share capability: `{base}/rec/{token}` (review stays `/r/{token}`), on the same coolname registry with a `kind` column, pools and rate limits ([share-tokens.md § Record sessions](share-tokens.md)). One **room** has a `session_id` and **two tokens** (guest and producer). Capabilities are frozen on the token from the record role presets, never client-chosen. A room minted with `with_video: true` adds `video` to both (`403 video_disabled` when `PODCAST_VIDEO` is off), and replacing a closed invite keeps it. The host has no link, so the room snapshot carries `video_enabled`, set when the room opens; a room from before that gives the host no camera panel until new links are made. Opening the guest link is how a producer becomes recorded next take. A `/r/` link with a record row, or a `/rec/` link with a review row, serves the app with the invalid-link cover (the API answers 404).
@@ -199,6 +220,28 @@ every client's roster shows the **listener row** (the producers connected to the
 The host page also announces, politely and in every phase, who joined or left (never the host itself). A dropped connection and a host removing someone both read as "left". It stays silent for the roster it opens on and for a new room's first roster, and it does not read comments aloud. Each roster note clears after 5 s, restarting on a new change.
 
 In the Tauri desktop shell, window close and Cmd+Q prompt before a running keeper is lost (host copy warns that quitting stops the room for everyone). Dock Quit and OS shutdown may bypass it.
+
+### Decision: Stopping a take tells producers that recording ended
+
+<!-- decision
+id: D-producer-recording-ended
+status: accepted
+date: 2026-12-02
+decided-by: calebn
+evidence:
+- #3834 owner decision on producer status after Stop, implemented for the current room signal in #5112
+enforced-by:
+- gui/web/src/record/GuestRoomApp.room.test.tsx::names a stopped take without claiming it is saved to a producer
+-->
+
+At Stop, the producer sees **Recording ended.** The producer's own device
+records nothing, so its upload status cannot establish whether guest audio
+arrived. The pill and tab title keep that message with today's room signal.
+
+Only a reliable room-wide report of pending uploads can justify **Saving guest
+audio**. Reserve **Saved to project** for server confirmation that all expected
+audio arrived. If a save is incomplete, explain what remains and how to recover
+it instead of showing an indefinite wait.
 
 ## Two graphs
 
@@ -616,6 +659,29 @@ zeros. Default landing is clip@`join_offset_ms` with no in-file pad.
 
 Land places clips from `session_start` and sample counts. It does **not** run `align_tracks` (no transcripts yet; bleed/VAD plans would be identity). `align_fallback` in land JSON is a **hint** to run pipeline `align_tracks` after transcribe: missing `session_start`, or a sample-count vs recording-clock error over 50 ms. Isolated dry keepers are independent close-mics, so GCC-PHAT (TDOA for a shared wideband source) is not a clock-drift meter here. Land compares every file-acked segment's on-record length to its recording-clock span, and `drift_ms` / per-row `duration_error_ms` report the largest error. A person whose audio does not overlap the reference (the host, else the earliest joiner) is unverified: `drift_ms` is `null`, which means unknown, never a fail-open 0. Takes with one recorded participant or no `session_start` skip the check. GCC-PHAT's 0.25 peak-to-sidelobe gate over ±1 s at 8 kHz on a 60 s window is a constant-lag helper for shared-source tests, not rate-offset coverage (~50 ppm is ~3 ms in 60 s). Users expect "stop → tracks on the timeline," not a 20-minute align workshop.
 
+### Decision: Show a gap when microphone timing is uncertain
+
+<!-- decision
+id: D-record-mic-timing-gap
+status: accepted
+date: 2027-01-01
+decided-by: calebn
+evidence:
+- #7619 owner answer, 17:00 Mountain: continue safely with a visible gap (https://github.com/calebn/sharecut-studio/issues/7619#issuecomment-8294173217)
+enforcement: pending #7619
+-->
+
+Drain the microphone buffer at each mute, pause, departure or take boundary.
+Keep every frame known to fall within an allowed recording interval. Discard
+only frames outside that interval or whose timing or eligibility is uncertain.
+
+If that leaves any recorded time missing, even briefly, show the gap and mark
+the recording incomplete. Never invent samples to fill it. Resume in a new
+segment only once capture times are reliable and the participant can record
+again. Never switch inputs silently. A gap alone does not require a fresh mic
+check or a new take. The existing [mute](#mute-semantics) and
+[pause](#roster-changes-join-leave-rejoin-pause-takes) rules still apply.
+
 ## Roster changes: join, leave, rejoin, pause, takes
 
 Two clocks per take: **wall offset** (`now − session_start`) and **recording clock** (`recording_ms = wall_ms − Σ(resume − pause)`). `join_offset_ms` is always recording-clock.
@@ -953,6 +1019,26 @@ Before a host can Start or a guest join, the page checks OPFS can create, write,
 **Leave** is held while a take runs ("You can leave after this take.") until this page has seen the host gone for 60 seconds while its own connection is up; the wait restarts when the host returns, the page's connection drops or on reload. Then Leave is open with the warning "Leaving stops recording on this device. Keep this page open so it can reach the host." (a phone shows "Leaving stops recording here. Keep this page open to send it." on the first press and needs a second within 5 seconds). Leaving mid-take finishes the segment on this device without waiting for more word from the room, and shows "Your recording didn't finish saving" with **Save my recording**, **Try saving again** and, when the cached lease is young enough, **Join again**; while the page stays open it uploads by itself once the host is back, and the host's Stop counts this guest as unsaved until then. Leave is also held while this guest's upload is moving or the segment count is not yet known ("Your recording is still saving"), while the keeper writes the take ("Your recording is still finishing") and while room tone records ("Finish or cancel the room tone first"); a failed save releases it. The device scan gives up after 5 s, is retried once after 2 s, then reads unreadable; for a guest the server has every segment of, once stopped and settled, unreadable reads "Saved" ([decision](#decision-a-saved-guest-never-reads-couldnt-save-when-the-device-scan-is-unreadable)). Once the file ACK lands the dock reads "Saved to project. You can close this page." with **Done**. In a video room this waits for the video too ([While video is unsent](#progressive-upload-and-recovery)). Covers replace the room for an invalid link, "The room is full" (**Try again**), "Invite link closed", "You left the room" (**Join again**), "Your recording didn't finish saving" and "This session has ended". What a leaving guest has at stake comes from this device, not consent.
 
 On a landscape phone the right-edge dock fits its controls and scrolls when they need more height, first action on top. In the host's Record stage, while the dock prints why a take cannot start, Record sits beside Mute.
+
+### Decision: Guests leave the room to end recording consent
+
+<!-- decision
+id: D-record-consent-at-join
+status: accepted
+date: 2027-01-01
+decided-by: calebn
+evidence:
+- #7619 owner clarification, 17:00 Mountain: “Once you consent your only option is to leave” (https://github.com/calebn/sharecut-studio/issues/7619#issuecomment-8294174361)
+enforced-by:
+- tests/test_record_reducer.py::test_rejoined_guest_must_consent_again_before_start
+- tests/test_record_reducer.py::test_remove_participant_mid_take_revokes_upload_consent
+-->
+
+Guests consent when they join. There is no in-room consent switch. **Leave**
+ends participation under the existing Leave rules, as does removal by the
+host. A guest who returns follows the existing rejoin flow. Muting a mic or
+pausing a take leaves consent in place. The server must still reject stale
+or ineligible input.
 
 ### Upload outages
 

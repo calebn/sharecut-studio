@@ -11,6 +11,30 @@ is built yet. Paid users can always choose between a local and a cloud project.
 | WorkOS AuthKit | Sign-in; our service issues its own device tokens | [sign-in.md](sign-in.md) |
 | Stripe | Billing Meters with Checkout | [billing.md](billing.md) |
 
+## Decision: Local Studio features stay free
+
+<!-- decision
+id: D-local-studio-free
+status: accepted
+date: 2026-10-20
+decided-by: calebn
+evidence:
+- Owner product direction on local editing and optional services, reaffirmed in #6119 on 2026-12-30
+manual-review: The product owner checks each plan change against the cost of the hosted service and the subscription it would replace.
+-->
+
+Independent creators can edit, transcribe, export and share from their
+computer without signing up or subscribing. The same free tools must serve
+people who want a guided start and those who need precise control. Guests can
+record in a browser without installing Studio or creating an account. Creators
+can choose their own assistant. Studio requires no AI subscription.
+
+Charge only for optional services that incur hosting or compute costs and
+could replace another subscription. Hosting a feed or keeping a project
+available to collaborators while the host is offline could qualify. Neither is
+a beta commitment. People on a paid plan can still work locally. Studio
+charges no fee and requires no account for using your own storage bucket.
+
 ## Design changes these findings force
 
 - The guest inbox prefix must not get an age-based lifecycle rule
