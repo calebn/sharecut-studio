@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import numpy as np
 
-from podcast_mcp.edits.room_model import LOCAL_ROOM_SEC, local_floor, smoothed
-from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC
+from podcast_mcp.edits.room_model import (
+    LOCAL_ROOM_SEC,
+    Room,
+    Sound,
+    find_sounds,
+    local_floor,
+    local_spread,
+    smoothed,
+)
+from podcast_mcp.edits.session_speaking import frames_in
+from podcast_mcp.edits.sound_window import BandStats
+from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, speech_level_db
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
     SPEECH_BAND,
@@ -17,6 +27,10 @@ from podcast_mcp.util.dsp import (
 )
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.process import CalledProcessError
+
+_ACTIVE_ROOM = Room(0.0, 0.0)
+_MAX_SPAN_MASK_CACHE = 16
+_MAX_SOUNDS_CACHE = 64
 
 
 class _SharedBandStore:
@@ -43,6 +57,21 @@ class _SharedBandStore:
         self._all_levels: dict[int, np.ndarray] = {}
         self._smoothed: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self._local_floors: dict[int, tuple[np.ndarray, np.ndarray | None]] = {}
+        self._local_spreads: dict[
+            tuple[int, float], tuple[np.ndarray, np.ndarray | None, float | None]
+        ] = {}
+        self._span_masks: dict[
+            tuple[tuple[tuple[float, float], ...], int, float], tuple[np.ndarray, np.ndarray]
+        ] = {}
+        self._whole_speech: dict[int, tuple[np.ndarray, float | None]] = {}
+        self._speech_stats: dict[
+            tuple[int, tuple[tuple[float, float], ...], float],
+            tuple[np.ndarray, float | None, float | None],
+        ] = {}
+        self._sounds: dict[
+            tuple[int, Room, float | None, float, bool, float | None],
+            tuple[np.ndarray, np.ndarray, np.ndarray | None, tuple[Sound, ...]],
+        ] = {}
         self._lock = threading.Lock()
         self._prefetch_lock = threading.Lock()
 
@@ -113,6 +142,136 @@ class _SharedBandStore:
                 return smooth, existing_fl[1]
             self._local_floors[band_index] = (smooth, floor)
             return smooth, floor
+
+    def local_spread(
+        self,
+        band_index: int,
+        smooth: np.ndarray,
+        floor: np.ndarray | None,
+        least: float,
+    ) -> float | None:
+        """Return cached ``local_spread(smooth, ..., least, floor=floor)`` when inputs match."""
+        key = (band_index, least)
+        with self._lock:
+            cached = self._local_spreads.get(key)
+            if cached is not None and cached[0] is smooth and cached[1] is floor:
+                return cached[2]
+        spread = local_spread(smooth, _ACTIVE_ROOM, least, floor=floor)
+        with self._lock:
+            existing = self._local_spreads.get(key)
+            if existing is not None and existing[0] is smooth and existing[1] is floor:
+                return existing[2]
+            self._local_spreads[key] = (smooth, floor, spread)
+            return spread
+
+    def _span_word_masks(
+        self, spans_key: tuple[tuple[float, float], ...], frames: int, pad_sec: float
+    ) -> tuple[np.ndarray, np.ndarray]:
+        key = (spans_key, frames, pad_sec)
+        with self._lock:
+            cached = self._span_masks.get(key)
+            if cached is not None:
+                return cached
+        in_words = frames_in(list(spans_key), frames)
+        not_padded = ~frames_in([(a - pad_sec, b + pad_sec) for a, b in spans_key], frames)
+        in_words.setflags(write=False)
+        not_padded.setflags(write=False)
+        with self._lock:
+            existing = self._span_masks.get(key)
+            if existing is not None:
+                return existing
+            if len(self._span_masks) >= _MAX_SPAN_MASK_CACHE:
+                self._span_masks.clear()
+            self._span_masks[key] = (in_words, not_padded)
+            return in_words, not_padded
+
+    def word_masks_and_speech(
+        self,
+        band_index: int,
+        levels: np.ndarray,
+        spans: Sequence[tuple[float, float]],
+        pad_sec: float,
+    ) -> tuple[np.ndarray, np.ndarray, float | None, float | None]:
+        """Return cached ``(in_words, not_padded, level_speech, sound_speech)``."""
+        spans_key = tuple(spans)
+        in_words, not_padded = self._span_word_masks(spans_key, levels.size, pad_sec)
+        stat_key = (band_index, spans_key, pad_sec)
+        with self._lock:
+            cached = self._speech_stats.get(stat_key)
+            if cached is not None and cached[0] is levels:
+                return in_words, not_padded, cached[1], cached[2]
+        level_speech = speech_level_db(levels[in_words])
+        if level_speech is not None:
+            sound_speech: float | None = level_speech
+        else:
+            with self._lock:
+                whole = self._whole_speech.get(band_index)
+                hit = whole is not None and whole[0] is levels
+            if hit:
+                assert whole is not None
+                sound_speech = whole[1]
+            else:
+                sound_speech = speech_level_db(levels)
+                with self._lock:
+                    self._whole_speech[band_index] = (levels, sound_speech)
+        with self._lock:
+            existing = self._speech_stats.get(stat_key)
+            if existing is not None and existing[0] is levels:
+                return in_words, not_padded, existing[1], existing[2]
+            if len(self._speech_stats) >= _MAX_SPAN_MASK_CACHE * len(self._bands):
+                self._speech_stats.clear()
+            self._speech_stats[stat_key] = (levels, level_speech, sound_speech)
+            return in_words, not_padded, level_speech, sound_speech
+
+    def find_sounds_cached(
+        self,
+        band_index: int,
+        levels: np.ndarray,
+        smooth: np.ndarray,
+        floor: np.ndarray | None,
+        room: Room,
+        sound_speech: float | None,
+        least: float,
+        *,
+        gate_on_speech: bool,
+        spread: float | None,
+    ) -> list[Sound]:
+        """Return ``find_sounds(...)`` cached by exact array identities and room scalars."""
+        key = (band_index, room, sound_speech, least, gate_on_speech, spread)
+        with self._lock:
+            cached = self._sounds.get(key)
+            if (
+                cached is not None
+                and cached[0] is levels
+                and cached[1] is smooth
+                and cached[2] is floor
+            ):
+                return list(cached[3])
+        found = tuple(
+            find_sounds(
+                levels,
+                room,
+                sound_speech,
+                least,
+                gate_on_speech=gate_on_speech,
+                smooth=smooth,
+                floor=floor,
+                spread=spread,
+            )
+        )
+        with self._lock:
+            existing = self._sounds.get(key)
+            if (
+                existing is not None
+                and existing[0] is levels
+                and existing[1] is smooth
+                and existing[2] is floor
+            ):
+                return list(existing[3])
+            if len(self._sounds) >= _MAX_SOUNDS_CACHE:
+                self._sounds.clear()
+            self._sounds[key] = (levels, smooth, floor, found)
+            return list(found)
 
     def prefetch_all(self) -> None:
         if self._total_samples is None:
@@ -203,3 +362,44 @@ class BandLevels:
     def smoothed_and_floor(self, levels: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
         """Return cached ``(smoothed(levels), local_floor(smooth))`` for ``levels``."""
         return self._store.smoothed_and_floor(self._band_index, levels)
+
+    def local_spread(
+        self,
+        smooth: np.ndarray,
+        floor: np.ndarray | None,
+        least: float,
+        *,
+        active: bool = True,
+    ) -> float | None:
+        """Return cached ``local_spread`` when ``active`` and ``levels``/``smooth`` match."""
+        if not active:
+            return None
+        return self._store.local_spread(self._band_index, smooth, floor, least)
+
+    def word_masks_and_speech(
+        self,
+        levels: np.ndarray,
+        spans: Sequence[tuple[float, float]],
+        pad_sec: float,
+    ) -> tuple[np.ndarray, np.ndarray, float | None, float | None]:
+        """Return cached ``(in_words, not_padded, level_speech, sound_speech)``."""
+        return self._store.word_masks_and_speech(self._band_index, levels, spans, pad_sec)
+
+    def find_sounds_cached(
+        self,
+        stats: BandStats,
+        gate_on_speech: bool,
+    ) -> list[Sound]:
+        """Return cached ``find_sounds(...)`` for ``stats``."""
+        smooth, floor = self.smoothed_and_floor(stats.levels)
+        return self._store.find_sounds_cached(
+            self._band_index,
+            stats.levels,
+            smooth,
+            floor,
+            stats.room,
+            stats.sound_speech,
+            stats.least,
+            gate_on_speech=gate_on_speech,
+            spread=stats.spread,
+        )

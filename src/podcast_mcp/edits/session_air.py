@@ -34,7 +34,6 @@ from podcast_mcp.edits.room_model import (
     BREATH_BELOW_SPEECH_DB,
     SMOOTH_SEC,
     Sound,
-    find_sounds,
     is_one_sound,
     least_spread,
     local_spread,
@@ -51,7 +50,7 @@ from podcast_mcp.edits.session_air_types import PauseAirSkip as PauseAirSkip
 from podcast_mcp.edits.session_air_types import SessionSound as SessionSound
 from podcast_mcp.edits.session_air_types import _Reading
 from podcast_mcp.edits.session_corridor import CollarVerdict, OriginalCorridor, archived_spans
-from podcast_mcp.edits.session_speaking import Speaking, frames_in
+from podcast_mcp.edits.session_speaking import Speaking, frames_in, silent_frames_for_placements
 from podcast_mcp.edits.sound_window import (
     WINDOW_PAD_SEC,
     BandStats,
@@ -293,19 +292,25 @@ class _Recording:
     def _stats(
         self, band: BandShape, levels: np.ndarray, spans: list[tuple[float, float]]
     ) -> BandStats | PauseAirSkip:
-        in_words = frames_in(spans, levels.size)
-        padded = frames_in([(a - WORD_PAD_SEC, b + WORD_PAD_SEC) for a, b in spans], levels.size)
-        level_speech = speech_level_db(levels[in_words])
         bands = self._band_levels(band)
-        smooth, floor = (
-            bands.smoothed_and_floor(levels) if bands is not None else (smoothed(levels), None)
-        )
         least = least_spread(self._air.sample_rate, band)
-        sound_speech = level_speech if level_speech is not None else speech_level_db(levels)
+        if bands is not None:
+            smooth, floor = bands.smoothed_and_floor(levels)
+            in_words, not_padded, level_speech, sound_speech = bands.word_masks_and_speech(
+                levels, spans, WORD_PAD_SEC
+            )
+        else:
+            in_words = frames_in(spans, levels.size)
+            not_padded = ~frames_in(
+                [(a - WORD_PAD_SEC, b + WORD_PAD_SEC) for a, b in spans], levels.size
+            )
+            level_speech = speech_level_db(levels[in_words])
+            smooth, floor = smoothed(levels), None
+            sound_speech = level_speech if level_speech is not None else speech_level_db(levels)
         if level_speech is not None:
             silent = self._air.session_silent_frames(self, levels.size)
             read = read_recording_room(
-                smooth, silent, ~padded, least, level_speech - BREATH_BELOW_SPEECH_DB[1]
+                smooth, silent, not_padded, least, level_speech - BREATH_BELOW_SPEECH_DB[1]
             )
         else:
             read = read_unwatched_room(smooth, least, sound_speech)
@@ -315,7 +320,11 @@ class _Recording:
         whole = is_one_sound(
             smooth, room, sound_speech, BREATH_BELOW_SPEECH_DB, band is SPEECH_BAND
         )
-        spread = local_spread(smooth, room, least, floor=floor)
+        spread = (
+            bands.local_spread(smooth, floor, least, active=room.level_db > DIGITAL_SILENCE_DB)
+            if bands is not None
+            else local_spread(smooth, room, least, floor=floor)
+        )
         return BandStats(band, room, level_speech, sound_speech, least, levels, spread, whole)
 
     def _read(self) -> _Reading | PauseAirSkip:
@@ -333,16 +342,7 @@ class _Recording:
             if stats.whole:
                 sounds.append(Sound(0, levels.size, False))
             else:
-                smooth, floor = bands.smoothed_and_floor(levels)
-                sounds += find_sounds(
-                    levels,
-                    stats.room,
-                    stats.sound_speech,
-                    stats.least,
-                    gate_on_speech=band is SPEECH_BAND,
-                    smooth=smooth,
-                    floor=floor,
-                )
+                sounds += bands.find_sounds_cached(stats, band is SPEECH_BAND)
         return _Reading(observations[0].level_speech, merge_sounds(sounds), tuple(observations))
 
     def release(self) -> None:
@@ -415,6 +415,7 @@ class SessionAir:
         self._origin_by_media: dict[Path, str | None] = {}
         self._primaries: dict[str, Path | None] = {}
         self._transcripts: dict[tuple[str, str | None, Path | None], Transcript | None] = {}
+        self._silent_frames: dict[tuple[int, int], np.ndarray] = {}
         self._live_indexes = SpanIndexes(sort=False)
         dialogue_ids = dialogue_track_ids(project)
         recordings: dict[tuple[str, int], _Recording] = {}
@@ -604,7 +605,11 @@ class SessionAir:
         it; it is silent only if nobody speaks at any of them. A frame no placement plays
         is not in the session at all.
         """
+        cache_key = (id(recording), frames)
         with self._lock:
+            cached = self._silent_frames.get(cache_key)
+            if cached is not None:
+                return cached
             if self._calibration_speaking is None:
                 self._calibration_speaking = Speaking(
                     [
@@ -613,8 +618,6 @@ class SessionAir:
                     ]
                 )
             speaking = self._calibration_speaking
-        images = np.zeros(frames, dtype=np.int32)
-        quiet = np.zeros(frames, dtype=np.int32)
         placements = (
             p
             for lane in self._lanes.values()
@@ -623,16 +626,9 @@ class SessionAir:
             and other.media is not None
             and same_recording(recording.media, other.media)
         )
-        for p in placements:
-            hi_src = min(p.src_end, frames * LEVEL_FRAME_SEC)
-            first = max(0, math.ceil(p.src_start / LEVEL_FRAME_SEC - 0.5))
-            last = min(frames, math.ceil(hi_src / LEVEL_FRAME_SEC - 0.5))
-            if last <= first:
-                continue
-            centres = p.tl_start + ((np.arange(first, last) + 0.5) * LEVEL_FRAME_SEC - p.src_start)
-            images[first:last] += 1
-            quiet[first:last] += ~speaking.covers(centres)
-        return (images > 0) & (quiet == images)
+        result = silent_frames_for_placements(placements, speaking, frames)
+        with self._lock:
+            return self._silent_frames.setdefault(cache_key, result)
 
     def _lane(self, track_id: str) -> list[tuple[Placement, _Recording]]:
         return self._lanes.get(track_id, [])
