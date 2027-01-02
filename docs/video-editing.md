@@ -1,23 +1,13 @@
 # Video editing
 
-The decisions, rules and known limits of video in ShareCut Studio. The HTTP and
-gate reference, and how to edit a show with cameras, are in
-[docs-site/pages/video.md](../docs-site/pages/video.md)
-(`https://docs.sharecut.studio/#/video`).
+Decisions, rules, and known limits for video in ShareCut Studio. The HTTP, CLI, MCP, and document-command reference plus camera workflow live in [docs-site/pages/video.md](../docs-site/pages/video.md) (`https://docs.sharecut.studio/#/video`).
 
-The aim is that you edit the words and the picture follows. The show picks its
-camera angles itself, 4K works end to end, and the recording each person makes
-on their own device survives crashes and network drops. Four rules shape every
-decision below:
+Four invariants govern video:
 
-- **Audio owns time.** Only dialogue clips hold time. Cameras follow them, so
-  no edit can move picture and sound apart.
-- **The Program owns the picture.** Every picture choice is stored in the
-  project, can be undone, and is visible.
-- **Playback never decodes 4K.** Playback uses small proxy files. Full
-  resolution appears on pause, when you reframe, and in the export.
-- **Video never puts audio at risk.** Video steps down before it stops, and it
-  stops before audio is at risk. Every step down is visible.
+- **Audio owns time.** Only dialogue clips hold time. Cameras follow them, so edits never drift picture from sound.
+- **The Program owns the picture.** Picture state lives in the project, is visible, and participates in undo.
+- **Playback never decodes 4K.** Playback uses proxy files. Full resolution appears on pause, during framing, and on export.
+- **Video never risks audio.** Video steps down quality before stopping, and stops before audio capture or upload is at risk. Every step down is visible.
 
 ## Decision: Video editing is best in class on desktop and mobile
 
@@ -31,36 +21,25 @@ evidence:
 enforcement: pending #6026
 -->
 
-The aim for video is best-in-class editing with desktop and phone both first class, robust local recording, large-file handling and 4K. The epic is still open, so not all of this is built.
+Desktop and phone are first-class video surfaces, with local recording, large-file handling, and 4K end to end. Epic #6026 is still open, so parts remain unbuilt.
 
 ## Terms
 
-- **Camera.** One video angle. A camera follows one dialogue track and holds no
-  clips of its own.
-- **Camera media.** One video file of a camera: an imported file, a chapter of
-  one, or one recorded segment that has landed.
-- **Program.** The part of the project that owns the picture: the director,
-  shots, overlays, captions and outputs.
-- **Shot.** A span of timeline time that shows one camera or a grid of them.
-- **Director.** The logic that picks the camera for each shot.
-- **Seam.** A place where an edit joins two parts of a source, so the offset
-  between timeline and source changes there.
-- **Wide.** A camera that shows everyone at once. It follows one dialogue track
-  like any other camera.
-- **Seam cover.** The director shows another angle over a seam, so the hard cut
-  is not seen.
-- **Rung.** One step of capture quality, a resolution and frame rate such as
-  4K30 or 1080p30.
-- **Pressure ladder.** The keeper's rules for stepping down one rung during a
-  take when the processor, lost pictures or the battery get worse
-  ([recording-session.md](recording-session.md#a-computer-that-cant-keep-up-6040-6043)).
-  Video turns off before audio is at risk.
-- **Script cut.** An edit made by cutting words in the Script. It ripples every
-  track.
-- **Direct the show card.** A one-time card shown when a second camera appears.
-  It offers to run the director.
-- **Keeper.** The full-quality recording each person makes on their own device
-  ([recording-session.md § Keeper file spec](recording-session.md#keeper-file-spec)).
+| Term | Meaning |
+| --- | --- |
+| **Camera** | One video angle following one dialogue track; holds no clips of its own. |
+| **Camera media** | One video file of a camera: an imported file, a chapter, or a landed recorded segment. |
+| **Program** | Project state that owns the picture: director, shots, overlays, captions, colors, font, and outputs. |
+| **Shot** | A timeline span showing one camera or a grid of cameras. |
+| **Director** | Logic that chooses the camera for each shot (`engines/video_director.py`). |
+| **Seam** | A join between two parts of a source where the timeline-to-source offset changes. |
+| **Wide** | A camera showing everyone (`Camera.wide = true`); still follows one dialogue track. |
+| **Seam cover** | Cutting to another angle over a seam to hide the jump cut. |
+| **Rung** | A capture resolution and frame rate (for example `4k30`, `1080p30`). |
+| **Pressure ladder** | Keeper rules that step down rungs during a take under CPU, dropped-frame, or battery pressure ([recording-session.md](recording-session.md#a-computer-that-cant-keep-up-6040-6043)). |
+| **Script cut** | Cutting words in Script; ripples all tracks in scope. |
+| **Direct the show card** | One-time card shown when a second synced camera appears, offering to run the director. |
+| **Keeper** | Full-quality recording captured locally on each participant's device ([recording-session.md § Keeper file spec](recording-session.md#keeper-file-spec)). |
 
 ## The PODCAST_VIDEO gate
 
@@ -80,24 +59,11 @@ enforced-by:
 - docs-sync: decision-video
 -->
 
-`PODCAST_VIDEO` is temporary scaffolding for unfinished
-slices. It is off while slices are unfinished, and the release slice of the
-epic (#6046, VID-19) removes it, tracked in #6073. Removal deletes the
-setting, `video_enabled()`, `host.video` and its web plumbing, and video is
-always available. Video is first class: after removal there is no video switch,
-only the audio-only rule in the next section.
-
-The repo has no feature-flag mechanism in `contracts/caps.json`, which holds
-share capabilities and extension ids. A host setting read through
-`settings.flag` is the existing pattern, as `PODCAST_GUEST_RENDER` shows.
+`PODCAST_VIDEO` gates unfinished video slices via `settings.flag` and `video_enabled()` (matching `PODCAST_GUEST_RENDER`; `contracts/caps.json` holds share capabilities and extension ids, not feature flags). Release slice #6046 (VID-19, tracked in #6073) removes `PODCAST_VIDEO`, `video_enabled()`, `host.video`, and its web plumbing.
 
 ## Audio-only projects show no video UI
 
-The gate turns the unfinished feature on for a host. The project decides
-whether video controls show, not a setting: on a project without cameras, Edit
-shows no picture, camera rows or video keys, and the Record room asks guests for
-a camera only after the host turned on **Record video**. The Video studio entry
-stays, since cameras are added there.
+Project state, not a setting, drives UI visibility: when a project has no cameras, Edit shows no picture, camera rows, or video shortcuts, and the Record room requests cameras only when the host enables **Record video**. The Video studio entry stays visible so users can add cameras.
 
 ### Decision: Audio-only projects show no video UI
 
@@ -113,7 +79,7 @@ enforced-by:
 - gui/web/src/keymap/listener.video.test.tsx::does nothing on an audio-only project
 -->
 
-Video controls appear only once a project has a camera or video recording is on.
+Video controls appear only after a project has a camera or video recording enabled.
 
 ## Cameras and the picture
 
@@ -135,23 +101,9 @@ enforced-by:
 - tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 -->
 
-Cameras live in `timeline.cameras[]`, not in
-`TrackRole`. A camera holds no clips. A lane with a recording and no clips plays it whole from the
-start, in the sound and in the picture alike. The picture
-at time `t` comes from `SessionTimeline.camera_frame_at(project, camera, t)`,
-which returns a camera media and a PTS, or a hole. It reuses the clip mapping of
-the followed track. `timeline.program` holds the director, shots, overlays,
-captions and outputs. The new types go in `models/video.py`. Built in VID-03:
-the camera pts math lives only in `engines/camera_frame.py`
-(`SessionTimeline.camera_frame_at` for one instant, `camera_spans` for a range).
+Cameras live in `timeline.cameras[]` (models in `models/video.py`), not in `TrackRole` (so clip-bearing importers need no empty-track special case). A camera holds no clips; a track with a source recording and no clips plays whole from 0 in both sound and picture. Camera PTS mapping lives only in `engines/camera_frame.py` on `SessionTimeline(project)`: `camera_frame_at(camera, t)` returns a `CameraFrame` or `Hole`, `camera_spans(camera, start, end)` maps a range, and `picture_spans(start, end)` resolves the full Program picture.
 
-Program shots and overlays are spans of timeline time. Every ripple remaps them
-through a new `edits/program_remap.py`, built like `remap_interval_for_cut` in
-`src/podcast_mcp/edits/interval_remap.py`. A `program` row in
-`contracts/ripple-scope.json` gets a Vitest twin.
-
-`TrackRole` is a schema enum with many importers, and a track that holds no
-clips would break them.
+`timeline.program` holds `director`, `shots`, `overlays`, `captions`, `colors`, `font`, and `outputs`. Every ripple remaps `program` shots and overlays through `edits/program_remap.py` (modeled on `remap_interval_for_cut` in `src/podcast_mcp/edits/interval_remap.py`) and is verified by the `program_cases` in `contracts/ripple-scope.json` and their Vitest twin.
 
 ### Decision: The picture rule for holes, pads and muted audio
 
@@ -180,53 +132,14 @@ enforced-by:
 - tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 -->
 
-The first rule that matches decides the
-picture:
+Every timeline instant has one defined picture so preview and export agree. First matching rule wins:
 
-1. A muted track, a mute region, a gap-mode punch, or a room-tone pad with equal
-   offsets on both sides: the camera keeps rolling and shows the real picture
-   at that moment.
-2. A seam: a hard cut on the frame that holds the seam. The director covers it
-   with another angle where it can (Seam cover). That change of angle is right on the cut, as
-   every camera jumps there. After one, the director leaves the cuts of the next three covers'
-   time alone, so many small cuts don't put the listener on screen for most of a talk, and a cut
-   too soon after another change of angle stays visible.
-3. A pad or hole with no mapping: up to 0.5 s holds the last frame. Over 0.5 s
-   shows the director's next angle, then the wide.
-4. No camera has media (a camera not rolling, a gap in the capture ledger): a
-   "No camera" slate, a red hatch on the Program lane, and a line in Deliver
-   readiness.
+1. **Continuous rolling (`CONTINUITY_TOL_SEC = 1e-6` s, `_RUNS_ON_SEC = 0.04` s):** Muted tracks, mute regions, gap punches, and room-tone pads (`room-tone-`, `synth-room-tone-`) keep rolling with the real picture when both sides come from one lead source with timeline-minus-source offsets within 1 µs, or across two audio files synced to the same camera file with at most 0.04 s removed or inserted between them (#6041). Pads from a room-tone bed never map; pads cut from the lane's own quiet audio read as seams (rule 2). Mutes change no time, so the Program and picture stay unchanged.
+2. **Seam (`engines/video_director.py`):** Hard cut on the first output frame whose middle is at or after the seam (`D-video-piece-sampling`). The director covers seams with another angle of length `cover_len = min(min_shot_sec, re - rs)` when available, then leaves cuts alone for `_COVER_REST * cover_len` (`_COVER_REST = 3.0`, 6.0 s at default `min_shot_sec = 2.0`) so rapid small cuts do not keep the listener on screen. Any cut sooner than `min_shot_sec` after another angle change stays visible.
+3. **Hold or fallback (`HOLD_LAST_FRAME_MAX_SEC = 0.5` s):** Unmapped holes (including gaps between a camera's own files, #6038) up to 0.5 s inclusive hold the last mapped frame before the hole, counting from the last real picture even when audio and media holes meet. Holes over 0.5 s fall back to the next angle: for a non-pinned shot, upcoming shots in order, then `wide`, then first usable camera; for a pinned shot, straight to `wide`, then first usable camera.
+4. **No camera:** When no camera has media, render a `"No camera"` slate, a red hatch on the Program lane, and a Deliver readiness item.
 
-Every moment of the timeline has one defined picture, so preview and export
-agree.
-
-Built in VID-03. Rule 1 holds when the pieces on both sides of the hole come from
-one lead source and their offsets (timeline minus source time) differ by 1 µs or
-less. It also holds for two recordings that one camera file is in sync with, as
-where a person's microphone began a new file, when no more than 0.04 s was cut out
-or put in between them; such a join is no seam (#6041). The pad itself never maps: a clip whose source is a room-tone bed is skipped.
-A pad cut from the lane's own quiet audio is an ordinary clip, so it reads as a
-seam (rule 2). In rule 3 the held frame is the last mapped instant before the
-hole, and the 0.5 s limit is inclusive. It holds for any hole between two pictures of a
-camera, so also where one of its files ends a moment before the next one begins (#6038). The 0.5 s count
-from the last real picture, also where a hole in the sound and one between two files meet. A seam switches the picture on the first
-output frame whose middle is at or after it (D-video-piece-sampling). A muted
-track, mute region or `mute` edit changes no time, so the Program and the
-picture stay as they were.
-
-A grid goes by the same rules, camera by camera (#6038). A camera whose hole is up to 0.5 s
-stays in it on its last frame, so the layout doesn't jump for a moment. While one is away for
-longer, the grid closes up to the others: 3-up becomes 2-up, 2-up becomes one full screen with
-that camera's own crop, and it opens again when the picture is back. It makes no difference which
-camera is away, the first one included. A guest who drops out for some seconds is normal in a
-remote recording, and an empty tile would look like a mistake in the show. When none of them has a
-picture, the grid shows another angle as a single camera does. In a pinned shot that is the wide, then
-the first camera with a picture, whatever shot comes next: a live switch replaces the shots after it
-as it goes on, and its saved shot shows what the live picture showed. The saved shot stays a grid, and
-keeps a camera that is away for all of it, which shows if a later edit brings its picture. So cameras
-can be pinned over a stretch where they are away for a while, live or paused: one of them needs a
-picture at some moment of it. For a live switch that an edit took apart, that is all its parts together.
-`SessionTimeline.picture_spans` decides it, and the monitor, the phone, the thumbnails of the shots, a review link, exports, clips, hand-off files and the render plan all read it from there.
+**Grids (#6038):** Grids follow the same rules per camera. A camera missing for <= 0.5 s holds its last frame in its tile; missing longer closes the grid down to the remaining cameras (3-up to 2-up, 2-up to full screen with that camera's crop) and reopens when it returns. If all cameras in the grid are away, it falls back to the next angle (for a pinned shot: `wide`, then first camera with a picture). Live switches replace shots ahead as they run, and saved grids retain absent cameras so later edits can restore them (at least one camera must have media somewhere in the shot, across all parts of a split live switch). `SessionTimeline(project).picture_spans` drives the monitor, phone view, shot thumbnails, review links, exports, clips, handoffs, and render plan.
 
 ### Superseded decision: Cuts stay sample-exact and the picture is sampled by PTS
 
@@ -246,13 +159,7 @@ enforced-by:
 - tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 -->
 
-Edits keep audio sample precision, and video
-never snaps a cut to a frame. Output frame n shows the source frame with the
-largest PTS at or before the mapped time. A piece shorter than 2 frames holds
-the previous frame. Output has a constant frame rate, snapped from the dominant
-camera. Variable-frame-rate sources need no special case, because sampling reads
-PTS, not frame numbers. Output frame times are exact rationals, so 24000/1001 does
-not drift.
+Superseded by `D-video-piece-sampling`. Kept cuts sample-exact with global output-grid PTS sampling, which caused sub-frame ripples to shift phase and invalidate 44 to 75 percent of downstream render pieces.
 
 ### Decision: The picture is sampled on each piece's own grid
 
@@ -280,57 +187,11 @@ enforced-by:
 - docs-sync: decision-video
 -->
 
-This block supersedes D-video-sample-exact-cuts. Caleb approved the replacement
-on 2026-12-18 (decision card, "Approve the new rule"); PLAN.md 15.1 and 15.2
-set the rule and its verdicts, which are the text below.
-The old rule sampled every output frame on one global grid. A cut that removes
-less than a whole frame moves every later shot to a new phase on that grid, so
-about half of the later pieces would show different source frames and every
-render piece after the cut would re-render. This rule anchors each piece to its
-own source in-point instead.
+Approved 2026-12-18 (PLAN.md 15.1 and 15.2). Edits keep audio sample precision (`TICK_HZ = 48000`) and never snap cuts to frames; output has constant FPS (`ProgramOutput.fps_num` and `fps_den`, default `30/1`, changed only by `SetOutputs`). `engines/video_plan.py` splits the Program at shot edges, seams, camera holes, and `SOURCE_CHUNK_SEC = 60` s source chunks into pieces with `[t_in, t_out)` ticks and per-layer source `s_in`:
 
-The render plan (`engines/video_plan.py`) cuts the Program into pieces at every
-shot edge, seam, camera hole and 60 s source chunk. A piece has timeline bounds
-`T_in` and `T_out` in 1/48000 s ticks and, per camera layer, a source in-point
-`S_in` (the layer's PTS at `T_in`).
-
-1. Placement, the seam rule. An output frame belongs to the piece that starts at
-   the first frame whose middle, `(k + 0.5) / fps`, is at or after the seam. The
-   arithmetic is integer only (exact rationals over 1/48000 s ticks) and a tie,
-   a middle exactly on the seam, goes to the later piece, so the rule equals
-   `round(T_in * fps)` except at exact ties. The golden `seam_on_a_tie` pins it.
-   A piece's take `N` is the next piece's start minus its own, so `N` varies by
-   plus or minus 1 with phase. The last piece runs to the frame the same rule
-   gives for the end of the audio. A piece that covers no frame is dropped. This
-   also amends rule 2 of D-video-picture-rule: the picture switches on the
-   first frame whose middle is at or after the seam.
-2. Content. A piece renders `ceil(L * fps / 48000) + 1` frames, where `L` is the
-   length in ticks, the float difference of its bounds rounded once. It is fixed
-   by source times alone. Its local frame j shows the source frame with the
-   largest PTS at or before `S_in + j * scale / fps`. A held frame has scale 0.
-3. Concat keeps the first `N` frames of each piece, never more than the piece
-   rendered. `N` is not part of the key. Export encodes with no B-frames and
-   closed GOPs, so dropping the trailing frames needs no re-encode.
-
-Edits keep audio sample precision, and video never snaps a cut to a frame. A
-piece shorter than 2 frames holds the previous frame. Output has a constant
-frame rate. Variable-frame-rate sources need no special case, because sampling
-reads PTS, not frame numbers.
-
-The output frame rate is stored on the Program output as `fps_num` and
-`fps_den` (positive integers, default 30/1, for example 30000/1001). It changes only
-by an explicit command, `SetOutputs`, never after a cut: a silent change would rehash
-every piece and change the cadence. The plan reads the stored fields and never derives
-the rate from a camera.
-
-Picture and sound stay within one output frame. The sampling instant of each
-frame is within half an output frame of the audio-exact time, and the frame
-shown can trail by up to one more source frame (source quantization). The error
-never accumulates. Output time is not part of a piece's key, so a ripple leaves
-every later piece's key unchanged.
-
-The count of pieces a director re-cut re-renders is not asserted here. That test
-moves to VID-11 (#6038) as an acceptance line.
+1. **Placement:** A piece starts at the first output frame whose midpoint `(k + 0.5) / fps` is at or after `t_in` (integer rational math; exact ties go to the later piece, golden `seam_on_a_tie`). `take` is the next piece's start minus this piece's start (or to the end-of-audio frame); zero-take pieces drop. This amends `D-video-picture-rule` rule 2.
+2. **Content:** A piece renders `ceil(L * fps / 48000) + 1` frames, where `L = to_tick(hi - lo)` rounds the float difference of its bounds once (`engines/video_plan_pieces.py`). Local frame `j` selects the source frame with largest PTS at or before `s_in + floor(j * step)` ticks (`sourceTick`, where `step = scale * TICK_HZ / fps`; `step = 0` for held frames; pieces shorter than 2 frames hold the previous frame). VFR sources need no special case because sampling reads PTS.
+3. **Concat:** Keep the first `take` frames of each piece (`take` is excluded from the piece hash key, and export uses closed GOPs with no B-frames). Output time is excluded from the key, so ripples keep all downstream keys intact. Picture stays within 1 output frame of audio (<= 0.5 frame sampling + <= 1 source frame quantization) with zero drift across cuts. Director re-cut piece count assertions live in #6038 (VID-11).
 
 ### Decision: Sync is measured, and the director skips an Unsynced camera
 
@@ -350,85 +211,30 @@ enforced-by:
 - tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 -->
 
-Sync is stored for each pair of camera media
-and lead audio source, many to many. A row lives in `CameraMedia.sync`, so the
-media is the parent and `(media, lead source)` is the key:
+Sync is stored many-to-many on `CameraMedia.sync` keyed by `(media, lead_source_id)`:
 `CameraSync{id, lead_source_id, offset_sec, drift_ppm, steps, lip_offset_ms, method, confidence, confirmed}`.
-The camera time for lead time `t` is `(t + steps before t) * (1 + drift_ppm / 1e6) + offset_sec + lip_offset_ms / 1000`.
-`drift_ppm` has the sign of `ClipTiming.drift_ppm`, and a `SyncStep` with a
-positive `delta_sec` means the camera clock gained that much after `at_sec`.
-`lip_offset_ms` greater than 0 means the picture trails the sound in the file, so
-the mapped PTS moves later by that amount.
-`method` is `ledger`, `audio`, `clap`, `timecode` or `manual`, tried in that
-order: the capture clock ledger, the audio inside the video file, clap or flash
-detection (nothing looks for one yet), timecode ([below](#syncing-a-camera-by-its-timecode)), then a manual nudge. A step of more than 0.5 s back is a pause of the
-camera: it has no picture for that long before `at_sec`. A typed offset is
-the second of the recording at which the file starts, whatever the clock inside the file says. It counts in the
-first recording on the track that the file is in sync with, or the track's first (`file_lead`), and that is also the
-one the sound is matched with and the lists give the start in: typing the number that is shown moves nothing. One
-within 1 s of the one found (`NUDGE_MAX_SEC`) keeps the drift and the pauses that were found.
 
-A camera media with confidence under 3 (peak ratio), or with no method that
-worked, is **Unsynced**. The Cameras tab shows it as **Needs sync**. The
-director never picks it until the user confirms its sync. Built in VID-03: a row is
-usable when its confidence is at least 3, when `confirmed` is true (the field the
-user's confirmation sets), or when its method is `manual`. An unusable row never
-answers with a frame: `camera_frame_at` returns the `unsynced` hole.
-A row is for one recording (`lead_source_id`) and stays when the camera follows another track.
-`camera_syncs` in `engines/camera_frame.py` gives the rows that count now: those for a recording
-the followed track plays. A camera moved to a track with another recording is Unsynced until
-it is lined up again, and one moved between the lanes of a split microphone stays in sync.
-A recorded part whose take no lane plays keeps its sync until the camera is moved. One clip of the
-take on another track is no such move while the followed track plays another audio file of it.
-
-**When the recording is another file.** A place that the sound, a timecode or a person gave stays as long as
-the camera file and the recording it follows are the same (`edits/camera_places.py`). A cleaned, louder or
-converted copy keeps its cameras only where its sound shows one distance from the old file (`engines/copy_sound.py`).
-Any other file in its place needs a new sync, and so does a track file that was overwritten in place, or one
-with no recorded fingerprint once it is attached again or replaced. Going back to an older version keeps a
-place found since then, where that version has none or has the file where the room's clock put it.
-
-A file's time runs from the start of the file, on the clock inside it
-(`VideoStreamInfo.start_pts_sec` is where that clock starts). A picture that starts
-after the file's sound counts from the same start, so the two stay together.
-
-Edits cannot move picture and sound apart, but the first sync is a measurement,
-and a measurement can be wrong.
+- **Mapping:** Lead time `t` maps to `(t + sum(steps before t)) * (1 + drift_ppm / 1e6) + offset_sec + lip_offset_ms / 1000`. `drift_ppm` matches `ClipTiming.drift_ppm` sign; positive `SyncStep.delta_sec` means the camera clock gained after `at_sec`; positive `lip_offset_ms` means picture trails sound. A step back > 0.5 s marks a camera pause (no picture for that span before `at_sec`).
+- **Methods & gate (`MIN_SYNC_CONFIDENCE = 3.0`):** Waterfall order is `ledger`, `audio`, `clap` (no detector wired yet), `timecode`, `manual`. A `CameraSync` row is usable when `confidence >= 3.0`, `confirmed` is true, or `method == "manual"`. Otherwise it is **Unsynced** (**Needs sync** in Cameras), skipped by the director, and `camera_frame_at` returns `Hole(reason="unsynced")`.
+- **Manual offset & nudge (`NUDGE_MAX_SEC = 1.0`):** A typed offset is seconds into the recording returned by `file_lead` (first synced recording on the track, or the track's first). Nudging within 1.0 s of a usable sync preserves its measured `drift_ppm` and `steps`.
+- **Track and source changes (`edits/camera_places.py`, `engines/copy_sound.py`):** `camera_syncs` filters to rows whose `lead_source_id` is currently played by the camera's followed track (moving across lanes of a split mic keeps sync; moving to another recording becomes Unsynced; unused take segments retain `sync` rows and `left_sync` until moved). Cleaned, louder, or converted audio copies carry sync forward when `copy_sound.py` finds a single offset; overwritten files or replaced un-fingerprinted files require resync. Reverting to an older version preserves newer sound, timecode, or manual places when the older version has none or only a ledger place.
+- **File clock:** File time starts at `VideoStreamInfo.start_pts_sec`; video starting after audio counts from that same start.
 
 ### Syncing a camera by its sound
 
-Known limits (`engines/video_sound_sync.py`):
+Known limits in `engines/video_sound_sync.py`:
 
-- Some parts between two pauses are missed. A camera reported synced can still
-  have a missed pause within about 14 seconds of the start or the end of its file,
-  in a part of less than about 25 seconds next to sound that the recording does
-  not have, or while the track's speaker is silent. Check such a camera against
-  the sound.
-- With two speakers and a track that carries only one, a single pause in the
-  other speaker's turn often leaves the camera unsynced.
-- Sound takes 3 milliseconds for each meter, so a camera ten meters away shows the
-  picture 30 milliseconds early. **Lip-sync offset** corrects that.
+- Segments between pauses can be missed within ~14 s of file start/end, in spans under ~25 s adjacent to unshared audio, or while the tracked speaker is silent. Verify against audio.
+- With two speakers on a single-speaker track, a single pause during the other speaker's turn often leaves the camera unsynced.
+- Acoustic delay is ~3 ms per meter (10 m = 30 ms early picture); adjust with **Lip-sync offset**.
 
 ### Syncing a camera by its timecode
 
-A timecode never puts a camera in sync by itself: it only suggests a place, which
-the host takes. Assistants see the suggestion and can't take it.
-
-What a timecode can't tell:
-
-- Clocks can be set differently, by seconds or by an hour, and drift apart by up to a second over a day.
-- It counts whole frames, so the place can be off by a frame, and the clocks of two cameras by one more.
-- It has no date. A file from another day at the same hour can seem to fit. Over midnight, the
-  shorter way counts.
-- Some clocks count only while the camera records. Their place is wrong after a pause.
-- It tells where a file starts, not a pause inside it.
+Timecode only proposes an offset; the host must confirm it (assistants see the suggestion only). Timecode cannot resolve clock skew (seconds to an hour, up to ~1 s per day drift), whole-frame rounding (±1 frame per clock), missing dates (shortest distance across midnight), record-run-only counters after pauses, or internal pauses.
 
 ### A new person from a camera file
 
-A camera file's own sound can make a new person's track. Nothing new is stored in
-the project: a track and a camera, as if both had been imported. In a scanned
-folder with audio files nobody is made new, since a video there is more often a
-second camera of someone whose own recording lies beside it.
+A camera file's own audio can create a new speaker track + camera on import. In folder scans containing audio files, no new person is created automatically because co-located video files usually belong to an existing speaker.
 
 ## Encoding and 4K
 
@@ -446,28 +252,18 @@ enforced-by:
 - docs-sync: decision-video
 -->
 
-Export uses the first encoder available on this
-ladder:
+Export picks the first available encoder (`engines/video_export_presets.py`, `engines/video_openh264.py`):
 
-1. VideoToolbox on macOS and iOS. The iOS build adds `--enable-videotoolbox` to
-   `ios_ffmpeg_configure` in `contracts/ffmpeg-build.json`.
+1. VideoToolbox on macOS (`--enable-videotoolbox` in `desktop_ffmpeg_configure.Darwin`; pending in `ios_ffmpeg_configure` in `contracts/ffmpeg-build.json`).
 2. Media Foundation on Windows.
-3. NVENC, QSV, AMF or VAAPI.
-4. Cisco OpenH264, on Linux and Windows N only.
+3. NVENC, QSV, AMF, or VAAPI.
+4. Cisco OpenH264 on Linux and Windows N only (links against a bundled no-op `libopenh264` stub with matching SONAME; opting in via Settings downloads Cisco's binary ahead of the stub, Constrained Baseline profile, capped at `OPENH264_MAX_PIXELS = 1920*1080` and `OPENH264_MAX_BITRATE_KBPS = 12_000`).
 
-ShareCut links OpenH264 against a bundled no-op stub `libopenh264` with the same
-soname. When the user turns on a Settings switch that shows Cisco's attribution
-text, the app downloads Cisco's own binary from Cisco and puts it in front of
-the stub. OpenH264 presets are Constrained Baseline unless a spike proves High
-works. x264 is never used, and the GPL gate in `scripts/ffmpeg_payload.py`
-stays. 4K export defaults to H.264. HEVC export will be offered only with a hardware
-encoder, and only after the Legal review, so the app has no switch for it yet.
+GPL encoders (`_GPL_ENCODERS`: `libx264`, `libx264rgb`, `libx265` in `engines/video_export_presets.py`) and `--enable-gpl` and `--enable-nonfree` FFmpeg builds (`scripts/ffmpeg_payload.py`) are banned. 4K export defaults to H.264; HEVC requires hardware encoding plus explicit legal clearance (`allow_hevc_hardware`), with no UI switch yet.
 
-The H.264 level follows the rate:
-
-| Output | Level | Codec string |
+| Output | H.264 Level | Codec string |
 | --- | --- | --- |
-| 4K at 30 fps or less | 5.1 | `avc1.640033` |
+| 4K at <= 30 fps | 5.1 | `avc1.640033` |
 | 4K at 50 or 60 fps | 5.2 | `avc1.640034` |
 | 1080p60 | 4.2 | `avc1.64002a` |
 
@@ -484,23 +280,19 @@ enforced-by:
 - docs-sync: decision-video
 -->
 
-4K is accepted everywhere, with no flag. It is
-the default wherever the hardware and network are measured to sustain it. Two
-stages have gates that step down on their own and label the result: capture,
-and export on a phone.
+4K has no feature flag and runs whenever hardware and uplink pass measurement; capture and phone export step down automatically and label the result.
 
 | Stage | Rule |
 | --- | --- |
-| Import | 3840x2160 and 4096x2160 at 24 to 60 fps: H.264, HEVC 8 and 10 bit, ProRes 422, 422 HQ and 4444, HLG, PQ, and the Dolby Vision base layer. ProRes RAW and BRAW are refused with a reason. |
-| Preview | Proxies only, 960x540 H.264 at 2 Mbps. Playback never decodes 4K in the web view. On pause, a full-resolution still from the original replaces the proxy frame. |
-| Capture, desktop browser | 4K30 when the camera delivers 3840x2160 or more, a 10 s measured encode holds 29 fps or more with a queue of 5 frames or fewer, the storage check passes, and the projected backlog after Stop is 30 min or less at the paced uplink. Otherwise 1080p30. The label says "measured", never "hardware". |
-| Capture, phone browser | 1080p30. 4K only when the host forces it (a host setting on the session, planned) and the probe passes. |
-| Capture, native app | 4K30 HEVC where the device supports it, else 1080p. |
-| Export | Match source: 4K when the dominant camera has 2160 lines or more. A phone renders 4K only when `os_proc_available_memory` reports 1.2 GB or more. Otherwise the host renders it. |
-| Shares and review | Proxies only: 540p, or 360p over a tunnel. Originals leave only through Collect media (a host "Send original" link is planned). |
+| Import | Accepts `3840x2160` and `4096x2160` (24 to 60 fps): H.264, HEVC 8-bit and 10-bit, ProRes 422, 422 HQ, and 4444, HLG, PQ, and Dolby Vision base layer. Refuses ProRes RAW, BRAW, R3D, ARI, and DNG (`engines/video_ingest_plan.py`). |
+| Preview | Proxies only (`proxy_540p`: 540p or `960x540` at 2 Mbps `DEFAULT_PROXY_BITRATE_BPS`; `proxy_360p`: 360p at 850 kbps). Playback never decodes 4K; pause loads a full-resolution still from the original. |
+| Capture, desktop browser | `4k30` when camera delivers >= `3840x2160`, a 10 s probe sustains >= 29 fps with <= 5 queued frames, storage reserve passes, and projected post-Stop backlog <= 30 min at paced uplink; else `1080p30`. Labeled `measured`, never `hardware`. |
+| Capture, phone browser | `1080p30`; `4k30` only when host-forced (planned session setting) and probe passes. |
+| Capture, native app | `4k30` HEVC when supported by device, else `1080p`. |
+| Export | Matches source (4K when dominant camera >= 2160p). Phone exports 4K only when `os_proc_available_memory` >= 1.2 GB; otherwise host exports (`PHONE_STEP_DOWN_LABEL`). |
+| Shares and review | Proxies only (`540p`, or `360p` over a tunnel). Originals transfer only via Collect media (host "Send original" link planned). |
 
-The probe picks only the first rung. When the computer gets too busy or its battery runs
-low during a take, the keeper's pressure ladder steps down from there.
+The initial probe picks only the opening rung; processor, dropped-frame, or battery pressure steps down rungs mid-take via the pressure ladder.
 
 ## The director
 
@@ -541,39 +333,20 @@ enforced-by:
 - gui/web/src/video/programSwitchState.test.ts::refuses what the server would reject and never builds a null shot id
 -->
 
-The director's output is stored as
-`program.shots`, and each shot is auto or pinned. A Script cut ripples
-everything. The director then re-cuts only the window around the change, the
-seam plus and minus 12 s, and applies it in the same undo step as the cut.
-The director never re-cuts pinned shots, shots that someone reviewed or shots
-with an open comment; only a pin, which overwrites what lies under it, replaces them.
+Director output lives in `program.shots` (`source`: `"auto"` or `"pinned"`). Defaults (`Director` in `models/video.py`; `DirectorConfig` in `engines/video_director_types.py` names the middle three `interjection_max_sec`, `cut_lead_sec`, and `window_sec`): `min_shot_sec = 2.0`, `max_shot_sec = 12.0`, `interjection_sec = 0.8`, `lead_in_sec = 0.12`, `recut_window_sec = 12.0`.
 
-Who talks is who is heard: ignored words, words mostly under a full mute and muted tracks put nobody on
-screen. Muting a track re-cuts nothing: the shots there change at the next edit in the window or a new Auto cut.
-Resolving a comment frees its shot, and the picture there changes only at the next edit in that window. Only a
-person marks a shot reviewed, so an agent is refused. `edits/program_direct.py` is the one adapter to the
-director engine: the edit-time re-cut, the document commands and `services/media/video_program.py` all reach
-it there.
-In a two hour show with 1,000 shots the re-cut takes about 0.02 s for one cut, and at most about a second for
-hundreds.
+- **Windowed re-cut:** A Script cut ripples all timelines, then re-cuts only `±12 s` (`recut_window_sec`) around the seam in the same undo step (~0.02 s per cut in a 2 h show with 1,000 shots; ~1 s for hundreds of cuts).
+- **Locks:** Auto re-cuts never alter `pinned` shots, `reviewed` shots (humans only; agent attempts are refused), or shots under an unresolved comment. Resolving a comment frees the shot at the next window edit; only a manual pin overwrites locked shots underneath.
+- **Speaker activity:** Ignored words, muted tracks, and words mostly under a full mute never trigger camera switches. Muting a track re-cuts on the next window edit or explicit re-direct.
+- **Adapter:** `edits/program_direct.py` is the single adapter to `engines/video_director.py` for edit-time re-cuts, document commands, and `services/media/video_program.py`.
 
 ### Times read before an edit
 
-A command that names times of the show can carry `times_head_id`, the step of
-History (`history.head_id`) that the times were read at, not the one at the time
-of sending. The host takes `AddOverlay`, `MoveOverlay`, `TrimOverlay`,
-`UpdateOverlay` and `PinShot` times through every edit made since, Undo and Redo
-included, so a late overlay or pin lands where one that was there all along would
-be (`project/history/program_times.py`). A cut that was restored or undone counts
-as never made. They are refused with `times_cut` when less than 0.05 s is left,
-and with `times_unknown` when History can't say what moved since that step.
-Without `times_head_id` the times are those of the show as it is now.
+`AddOverlay`, `MoveOverlay`, `TrimOverlay`, `UpdateOverlay`, and `PinShot` may carry `times_head_id` (the `history.head_id` where times were read). `project/history/program_times.py` maps those times forward through all subsequent edits (including Undo and Redo, where undone cuts count as never made). Commands are refused with `times_cut` if < 0.05 s (`DEFAULT_MIN_OVERLAY_DURATION_SEC`) remains, or `times_unknown` if History cannot trace from `times_head_id`. Without `times_head_id`, times apply directly to the current timeline.
 
 ## Local recording
 
-The upload of an open segment's durable bytes during a take is a decision in
-[recording-session.md](recording-session.md#decision-the-durable-bytes-of-an-open-segment-may-upload-during-the-take),
-next to the rule it replaces.
+Open-segment byte upload rules live in [recording-session.md](recording-session.md#decision-the-durable-bytes-of-an-open-segment-may-upload-during-the-take).
 
 ### Decision: The video keeper tier is chosen by feature detection
 
@@ -589,42 +362,18 @@ enforced-by:
 - docs-sync: decision-video
 -->
 
-Each device records video with the first tier
-it supports:
+Devices pick the first supported keeper tier (`gui/web/src/record/keeper/videoCapabilities.ts`):
 
 | Tier | Detected when | Path | Highest rung | Loss in a crash |
 | --- | --- | --- | --- | --- |
-| K1 native | The ShareCut iOS app, or the desktop app's own camera | Native writer, CMAF fMP4 in 2 s fragments, straight to disk | 4K60 | 2 s or less |
-| K2 WebCodecs | `MediaStreamTrackProcessor` in a dedicated worker, and `VideoEncoder` | The worker encodes H.264 (2 s closed GOP, no B-frames), muxes fMP4, and writes to OPFS through `gui/web/src/record/keeper/syncWriter.worker.ts` | 4K30, 4K60 as a desktop opt-in | 2 s plus a queue of 0.5 s or less |
-| K3 MediaRecorder | MediaRecorder with an MP4 and H.264 type, and no K2 | Browser fragments through the same writer, in workers of video's own, with the badge "Reduced recovery" | 1080p | About two fragments (up to about 4 s in Chrome, which is asked for a keyframe every 2 s) |
-| K4 none | None of the above, no way to write a video file on the device, or the camera is denied | Audio only, with a reason | none | none |
+| K1 native | ShareCut iOS app, or desktop app's own camera | Native writer, CMAF fMP4 in 2 s fragments straight to disk | `4k60` | <= 2 s |
+| K2 WebCodecs | `hasWebCodecsMp4Muxer`, `MediaStreamTrackProcessor` in a dedicated worker, `VideoEncoder`, H.264 support, and writable OPFS | Worker encodes H.264 (2 s closed GOP, no B-frames), muxes fMP4, writes OPFS via `gui/web/src/record/keeper/syncWriter.worker.ts` | `4k30` (`4k60` desktop opt-in) | <= 2.5 s (2 s + <= 0.5 s queue) |
+| K3 MediaRecorder | MP4 H.264 `MediaRecorder` support and writable OPFS without K2 | Browser fragments via dedicated workers, labeled `"Reduced recovery"` | `1080p30` | ~2 fragments (~4 s in Chrome requesting 2 s keyframes; 10 s worst-case window) |
+| K4 none | Camera denied, storage <= 700 MB reserve, OPFS unavailable, or unsupported browser | Audio only, with `k4Reason` message | none | none |
 
-K2 needs both `MediaStreamTrackProcessor` in a dedicated worker and
-`VideoEncoder`. A device with only one of them uses K3 or K4. iOS 17 Safari has
-no `MediaStreamTrackProcessor` in a worker. Safari 18 and later on macOS and iOS
-may have it, and the spikes confirm it for each engine.
+K2 is not selected in production yet (`hasWebCodecsMp4Muxer` is unset because K2 lacks an MP4 muxer), so browsers use K3 or K4. The host page writes fragments straight into the project without OPFS ([recording-session.md](recording-session.md#the-hosts-own-camera-6042)); desktop web views use K3 where supported until K1 ships. Canvas frame copying is never used. Sync audio lives inside the video file ([recording-session.md](recording-session.md#the-sync-sound-in-a-cameras-file-6040)).
 
-The host's own page writes no file into the browser: its fragments go straight
-into the project, and it needs no OPFS
-([recording-session.md](recording-session.md#the-hosts-own-camera-6042)). In the
-desktop apps' web views it uses K3 where the web view has it, because K1 is not
-built.
-
-K2 is not selected yet, because it has no MP4 muxer and its files do not play.
-Those devices use K3 or K4
-([recording-session.md](recording-session.md)).
-
-There is no tier that copies frames through a canvas. The audio for sync is inside the video file
-([recording-session.md](recording-session.md#the-sync-sound-in-a-cameras-file-6040)).
-Audio capture and audio upload are never delayed by video: they use a strict
-priority queue and a 700 MB storage reserve. No browser tells a page how much of
-the disk is free, so the reserve is a real file of that size, made before a
-guest's camera is recorded: audio takes its room when the disk is full. Video then
-writes that file again, freeing video parts the host holds if it does not fit, and
-stops if it cannot
-([recording-session.md](recording-session.md#guest-video-files-room-for-audio)).
-Under load, video steps down a rung before it stops, and every step is visible to
-the guest and the host.
+**Audio protection (`gui/web/src/record/keeper/audioReserve.ts`):** Audio capture and upload hold strict priority over video and pre-allocate a 700 MB (`AUDIO_STORAGE_RESERVE_BYTES`) random-byte reserve file on OPFS. If disk fills, audio consumes the reserve; video attempts to rebuild it (evicting landed host-held video parts if needed) and stops if it cannot ([recording-session.md](recording-session.md#guest-video-files-room-for-audio)). Rung step-downs are shown to both guest and host.
 
 ### Decision: Each recorded video segment lands on its own
 
@@ -639,21 +388,7 @@ enforced-by:
 - docs-sync: decision-video
 -->
 
-A video keeper writes fMP4 fragments (2 s in K1 and K2; K3 asks the browser for
-2 s) and starts a new segment every 5 min, and also on a rung change, a
-pause or a rejoin. Each
-segment is a playable fMP4 file on its own. It lands as one `CameraMedia` with
-its own `CameraSync` rows. Nothing is remuxed per take, so a rung change in the
-middle of a take is harmless. The device deletes each segment after its
-`file_ack` and `landed`, the rule the audio keeper follows today in
-`gui/web/src/record/keeper/reclaim.ts`, and only while the host's project still
-holds the same bytes, or sooner for a segment the host saved and checked when the
-device has no room left
-([recording-session.md § Freeing the guest's video copy](recording-session.md#freeing-the-guests-video-copy)).
-The host lands each segment after the take stops, so the device holds a take's
-segments at least that long. The host puts each one on a recording camera that
-follows the speaker's track, and discarding a take drops its video with its
-audio.
+Video keepers write 2 s fMP4 fragments and rotate to a standalone playable segment every 300 s (5 min), on rung change, on pause, on rejoin, and before 4 GiB (`gui/web/src/record/keeper/videoSegmentPolicy.ts`). Each segment lands after Stop as its own `CameraMedia` with `CameraSync` rows on a camera following the speaker's track (no per-take remux; discarding a take drops its video). Keepers delete a local segment only after `file_ack` and `landed` are confirmed while the host project still holds matching bytes, or sooner for verified host-saved segments when storage is exhausted (`gui/web/src/record/keeper/reclaim.ts`, [recording-session.md § Freeing the guest's video copy](recording-session.md#freeing-the-guests-video-copy)).
 
 ### Decision: Keepers never transit TURN
 
@@ -668,37 +403,17 @@ enforced-by:
 - docs-sync: decision-video
 -->
 
-This keeps the rule in
-[recording-session.md § ICE and TURN relay](recording-session.md#ice-and-turn-relay-nat-traversal)
-and replaces nothing. A video keeper uploads by the first path that works. Paths 1
-and 2 ship ([Direct from the guest's browser](recording-session.md#direct-from-the-guests-browser-6041));
-path 3's recovery link sends audio only so far. A segment that neither path can take
-stays with the keeper (on the device, or only in the page without device storage).
+Preserves [recording-session.md § ICE and TURN relay](recording-session.md#ice-and-turn-relay-nat-traversal). Upload order:
 
-1. Bucket multipart upload in 16 MiB parts. The host's `ListParts` is the
-   ledger.
-2. A WebRTC data channel to the host's Record page, only on a direct candidate
-   pair (host, srflx or prflx, checked in `getStats`). Never on a TURN relay pair:
-   the connection is made without TURN servers. See
-   [recording-session.md § Between the pages](recording-session.md#between-the-pages).
-3. Otherwise the keeper holds the bytes. The guest gets the recovery link and
-   "Uploads when the host is online".
+1. Bucket multipart upload in 16 MiB parts (`VIDEO_UPLOAD_PART_BYTES`), using `ListParts` as ledger.
+2. WebRTC data channel to the host Record page on a direct candidate pair (`host`, `srflx`, `prflx` verified in `getStats`, no TURN servers; [Between the pages](recording-session.md#between-the-pages)).
+3. Otherwise retain locally with recovery link and `"Uploads when the host is online"` (recovery link currently uploads audio only).
 
-A video keeper never uses the relay body path. The TURN sizing in
-recording-session.md assumes 48 kbps Opus monitor audio. A 4K keeper
-targets 35 Mbps, many times that (target figure to be confirmed by the spikes).
+Relay body paths never carry video keepers (TURN assumes 48 kbps Opus; 4K targets ~35 Mbps).
 
 ## Background preview preparation
 
-Previews are derived files, built outside the pipeline job slot, and exports
-always use the originals. The previews of all episodes that this computer knows
-(`known_projects`, also those removed from Home) share one limit of 20 GiB and no
-more than a tenth of each disk, and leave 5 GiB free (5% of a small disk). An
-episode that is open, prepared or exported keeps all of its previews. Every other
-one keeps those that a review link shows and those that can't be made again,
-because the camera file is gone or replaced
-(`services/media/video_other_episodes.py`). **Play cameras at 1080p** costs about
-2.7 GB for each hour of camera video.
+Previews (`360p`, `540p`, host-local `1080p`, sprites, stills) build outside the pipeline job slot; exports always read originals. Across all `known_projects` (including projects removed from Home), `engines/video_cache.py` and `services/media/video_other_episodes.py` enforce one global cap of `min(20 GiB, 10% of volume)` while keeping 5 GiB free (5% slack on small volumes). Open, preparing, or exporting episodes keep all previews; other episodes keep only previews referenced by review links or whose source file is missing or changed. **Play cameras at 1080p** uses ~2.7 GB per hour of camera video.
 
 ### Decision: Video editing is non-destructive and cheap to share
 
@@ -712,13 +427,11 @@ evidence:
 enforcement: pending #6026
 -->
 
-Video edits never change the originals, and links send previews, never originals. The plan also had links open audio-only until the picture is asked for; that is not built, since a link that shows picture loads a small preview, with Save data and Off as choices.
+Video edits never modify original media, and review shares stream proxies only (`Save data` and `Off` viewer choices; audio-only-until-clicked was not built).
 
 ## Host HTTP routes (`contracts/route-inventory.json`)
 
-What each route does is in [docs-site/pages/video.md](../docs-site/pages/video.md).
-`media_host_gate` also takes the token as a `token` query parameter, so that
-`<video>` and `<img>` can load byte ranges.
+Descriptions live in [docs-site/pages/video.md](../docs-site/pages/video.md). `media_host_gate` accepts the host token via the `token` query parameter so `<video>` and `<img>` elements can request byte ranges.
 
 | Method | Route | Gate |
 | --- | --- | --- |
@@ -771,39 +484,25 @@ What each route does is in [docs-site/pages/video.md](../docs-site/pages/video.m
 
 ## Studio & Guest UI surfaces
 
-What a review link's picture may send is in
-[share-tokens.md § Guest picture](share-tokens.md#guest-picture). Also:
+Review-link picture rules live in [share-tokens.md § Guest picture](share-tokens.md#guest-picture):
 
-- A published or paused link keeps the picture plan stored with its timeline, so
-  later edits don't move it, and the preview cache keeps the files it names
-  (`services/media/review_picture_plan.py`).
-- Each link may send 5 GB of picture, earned back over a day, so that one link
-  can't use up the relay allowance that carries every link's sound
-  ([host-online-relay.md § Caps](host-online-relay.md#caps)).
-- A comment's small picture is found from the comment's time, so nothing is
-  stored with the comment (`services/media/shown_frame.py`).
+- Published and paused links freeze their picture plan (`services/media/review_picture_plan.py`) alongside the snapshot, pinning referenced cache files.
+- Per-link egress cap is 5 GB per day ([host-online-relay.md § Caps](host-online-relay.md#caps)) so picture traffic never starves audio.
+- Comment thumbnails render on demand from the comment timestamp (`services/media/shown_frame.py`) without storing images in the comment.
 
 ## Known limits
 
-- The desktop app has no button to open the picture in its own window.
-- While playing, a camera's picture can go blank briefly after a jump to another
-  recording, or where the next file has not loaded in time.
-- Hand-off files are not the export: where the export holds the last frame of a
-  file, the hand-off has a gap, and OTIO has no field that editors read for a camera that shows whole.
-- Keeping the computer awake during an export was never tried on a real computer
-  (the tests use stand-ins). Closing the lid still puts a laptop to sleep.
-- A volume curve on **B-roll sound** is one curve for the whole track, so it also
-  moves under a sound of your own on that track.
-- Taking the sound out of a 90 minute video takes about 15 seconds and, for stereo
-  from an MP4, writes a 1.5 GB WAV, also when only seconds of it play.
-- Auto-framing a 2 hour show of 593 shots in 1080p files took 2 minutes on 4 cores
-  with a keyframe a second, and 4 with one every 8 seconds, without the face
-  finder.
+- The desktop app has no button to open the picture in its own window (`gui/web/src/panels/ShowPicture.tsx`).
+- Playback picture can blank briefly after seeking to another recording or before the next file loads.
+- NLE handoffs differ from exports: where export holds a file's last frame, OTIO handoff leaves a gap, and OTIO has no standard field editors read for `whole` framing.
+- Export keep-awake (`util/keep_awake.py`) is tested only with stand-ins; closing a laptop lid still sleeps the computer.
+- **B-roll sound** volume curves apply per track, affecting any custom audio placed on that track.
+- Extracting audio from a 90 min MP4 takes ~15 s and writes a ~1.5 GB stereo WAV even when only seconds are used.
+- Auto-framing a 2 h show with 593 shots in 1080p took ~2 min on 4 cores at 1 keyframe per second (4 min at 1 keyframe per 8 s) without the face detector.
 
 ## Cross-browser compatibility matrix
 
-Enforced by the `gui/web/e2e-compat/video-*-compat.spec.ts` files and
-[testing-ci.md § Browser acceptance matrix](testing-ci.md#browser-acceptance-matrix):
+Enforced by `gui/web/e2e-compat/video-*-compat.spec.ts` ([testing-ci.md § Browser acceptance matrix](testing-ci.md#browser-acceptance-matrix)):
 
 - **Chromium:** Tested and passing (with `expectPageAxeClean`).
 - **WebKit:** Tested and passing on the same compat matrix.
@@ -813,13 +512,8 @@ Route, gate, and wiring parity for both docs is checked by `tests/test_video_doc
 
 ## Render plan
 
-`engines/video_plan.build_render_plan` turns one Program output into a hashed,
-integer-only plan under D-video-piece-sampling; `gui/web/src/video/renderPlan.ts`
-reads the same format, and both are held to the goldens in
-`tests/fixtures/video_plan`. No export or preview draws from it yet.
+`engines/video_plan.build_render_plan` produces a hashed, integer-tick plan under `D-video-piece-sampling`, mirrored by `gui/web/src/video/renderPlan.ts` and verified against `tests/fixtures/video_plan`. No export or preview consumes it yet.
 
-- A piece's key leaves out placement, entity ids, review flags, gain, mute and
-  comments, so a sample-exact ripple keeps every later key.
-- The encoder is not part of the plan, so one plan serves every encoder tier.
-- A golden that changes needs a new `plan_semantics_rev` in
-  `contracts/video-plan.json`.
+- Piece keys omit placement, entity ids, review flags, gain, mute, and comments so sample-exact ripples preserve downstream keys.
+- Encoder choice is excluded from the plan so one plan covers every encoder tier.
+- Any golden change requires incrementing `plan_semantics_rev` in `contracts/video-plan.json`.
