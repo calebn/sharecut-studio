@@ -291,14 +291,15 @@ class _Recording:
         return self._air.band_levels(self.track_id, self.media, band)
 
     def _stats(
-        self, band: BandShape, bands: BandLevels, spans: list[tuple[float, float]]
-    ) -> tuple[BandStats, np.ndarray, np.ndarray | None] | PauseAirSkip:
-        if (levels := bands.all_levels()) is None:
-            return PauseAirSkip.NO_ROOM
+        self, band: BandShape, levels: np.ndarray, spans: list[tuple[float, float]]
+    ) -> BandStats | PauseAirSkip:
         in_words = frames_in(spans, levels.size)
         padded = frames_in([(a - WORD_PAD_SEC, b + WORD_PAD_SEC) for a, b in spans], levels.size)
         level_speech = speech_level_db(levels[in_words])
-        smooth, floor = bands.smoothed_and_floor(levels)
+        bands = self._band_levels(band)
+        smooth, floor = (
+            bands.smoothed_and_floor(levels) if bands is not None else (smoothed(levels), None)
+        )
         least = least_spread(self._air.sample_rate, band)
         sound_speech = level_speech if level_speech is not None else speech_level_db(levels)
         if level_speech is not None:
@@ -315,8 +316,7 @@ class _Recording:
             smooth, room, sound_speech, BREATH_BELOW_SPEECH_DB, band is SPEECH_BAND
         )
         spread = local_spread(smooth, room, least, floor=floor)
-        stats = BandStats(band, room, level_speech, sound_speech, least, levels, spread, whole)
-        return stats, smooth, floor
+        return BandStats(band, room, level_speech, sound_speech, least, levels, spread, whole)
 
     def _read(self) -> _Reading | PauseAirSkip:
         spans = self.spoken_spans() + self._split_words(cut=True)
@@ -324,18 +324,18 @@ class _Recording:
         observations: list[BandStats] = []
         for band in _BANDS:
             bands = self._band_levels(band)
-            if bands is None:
+            if bands is None or (levels := bands.all_levels()) is None:
                 return PauseAirSkip.NO_ROOM
-            built = self._stats(band, bands, spans)
-            if isinstance(built, PauseAirSkip):
-                return built
-            stats, smooth, floor = built
+            stats = self._stats(band, levels, spans)
+            if isinstance(stats, PauseAirSkip):
+                return stats
             observations.append(stats)
             if stats.whole:
-                sounds.append(Sound(0, stats.levels.size, False))
+                sounds.append(Sound(0, levels.size, False))
             else:
+                smooth, floor = bands.smoothed_and_floor(levels)
                 sounds += find_sounds(
-                    stats.levels,
+                    levels,
                     stats.room,
                     stats.sound_speech,
                     stats.least,
