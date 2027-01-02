@@ -19,7 +19,7 @@ vi.mock("../../../system/Seam", async (original) => {
     ...actual,
     Seam: (props: SeamProps) => {
       pills.renders++;
-      return actual.Seam(props);
+      return <actual.Seam {...props} />;
     },
   };
 });
