@@ -211,6 +211,9 @@ export function replacePcmRequests(
   owner: string,
   requests: readonly PcmQueueRequest[],
 ): void {
+  if (requests.length === 0 && !ownerBlocks.has(owner)) {
+    return;
+  }
   const next = new Map<
     string,
     { source: PcmQueueRequest["source"]; block: number; priority: TilePriority }

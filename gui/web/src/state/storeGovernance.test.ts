@@ -466,6 +466,11 @@ const HOT_FIELD_ALLOWLIST: readonly AllowEntry[] = [
       "computes snap ticks from the live playhead and split guide position",
   },
   {
+    file: "timeline/useLaneSnapFocus.ts",
+    reason:
+      "resolves active split and paused-playhead clip ids once per lane from splitHoverSec and playheadSec",
+  },
+  {
     file: "stage/dialogs/CommandPalette.tsx",
     reason:
       "leaf that reads the presence roster itself, only while open, for its People rows",

@@ -57,27 +57,17 @@ export type CoachTipControl = {
   release: () => void;
 };
 
-/**
- * One coach tip. `shown` is true only for the instance that raised it. While
- * it is up, the next pointer press or key outside the bubble dismisses it.
- */
-export function useCoachTip(id: CoachTipId): CoachTipControl {
-  const [owner] = useState(() => Symbol(id));
-  const shown = useSyncExternalStore(
-    subscribeCoachTip,
-    () => coachTipOwner() === owner,
-    () => false,
-  );
-  const mounted = useRef(true);
-  const show = useCallback(() => {
-    if (!mounted.current) return;
-    const touch = useDawStore.getState().pointerKind === "coarse";
-    if (touch === (id === KEY_TIP)) return;
-    showCoachTip(id, owner);
-  }, [id, owner]);
-  const dismiss = useCallback(() => dismissCoachTip(id), [id]);
-  const release = useCallback(() => releaseCoachTip(owner), [owner]);
+export function showCoachTipForTarget(id: CoachTipId, owner: symbol): void {
+  const touch = useDawStore.getState().pointerKind === "coarse";
+  if (touch === (id === KEY_TIP)) return;
+  showCoachTip(id, owner);
+}
 
+export function useCoachTipDismiss(
+  id: CoachTipId,
+  owner: symbol,
+  shown: boolean,
+): void {
   useEffect(() => {
     if (!shown) return;
     // Capture: a listener added while the raising press is still dispatching
@@ -95,6 +85,32 @@ export function useCoachTip(id: CoachTipId): CoachTipControl {
       window.removeEventListener("keydown", onAction, { capture: true });
     };
   }, [shown, id, owner]);
+}
+
+/**
+ * One coach tip. `shown` is true only for the instance that raised it. While
+ * it is up, the next pointer press or key outside the bubble dismisses it.
+ */
+export function useCoachTip(
+  id: CoachTipId,
+  providedOwner?: symbol,
+): CoachTipControl {
+  const [fallbackOwner] = useState(() => Symbol(id));
+  const owner = providedOwner ?? fallbackOwner;
+  const shown = useSyncExternalStore(
+    subscribeCoachTip,
+    () => coachTipOwner() === owner,
+    () => false,
+  );
+  const mounted = useRef(true);
+  const show = useCallback(() => {
+    if (!mounted.current) return;
+    showCoachTipForTarget(id, owner);
+  }, [id, owner]);
+  const dismiss = useCallback(() => dismissCoachTip(id), [id]);
+  const release = useCallback(() => releaseCoachTip(owner), [owner]);
+
+  useCoachTipDismiss(id, owner, shown);
 
   useEffect(() => {
     mounted.current = true;

@@ -13,23 +13,42 @@ function currentDpr(): number {
  * re-armed for the new DPR on every change: it fires when the page moves to
  * a screen with another DPR. Browser zoom also fires `resize`.
  */
+const dprListeners = new Set<() => void>();
+let stopWatchingDpr: (() => void) | null = null;
+
+function notifyDprListeners(): void {
+  for (const listener of dprListeners) {
+    listener();
+  }
+}
+
 function subscribeDpr(onChange: () => void): () => void {
-  let disarm = () => {};
-  const arm = () => {
-    disarm();
-    disarm = mediaQuerySubscription([`(resolution: ${currentDpr()}dppx)`])(
-      fire,
-    );
-  };
-  const fire = () => {
+  dprListeners.add(onChange);
+  if (stopWatchingDpr === null) {
+    let disarm = () => {};
+    const arm = () => {
+      disarm();
+      disarm = mediaQuerySubscription([`(resolution: ${currentDpr()}dppx)`])(
+        fire,
+      );
+    };
+    const fire = () => {
+      arm();
+      notifyDprListeners();
+    };
     arm();
-    onChange();
-  };
-  arm();
-  window.addEventListener("resize", onChange);
+    window.addEventListener("resize", notifyDprListeners);
+    stopWatchingDpr = () => {
+      disarm();
+      window.removeEventListener("resize", notifyDprListeners);
+    };
+  }
   return () => {
-    disarm();
-    window.removeEventListener("resize", onChange);
+    dprListeners.delete(onChange);
+    if (dprListeners.size === 0 && stopWatchingDpr !== null) {
+      stopWatchingDpr();
+      stopWatchingDpr = null;
+    }
   };
 }
 

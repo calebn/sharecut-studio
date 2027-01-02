@@ -9,11 +9,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { useDevicePixelRatio } from "../hooks/useDevicePixelRatio";
 import { useMountedRef } from "../hooks/useMountedRef";
 import { isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { useResizeObserver } from "../ui/useResizeObserver";
 import {
   MIN_CLIP_CSS_PX,
   QUIET_WASH_MIN_ZOOM_PX_PER_SEC,
@@ -36,7 +34,6 @@ import {
   subscribePyramid,
   type TileQueueRequest,
 } from "../waveform/pyramidStore";
-import { useWaveformQualityTier } from "../waveform/qualityTier";
 import {
   hasRaster,
   requestRaster,
@@ -71,11 +68,16 @@ import {
   type ReadyEntry,
   resolveWaveformScale,
   type WaveformKind,
-  type WaveformStyle,
 } from "../waveform/types";
 import { quietBandsInView } from "./quietWash";
 import { timelineTestIds } from "./selectors";
-import { useResolvedTheme, waveformStyle } from "./waveformTheme";
+import {
+  type LaneWaveformEnv,
+  type SharedWaveformEnv,
+  useLaneSharedWaveformEnv,
+  useLaneWaveformEnv,
+  useStandaloneSharedWaveformEnv,
+} from "./waveformLaneEnv";
 
 type Props = {
   viewport?: { scrollLeft: number; width: number };
@@ -122,7 +124,9 @@ function useHeldReady(
   ref: MediaRef,
   entry: ReturnType<typeof useWaveformStatus>,
 ): HeldReady | null {
-  const [held, setHeld] = useState<HeldReady | null>(null);
+  const [held, setHeld] = useState<HeldReady | null>(() =>
+    isReady(entry) ? { projectPath, ref, entry } : null,
+  );
   let next: HeldReady | null;
   if (isReady(entry)) {
     next =
@@ -143,27 +147,6 @@ function useHeldReady(
     setHeld(next);
   }
   return next;
-}
-
-/**
- * Measure a new layer before paint so split clips can draw cached tiles in
- * their first frame. The ResizeObserver follows later changes to
- * `.clip-waveform` itself, whose own box spans the clip
- * (`top: 0; bottom: 0` in timeline.css), so a lane-height step resizes it and
- * the observer reports it with no `laneHeight` dependency. If the layer ever
- * stops sizing its own box to the lane, observe the element that does.
- */
-function useLayerHeight(el: HTMLElement | null): number {
-  const [height, setHeight] = useState(0);
-  useLayoutEffect(() => {
-    if (el) setHeight(el.clientHeight);
-  }, [el]);
-  useResizeObserver(el, () => {
-    if (el) {
-      setHeight(el.clientHeight);
-    }
-  });
-  return height;
 }
 
 function drawBitmap(
@@ -244,7 +227,7 @@ const WaveformTileCanvas = memo(function WaveformTileCanvas({
  * post-fader gain or theme pick new tiles, and a nearby cached tile stands
  * in until they arrive.
  */
-function WaveformLayerView({
+function WaveformLayerCore({
   viewport,
   mediaRef,
   kind,
@@ -252,38 +235,33 @@ function WaveformLayerView({
   clipLeftCss,
   clipWidthCss,
   zoom,
-  colorVar,
   role,
   gainDb,
   clipGainDb = 0,
-  minWidthCss = MIN_CLIP_CSS_PX,
-}: Props) {
-  const projectPath = useDawStore((s) => s.projectPath);
-  const ampZoom = useDawStore((s) => s.waveformAmpZoom);
-  const scaleMode = useDawStore((s) => s.waveformScale);
-  const postFader = useDawStore((s) => s.waveformPostFader);
+  shared,
+}: Props & { shared: SharedWaveformEnv }) {
+  const {
+    projectPath,
+    ampZoom,
+    scaleMode,
+    postFader,
+    showSilence,
+    dprReal,
+    qualityTier,
+    heightCss,
+    style,
+    layerRef,
+  } = shared;
   const scale = resolveWaveformScale(scaleMode, role);
-  // Display gain: View amplitude, times the clip gain, plus the track's output gain post-fader (0.5 dB steps).
   const gain =
     ampZoom * postFaderDisplayGain(clipGainDb + (postFader ? gainDb : 0));
-  const theme = useResolvedTheme();
-  const dprReal = useDevicePixelRatio();
-  const qualityTier = useWaveformQualityTier();
   const held = useHeldReady(
     projectPath,
     mediaRef,
     useWaveformStatus(projectPath, kind, mediaRef),
   );
   const meta = held?.entry ?? null;
-  // Data requests go out under the ref the held pyramid belongs to.
   const dataRef = held?.ref ?? mediaRef;
-  const [el, setEl] = useState<HTMLDivElement | null>(null);
-  const heightCss = useLayerHeight(el);
-  // Resolved once per (theme, lane colour) and cached; reads no layout.
-  const style = useMemo<WaveformStyle | null>(
-    () => (el ? waveformStyle(el, colorVar, theme) : null),
-    [el, colorVar, theme],
-  );
 
   const { d } = renderScale(
     qualityTier === "lite" ? Math.min(dprReal, 1) : dprReal,
@@ -317,50 +295,6 @@ function WaveformLayerView({
   // reads (PCM and raster-done events re-render the layer but reuse it).
   const [pyramidRev, bumpPyramid] = useReducer((n: number) => n + 1, 0);
   const mediaKey = meta?.key ?? "";
-  useEffect(() => {
-    if (!mediaKey) {
-      return;
-    }
-    const prefix = `${mediaKey}|`;
-    const askAgain = (key: string) => {
-      if (wanted.current.has(key)) {
-        bumpData();
-      }
-    };
-    const offs = [
-      subscribePyramid(mediaKey, bumpPyramid),
-      subscribePcm(mediaKey, bumpData),
-      subscribeRasterDone((key, entry) => {
-        if (wanted.current.has(key)) {
-          bumpData();
-          return;
-        }
-        if (!entry) {
-          if (key.startsWith(prefix)) bumpData();
-          return;
-        }
-        const span = wantedSpan.current;
-        if (
-          span &&
-          entry.group === span.group &&
-          ((entry.tile + 1) * RENDER_TILE_CSS_PX) / entry.zoom > span.minSec &&
-          (entry.tile * RENDER_TILE_CSS_PX) / entry.zoom < span.maxSec
-        ) {
-          bumpData();
-        }
-      }),
-      // A queued job this layer skipped (another layer's) was dropped: ask again.
-      subscribeRasterDropped(askAgain),
-      // A job died with a crashed worker: ask again (a restarted one takes it).
-      subscribeRasterFailed(askAgain),
-    ];
-    return () => {
-      for (const off of offs) {
-        off();
-      }
-    };
-  }, [mediaKey]);
-
   const identity = useMemo<TileIdentity | null>(
     () =>
       meta && style && heightDev > 0
@@ -391,10 +325,55 @@ function WaveformLayerView({
     return out;
   }, [range, ready, origin, clipWidthCss, d]);
 
+  const activeSubs = Boolean(mediaKey) && heightDev > 0 && tiles.length > 0;
+  useEffect(() => {
+    if (!activeSubs) {
+      return;
+    }
+    const prefix = `${mediaKey}|`;
+    const askAgain = (key: string) => {
+      if (wanted.current.has(key)) {
+        bumpData();
+      }
+    };
+    const offs = [
+      subscribePyramid(mediaKey, bumpPyramid),
+      subscribePcm(mediaKey, bumpData),
+      subscribeRasterDone((key, entry) => {
+        if (wanted.current.has(key)) {
+          bumpData();
+          return;
+        }
+        if (!entry) {
+          if (key.startsWith(prefix)) bumpData();
+          return;
+        }
+        const span = wantedSpan.current;
+        if (
+          span &&
+          entry.group === span.group &&
+          ((entry.tile + 1) * RENDER_TILE_CSS_PX) / entry.zoom > span.minSec &&
+          (entry.tile * RENDER_TILE_CSS_PX) / entry.zoom < span.maxSec
+        ) {
+          bumpData();
+        }
+      }),
+      subscribeRasterDropped(askAgain),
+      subscribeRasterFailed(askAgain),
+    ];
+    return () => {
+      for (const off of offs) {
+        off();
+      }
+    };
+  }, [activeSubs, mediaKey]);
+
   const canvases = useRef(new Map<number, HTMLCanvasElement>());
   const drawn = useRef(new WeakMap<HTMLCanvasElement, string>());
   const mounted = useMountedRef();
   const fetchOwner = useId();
+  const hadTileRequests = useRef(false);
+  const hadPcmRequests = useRef(false);
   const onTileCanvas = useCallback(
     (k: number, canvas: HTMLCanvasElement | null) => {
       if (canvas) {
@@ -408,21 +387,31 @@ function WaveformLayerView({
 
   useEffect(
     () => () => {
-      replaceTileRequests(fetchOwner, []);
-      replacePcmRequests(fetchOwner, []);
+      if (hadTileRequests.current) {
+        hadTileRequests.current = false;
+        replaceTileRequests(fetchOwner, []);
+      }
+      if (hadPcmRequests.current) {
+        hadPcmRequests.current = false;
+        replacePcmRequests(fetchOwner, []);
+      }
     },
     [fetchOwner],
   );
-
-  const tooNarrow = clipWidthCss < minWidthCss;
 
   // Draw what is cached, stand in for the rest, and ask for data and rasters.
   useLayoutEffect(() => {
     if (!meta || !style || !identity) {
       wanted.current = new Set();
       wantedSpan.current = null;
-      replaceTileRequests(fetchOwner, []);
-      replacePcmRequests(fetchOwner, []);
+      if (hadTileRequests.current) {
+        hadTileRequests.current = false;
+        replaceTileRequests(fetchOwner, []);
+      }
+      if (hadPcmRequests.current) {
+        hadPcmRequests.current = false;
+        replacePcmRequests(fetchOwner, []);
+      }
       return;
     }
     const keys = new Set(tiles.map((t) => tileKey(identity, t.k)));
@@ -630,8 +619,14 @@ function WaveformLayerView({
         }
       }
     }
-    replaceTileRequests(fetchOwner, tileRequests);
-    replacePcmRequests(fetchOwner, pcmRequests);
+    if (tileRequests.length > 0 || hadTileRequests.current) {
+      hadTileRequests.current = tileRequests.length > 0;
+      replaceTileRequests(fetchOwner, tileRequests);
+    }
+    if (pcmRequests.length > 0 || hadPcmRequests.current) {
+      hadPcmRequests.current = pcmRequests.length > 0;
+      replacePcmRequests(fetchOwner, pcmRequests);
+    }
     // `pyramidRev` and `dataRev` bump when new pyramid bins, PCM, or rasters arrive;
     // `mediaRef` re-checks when a prop change keeps holding the previous ref.
   }, [
@@ -653,10 +648,8 @@ function WaveformLayerView({
     mounted,
     pyramidRev,
     dataRev,
-    tooNarrow,
   ]);
 
-  const showSilence = useDawStore((s) => s.layers.showSilence);
   // Only the tile range, geometry or loaded pyramid tiles change the bands.
   const quiet = useMemo(() => {
     return showSilence
@@ -664,15 +657,12 @@ function WaveformLayerView({
       : [];
   }, [meta, range, origin, zoom, clipWidthCss, pyramidRev, showSilence]);
 
-  if (tooNarrow) {
-    return null;
-  }
   return (
     <div
       data-testid={timelineTestIds.waveform}
       className="clip-waveform"
       aria-hidden
-      ref={setEl}
+      ref={layerRef}
     >
       {tiles.map(({ k, rect }) => (
         <WaveformTileCanvas
@@ -697,6 +687,32 @@ function WaveformLayerView({
       ))}
     </div>
   );
+}
+
+function WaveformLayerInLane(props: Props & { env: LaneWaveformEnv }) {
+  const shared = useLaneSharedWaveformEnv(props.env, props.colorVar);
+  return <WaveformLayerCore {...props} shared={shared} />;
+}
+
+function WaveformLayerStandalone(props: Props) {
+  const shared = useStandaloneSharedWaveformEnv(props.colorVar);
+  return <WaveformLayerCore {...props} shared={shared} />;
+}
+
+function WaveformLayerBody(props: Props) {
+  const laneEnv = useLaneWaveformEnv();
+  return laneEnv ? (
+    <WaveformLayerInLane {...props} env={laneEnv} />
+  ) : (
+    <WaveformLayerStandalone {...props} />
+  );
+}
+
+function WaveformLayerView(props: Props) {
+  if (props.clipWidthCss < (props.minWidthCss ?? MIN_CLIP_CSS_PX)) {
+    return null;
+  }
+  return <WaveformLayerBody {...props} />;
 }
 
 /** Re-renders only for its own primitive props, status, style and tile range. */
