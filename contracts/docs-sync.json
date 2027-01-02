@@ -600,7 +600,7 @@
       "advisory": {
         "include": [
           "src/podcast_mcp/gui/schemas.py",
-          "src/podcast_mcp/gui/mapper.py",
+          "src/podcast_mcp/services/document_sync/projection_mapper.py",
           "src/podcast_mcp/gui/routes/project.py",
           "src/podcast_mcp/project/history/diff.py",
           "src/podcast_mcp/mcp/tools/timeline.py",
