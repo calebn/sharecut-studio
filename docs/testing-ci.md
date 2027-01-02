@@ -977,6 +977,22 @@ Axe policy: do not silence violations with ignore comments. Prefer native `<butt
 
 Frontend unit and a11y details: [gui/web/README.md](../gui/web/README.md) § Testing.
 
+### Decision: Keep develop CI quick and run the full suite on the way to main
+
+<!-- decision
+id: D-ci-quick-develop-full-main
+status: accepted
+date: 2026-12-29
+decided-by: calebn
+evidence:
+- Owner: "We need develop CI quicker" and the full suite runs on merge to main
+enforced-by:
+- tests/test_ci_plan.py::test_every_pull_request_runs_the_smoke_tests
+-->
+
+A pull request into develop runs smoke checks and the tests for what changed.
+The full suite runs on the way to main.
+
 ## PR pytest selection
 
 An ordinary pull request never runs the full suite and does not enforce the 95% coverage floor; the promotion run does both. An ordinary pull request that changes anything outside `gui/web/` and the docs paths runs `SMOKE_TESTS` (broad repo guards and a thin end-to-end slice) and every changed `tests/**/test_*.py`; when the diff touches `src/` it also always runs the fast src tree scans (the tests that walk the src tree and are recorded at `FAST_SCAN_SECONDS` or less, an unrecorded file counting 5 s) and `NAMED_SRC_SCANS` (the route inventory, persistent store catalog and process cache classification tests), which all run. The budget picks as it did without this rule, and a scan it picks counts against it; any scan it left out is then added on top, so forcing them never pushes a reached file out. Slower scans compete for the budget like any reached file. The other reached files and the fast scans the budget picks share `REACHED_BUDGET_SECONDS`, with times from `tests/pytest-shard-plan.json` (an unrecorded file counts 5 s). A file is reached when it names a changed path, the dotted module of a changed source file, or a changed script or one that imports it; when it reads a changed `gui/web/` or docs path; or when it walks the src tree and the diff touches `src/`. A source file that no test names reaches the tests naming its parent package, except `podcast_mcp` itself. The planner spends the budget one file at a time from each changed path, subset and the src guards in turn, taking files named for the changed module first, then the cheapest. Changed test files count against the budget and always run. A reached file that does not fit waits for the promotion run.
