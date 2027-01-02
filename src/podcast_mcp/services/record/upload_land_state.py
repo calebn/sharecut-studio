@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.services.record.upload_errors import RecordUploadError
@@ -31,7 +32,7 @@ class UploadLandState:
         if not self._store.exclude_segment(key, start_ms, end_ms):
             raise RecordUploadError("segment already present or discarded")
 
-    def exclusions(self, session_id: str) -> dict[int, dict[str, list[int]]]:
+    def exclusions(self, session_id: str) -> Mapping[int, dict[str, list[int]]]:
         return self._store.exclusions(parse_session_id(session_id))
 
     def mark_landed(

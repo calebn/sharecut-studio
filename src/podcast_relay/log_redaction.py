@@ -44,7 +44,7 @@ _ROUTE_WORDS = frozenset(
     """
     actions approval archive audio audition-context audition-context-image bootstrap boundary
     cancel caption command comments commit complete context daw deliver document done edit
-    edit-impact events export features feed files frame ice-servers jobs listen-undo listen-update
+    edit-impact events exclude export features feed files frame ice-servers jobs listen-undo listen-update
     manifest mcp media meta move-lane-span over pause peaks pending-preview pending-preview-image
     picture pipeline presign project proxy qr range-audio refine render-preview replace
     replacement-preview replies restore revoke run segments social-clips speaker split state

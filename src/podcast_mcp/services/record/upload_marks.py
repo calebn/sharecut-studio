@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from podcast_mcp.services.record.state import MAX_KEEPER_SEGMENTS
@@ -63,7 +64,7 @@ class LandMarks:
             )
             return True
 
-    def exclusions(self, session_id: str) -> dict[int, dict[str, list[int]]]:
+    def exclusions(self, session_id: str) -> Mapping[int, dict[str, list[int]]]:
         """Never let a previous exclusion mask a file, partial upload or inbox arrival."""
         with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(
