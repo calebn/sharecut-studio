@@ -8,13 +8,39 @@ export function transcriptRowHeader({
   return header;
 }
 
-function countKeys(obj: Record<string, unknown>, skipWords: boolean): number {
-  let count = 0;
-  for (const key in obj) {
-    if (skipWords && key === "words") continue;
-    if (Object.hasOwn(obj, key)) count += 1;
+function sameObjectFields(
+  leftFields: Record<string, unknown>,
+  rightFields: Record<string, unknown>,
+  skipWords: boolean,
+): boolean {
+  let leftCount = 0;
+  for (const key in leftFields) {
+    if ((skipWords && key === "words") || !Object.hasOwn(leftFields, key)) {
+      continue;
+    }
+    leftCount += 1;
+    const leftVal = leftFields[key];
+    const rightVal = rightFields[key];
+    if (leftVal === rightVal) {
+      if (leftVal === undefined && !Object.hasOwn(rightFields, key)) {
+        return false;
+      }
+      continue;
+    }
+    if (
+      !Object.hasOwn(rightFields, key) ||
+      !sameHeaderValue(leftVal, rightVal)
+    ) {
+      return false;
+    }
   }
-  return count;
+  const rightOwnCount =
+    Object.keys(rightFields).length -
+    (skipWords &&
+    Object.prototype.propertyIsEnumerable.call(rightFields, "words")
+      ? 1
+      : 0);
+  return leftCount === rightOwnCount;
 }
 
 function sameHeaderValue(left: unknown, right: unknown): boolean {
@@ -24,8 +50,9 @@ function sameHeaderValue(left: unknown, right: unknown): boolean {
     right === null ||
     typeof left !== "object" ||
     typeof right !== "object"
-  )
+  ) {
     return false;
+  }
   if (Array.isArray(left) || Array.isArray(right)) {
     return (
       Array.isArray(left) &&
@@ -33,20 +60,11 @@ function sameHeaderValue(left: unknown, right: unknown): boolean {
       sameItems(left, right, sameHeaderValue)
     );
   }
-  const leftFields = left as Record<string, unknown>;
-  const rightFields = right as Record<string, unknown>;
-  let leftCount = 0;
-  for (const key in leftFields) {
-    if (!Object.hasOwn(leftFields, key)) continue;
-    leftCount += 1;
-    if (
-      !Object.hasOwn(rightFields, key) ||
-      !sameHeaderValue(leftFields[key], rightFields[key])
-    ) {
-      return false;
-    }
-  }
-  return leftCount === countKeys(rightFields, false);
+  return sameObjectFields(
+    left as Record<string, unknown>,
+    right as Record<string, unknown>,
+    false,
+  );
 }
 
 /** Same row, words included. */
@@ -54,41 +72,42 @@ export function sameRow(a: CombinedUtterance, b: CombinedUtterance): boolean {
   return sameHeaderValue(a, b);
 }
 
+function sameNumberList(
+  a: readonly number[] | undefined,
+  b: readonly number[] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a?.length && !b?.length) return true;
+  if (!a || !b) return false;
+  return sameItems(a, b);
+}
+
 export function sameRowHeader(
   a: CombinedUtterance,
   b: CombinedUtterance,
 ): boolean {
   if (a === b) return true;
-  const leftFields = a as unknown as Record<string, unknown>;
-  const rightFields = b as unknown as Record<string, unknown>;
-  let leftCount = 0;
-  for (const key in leftFields) {
-    if (key === "words" || !Object.hasOwn(leftFields, key)) continue;
-    leftCount += 1;
-    if (
-      !Object.hasOwn(rightFields, key) ||
-      !sameHeaderValue(leftFields[key], rightFields[key])
-    ) {
-      return false;
-    }
-  }
-  return leftCount === countKeys(rightFields, true);
+  return sameObjectFields(
+    a as unknown as Record<string, unknown>,
+    b as unknown as Record<string, unknown>,
+    true,
+  );
 }
 
 export function sameIgnoredWords(
   a: CombinedUtterance,
   b: CombinedUtterance,
 ): boolean {
-  return sameItems(a.ignored_word_indices ?? [], b.ignored_word_indices ?? []);
+  return sameNumberList(a.ignored_word_indices, b.ignored_word_indices);
 }
 
 export function sameEdgeSuppressedWords(
   a: CombinedUtterance,
   b: CombinedUtterance,
 ): boolean {
-  return sameItems(
-    a.edge_suppressed_word_indices ?? [],
-    b.edge_suppressed_word_indices ?? [],
+  return sameNumberList(
+    a.edge_suppressed_word_indices,
+    b.edge_suppressed_word_indices,
   );
 }
 
@@ -103,5 +122,5 @@ export function sameLockedWords(
   a: CombinedUtterance,
   b: CombinedUtterance,
 ): boolean {
-  return sameItems(a.locked_word_indices ?? [], b.locked_word_indices ?? []);
+  return sameNumberList(a.locked_word_indices, b.locked_word_indices);
 }

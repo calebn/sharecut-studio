@@ -1,12 +1,10 @@
 import type {
   ClipRow,
-  CombinedUtterance,
   FadeCurve,
   PendingEditView,
   ProjectView,
   TimelineComment,
   TrackView,
-  TranscriptWordView,
 } from "../types/project";
 import type { ClipFadeCurves } from "../utils/fadeCurves";
 import { pendingEdgePlacement } from "../utils/pendingEdgePlacement";
@@ -15,14 +13,13 @@ import {
   sourceSecInClipToTimeline,
 } from "../utils/timebase";
 import type { DocumentFileSignature } from "./cursor";
-import { reuseUnchanged, sameItems } from "./reuseUnchanged";
 import {
-  sameEdgeSuppressedWords,
-  sameIgnoredWords,
-  sameLockedWords,
-  sameRowHeader,
-  sameSuppressedOnly,
-} from "./transcriptRowHeader";
+  overlayTranscriptWords,
+  utteranceSourceKey,
+} from "./overlayTranscriptWords";
+import { reuseUnchanged } from "./reuseUnchanged";
+
+export { utteranceSourceKey };
 
 export type ProjectHydration = {
   transcript_words?: boolean;
@@ -139,210 +136,6 @@ export function mergeProjectPatch(
     (next as unknown as Record<string, unknown>)[key] = value;
   }
   return reuseUnchanged(previous, next);
-}
-
-export function utteranceSourceKey(utterance: CombinedUtterance): string {
-  return `${utterance.track_id}\0${utterance.source_id ?? ""}\0${utterance.start}\0${utterance.end}`;
-}
-
-function remapOverlayWords(
-  words: TranscriptWordView[],
-  previous: CombinedUtterance,
-  incoming: CombinedUtterance,
-): TranscriptWordView[] {
-  const prevStart = previous.timeline_start;
-  const nextStart = incoming.timeline_start;
-  const delta =
-    typeof prevStart === "number" && typeof nextStart === "number"
-      ? nextStart - prevStart
-      : 0;
-  return words.map((word) => {
-    const next: TranscriptWordView = { ...word };
-    if (typeof word.timeline_start === "number") {
-      next.timeline_start = word.timeline_start + delta;
-    }
-    if (typeof word.timeline_end === "number") {
-      next.timeline_end = word.timeline_end + delta;
-    }
-    if (word.mappable === undefined && incoming.mappable !== undefined) {
-      next.mappable = incoming.mappable;
-    }
-    return next;
-  });
-}
-
-function remapWouldFillMappable(
-  words: readonly TranscriptWordView[],
-  row: CombinedUtterance,
-): boolean {
-  return (
-    row.mappable !== undefined && words.some((w) => w.mappable === undefined)
-  );
-}
-
-function samePlacementTranslation(
-  previous: CombinedUtterance,
-  incoming: CombinedUtterance,
-): boolean {
-  if (previous.mappable !== incoming.mappable) return false;
-  const before = previous.timeline_spans ?? [];
-  const after = incoming.timeline_spans ?? [];
-  if (before.length !== after.length) return false;
-  const delta = (incoming.timeline_start ?? 0) - (previous.timeline_start ?? 0);
-  return before.every((span, index) => {
-    const afterSpan = after[index];
-    return (
-      afterSpan !== undefined &&
-      Math.abs(span.start + delta - afterSpan.start) < 1e-7 &&
-      Math.abs(span.end + delta - afterSpan.end) < 1e-7
-    );
-  });
-}
-
-type Placement = ProjectView["clips"]["tracks"][string][number];
-type PlacementIndex = Map<string, Map<string, Placement>>;
-type PlacementChange =
-  { kind: "changed" } | { kind: "same"; delta: number | null };
-
-function indexPlacements(project: ProjectView): PlacementIndex {
-  const index: PlacementIndex = new Map();
-  for (const lane of Object.values(project.clips.tracks)) {
-    for (const clip of lane) {
-      const keys = new Set([`track:${clip.track_id}`]);
-      if (clip.origin_track_id != null)
-        keys.add(`track:${clip.origin_track_id}`);
-      if (clip.source_id != null) keys.add(`source:${clip.source_id}`);
-      for (const key of keys) {
-        const clips = index.get(key) ?? new Map<string, Placement>();
-        clips.set(clip.id, clip);
-        index.set(key, clips);
-      }
-    }
-  }
-  return index;
-}
-
-function recordingPlacements(index: PlacementIndex, row: CombinedUtterance) {
-  const clips = new Map(index.get(`track:${row.track_id}`));
-  if (row.source_id != null) {
-    for (const [id, clip] of index.get(`source:${row.source_id}`) ?? []) {
-      clips.set(id, clip);
-    }
-  }
-  return clips;
-}
-
-function comparePlacements(
-  before: Map<string, Placement>,
-  after: Map<string, Placement>,
-): PlacementChange {
-  if (before.size !== after.size) return { kind: "changed" };
-  let delta: number | null = null;
-  for (const [id, clip] of before) {
-    const next = after.get(id);
-    if (!next) return { kind: "changed" };
-    delta ??= next.timeline_start - clip.timeline_start;
-    if (
-      clip.track_id !== next.track_id ||
-      clip.origin_track_id !== next.origin_track_id ||
-      clip.source_id !== next.source_id ||
-      clip.recording_key !== next.recording_key ||
-      clip.timing_steps !== next.timing_steps ||
-      clip.timing_summary !== next.timing_summary ||
-      clip.source_start !== next.source_start ||
-      clip.source_end !== next.source_end ||
-      Math.abs(next.timeline_start - clip.timeline_start - delta) >= 1e-7 ||
-      Math.abs(next.timeline_end - clip.timeline_end - delta) >= 1e-7 ||
-      !sameItems(
-        clip.timing?.steps ?? [],
-        next.timing?.steps ?? [],
-        (a, b) => a.at === b.at && a.delta_sec === b.delta_sec,
-      )
-    )
-      return { kind: "changed" };
-  }
-  return { kind: "same", delta };
-}
-
-function clipMappingComparison(previous: ProjectView, incoming: ProjectView) {
-  const before = indexPlacements(previous);
-  const after = indexPlacements(incoming);
-  const changes = new Map<string, PlacementChange>();
-  return (row: CombinedUtterance, next: CombinedUtterance): boolean => {
-    const key = JSON.stringify([row.track_id, row.source_id ?? null]);
-    let change = changes.get(key);
-    if (!change) {
-      change = comparePlacements(
-        recordingPlacements(before, row),
-        recordingPlacements(after, row),
-      );
-      changes.set(key, change);
-    }
-    const delta = (next.timeline_start ?? 0) - (row.timeline_start ?? 0);
-    return (
-      change.kind === "same" &&
-      (change.delta === null || Math.abs(change.delta - delta) < 1e-7)
-    );
-  };
-}
-
-function overlayTranscriptWords(
-  previous: ProjectView["transcript"],
-  incoming: ProjectView["transcript"],
-  previousProject: ProjectView,
-  incomingProject: ProjectView,
-): { transcript: ProjectView["transcript"]; complete: boolean } {
-  if (!incoming) {
-    return { transcript: incoming, complete: false };
-  }
-  const previousBySource = new Map<string, CombinedUtterance[]>();
-  for (const utterance of previous?.utterances ?? []) {
-    if (utterance.words) {
-      const key = utteranceSourceKey(utterance);
-      const candidates = previousBySource.get(key) ?? [];
-      candidates.push(utterance);
-      previousBySource.set(key, candidates);
-    }
-  }
-  const sameClipMapping = clipMappingComparison(
-    previousProject,
-    incomingProject,
-  );
-  let complete = incoming.utterances.length > 0;
-  const utterances = incoming.utterances.map((utterance) => {
-    if (utterance.words) {
-      return utterance;
-    }
-    const prior = previousBySource.get(utteranceSourceKey(utterance))?.shift();
-    if (
-      !prior?.words ||
-      prior.text !== utterance.text ||
-      prior.word_split !== utterance.word_split ||
-      !sameClipMapping(prior, utterance) ||
-      !samePlacementTranslation(prior, utterance) ||
-      !sameIgnoredWords(prior, utterance) ||
-      !sameEdgeSuppressedWords(prior, utterance) ||
-      !sameSuppressedOnly(prior, utterance) ||
-      !sameLockedWords(prior, utterance)
-    ) {
-      complete = false;
-      return utterance;
-    }
-    if (
-      sameRowHeader(prior, utterance) &&
-      !remapWouldFillMappable(prior.words, utterance)
-    )
-      return prior;
-    return {
-      ...utterance,
-      words: remapOverlayWords(prior.words, prior, utterance),
-    };
-  });
-  const kept =
-    previous && sameItems(previous.utterances, utterances)
-      ? previous.utterances
-      : utterances;
-  return { transcript: { ...incoming, utterances: kept }, complete };
 }
 
 function preserveHydratedFields(
