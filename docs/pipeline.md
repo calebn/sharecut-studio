@@ -154,7 +154,7 @@ A per-track Clear (`ClearExtractedRoomToneBed`) removes the current extracted be
 
 The summary reads `2 beds extracted (host 8.0 s, guest 5.5 s); 1 kept (recorded: has_bed); 0 none (...)`, with each kept or bedless track and the reason. One track's failure never stops the run; it is reported as `step_error`. A bed that cannot be written says why: `unsafe_path` (a symlinked `raw/` that leaves the project), `access_denied` or `disk_full`; `unreadable_file` covers audio that cannot be decoded and any other write failure.
 
-### Decision: Room-tone beds are extracted by default, and recorded room tone wins
+### Decision: Room-tone beds are on by default, and recorded room tone wins
 
 <!-- decision
 id: D-room-tone-beds-on-by-default
@@ -178,7 +178,7 @@ enforced-by:
 - tests/test_room_tone.py::test_unusable_bed_falls_back_to_track_air
 -->
 
-Every project extracts a room-tone bed for each voice track that lacks one. A specially recorded bed always takes precedence over an extracted one. An edit pad is filled from the track's recorded room tone when it has a usable bed; otherwise the tone is taken from a quiet stretch of the track itself.
+By default a project extracts a room-tone bed for each voice track that lacks one. A specially recorded bed always takes precedence over an extracted one. An edit pad is filled from the track's recorded room tone when it has a usable bed; otherwise the tone is taken from a quiet stretch of the track itself.
 
 ## Gate fill
 

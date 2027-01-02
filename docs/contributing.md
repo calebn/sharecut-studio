@@ -104,7 +104,7 @@ A change deletes the code and screens it replaces. Duplicates go outright; unuse
 6. Add tests under `tests/`; run the affected tests locally with `--no-cov`, plus `make lint-py` / `make format-py-check` / `make typecheck` for Python changes. GitHub Actions runs a [selection of pytest files](testing-ci.md#pr-pytest-selection) on the PR, never the full suite; the nightly promotion run and release PRs (except proven version-only refreshes) run the full `make test` suite and enforce **≥95%** coverage. For `gui/web/` changes, run focused Vitest tests and relevant static checks locally; CI runs the equivalent frontend checks (oxlint + Stylelint + Biome `format:check` + strict `typecheck` + Vitest + build); on a PR, Vitest runs [related files only](testing-ci.md#pr-vitest-selection). Use local `make test` / `make ci` for extensive changes or full-suite diagnosis.
 7. Update a doc a reader would now be misled by — see [Docs in sync](#docs-in-sync).
 
-### Decision: Every timeline edit has a GUI and an agent route through central tooling
+### Decision: Every timeline edit has a route, through central tooling
 
 <!-- decision
 id: D-edits-through-central-tooling
@@ -117,10 +117,10 @@ evidence:
 enforced-by:
 - tests/test_project_writers_check.py::test_unlisted_writer_fails
 - tests/test_project_writers_check.py::test_count_growth_fails
-manual-review: the reviewer of a new edit action checks that it has both routes
+manual-review: the reviewer of a new edit action checks that it has a route
 -->
 
-Every action that edits the timeline is available in the GUI and through MCP or CLI, and the project file is written only through the central tooling. Writers that still skip the dispatcher are listed and the list can only shrink.
+Every action that edits the timeline can be done from the GUI, MCP or CLI, and the project file is written only through the central tooling. Writers that still skip the dispatcher are listed and the list can only shrink.
 
 ### Host platform
 

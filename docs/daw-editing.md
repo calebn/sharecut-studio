@@ -36,8 +36,7 @@ enforced-by:
 manual-review: a change to the show kit is checked to keep the one-tap offer on a new episode
 -->
 
-Inserting an intro or outro at the start moves the existing audio later by
-default. A new episode offers the show kit in one tap, and recurring segments
+A new episode offers the show kit in one tap, and recurring segments
 can be exported and imported.
 
 ## Known cut limits
