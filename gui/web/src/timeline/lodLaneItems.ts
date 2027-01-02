@@ -129,34 +129,30 @@ export function lodClipPlan(opts: {
 
 /**
  * Partition drawn lane entries into interactive entries and lightweight
- * coalesced bars for narrow non-retained pending suggestions on dense lanes
- * (`pendingCount > VIRTUALIZE_MIN_CLIPS`). Endpoints, retained/focused items
- * (plus `±LANE_JUMP` keyboard neighbors), and suggestions at least
+ * coalesced bars when more than `VIRTUALIZE_MIN_CLIPS` drawn pending
+ * suggestions remain in `entries`. Endpoints, retained/focused items (plus
+ * `±LANE_JUMP` keyboard neighbors), and suggestions at least
  * `MIN_PENDING_DOM_PX` wide stay full interactive `<PendingEditOverlay>`s.
  */
 export function lodPendingPlan(opts: {
   entries: readonly LaneEntry[];
-  pendingCount: number;
   zoomPxPerSec: number;
   retainEditIds: ReadonlySet<string>;
   focusedId: string | null;
 }): LodPendingPlan {
-  const { entries, pendingCount, zoomPxPerSec, retainEditIds, focusedId } =
-    opts;
-  if (
-    pendingCount <= VIRTUALIZE_MIN_CLIPS ||
-    zoomPxPerSec <= 0 ||
-    entries.length === 0
-  ) {
+  const { entries, zoomPxPerSec, retainEditIds, focusedId } = opts;
+  if (zoomPxPerSec <= 0 || entries.length === 0) {
     return { entries, coalescedRuns: [] };
   }
 
+  let drawnPendingCount = 0;
   let firstPendingAt = -1;
   let lastPendingAt = -1;
   let focusedAt = -1;
   for (let at = 0; at < entries.length; at += 1) {
     const entry = entries[at]!;
     if (entry.kind === "pending") {
+      drawnPendingCount += 1;
       if (firstPendingAt === -1) firstPendingAt = at;
       lastPendingAt = at;
       if (focusedId !== null && entry.edits[0]?.id === focusedId) {
@@ -166,7 +162,7 @@ export function lodPendingPlan(opts: {
       focusedAt = at;
     }
   }
-  if (firstPendingAt === -1) {
+  if (drawnPendingCount <= VIRTUALIZE_MIN_CLIPS || firstPendingAt === -1) {
     return { entries, coalescedRuns: [] };
   }
 
