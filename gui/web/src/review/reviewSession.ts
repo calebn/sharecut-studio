@@ -108,7 +108,9 @@ export function mergeOpen(
 }
 
 function without<T>(set: ReadonlySet<T>, drop: readonly T[]) {
-  return new Set([...set].filter((v) => !drop.includes(v)));
+  if (drop.length === 0 || set.size === 0) return set;
+  const dropSet = new Set(drop);
+  return new Set([...set].filter((v) => !dropSet.has(v)));
 }
 
 function speakerAfterRestore(s: ReviewSession, owner: string | undefined) {
@@ -131,9 +133,12 @@ function observe(s: ReviewSession, open: readonly ReviewEntry[]) {
   };
   const hits = [...s.decided.values()];
   const back = hits.filter((hit) => hit.left && openAs(hit) !== undefined);
+  const backSet = new Set(back);
   const gone = hits.filter((hit) => !hit.left && openAs(hit) !== idOf(hit));
-  const taken = [...hits.filter((hit) => hit.left), ...gone].filter(
-    (hit) => !back.includes(hit) && openIds.has(idOf(hit)),
+  const candidates = hits.filter((hit) => hit.left);
+  candidates.push(...gone);
+  const taken = candidates.filter(
+    (hit) => !backSet.has(hit) && openIds.has(idOf(hit)),
   );
   const decided = new Map(s.decided);
   for (const hit of back) decided.delete(idOf(hit));
@@ -201,9 +206,17 @@ export function reviewSession(
       return { ...s, looksRight: new Set(s.looksRight).add(a.id) };
     case "decided": {
       const decided = new Map(s.decided);
+      const snapshotById = new Map<string, ReviewEntry>();
+      for (const e of a.snapshot) {
+        if (!snapshotById.has(e.item.id)) snapshotById.set(e.item.id, e);
+      }
+      const resultById = new Map<string, DecisionPlan["items"][number]>();
+      for (const i of a.plan.items) {
+        if (!resultById.has(i.id)) resultById.set(i.id, i);
+      }
       for (const id of a.plan.decidedIds) {
-        const entry = a.snapshot.find((e) => e.item.id === id);
-        const result = a.plan.items.find((i) => i.id === id)?.result;
+        const entry = snapshotById.get(id);
+        const result = resultById.get(id)?.result;
         if (!entry || !result || entry.item.result || decided.has(id)) continue;
         const item = { ...entry.item, result };
         decided.set(id, { entry: { ...entry, item }, left: false });
@@ -307,12 +320,14 @@ export function useReviewSession(
       result,
       waive,
     }: ReviewIntent): (DecisionPlan & { redo: () => void }) | null => {
-      const view = items.map((i) =>
-        claimed.current.has(i.id) && !i.result ? { ...i, result } : i,
-      );
-      const fresh = ids.filter((id) =>
-        view.some((i) => i.id === id && !i.result),
-      );
+      const undecidedIds = new Set<string>();
+      const view = items.map((i) => {
+        const next =
+          claimed.current.has(i.id) && !i.result ? { ...i, result } : i;
+        if (!next.result) undecidedIds.add(next.id);
+        return next;
+      });
+      const fresh = ids.filter((id) => undecidedIds.has(id));
       if (fresh.length === 0) return null;
       const plan = planDecision(view, fresh, result, {
         filter: s.filter,

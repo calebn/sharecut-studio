@@ -3,7 +3,6 @@ import type {
   Selection,
   TranscriptWordView,
 } from "../types/project";
-import { findTranscriptWordIn } from "../utils/transcript";
 
 export interface IgnoredWordRun {
   trackId: string;
@@ -85,15 +84,37 @@ export function selectionAllIgnored(
   const utterances = project?.transcript?.utterances ?? [];
   const lo = Math.min(startWordIndex, endWordIndex);
   const hi = Math.max(startWordIndex, endWordIndex);
+  const targetSource = sourceId ?? null;
+  const intBounds = Number.isInteger(lo) && Number.isInteger(hi);
+  const expectedCount = intBounds ? hi - lo + 1 : Infinity;
+  const seen = new Set<number>();
   let sawWord = false;
-  for (let i = lo; i <= hi; i += 1) {
-    const word = findTranscriptWordIn(utterances, trackId, i, sourceId);
-    if (!word) {
+  for (const utterance of utterances) {
+    if (
+      utterance.track_id !== trackId ||
+      (utterance.source_id ?? null) !== targetSource
+    ) {
       continue;
     }
-    sawWord = true;
-    if (!word.ignored) {
-      return false;
+    for (const word of utterance.words ?? []) {
+      const index = word.word_index;
+      if (
+        index == null ||
+        index < lo ||
+        index > hi ||
+        (!intBounds && !Number.isInteger(index - lo)) ||
+        seen.has(index)
+      ) {
+        continue;
+      }
+      seen.add(index);
+      sawWord = true;
+      if (!word.ignored) {
+        return false;
+      }
+      if (seen.size >= expectedCount) {
+        return true;
+      }
     }
   }
   return sawWord;
