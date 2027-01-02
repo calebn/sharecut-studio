@@ -8,6 +8,11 @@ import type {
   RecordSnapshot,
   RecoveryLink,
 } from "../record/types";
+import {
+  copyUploadBody,
+  recordUploadSearchParams,
+} from "../record/upload/params";
+import type { RecordUploadTransport } from "../record/upload/transport";
 import { isShareProjectKey } from "../shareMode";
 import type {
   RoomRevokeResponse,
@@ -22,6 +27,7 @@ import type {
 } from "../types/shares";
 import { ApiError, isAbortError, readApiFailure } from "../utils/apiError";
 import { resolveEffectiveIceServers } from "../utils/icePolicy";
+import { hostUploadControls } from "./hostRecordUpload";
 import { apiFetch, HOST_KEY, recordProjectKey } from "./http";
 
 export async function listHostShares(
@@ -592,7 +598,29 @@ export async function postHostRecordCommand(
   return res.json() as Promise<RecordSnapshot>;
 }
 
-export { hostRecordUploadTransport } from "./hostRecordUpload";
+export function hostRecordUploadTransport(
+  projectPath: string,
+): RecordUploadTransport {
+  return {
+    ...hostUploadControls(projectPath),
+    async put(args) {
+      const q = recordUploadSearchParams({
+        ...args,
+        extra: { path: projectPath },
+      });
+      const res = await apiFetch(
+        HOST_KEY,
+        { host: `/api/record/upload?${q.toString()}` },
+        {
+          method: "POST",
+          body: copyUploadBody(args.data),
+          signal: args.signal,
+        },
+      );
+      return res.json();
+    },
+  };
+}
 
 export async function hostLandRecord(projectPath: string): Promise<{
   clips: unknown[];

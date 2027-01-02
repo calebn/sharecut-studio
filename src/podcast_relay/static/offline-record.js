@@ -203,7 +203,13 @@
   // name. Check only the requested file, never read every take into memory.
   async function confirmedAudio(copy, provisional) {
     if (!provisional) return playableWavBlob(copy.file);
-    const digest = await crypto.subtle.digest("SHA-256", await copy.file.arrayBuffer());
+    const state = sharecutOfflineHash.sha256.create();
+    const chunk = 1024 * 1024;
+    for (let start = 0; start < copy.file.size; start += chunk) {
+      const part = copy.file.slice(start, start + chunk);
+      state.update(new Uint8Array(await part.arrayBuffer()));
+    }
+    const digest = state.digest();
     const hash = Array.from(new Uint8Array(digest))
       .map((byte) => byte.toString(16).padStart(2, "0"))
       .join("");
@@ -916,7 +922,7 @@
           } catch {
             // Another tab may have replaced or removed this recording.
           }
-          status.textContent = "This file couldn't be confirmed. Reopen this link to check which audio is available.";
+          status.textContent = "This file couldn't be confirmed. Keep this browser's data. Reopen this link to check available audio in the same browser when the host is online.";
         });
         actions.append(saveBtn);
       }

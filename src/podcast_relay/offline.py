@@ -18,7 +18,10 @@ def _static_text(name: str) -> str:
 
 def offline_record_script() -> str:
     """Return the origin-scoped cold-start OPFS recovery script for offline `/rec/` pages."""
-    return _static_text("offline-record.js")
+    # The offline page must not need a second request or load remote code.
+    return "\n".join(
+        ("(() => {", _static_text("offline-sha256.js"), _static_text("offline-record.js"), "})();")
+    )
 
 
 def offline_page(

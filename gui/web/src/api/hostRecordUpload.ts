@@ -1,16 +1,9 @@
-import { captureNow, observeStatus } from "../record/keeper/receipt";
-import {
-  copyUploadBody,
-  recordUploadSearchParams,
-} from "../record/upload/params";
-import type { RecordUploadTransport } from "../record/upload/transport";
+import { captureNow, observeStatus } from "../utils/roomClock";
 import { apiFetch, HOST_KEY } from "./http";
 
-export function hostRecordUploadTransport(
-  projectPath: string,
-): RecordUploadTransport {
+export function hostUploadControls(projectPath: string) {
   return {
-    async status(signal) {
+    async status(signal?: AbortSignal) {
       const sent = captureNow();
       const res = await apiFetch(
         HOST_KEY,
@@ -23,7 +16,7 @@ export function hostRecordUploadTransport(
       observeStatus(status, sent);
       return status;
     },
-    async exclude(request, signal) {
+    async exclude(request: object, signal?: AbortSignal) {
       const res = await apiFetch(
         HOST_KEY,
         {
@@ -38,23 +31,7 @@ export function hostRecordUploadTransport(
       );
       return res.json();
     },
-    async put(args) {
-      const q = recordUploadSearchParams({
-        ...args,
-        extra: { path: projectPath },
-      });
-      const res = await apiFetch(
-        HOST_KEY,
-        { host: `/api/record/upload?${q.toString()}` },
-        {
-          method: "POST",
-          body: copyUploadBody(args.data),
-          signal: args.signal,
-        },
-      );
-      return res.json();
-    },
-    async revokeRoomTone(signal) {
+    async revokeRoomTone(signal?: AbortSignal) {
       const q = new URLSearchParams({
         path: projectPath,
         kind: "room_tone",

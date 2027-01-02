@@ -1276,7 +1276,10 @@ Store a new provisional stream under `<index>.pending` with its usual
 `<index>.json` journal. Only after confirming the eligible bytes and saving
 their fingerprint may the browser rename it to `<index>.wav`. If rename is
 unavailable, current readers can still verify and offer the confirmed file
-under its original name. An older relay cannot offer it.
+under its original name. The current offline page verifies the saved SHA-256
+in 1 MiB chunks before download. An older relay cannot offer files retained
+under that name. Keep the browser data and reopen the same link in the
+original browser profile when Studio is online or the relay has updated.
 Missing or unreadable timing evidence cannot authorize playback. Keep the
 browser's data. Reopen a valid link in the same browser on the same device
 when Studio is online.

@@ -60,7 +60,13 @@ function buildOfflineRelayHtml(): string {
 }
 
 function readOfflineRelayScript(): string {
-  return readFileSync(path.join(RELAY_STATIC_DIR, "offline-record.js"), "utf8");
+  return [
+    "(() => {",
+    ...["offline-sha256.js", "offline-record.js"].map((name) =>
+      readFileSync(path.join(RELAY_STATIC_DIR, name), "utf8"),
+    ),
+    "})();",
+  ].join("\n");
 }
 
 async function seedOpfsKeeper(
@@ -949,7 +955,7 @@ test.describe("guest post-session recovery UX", () => {
         takeIndex: 0,
         participantId: "p_guest",
         segmentIndex,
-        pcmBytes: 2880,
+        pcmBytes: segmentIndex === 0 ? 2 * 1024 * 1024 : 2880,
         sampleMarker: 21 + segmentIndex,
         provisionalName: true,
       });
@@ -1025,12 +1031,22 @@ test.describe("guest post-session recovery UX", () => {
     });
     const downloads: string[] = [];
     reopened.on("download", (d) => downloads.push(d.suggestedFilename()));
+    // A confirmed file can remain under its provisional name on browsers
+    // without atomic move. Integrity checks must fit small read budgets.
+    await reopened.evaluate(() => {
+      const read = Blob.prototype.arrayBuffer;
+      Blob.prototype.arrayBuffer = async function () {
+        if (this.size > 1024 * 1024) throw new RangeError("oversized read");
+        return read.call(this);
+      };
+    });
     const next = reopened.waitForEvent("download");
     await available.click();
     const bytes = readFileSync((await (await next).path())!);
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(
       confirmed.fileSha256,
     );
+    await reopened.reload(); // restore unrestricted reads for the independent snapshot
     expect(await opfsSnapshot(reopened)).toEqual(before);
 
     // A well-formed digest for different PCM cannot authorize an export.
