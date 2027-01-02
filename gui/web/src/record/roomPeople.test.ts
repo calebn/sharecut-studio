@@ -237,3 +237,40 @@ describe("roomPeople whose link is out of date (#6557)", () => {
     ).toEqual(["Maya"]);
   });
 });
+
+describe("roomPeople when a guest needs Finish saving", () => {
+  it("marks connected guests with recovery_pending as needs-finish in a stopped room", () => {
+    const recovering = recordParticipant({
+      participant_id: "p_ava",
+      display_name: "Ava",
+      connected: true,
+      recovery_pending: true,
+    });
+    const offline = recordParticipant({
+      participant_id: "p_off",
+      display_name: "Bo",
+      connected: false,
+      recovery_pending: true,
+    });
+    const stopped = roomPeople(
+      recordSnapshot({
+        state: "stopped",
+        participants: [host, recovering, offline],
+      }),
+      { youId: "p_host" },
+    );
+    expect(stopped.map((person) => person.saving)).toEqual([
+      null,
+      "needs-finish",
+      null,
+    ]);
+    const recording = roomPeople(
+      recordSnapshot({
+        state: "recording",
+        participants: [host, recovering],
+      }),
+      { youId: "p_host" },
+    );
+    expect(recording[1]?.saving).toBeNull();
+  });
+});

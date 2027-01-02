@@ -571,6 +571,21 @@ describe("endRoomReadiness", () => {
       ).toBe("waiting");
     });
 
+    it("names connected guests who still need to press Finish saving before generic saving", () => {
+      const snap = room({
+        participants: [host, { ...ava, recovery_pending: true }],
+      });
+      expect(
+        endRoomReadiness(snap, [row("p_host")], {
+          ...ok,
+          unsaved: { takes: 1, saving: 1, stalled: 0 },
+        }),
+      ).toEqual({
+        status: "waiting",
+        reason: "Ava needs to press Finish saving.",
+      });
+    });
+
     it("still names the guest of a stalled current take", () => {
       expect(
         endRoomReadiness(after(true), rows1, {
@@ -713,6 +728,38 @@ describe("endRoomAsk", () => {
       title: "End room for 1 guest?",
       message: "Everyone in it is sent out.",
     });
+  });
+
+  it("warns in End room confirm when stopped connected guests need to press Finish saving", () => {
+    const one = endRoomAsk(
+      recordSnapshot({
+        state: "stopped",
+        participants: [
+          host,
+          guest("a", { display_name: "Ava", recovery_pending: true }),
+        ],
+      }),
+    );
+    expect(one).toMatchObject({
+      guests: 1,
+      needsConfirm: true,
+      title: "End room for 1 guest?",
+      message:
+        "Ava still needs to press Finish saving. Everyone in it is sent out.",
+    });
+    const two = endRoomAsk(
+      recordSnapshot({
+        state: "stopped",
+        participants: [
+          host,
+          guest("a", { display_name: "Ava", recovery_pending: true }),
+          guest("b", { display_name: "Bo", recovery_pending: true }),
+        ],
+      }),
+    );
+    expect(two.message).toBe(
+      "Ava and Bo still need to press Finish saving. Everyone in it is sent out.",
+    );
   });
 
   it("words guests in the plural and a running or paused take with the save", () => {

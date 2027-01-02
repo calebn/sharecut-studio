@@ -1,4 +1,5 @@
-import type { RecordParticipant } from "./types";
+import { participantName } from "./participantName";
+import type { RecordParticipant, RecordSnapshot } from "./types";
 
 export const HOST_PARTICIPANT_ID = "p_host";
 
@@ -31,4 +32,18 @@ export function presenceOf(
     return takeOpen ? "notInTake" : "joining";
   }
   return "live";
+}
+
+export function connectedPendingFinishNames(
+  snapshot: RecordSnapshot,
+): string[] {
+  return snapshot.participants
+    .filter(
+      (person) =>
+        !person.removed &&
+        person.role === "guest" &&
+        person.connected &&
+        person.recovery_pending === true,
+    )
+    .map((person) => participantName(person));
 }

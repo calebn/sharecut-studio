@@ -70,6 +70,7 @@ export function serverTake(
 export type OwnTakeOutcome =
   | { kind: "finishing" }
   | { kind: "saving"; percent?: number }
+  | { kind: "needs-finish" }
   | { kind: "failed" }
   | { kind: "saved" }
   | {
@@ -113,11 +114,12 @@ function withShortfalls(
   return shortfalls.length > 1 ? { ...worst, shortfalls } : worst;
 }
 
+function uploadNeedsFinish(upload: RecordUploadProgress): boolean {
+  return upload.recoverable && !upload.uploading && !upload.pending;
+}
+
 function uploadStuck(upload: RecordUploadProgress): boolean {
-  return (
-    Boolean(upload.error) ||
-    (upload.recoverable && !upload.uploading && !upload.pending)
-  );
+  return Boolean(upload.error) || uploadNeedsFinish(upload);
 }
 
 function withoutTakes(
@@ -256,7 +258,8 @@ export function ownTakeOutcome(input: {
       // rest cannot arrive either, whatever part did, unless the device is
       // still being scanned.
       const readEmpty = local.kind === "read" && local.settled;
-      return (readEmpty && server.fileAcked === 0) ||
+      const canFinish = !accessEnded && uploadNeedsFinish(upload);
+      return (!canFinish && readEmpty && server.fileAcked === 0) ||
         (accessEnded && (readEmpty || local.kind === "unreadable"))
         ? { kind: "failed" }
         : PENDING;
@@ -301,6 +304,9 @@ export function ownTakeOutcome(input: {
   ) {
     return withShortfalls(worst, settled);
   }
+  if (!accessEnded && uploadNeedsFinish(upload)) {
+    return { kind: "needs-finish" };
+  }
   if (uploadStuck(upload)) {
     return { kind: "failed" };
   }
@@ -344,6 +350,8 @@ export function ownSaving(outcome: OwnTakeOutcome | null): RoomSaving | null {
       return "saved";
     case "partly-saved":
       return "partly-saved";
+    case "needs-finish":
+      return "needs-finish";
     case "failed":
       return "failed";
     case "not-recorded":

@@ -229,6 +229,7 @@ def _join(snap: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> Reco
         existing.consented = None
         existing.consented_wall_ms = None
         existing.storage_blocked = False
+        existing.recovery_pending = False
     return snap
 
 
@@ -299,6 +300,7 @@ _SELF_FLAGS: dict[str, tuple[str, str]] = {
     "SetMuted": ("muted", "muted"),
     "HeadphonesAck": ("headphones_ack", "ok"),
     "StorageBlocked": ("storage_blocked", "blocked"),
+    "RecoveryPending": ("recovery_pending", "pending"),
 }
 _BOOL_ROOM_FLAGS: dict[str, str] = {
     "SetPreRoll": "pre_roll_enabled",

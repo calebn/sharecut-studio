@@ -135,6 +135,12 @@ describe("guestRoomPhase", () => {
       savedPeople: 0,
       totalPeople: 1,
     });
+    expect(phase({ kind: "needs-finish" })).toEqual({
+      kind: "saving",
+      savedPeople: 0,
+      totalPeople: 1,
+      needsFinish: true,
+    });
   });
 
   it("does not call a stopped take saved when no outcome is known", () => {

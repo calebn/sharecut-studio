@@ -48,6 +48,7 @@ RecordCommandType = Literal[
     "SetMuted",
     "HeadphonesAck",
     "StorageBlocked",
+    "RecoveryPending",
     "Heartbeat",
     "Start",
     "Pause",
@@ -72,6 +73,7 @@ COMMAND_TYPES: frozenset[str] = frozenset(
         "SetMuted",
         "HeadphonesAck",
         "StorageBlocked",
+        "RecoveryPending",
         "Heartbeat",
         "Start",
         "Pause",
@@ -103,7 +105,7 @@ HOST_ONLY: frozenset[str] = frozenset(
     }
 )
 REQUIRES_JOIN_CAP: frozenset[str] = frozenset(
-    {"Consent", "SetMuted", "SegmentReport", "StorageBlocked", "VideoReport"}
+    {"Consent", "SetMuted", "SegmentReport", "StorageBlocked", "RecoveryPending", "VideoReport"}
 )
 REQUIRES_VIDEO_CAP: frozenset[str] = frozenset({"VideoReport"})
 REQUIRES_COMMENT_CAP: frozenset[str] = frozenset({"Comment"})
@@ -161,6 +163,11 @@ class HeadphonesAckPayload(BaseModel):
 class StorageBlockedPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
     blocked: bool
+
+
+class RecoveryPendingPayload(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    pending: bool
 
 
 class SegmentReportPayload(BaseModel):
@@ -280,6 +287,7 @@ _PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "SetMuted": SetMutedPayload,
     "HeadphonesAck": HeadphonesAckPayload,
     "StorageBlocked": StorageBlockedPayload,
+    "RecoveryPending": RecoveryPendingPayload,
     "SetTarget": SetTargetPayload,
     "Start": StartPayload,
     "PreRoll": PreRollPayload,

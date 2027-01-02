@@ -560,7 +560,7 @@ flowchart TD
    reader hears each segment start and finish politely, not each chunk; the guest
    room shows no chunk counts. For an incomplete or stalled take the alerts offer
    **Resume saving** and **Save a copy** ("Saving stopped.", which network trouble raises only after 30 s of failed retries, and never raises for a saved guest, including a saved guest whose device scan cannot be read), or **Finish saving**
-   ("We found part of your recording."). The host's Record stage shows "Saving to
+   ("We found part of your recording."; while recovery is available, the guest's pill and own tile read "Finish saving" instead of "Saving stopped" / "Couldn't save", and the host sees who needs to press **Finish saving**). The host's Record stage shows "Saving to
    project…" then "Saved to project" for every recorded participant and segment.
    Download produces one ZIP containing all
    retained segments, plus `room-tone.wav` when this device still holds

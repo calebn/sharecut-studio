@@ -125,6 +125,18 @@ describe("guestTabTitle", () => {
       "Saving stopped | Shot of Truth",
     ],
     [
+      "needs finish saving",
+      {
+        phase: {
+          kind: "saving",
+          savedPeople: 0,
+          totalPeople: 1,
+          needsFinish: true,
+        } as RoomPhase,
+      },
+      "Finish saving | Shot of Truth",
+    ],
+    [
       "saved",
       { phase: { kind: "saved" } as RoomPhase },
       "Saved to project | Shot of Truth",

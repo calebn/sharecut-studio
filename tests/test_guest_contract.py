@@ -1019,6 +1019,7 @@ RECORD_WS_COMMAND_PAYLOADS: dict[str, dict[str, object]] = {
     "SetMuted": {"muted": False},
     "HeadphonesAck": {"ok": True},
     "StorageBlocked": {"blocked": True},
+    "RecoveryPending": {"pending": True},
     "Heartbeat": {},
     "Start": {"expected_take_index": -1},
     "Pause": {},

@@ -3137,6 +3137,43 @@ describe("Record stage capture and storage", () => {
     ).toBeNull();
   });
 
+  it("names a guest who needs Finish saving in the host pill, dock, and tile", () => {
+    setRoom({
+      state: "stopped",
+      take_index: 0,
+      participants: [
+        hostPerson(),
+        recordParticipant({
+          participant_id: "p_g",
+          role: "guest",
+          display_name: "Ava",
+          connected: true,
+          recovery_pending: true,
+        }),
+      ],
+      takes: [
+        {
+          take_index: 0,
+          session_start_wall_ms: 0,
+          session_start_iso: "2026-01-01T00:00:00Z",
+          stopped_wall_ms: 8_300,
+          consented_participant_ids: ["p_host", "p_g"],
+          pauses: [],
+          segment_reports: { p_host: 1 },
+        },
+      ],
+    });
+    mount();
+    expect(
+      screen.getAllByText("Ava needs to press Finish saving").length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Saving · 0 of 2 · Ava needs to press Finish saving"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/keep this page open/)).toBeNull();
+    expect(screen.getByText("Finish saving")).toBeInTheDocument();
+  });
+
   it("surfaces a stage alert when a stopped host take reports 0 segments", async () => {
     setRoom({
       state: "stopped",

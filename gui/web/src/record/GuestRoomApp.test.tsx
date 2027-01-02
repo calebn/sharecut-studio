@@ -1839,7 +1839,11 @@ describe("GuestRoomApp", () => {
           { timeout: 4000 },
         ),
       ).toBeInTheDocument();
-      expect(screen.getByText("Saving stopped")).toBeInTheDocument();
+      expect(screen.queryByText("Saving stopped")).toBeNull();
+      expect(screen.queryByText("Couldn't save")).toBeNull();
+      expect(
+        screen.getAllByText("Finish saving").length,
+      ).toBeGreaterThanOrEqual(2);
       expect(
         screen.queryByRole("heading", { name: "Join the room" }),
       ).toBeNull();

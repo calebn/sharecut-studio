@@ -1,6 +1,7 @@
 import type { RoomPhase } from "../system/roomPhase";
 import { recordingClockMs } from "./clock";
 import { participantName } from "./participantName";
+import { connectedPendingFinishNames } from "./participantPresence";
 import {
   PRE_ROLL_HOLD_MS,
   preRollLeftMs,
@@ -139,8 +140,18 @@ export function hostRoomPhase(
       const fold = takeSaveFold(snapshot, options.segments ?? []);
       const { saved, total } = fold;
       const problems = fold.partialIds.length + fold.notRecordedIds.length;
-      if (total === 0 || saved + problems < total) {
-        return { kind: "saving", savedPeople: saved, totalPeople: total };
+      const needsFinishNames = connectedPendingFinishNames(snapshot);
+      if (
+        total === 0 ||
+        saved + problems < total ||
+        needsFinishNames.length > 0
+      ) {
+        return {
+          kind: "saving",
+          savedPeople: saved,
+          totalPeople: total,
+          ...(needsFinishNames.length > 0 ? { needsFinishNames } : {}),
+        };
       }
       return problems > 0
         ? {

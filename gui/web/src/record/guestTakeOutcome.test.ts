@@ -333,7 +333,7 @@ describe("ownTakeOutcome", () => {
     expect(outcomeOf({ me: null })).toBeNull();
   });
 
-  it("reads an upload error or a stranded partial as failed, never as progress", () => {
+  it("softens a stranded recoverable take to needs-finish until pressed, keeping real failures as failed", () => {
     const local = held([[0, 1]]);
     expect(
       outcomeOf({
@@ -342,8 +342,24 @@ describe("ownTakeOutcome", () => {
       }),
     ).toEqual({ kind: "failed" });
     expect(outcomeOf({ local, upload: upload({ recoverable: true }) })).toEqual(
-      { kind: "failed" },
+      { kind: "needs-finish" },
     );
+    expect(
+      outcomeOf({
+        local,
+        upload: upload({
+          recoverable: true,
+          error: "Incomplete partial segment recovered on Finish saving.",
+        }),
+      }),
+    ).toEqual({ kind: "needs-finish" });
+    expect(
+      outcomeOf({
+        local,
+        upload: upload({ recoverable: true }),
+        accessEnded: true,
+      }),
+    ).toEqual({ kind: "failed" });
     expect(
       outcomeOf({
         local,
@@ -836,6 +852,7 @@ describe("ownSaving", () => {
       total: 100,
     });
     expect(ownSaving({ kind: "saved" })).toBe("saved");
+    expect(ownSaving({ kind: "needs-finish" })).toBe("needs-finish");
     expect(ownSaving({ kind: "failed" })).toBe("failed");
     expect(ownSaving({ kind: "not-recorded", take: 2 })).toBe("not-recorded");
   });

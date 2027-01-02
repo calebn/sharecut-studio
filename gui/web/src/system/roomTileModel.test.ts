@@ -31,6 +31,14 @@ describe("roomTileLabel for a take that was saved in part", () => {
   });
 });
 
+describe("roomTileLabel for a take waiting on Finish saving", () => {
+  it("reads Finish saving instead of Couldn't save", () => {
+    expect(roomTileLabel(live({ you: true, saving: "needs-finish" }))).toBe(
+      "Ava, you, Finish saving",
+    );
+  });
+});
+
 describe("roomTileLabel for the viewer's own tile", () => {
   it("says you right after the name", () => {
     expect(roomTileLabel(live({ you: true }))).toBe("Ava, you");

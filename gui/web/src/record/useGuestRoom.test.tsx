@@ -2583,5 +2583,40 @@ describe("useGuestRoom", () => {
       );
       expect(result.current.sinkError).toBeNull();
     });
+
+    it("syncs RecoveryPending while stopped with an unsent partial and clears it once Finish saving runs", async () => {
+      stubUploadFetch();
+      const sink = new MemorySink();
+      await seedPendingKeeper(sink, {
+        sessionId: "room1",
+        takeIndex: 0,
+        participantId: "p_g",
+      });
+      const { result } = await renderStopped(sink);
+      await waitFor(() =>
+        expect(sockets[0]?.commands("RecoveryPending")).toEqual([
+          expect.objectContaining({ payload: { pending: true } }),
+        ]),
+      );
+      act(() =>
+        sockets[0]?.emit({
+          type: "Snapshot",
+          snapshot: snapshotOf({
+            state: "stopped",
+            take_index: 0,
+            participants: [
+              { ...guest, consented: true, recovery_pending: true },
+            ],
+          }),
+        }),
+      );
+      await act(async () => result.current.keeperActions.recover?.());
+      await waitFor(() =>
+        expect(sockets[0]?.commands("RecoveryPending")).toEqual([
+          expect.objectContaining({ payload: { pending: true } }),
+          expect.objectContaining({ payload: { pending: false } }),
+        ]),
+      );
+    });
   });
 });

@@ -264,6 +264,13 @@ export function guestRoomPhase(
           take: outcome.take,
           ...shortTakesOf(outcome),
         };
+      case "needs-finish":
+        return {
+          kind: "saving",
+          savedPeople: 0,
+          totalPeople: 1,
+          needsFinish: true,
+        };
       case "failed":
         return { kind: "saving", savedPeople: 0, totalPeople: 1, failed: true };
       case "saving":

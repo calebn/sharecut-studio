@@ -7,6 +7,7 @@ import type { CantHearReason, RoomAlertInput } from "./roomAlertModel";
 import { isGone, isRecorded } from "./roomGone";
 import {
   clockText,
+  guestFinishActionSentence,
   type RoomPhase,
   savingPercent,
   takeNumbersText,
@@ -255,6 +256,9 @@ function hostRecord(phase: RoomPhase): RoomRecord {
 }
 
 function savingLine(phase: Extract<RoomPhase, { kind: "saving" }>): string {
+  if (phase.needsFinishNames?.length) {
+    return `Saving · ${phase.savedPeople} of ${phase.totalPeople} · ${guestFinishActionSentence(phase.needsFinishNames)}`;
+  }
   const percent = savingPercent(phase);
   return percent === null
     ? `Saving · ${phase.savedPeople} of ${phase.totalPeople} · keep this page open`
@@ -283,7 +287,8 @@ function guestExit(
   if (
     (device.uploading || device.verifying) &&
     phase.kind === "saving" &&
-    !phase.failed
+    !phase.failed &&
+    !phase.needsFinish
   ) {
     return { leaveHeld: LEAVE_WHILE_SAVING_REASON };
   }
@@ -301,7 +306,10 @@ function roomDock(
   device: DeviceWork,
   viewerWidth: ViewerWidth,
 ): RecordDockMode {
-  const saving = phase.kind === "saving" && !phase.failed ? phase : null;
+  const saving =
+    phase.kind === "saving" && !phase.failed && !phase.needsFinish
+      ? phase
+      : null;
   if (role !== "guest") {
     return saving
       ? { kind: "status", text: savingLine(saving) }

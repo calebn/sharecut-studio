@@ -1085,6 +1085,58 @@ describe("roomViewModel dock", () => {
     ).toEqual({ kind: "controls" });
   });
 
+  it("keeps the guest controls and releases Leave while waiting on Finish saving", () => {
+    expect(
+      roomViewModel(
+        base({
+          role: "guest",
+          phase: {
+            kind: "saving",
+            savedPeople: 0,
+            totalPeople: 1,
+            needsFinish: true,
+          },
+          device: { uploading: true },
+        }),
+      ).dock,
+    ).toEqual({ kind: "controls" });
+  });
+
+  it("names guests who need to press Finish saving in the host dock", () => {
+    expect(
+      roomViewModel(
+        base({
+          role: "host",
+          phase: {
+            kind: "saving",
+            savedPeople: 1,
+            totalPeople: 2,
+            needsFinishNames: ["Ava"],
+          },
+        }),
+      ).dock,
+    ).toEqual({
+      kind: "status",
+      text: "Saving · 1 of 2 · Ava needs to press Finish saving",
+    });
+    expect(
+      roomViewModel(
+        base({
+          role: "host",
+          phase: {
+            kind: "saving",
+            savedPeople: 1,
+            totalPeople: 4,
+            needsFinishNames: ["Ava", "Bo", "Cy"],
+          },
+        }),
+      ).dock,
+    ).toEqual({
+      kind: "status",
+      text: "Saving · 1 of 4 · Ava, Bo, and Cy need to press Finish saving",
+    });
+  });
+
   it("gives a saved guest the closing line and Done", () => {
     expect(
       roomViewModel(base({ role: "guest", phase: { kind: "saved" } })).dock,

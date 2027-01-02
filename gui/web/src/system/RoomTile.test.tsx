@@ -34,6 +34,7 @@ describe("RoomTile states in words", () => {
     ],
     [live({ connection: "lost" }), "Reconnecting…"],
     [live({ saving: "saved" }), "Saved"],
+    [live({ saving: "needs-finish" }), "Finish saving"],
     [live({ saving: "failed" }), "Couldn't save"],
     [live({ saving: { done: 2, total: 5 } }), "Saving 40%"],
   ])("prints the status for %j", (props, text) => {

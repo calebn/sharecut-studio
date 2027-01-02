@@ -121,6 +121,40 @@ describe("RoomStatusPill", () => {
         failed: true,
       }),
     ).toEqual({ state: "failed", text: "Saving stopped" });
+    expect(
+      roomPillRendering({
+        kind: "saving",
+        savedPeople: 0,
+        totalPeople: 1,
+        needsFinish: true,
+      }),
+    ).toEqual({ state: "needs-you", text: "Finish saving" });
+    expect(
+      roomPillRendering({
+        kind: "saving",
+        savedPeople: 1,
+        totalPeople: 2,
+        needsFinishNames: ["Ava"],
+      }),
+    ).toEqual({
+      state: "needs-you",
+      text: "Ava needs to press Finish saving",
+    });
+    expect(
+      roomPillRendering(
+        {
+          kind: "saving",
+          savedPeople: 1,
+          totalPeople: 3,
+          needsFinishNames: ["Ava", "Bo"],
+        },
+        true,
+      ),
+    ).toEqual({
+      state: "needs-you",
+      text: "Waiting on Finish saving",
+      hint: "Ava and Bo need to press Finish saving",
+    });
   });
 
   it("writes an hour as h:mm:ss", () => {

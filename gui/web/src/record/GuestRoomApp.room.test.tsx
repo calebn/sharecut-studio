@@ -1889,6 +1889,8 @@ describe("GuestRoomApp dock outside the saving phase", () => {
     });
     render(<GuestRoomApp token="t" />);
     expect(screen.queryByText(SAVING)).toBeNull();
+    expect(screen.queryByText("Saving stopped")).toBeNull();
+    expect(screen.queryByText("Couldn't save")).toBeNull();
     expect(dock().notes).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Finish saving" }),

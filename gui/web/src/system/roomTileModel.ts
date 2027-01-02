@@ -8,6 +8,7 @@ export type RoomSaving =
   | { done: number; total: number }
   | "saved"
   | "partly-saved"
+  | "needs-finish"
   | "failed"
   | "not-recorded"
   | "saving";
@@ -106,6 +107,7 @@ function savingText(saving: RoomSaving): string {
   if (saving === "saving") return "Saving";
   if (saving === "saved") return ROOM_TILE_TEXT.saved;
   if (saving === "partly-saved") return ROOM_TILE_TEXT.partlySaved;
+  if (saving === "needs-finish") return ROOM_TILE_TEXT.needsFinish;
   if (saving === "failed") return ROOM_TILE_TEXT.failed;
   if (saving === "not-recorded") return ROOM_TILE_TEXT.notRecorded;
   return savingPercentText(saving.done, saving.total);

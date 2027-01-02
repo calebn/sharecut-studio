@@ -141,7 +141,15 @@ export function roomPeople(
         !participant.connected &&
         !tookPartInAnyTake(snapshot, participant.participant_id),
       muted: participant.muted,
-      saving: options.saving?.[participant.participant_id] ?? null,
+      saving:
+        options.saving?.[participant.participant_id] ??
+        (!you &&
+        snapshot.state === "stopped" &&
+        participant.role === "guest" &&
+        participant.connected &&
+        participant.recovery_pending === true
+          ? "needs-finish"
+          : null),
     };
     if (
       entry.presence === "live" &&
