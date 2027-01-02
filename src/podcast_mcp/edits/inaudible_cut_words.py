@@ -203,11 +203,13 @@ class CutWordIndex:
         retained: list[tuple[float, float, float]] = []
         bleed: list[tuple[float, float]] = []
         original_starts_list: list[float] = []
+        flags: list[int] = []
         add_live = live_spans.append
         add_bound = boundaries.append
         add_retained = retained.append
         add_bleed = bleed.append
         add_start = original_starts_list.append
+        add_flag = flags.append
         starts_sorted = True
         boundaries_sorted = True
         prev_start = float("-inf")
@@ -224,6 +226,9 @@ class CutWordIndex:
             if not w.suppressed:
                 if we > ws:
                     add_live((ws, we))
+                    add_flag(3)
+                else:
+                    add_flag(0)
                 if ws < prev_bound or we < ws:
                     boundaries_sorted = False
                 prev_bound = we
@@ -232,6 +237,8 @@ class CutWordIndex:
                 add_bound((we, two_i + 1))
                 add_retained((ws, ws, we))
                 add_retained((we, ws, we))
+            else:
+                add_flag(1 if we > ws else 0)
             if w.audibility_status == "bleed" or (
                 w.speaker_match_track and w.speaker_match_track != track_id
             ):
@@ -246,10 +253,10 @@ class CutWordIndex:
         if starts_sorted:
             starts = original_starts
             for i in range(n - 1, -1, -1):
-                w = words[i]
-                if w.end > w.start:
+                flag = flags[i]
+                if flag:
                     live = i
-                    if not w.suppressed:
+                    if flag == 3:
                         audible = i
                 first_live[i] = live
                 first_audible[i] = audible
@@ -258,10 +265,10 @@ class CutWordIndex:
             starts = tuple(start for start, _ in starts_with_indexes)
             for pos in range(n - 1, -1, -1):
                 i = starts_with_indexes[pos][1]
-                w = words[i]
-                if w.end > w.start:
+                flag = flags[i]
+                if flag:
                     live = min(live, i)
-                    if not w.suppressed:
+                    if flag == 3:
                         audible = min(audible, i)
                 first_live[pos] = live
                 first_audible[pos] = audible

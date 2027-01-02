@@ -13,6 +13,7 @@ from podcast_mcp.edits.cut_speech import LaneSourceExtent
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import ClipJoinMode, FadeCurve
+from podcast_mcp.models.words_revision import word_attr_revision
 from podcast_mcp.util.batch_scope import scoped, scoped_get
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.intervals import merge_intervals
@@ -146,12 +147,22 @@ class _WordIndex(NamedTuple):
     def dumped_overlapping(self, first: float, last: float) -> list[dict[str, Any]]:
         """:meth:`overlapping` as ``model_dump(mode="json")``, each word dumped once."""
         found: list[dict[str, Any]] = []
+        word_dumps: dict[int, tuple[int, TranscriptWord, dict[str, Any]]] = scoped(
+            "vc_word_dumps", dict
+        )
+        rev = word_attr_revision()
         for at in range(bisect_left(self.end_reach, first), bisect_right(self.starts, last)):
             word = self.words[at]
             if word.end >= first:
                 dump = self.dumps[at]
                 if dump is None:
-                    dump = self.dumps[at] = word.model_dump(mode="json")
+                    hit = word_dumps.get(id(word))
+                    if hit is not None and hit[0] == rev and hit[1] is word:
+                        dump = hit[2]
+                    else:
+                        dump = word.model_dump(mode="json")
+                        word_dumps[id(word)] = (rev, word, dump)
+                    self.dumps[at] = dump
                 found.append(dump)
         return found
 
@@ -189,20 +200,34 @@ def _kept_word_index(transcript: Transcript) -> _KeptWordIndex:
     return transcript.memoize_words("_verdict_kept_words", build)
 
 
-def _words_near(project: EpisodeProject) -> Callable[[str, str | None, float, float], Any]:
-    """A lookup of a source's words overlapping [first, last], bisected on the sorted words."""
-    index: dict[tuple[str, str | None], _WordIndex | None] = {}
+class _NearWordsLookup:
+    """Cached per-source word-index lookup for verdict keys."""
 
-    def near(track_id: str, source_id: str | None, first: float, last: float) -> list[Any] | None:
-        if (track_id, source_id) not in index:
-            transcript = project.transcript_for_source(track_id, source_id)
-            index[track_id, source_id] = _word_index(transcript) if transcript else None
-        found = index[track_id, source_id]
+    __slots__ = ("_index", "_project")
+
+    def __init__(self, project: EpisodeProject) -> None:
+        self._project = project
+        self._index: dict[tuple[str, str | None], _WordIndex | None] = {}
+
+    def index_for(self, track_id: str, source_id: str | None) -> _WordIndex | None:
+        key = (track_id, source_id)
+        if key not in self._index:
+            transcript = self._project.transcript_for_source(track_id, source_id)
+            self._index[key] = _word_index(transcript) if transcript else None
+        return self._index[key]
+
+    def __call__(
+        self, track_id: str, source_id: str | None, first: float, last: float
+    ) -> list[dict[str, Any]] | None:
+        found = self.index_for(track_id, source_id)
         if found is None:
             return None
         return found.dumped_overlapping(first, last)
 
-    return near
+
+def _words_near(project: EpisodeProject) -> _NearWordsLookup:
+    """A lookup of a source's words overlapping [first, last], bisected on the sorted words."""
+    return _NearWordsLookup(project)
 
 
 def _span_source_windows(
@@ -335,6 +360,27 @@ def _same_found(left: list[Any] | None, right: list[Any] | None) -> bool:
     return len(left) == len(right) and all(a is b for a, b in zip(left, right, strict=True))
 
 
+_IndexForFn = Callable[[str, str | None], _WordIndex | None]
+_WordIndexRef = tuple[str, str | None, _WordIndex | None]
+_RampCacheEntry = tuple[
+    tuple[_WordIndexRef, ...] | None,
+    list[tuple[tuple[Any, ...], Any]],
+    str,
+    str,
+]
+
+
+def _word_indexes_for(
+    idx_for: _IndexForFn,
+    lookups: Sequence[tuple[tuple[Any, ...], Any]],
+) -> tuple[_WordIndexRef, ...]:
+    pairs = sorted(
+        {(args[0], args[1]) for args, _ in lookups},
+        key=lambda pair: (pair[0], pair[1] is not None, pair[1] or ""),
+    )
+    return tuple((tid, sid, idx_for(tid, sid)) for tid, sid in pairs)
+
+
 def outside_ramps_encoded(
     clip: Clip, near: Callable[..., Any], opens: bool, closes: bool
 ) -> tuple[str, str] | None:
@@ -349,22 +395,55 @@ def outside_ramps_encoded(
     ramp_in, ramp_out = _outside_ramp_edges(clip, opens, closes)
     if not (ramp_in or ramp_out):
         return None
-    # repr keeps 1, 1.0 and True apart, as the JSON does.
-    key = repr(
+    # Tuple key with (type(v), v) for numeric/bool fields keeps 1, 1.0 and True apart, as JSON does.
+    gain_db = clip.gain_db
+    in_key = (
         (
-            clip.track_id,
-            clip.source_id,
-            ramp_in and (clip.source_start, clip.fade_in_ms, clip.join_in_mode, clip.fade_in_curve),
-            ramp_out and (clip.source_end, clip.fade_out_ms, clip.fade_out_curve),
-            clip.gain_db,
+            (type(ss := clip.source_start), ss),
+            (type(fi := clip.fade_in_ms), fi),
+            clip.join_in_mode,
+            clip.fade_in_curve,
         )
+        if ramp_in
+        else None
     )
-    memo: dict[str, tuple[list[tuple[tuple[Any, ...], Any]], str, str]] = scoped(
-        "vc_outside_ramps", dict
+    out_key = (
+        (
+            (type(se := clip.source_end), se),
+            (type(fo := clip.fade_out_ms), fo),
+            clip.fade_out_curve,
+        )
+        if ramp_out
+        else None
     )
+    key: tuple[Any, ...] = (
+        clip.track_id,
+        clip.source_id,
+        in_key,
+        out_key,
+        (type(gain_db), gain_db),
+    )
+    memo: dict[tuple[Any, ...], _RampCacheEntry] = scoped("vc_outside_ramps", dict)
     held = memo.get(key)
-    if held is not None and all(_same_found(near(*args), found) for args, found in held[0]):
-        return held[1], held[2]
+    raw_idx_for = getattr(near, "index_for", None)
+    idx_for: _IndexForFn | None = cast(_IndexForFn, raw_idx_for) if callable(raw_idx_for) else None
+    if held is not None:
+        held_indexes, held_lookups, out_repr, out_json = held
+        if (
+            idx_for is not None
+            and held_indexes is not None
+            and all(idx_for(tid, sid) is cached_idx for tid, sid, cached_idx in held_indexes)
+        ):
+            return out_repr, out_json
+        if all(_same_found(near(*args), found) for args, found in held_lookups):
+            if idx_for is not None:
+                memo[key] = (
+                    _word_indexes_for(idx_for, held_lookups),
+                    held_lookups,
+                    out_repr,
+                    out_json,
+                )
+            return out_repr, out_json
     lookups: list[tuple[tuple[Any, ...], Any]] = []
 
     def recording(*args: Any) -> Any:
@@ -373,9 +452,10 @@ def outside_ramps_encoded(
         return found
 
     ramps = _outside_ramps(clip, recording, opens, closes)
-    made = (repr(ramps), _dumps(ramps))
-    memo[key] = (lookups, *made)
-    return made
+    out_repr, out_json = repr(ramps), _dumps(ramps)
+    word_indexes = _word_indexes_for(idx_for, lookups) if idx_for is not None else None
+    memo[key] = (word_indexes, lookups, out_repr, out_json)
+    return out_repr, out_json
 
 
 def _outside_ramps(
