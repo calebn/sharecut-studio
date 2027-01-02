@@ -291,21 +291,22 @@ class _Recording:
         return self._air.band_levels(self.track_id, self.media, band)
 
     def _stats(
-        self, band: BandShape, levels: np.ndarray, spans: list[tuple[float, float]]
-    ) -> BandStats | PauseAirSkip:
+        self, band: BandShape, bands: BandLevels, spans: list[tuple[float, float]]
+    ) -> tuple[BandStats, np.ndarray, np.ndarray | None] | PauseAirSkip:
+        if (levels := bands.all_levels()) is None:
+            return PauseAirSkip.NO_ROOM
         in_words = frames_in(spans, levels.size)
         padded = frames_in([(a - WORD_PAD_SEC, b + WORD_PAD_SEC) for a, b in spans], levels.size)
         level_speech = speech_level_db(levels[in_words])
-        smooth = smoothed(levels)
+        smooth, floor = bands.smoothed_and_floor(levels)
         least = least_spread(self._air.sample_rate, band)
-        sound_speech: float | None
+        sound_speech = level_speech if level_speech is not None else speech_level_db(levels)
         if level_speech is not None:
-            ceiling = level_speech - BREATH_BELOW_SPEECH_DB[1]
             silent = self._air.session_silent_frames(self, levels.size)
-            read = read_recording_room(smooth, silent, ~padded, least, ceiling)
-            sound_speech = level_speech
+            read = read_recording_room(
+                smooth, silent, ~padded, least, level_speech - BREATH_BELOW_SPEECH_DB[1]
+            )
         else:
-            sound_speech = speech_level_db(levels)
             read = read_unwatched_room(smooth, least, sound_speech)
         if read is None:
             return PauseAirSkip.NO_ROOM
@@ -313,38 +314,36 @@ class _Recording:
         whole = is_one_sound(
             smooth, room, sound_speech, BREATH_BELOW_SPEECH_DB, band is SPEECH_BAND
         )
-        spread = local_spread(smooth, room, least)
-        return BandStats(band, room, level_speech, sound_speech, least, levels, spread, whole)
+        spread = local_spread(smooth, room, least, floor=floor)
+        stats = BandStats(band, room, level_speech, sound_speech, least, levels, spread, whole)
+        return stats, smooth, floor
 
     def _read(self) -> _Reading | PauseAirSkip:
         spans = self.spoken_spans() + self._split_words(cut=True)
         sounds: list[Sound] = []
         observations: list[BandStats] = []
-        speech_db: float | None = None
         for band in _BANDS:
             bands = self._band_levels(band)
-            levels = None if bands is None else bands.all_levels()
-            if levels is None:
+            if bands is None:
                 return PauseAirSkip.NO_ROOM
-            stats = self._stats(band, levels, spans)
-            if isinstance(stats, PauseAirSkip):
-                return stats
+            built = self._stats(band, bands, spans)
+            if isinstance(built, PauseAirSkip):
+                return built
+            stats, smooth, floor = built
             observations.append(stats)
-            sounds += (
-                [Sound(0, levels.size, False)]
-                if stats.whole
-                else find_sounds(
-                    levels,
+            if stats.whole:
+                sounds.append(Sound(0, stats.levels.size, False))
+            else:
+                sounds += find_sounds(
+                    stats.levels,
                     stats.room,
                     stats.sound_speech,
                     stats.least,
-                    breath_below_speech_db=BREATH_BELOW_SPEECH_DB,
                     gate_on_speech=band is SPEECH_BAND,
+                    smooth=smooth,
+                    floor=floor,
                 )
-            )
-            if band is SPEECH_BAND:
-                speech_db = stats.level_speech
-        return _Reading(speech_db, merge_sounds(sounds), tuple(observations))
+        return _Reading(observations[0].level_speech, merge_sounds(sounds), tuple(observations))
 
     def release(self) -> None:
         """Let go of the dense levels now, not when the recording is collected."""

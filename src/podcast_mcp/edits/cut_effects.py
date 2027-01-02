@@ -33,7 +33,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.util.batch_scope import frozen_state, scoped, scoped_by_file
 from podcast_mcp.util.intervals import subtract_intervals
-from podcast_mcp.util.media_identity import same_recording
+from podcast_mcp.util.media_identity import resolved_path, same_recording
 
 if TYPE_CHECKING:
     from podcast_mcp.edits.audio_cache import TrackAudioCache
@@ -179,7 +179,7 @@ def _make_cut_audio_effect(
     return CutAudioEffect(
         ctx.track_id,
         source.source_id,
-        source.path.resolve(),
+        resolved_path(source.path),
         start,
         end,
         join,
@@ -556,33 +556,26 @@ def native_pad_origins() -> dict[str, PadEffect]:
 
 
 def pause_edge_clips(project: EpisodeProject, edge: PauseEdgeFade) -> list[Clip]:
-
-    matched = []
-    for clip in clips_for_track(project, edge.track_id):
-        if clip.source_id != edge.source_id:
-            continue
-        try:
-            media = recording_audio_path(project, clip.track_id, clip.source_id).resolve(
-                strict=True
-            )
-        except (CodedError, OSError, ValueError):
-            continue
-        if (
-            same_recording(media, edge._media)
-            and abs(
-                (clip.source_end if edge.side == "left" else clip.source_start) - edge.source_sec
-            )
-            <= 1e-6
-            and abs(
-                (clip.timeline_end if edge.side == "left" else clip.timeline_start)
-                - edge.timeline_sec
-            )
-            <= 1e-6
-            and clip.source_start <= edge.source_start + 1e-6
-            and clip.source_end >= edge.source_end - 1e-6
-        ):
-            matched.append(clip)
-    return matched
+    candidates = [
+        clip for clip in clips_for_track(project, edge.track_id) if clip.source_id == edge.source_id
+    ]
+    if not candidates:
+        return []
+    try:
+        media = recording_audio_path(project, edge.track_id, edge.source_id).resolve(strict=True)
+    except (CodedError, OSError, ValueError):
+        return []
+    if not same_recording(media, edge._media):
+        return []
+    is_left = edge.side == "left"
+    return [
+        clip
+        for clip in candidates
+        if abs((clip.source_end if is_left else clip.source_start) - edge.source_sec) <= 1e-6
+        and abs((clip.timeline_end if is_left else clip.timeline_start) - edge.timeline_sec) <= 1e-6
+        and clip.source_start <= edge.source_start + 1e-6
+        and clip.source_end >= edge.source_end - 1e-6
+    ]
 
 
 def unremoved_source_holds(

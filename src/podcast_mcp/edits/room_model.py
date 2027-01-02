@@ -360,7 +360,13 @@ class Lines(NamedTuple):
     spread: np.ndarray
 
 
-def _local_lines(smooth: np.ndarray, room: Room, least: float) -> Lines:
+def _local_lines(
+    smooth: np.ndarray,
+    room: Room,
+    least: float,
+    *,
+    floor: np.ndarray | None = None,
+) -> Lines:
     """The line and the reach at each frame of ``smooth``: ``room``'s, or lower where the
     room near the frame is quieter.
 
@@ -372,15 +378,17 @@ def _local_lines(smooth: np.ndarray, room: Room, least: float) -> Lines:
     a stretch that is all sound keeps ``room``'s. A gate's digital silence has no local
     read: its line is its own.
     """
-    spread = local_spread(smooth, room, least)
-    if spread is None:
+    width = 2 * round(LOCAL_ROOM_SEC / LEVEL_FRAME_SEC) + 1
+    if room.level_db <= DIGITAL_SILENCE_DB or smooth.size < width:
         return Lines(
             np.full(smooth.size, room.line_db),
             np.full(smooth.size, room.reach_db),
             np.full(smooth.size, room.level_db),
             np.full(smooth.size, room.spread_db),
         )
-    return lines_over(local_floor(smooth), spread, room)
+    resolved_floor = local_floor(smooth) if floor is None else floor
+    spread = _clipped_spread(smooth - resolved_floor, least)
+    return lines_over(resolved_floor, spread, room)
 
 
 def local_floor(smooth: np.ndarray) -> np.ndarray:
@@ -394,14 +402,21 @@ def local_floor(smooth: np.ndarray) -> np.ndarray:
     return np.interp(frames, centres, np.percentile(windows, ANCHOR_PERCENTILE, axis=1))
 
 
-def local_spread(smooth: np.ndarray, room: Room, least: float) -> float | None:
+def local_spread(
+    smooth: np.ndarray,
+    room: Room,
+    least: float,
+    *,
+    floor: np.ndarray | None = None,
+) -> float | None:
     """How far all of ``smooth`` stands over its running floor, read as :func:`_clipped_spread`
     reads a room's; ``None`` where there is no local read (a gate's digital silence, or fewer
     frames than one window)."""
     width = 2 * round(LOCAL_ROOM_SEC / LEVEL_FRAME_SEC) + 1
     if room.level_db <= DIGITAL_SILENCE_DB or smooth.size < width:
         return None
-    return _clipped_spread(smooth - local_floor(smooth), least)
+    resolved_floor = local_floor(smooth) if floor is None else floor
+    return _clipped_spread(smooth - resolved_floor, least)
 
 
 def lines_over(floor: np.ndarray, spread: float, room: Room) -> Lines:
@@ -470,8 +485,10 @@ def find_sounds(
     speech_db: float | None,
     least: float,
     *,
-    breath_below_speech_db: tuple[float, float],
+    breath_below_speech_db: tuple[float, float] = BREATH_BELOW_SPEECH_DB,
     gate_on_speech: bool = True,
+    smooth: np.ndarray | None = None,
+    floor: np.ndarray | None = None,
 ) -> list[Sound]:
     """The sounds in ``levels``: where the room's line is crossed, traced out to its reach.
 
@@ -492,13 +509,13 @@ def find_sounds(
     room tone) has no speech to protect. A sound quieter than that ceiling may be removed
     whole; digital silence is never a sound.
     """
-    smooth = smoothed(levels)
+    resolved_smooth = smoothed(levels) if smooth is None else smooth
     ceiling = -math.inf if speech_db is None else speech_db - breath_below_speech_db[1]
-    if is_one_sound(smooth, room, speech_db, breath_below_speech_db, gate_on_speech):
+    if is_one_sound(resolved_smooth, room, speech_db, breath_below_speech_db, gate_on_speech):
         return [Sound(0, levels.size, False)]
-    lines = _local_lines(smooth, room, least)
-    reach = bridge_short_dips(smooth > lines.reach, _DIP_FRAMES)
-    crossed = smooth > lines.line
+    lines = _local_lines(resolved_smooth, room, least, floor=floor)
+    reach = bridge_short_dips(resolved_smooth > lines.reach, _DIP_FRAMES)
+    crossed = resolved_smooth > lines.line
     sounds = [
         Sound(
             max(0, lo - SOUND_GUARD_FRAMES),
@@ -508,5 +525,5 @@ def find_sounds(
         for lo, hi in bool_runs(reach)
         if crossed[lo:hi].any()
     ]
-    sounds += _sustained(smooth, lines, ceiling, levels)
+    sounds += _sustained(resolved_smooth, lines, ceiling, levels)
     return merge_sounds(sounds)
