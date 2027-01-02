@@ -49,6 +49,9 @@ from podcast_mcp.edits.cut_effects_cache import (
     placed_before_and_after as _cached_placed_before_and_after,
 )
 from podcast_mcp.edits.cut_effects_cache import ramps_match_in_source
+from podcast_mcp.edits.cut_effects_cache import (
+    track_clips_only_shifted as _track_clips_only_shifted,
+)
 from podcast_mcp.edits.cut_placement import (
     SOURCE_GEOMETRY_TOLERANCE_SEC,
     CutScopeHold,
@@ -259,11 +262,14 @@ def _collect_track_effects(
                 before_leaf is not None
                 and not leaf.source.mute_spans
                 and leaf.source == before_leaf.source
-                and ramps_match_in_source(
-                    leaf,
-                    before_leaf,
-                    is_manual_long_fade=_is_manual_long_fade,
-                    tolerance=SOURCE_GEOMETRY_TOLERANCE_SEC,
+                and (
+                    (not leaf.ramps and not before_leaf.ramps)
+                    or ramps_match_in_source(
+                        leaf,
+                        before_leaf,
+                        is_manual_long_fade=_is_manual_long_fade,
+                        tolerance=SOURCE_GEOMETRY_TOLERANCE_SEC,
+                    )
                 )
             ):
                 continue
@@ -321,7 +327,9 @@ def completed_audio_effects(
                 continue
             old_clips = _effective_track_clips(before_track, track.id, raw_old)
             new_clips = _effective_track_clips(track, track.id, raw_new)
-            if old_clips == new_clips:
+            if old_clips == new_clips or _track_clips_only_shifted(
+                before, candidate, before_track, track, old_clips, new_clips
+            ):
                 continue
             old, new, before_plain = _placed_before_and_after(
                 before,

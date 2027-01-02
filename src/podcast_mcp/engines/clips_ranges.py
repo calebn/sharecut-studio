@@ -91,6 +91,7 @@ _CLIP_FAST_LAYOUT = (
 )
 _OBJECT_NEW = object.__new__
 _OBJECT_SETATTR = object.__setattr__
+_DEEPCOPY = copy.deepcopy
 
 
 def shell_copy_clip(clip: Clip, update: Mapping[str, Any] | None = None) -> Clip:
@@ -110,9 +111,7 @@ def shell_copy_clip(clip: Clip, update: Mapping[str, Any] | None = None) -> Clip
     ):
         src = clip.__dict__
         if len(src) == _CLIP_FAST_COUNT:
-            deepcopy = copy.deepcopy
-            obj_new = _OBJECT_NEW
-            obj_setattr = _OBJECT_SETATTR
+            deepcopy = _DEEPCOPY
             values = src.copy()
             if update is None:
                 fields_set = clip.__pydantic_fields_set__.copy()
@@ -120,14 +119,11 @@ def shell_copy_clip(clip: Clip, update: Mapping[str, Any] | None = None) -> Clip
                 values["mute_regions"] = (
                     [] if type(mutes) is list and not mutes else deepcopy(mutes)
                 )
-                bleed_restore = values["bleed_restore"]
-                if bleed_restore is not None:
+                if (bleed_restore := values["bleed_restore"]) is not None:
                     values["bleed_restore"] = deepcopy(bleed_restore)
-                timing = values["timing"]
-                if timing is not None:
+                if (timing := values["timing"]) is not None:
                     values["timing"] = deepcopy(timing)
-                segment_ref = values["segment_ref"]
-                if segment_ref is not None:
+                if (segment_ref := values["segment_ref"]) is not None:
                     values["segment_ref"] = deepcopy(segment_ref)
             else:
                 if update:
@@ -140,16 +136,21 @@ def shell_copy_clip(clip: Clip, update: Mapping[str, Any] | None = None) -> Clip
                     values["mute_regions"] = (
                         [] if type(mutes) is list and not mutes else deepcopy(mutes)
                     )
-                for attr in ("bleed_restore", "timing", "segment_ref"):
-                    if attr not in update:
-                        val = values[attr]
-                        if val is not None:
-                            values[attr] = deepcopy(val)
-            shell: Clip = obj_new(Clip)
-            obj_setattr(shell, "__dict__", values)
-            obj_setattr(shell, "__pydantic_fields_set__", fields_set)
-            obj_setattr(shell, "__pydantic_extra__", None)
-            obj_setattr(shell, "__pydantic_private__", None)
+                if (
+                    bleed_restore := values["bleed_restore"]
+                ) is not None and "bleed_restore" not in update:
+                    values["bleed_restore"] = deepcopy(bleed_restore)
+                if (timing := values["timing"]) is not None and "timing" not in update:
+                    values["timing"] = deepcopy(timing)
+                if (
+                    segment_ref := values["segment_ref"]
+                ) is not None and "segment_ref" not in update:
+                    values["segment_ref"] = deepcopy(segment_ref)
+            shell: Clip = _OBJECT_NEW(Clip)
+            _OBJECT_SETATTR(shell, "__dict__", values)
+            _OBJECT_SETATTR(shell, "__pydantic_fields_set__", fields_set)
+            _OBJECT_SETATTR(shell, "__pydantic_extra__", None)
+            _OBJECT_SETATTR(shell, "__pydantic_private__", None)
             return shell
     shell = clip.model_copy(update=update)
     values = shell.__dict__

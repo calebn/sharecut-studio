@@ -32,6 +32,7 @@ from podcast_mcp.edits.breath_detect import (
     breath_level_floor,
 )
 from podcast_mcp.edits.cut_effects import CutAudioEffect, PadEffect
+from podcast_mcp.edits.cut_effects_cache import _clips_sig
 from podcast_mcp.edits.cut_placement import (
     CutRejected,
     CutScopeHold,
@@ -92,7 +93,9 @@ from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.models.editorial import ExactRangeTarget
+from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.project import transcript_context
+from podcast_mcp.util.batch_scope import scoped
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
 from podcast_mcp.util.process import SubprocessError
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
@@ -576,6 +579,44 @@ def assess_held_source(
         return HeldAcoustics(("audio_unavailable",))
 
 
+def _session_air(project: EpisodeProject, audio_caches: dict[str, TrackAudioCache]) -> SessionAir:
+    box: dict[str, tuple[tuple[Any, ...], SessionAir]] = scoped("cut_safety_session_air", dict)
+    clips_sig = _clips_sig(project.clips)
+    transcript_fp = tuple(
+        (t.track_id, t.source_id, id(t), id(t.words), len(t.words), len(t.archived_words))
+        for t in project.transcripts
+    )
+    ac_sig = tuple((k, id(v)) for k, v in audio_caches.items())
+    sig = (
+        id(project),
+        project.meta.workspace_dir,
+        words_revision(),
+        transcript_fp,
+        project.tracks,
+        project.sources,
+        project.editorial.speaker_splits,
+        clips_sig,
+        ac_sig,
+    )
+    cached = box.get("entry")
+    if cached is not None and cached[0] == sig:
+        return cached[1]
+    snap_sig = (
+        id(project),
+        project.meta.workspace_dir,
+        words_revision(),
+        transcript_fp,
+        [t.model_copy(deep=True) for t in project.tracks],
+        [s.model_copy(deep=True) for s in project.sources],
+        [sp.model_copy(deep=True) for sp in project.editorial.speaker_splits],
+        clips_sig,
+        ac_sig,
+    )
+    air = SessionAir(project, audio_caches=audio_caches)
+    box["entry"] = (snap_sig, air)
+    return air
+
+
 def assess_held_pause(
     project: EpisodeProject,
     edit: EditDecision,
@@ -592,7 +633,7 @@ def assess_held_pause(
     before, after = words
     pause_span = held_pause_observation_span(project, edit, span, words, defaults)
     observation_span = (pause_span.lo, pause_span.hi)
-    air = SessionAir(project, audio_caches=audio_caches)
+    air = _session_air(project, audio_caches)
     acoustic = not manual and bool(
         defaults.get("tighten", {}).get("breath_handling", {}).get("enabled", True)
     )

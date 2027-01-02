@@ -714,7 +714,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # evaluated samples or keys.
 # #1449: a mute beside a lowered part fades between their gains; an envelope in the key holds both,
 # so an unchanged key evaluates to the same samples.
-EVIDENCE_CODE_PIN = "dfbf0005a53e53e0"
+# #7669: audio.py caches placed_sources leaves, skips window-free _stored_fades, fast-paths
+# timing-free bounds/single-tail durations without changing placement graphs or evidence bits.
+EVIDENCE_CODE_PIN = "544456bcb9b9448b"
 EVIDENCE_RECORD_REV_PIN = 5
 
 
@@ -754,6 +756,7 @@ TREE_AND_CONFIG_MODULES = (
     "timeline_render.py",
     "track_grid.py",
     "track_placement.py",
+    "track_placement_cache.py",
     "timed_pieces.py",
     "varispeed.py",
 )

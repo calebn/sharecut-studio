@@ -32,15 +32,14 @@ from podcast_mcp.edits.room_model import (
     SMOOTH_SEC,
     SOUND_DIP_SEC,
     SOUND_GUARD_FRAMES,
-    SUSTAIN_CORRELATED_FRAMES,
     SUSTAIN_FLOOR_SPREADS,
     SUSTAIN_MIN_SEC,
-    SUSTAIN_SPREADS,
     Lines,
     Room,
     Sound,
     lines_over,
     merge_sounds,
+    sustained_elevated_runs,
 )
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC
 from podcast_mcp.util.batch_scope import scoped, scoped_get
@@ -558,21 +557,15 @@ def window_sounds(window: WindowLines, rate: int, ceiling: float) -> list[Sound]
                 if crossed[lo:hi].any()
             ]
     sustain = window.level + SUSTAIN_FLOOR_SPREADS * window.spread
-    elevated_mask = smooth > sustain
-    if elevated_mask.any():
-        elevated = bridge_short_dips(elevated_mask, dip * per_frame)
-        for lo, hi in bool_runs(elevated):
-            if (hi - lo) * step < round(SUSTAIN_MIN_SEC * rate):
-                continue
-            frames = (hi - lo) / per_frame
-            excess = float(np.mean(smooth[lo:hi] - window.level[lo:hi]))
-            need = (
-                SUSTAIN_SPREADS
-                * float(np.mean(window.spread[lo:hi]))
-                * math.sqrt(SUSTAIN_CORRELATED_FRAMES / frames)
-            )
-            if excess >= need:
-                runs.append(_crossings(smooth, sustain, lo, hi))
+    for lo, hi in sustained_elevated_runs(
+        smooth,
+        window.level,
+        window.spread,
+        dip_frames=dip * per_frame,
+        min_frames=-(-round(SUSTAIN_MIN_SEC * rate) // step),
+        per_frame=per_frame,
+    ):
+        runs.append(_crossings(smooth, sustain, lo, hi))
     return merge_sounds(
         Sound(
             window.origin + round(first) * step - guard,

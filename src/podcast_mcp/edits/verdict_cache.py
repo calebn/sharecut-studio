@@ -82,9 +82,12 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.track_placement import shell_micro_fade_ms
 from podcast_mcp.models import ClipJoinMode, EditDecisionType, FadeCurve
-from podcast_mcp.util.batch_scope import frozen_state
+from podcast_mcp.models.words_revision import words_revision
+from podcast_mcp.util.batch_scope import frozen, frozen_state, scoped
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
+
+_DEFAULT_OUTSIDE_RAMPS_ENCODED = outside_ramps_encoded
 
 if TYPE_CHECKING:
     from podcast_mcp.edits.cut_placement import CutScopeHold
@@ -212,10 +215,30 @@ def _held_pause_span(
     """The span a held pause is observed over; ``None`` for any other edit or a rejected pause."""
     if not _is_pause(edit) or edit.track_id is None:
         return None
-    words = pause_words(project, edit.track_id, edit.start, edit.end, span=span)
-    if isinstance(words, CutRejected):
-        return None
-    return held_pause_observation_span(project, edit, span, words, defaults)
+    track_id = edit.track_id
+
+    def compute() -> HeldPauseSpan | None:
+        st = SessionTimeline(project, frozen=True)
+        words = pause_words(project, track_id, edit.start, edit.end, timeline=st, span=span)
+        if isinstance(words, CutRejected):
+            return None
+        return held_pause_observation_span(project, edit, span, words, defaults, timeline=st)
+
+    ptag = (id(project), id(project.timeline), id(project.clips), len(project.clips))
+    key = (
+        "held_pause_span",
+        ptag,
+        words_revision(),
+        track_id,
+        edit.start,
+        edit.end,
+        span,
+        edit.crossfade_ms,
+        edit.timebase,
+        edit.reason,
+        id(defaults),
+    )
+    return frozen(key, compute, keep=(project, defaults))
 
 
 def _reach_sec(
@@ -437,13 +460,19 @@ def _scan_window_clips(
     downstream: list[tuple[str, str]] = []
     heard_ids_by_track: dict[str, set[str]] = {}
     earlier_crossfade_tracks: set[str] = set()
+    ramps_fn = outside_ramps_encoded
+    default_ramps = ramps_fn is _DEFAULT_OUTSIDE_RAMPS_ENCODED
+    memo: dict[tuple[Any, ...], Any] = scoped("vc_outside_ramps", dict) if default_ramps else {}
+    idx_for = f if default_ramps and callable(f := getattr(near, "index_for", None)) else None
+    fade_cap_ms = LONG_FADE_NO_CACHE_SEC * 1000
     for c in project.clips:
-        if (
-            c.fade_in_ms > LONG_FADE_NO_CACHE_SEC * 1000
-            or c.fade_out_ms > LONG_FADE_NO_CACHE_SEC * 1000
-        ) and any(ms > LONG_FADE_NO_CACHE_SEC * 1000 for ms in _ramps_in_window(c, lo, hi)):
+        fi, fo, join_mode = c.fade_in_ms, c.fade_out_ms, c.join_in_mode
+        if (fi > fade_cap_ms or fo > fade_cap_ms) and any(
+            ms > fade_cap_ms for ms in _ramps_in_window(c, lo, hi)
+        ):
             return None
-        c_start, c_end = c.timeline_start, c.timeline_end
+        c_start = c.timeline_start
+        c_end = c_start + (c.source_end - c.source_start) if c.timing is None else c.timeline_end
         in_window = c_start < hi and c_end > lo
         if in_window:
             played = _heard(c, lo, hi)
@@ -451,15 +480,16 @@ def _scan_window_clips(
                 return None
             heard.append(played)
             heard_ids_by_track.setdefault(c.track_id, set()).add(c.id)
-        elif c_end <= lo and c.join_in_mode == ClipJoinMode.CROSSFADE:
+        elif c_end <= lo and join_mode == ClipJoinMode.CROSSFADE:
             earlier_crossfade_tracks.add(c.track_id)
-        if in_window or c_end >= lo:
-            # The check assesses every ramp, so one outside the window (the far end of a clip
-            # straddling its edge, or a whole clip past it) still moves the verdict.
-            ramps = outside_ramps_encoded(
-                c, near, c_start < lo or not in_window, c_end > hi or not in_window
-            )
-            if ramps:
+        if (in_window or c_end >= lo) and (fi or fo or join_mode != ClipJoinMode.FADE):
+            # Assess downstream/straddling ramps while skipping fade-free default-join clips.
+            opens, closes = c_start < lo or not in_window, c_end > hi or not in_window
+            if ramps := (
+                ramps_fn(c, near, opens, closes, memo=memo, idx_for=idx_for)
+                if default_ramps
+                else ramps_fn(c, near, opens, closes)
+            ):
                 downstream.append(ramps)
         if (
             not in_window
@@ -542,7 +572,10 @@ def _payload(
             first, last = h[3] - 1.0, h[4] + 1.0
             if (found := near(h[0], h[1], first, last)) is not None:
                 words.append([h[0], h[1], first, last, found])
-        timeline = SessionTimeline(project, frozen=True)
+        ptag = (id(project), id(project.timeline), id(project.clips), len(project.clips))
+        timeline = frozen(
+            ("verdict_timeline", ptag), lambda: SessionTimeline(project, frozen=True), keep=project
+        )
         chosen = chosen_by_track_in_window(
             project, track_ids, batch, lo, hi, _chosen_on_timeline, timeline
         )

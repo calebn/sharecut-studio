@@ -16,6 +16,8 @@ def _stat(path: Path) -> os.stat_result:
 
 
 def same_recording(first: Path, second: Path) -> bool:
+    if first == second:
+        return True
     a = resolved_path(first)
     b = resolved_path(second)
     if a == b:

@@ -12,7 +12,7 @@ from podcast_mcp.engines.lane_window import CLOCK_EPS_SEC, Placement
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC
 
 
-def frames_in(spans: list[tuple[float, float]], frames: int) -> np.ndarray:
+def frames_in(spans: Iterable[tuple[float, float]], frames: int) -> np.ndarray:
     """The frames of a ``frames``-long grid whose centre lies inside any of ``spans``."""
     inside = np.zeros(frames + 1, dtype=np.int32)
     for lo, hi in spans:
@@ -77,41 +77,43 @@ def silent_frames_for_placements(
     frames: int,
 ) -> np.ndarray:
     """Return a read-only mask of frames played while ``speaking`` is silent."""
-    images = np.zeros(frames, dtype=np.int32)
-    quiet = np.zeros(frames, dtype=np.int32)
+    images_diff = np.zeros(frames + 1, dtype=np.int32)
+    quiet_diff = np.zeros(frames + 1, dtype=np.int32)
     starts = speaking._starts_list
     ends = speaking._ends_list
     n_iv = len(starts)
+    frame_sec = LEVEL_FRAME_SEC
     for p in placements:
-        hi_src = min(p.src_end, frames * LEVEL_FRAME_SEC)
-        first = max(0, math.ceil(p.src_start / LEVEL_FRAME_SEC - 0.5))
-        last = min(frames, math.ceil(hi_src / LEVEL_FRAME_SEC - 0.5))
+        hi_src = min(p.src_end, frames * frame_sec)
+        first = max(0, math.ceil(p.src_start / frame_sec - 0.5))
+        last = min(frames, math.ceil(hi_src / frame_sec - 0.5))
         if last <= first:
             continue
-        images[first:last] += 1
-        quiet[first:last] += 1
+        images_diff[first] += 1
+        images_diff[last] -= 1
+        quiet_diff[first] += 1
+        quiet_diff[last] -= 1
         if not n_iv:
             continue
         tl_start, src_start = p.tl_start, p.src_start
         offset = tl_start - src_start
-        tl_first = tl_start + ((first + 0.5) * LEVEL_FRAME_SEC - src_start)
-        tl_last = tl_start + ((last - 0.5) * LEVEL_FRAME_SEC - src_start)
+        tl_first = tl_start + ((first + 0.5) * frame_sec - src_start)
+        tl_last = tl_start + ((last - 0.5) * frame_sec - src_start)
         j_lo = max(0, bisect_right(starts, tl_first) - 1)
         j_hi = bisect_right(starts, tl_last)
         for j in range(j_lo, j_hi):
             s, e = starts[j], ends[j]
-            k_lo = max(first, math.floor((s - offset) / LEVEL_FRAME_SEC - 0.5))
-            while k_lo < last and tl_start + ((k_lo + 0.5) * LEVEL_FRAME_SEC - src_start) < s:
+            k_lo = max(first, math.ceil((s - offset) / frame_sec - 0.5) - 1)
+            while k_lo < last and tl_start + ((k_lo + 0.5) * frame_sec - src_start) < s:
                 k_lo += 1
-            while k_lo > first and tl_start + ((k_lo - 0.5) * LEVEL_FRAME_SEC - src_start) >= s:
-                k_lo -= 1
-            k_hi = min(last, math.ceil((e - offset) / LEVEL_FRAME_SEC - 0.5) + 1)
-            while k_hi > k_lo and tl_start + ((k_hi - 0.5) * LEVEL_FRAME_SEC - src_start) >= e:
+            k_hi = min(last, math.ceil((e - offset) / frame_sec - 0.5) + 2)
+            while k_hi > k_lo and tl_start + ((k_hi - 0.5) * frame_sec - src_start) >= e:
                 k_hi -= 1
-            while k_hi < last and tl_start + ((k_hi + 0.5) * LEVEL_FRAME_SEC - src_start) < e:
-                k_hi += 1
             if k_hi > k_lo:
-                quiet[k_lo:k_hi] -= 1
+                quiet_diff[k_lo] -= 1
+                quiet_diff[k_hi] += 1
+    images = np.cumsum(images_diff[:frames])
+    quiet = np.cumsum(quiet_diff[:frames])
     result = (images > 0) & (quiet == images)
     result.setflags(write=False)
     return result

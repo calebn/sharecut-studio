@@ -22,7 +22,7 @@ Pure functions of level arrays: no audio, no project.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import Enum
 from statistics import NormalDist
@@ -217,6 +217,22 @@ def mode_spread(smooth: np.ndarray, ceiling_db: float, least: float) -> float | 
     return None if mode is None else mode.spread_db
 
 
+def _clipped_spread_with_anchor(smooth: np.ndarray, least: float) -> tuple[float, float]:
+    """Return ``(spread, first_low_percentile)`` for ``smooth``."""
+    spread, left, kept = least, smooth.size, smooth
+    first_low = 0.0
+    for round_idx in range(CLIP_ROUNDS):
+        low, mid = np.percentile(kept, PERCENTILES)
+        if round_idx == 0:
+            first_low = float(low)
+        spread = max(float(mid - low) / (_LOW_Z - _MID_Z), least)
+        kept = smooth[smooth <= float(mid) + (_MID_Z + CLIP_SPREADS) * spread]
+        if kept.size == left or kept.size < _MIN_ROOM_FRAMES:
+            break
+        left = kept.size
+    return spread, first_low
+
+
 def _clipped_spread(smooth: np.ndarray, least: float) -> float:
     """The spread of the room in ``smooth``, read from its low side and clipped from above.
 
@@ -227,20 +243,15 @@ def _clipped_spread(smooth: np.ndarray, least: float) -> float:
     several dB too high). A room that swings flat through a range, with no peak, reads
     narrow and the clip takes its upper swings for sound: air is given up, never sound.
     """
-    spread, left, kept = least, smooth.size, smooth
-    for _ in range(CLIP_ROUNDS):
-        low, mid = np.percentile(kept, PERCENTILES)
-        spread = max(float(mid - low) / (_LOW_Z - _MID_Z), least)
-        kept = smooth[smooth <= float(mid) + (_MID_Z + CLIP_SPREADS) * spread]
-        if kept.size == left or kept.size < _MIN_ROOM_FRAMES:
-            break
-        left = kept.size
-    return spread
+    return _clipped_spread_with_anchor(smooth, least)[0]
 
 
-def _sample_spread(live: np.ndarray, least: float, prior: float | None) -> float:
-    """The lesser of the spread ``live`` says and ``prior``, never under ``least``."""
-    return min(s for s in (_clipped_spread(live, least), prior) if s is not None)
+def _sample_spread_with_anchor(
+    live: np.ndarray, least: float, prior: float | None
+) -> tuple[float, float]:
+    """Return ``(min(clipped_spread, prior), round_0_anchor_percentile)``."""
+    spread, anchor = _clipped_spread_with_anchor(live, least)
+    return (spread if prior is None else min(spread, prior)), anchor
 
 
 def _live_frames(smooth: np.ndarray) -> np.ndarray | None:
@@ -262,8 +273,8 @@ def read_room(smooth: np.ndarray, least: float, prior: float | None = None) -> R
     live = _live_frames(smooth)
     if live is None:
         return Room(DIGITAL_SILENCE_DB, least)
-    spread = _sample_spread(live, least, prior)
-    return Room(float(np.percentile(live, ANCHOR_PERCENTILE)) + _ANCHOR_Z * spread, spread)
+    spread, anchor = _sample_spread_with_anchor(live, least, prior)
+    return Room(anchor + _ANCHOR_Z * spread, spread)
 
 
 def read_conservative_room(smooth: np.ndarray, least: float, prior: float | None = None) -> Room:
@@ -277,7 +288,8 @@ def read_conservative_room(smooth: np.ndarray, least: float, prior: float | None
     live = _live_frames(smooth)
     if live is None:
         return Room(DIGITAL_SILENCE_DB, least)
-    return Room(float(np.percentile(live, ANCHOR_PERCENTILE)), _sample_spread(live, least, prior))
+    spread, anchor = _sample_spread_with_anchor(live, least, prior)
+    return Room(anchor, spread)
 
 
 class RoomBasis(Enum):
@@ -294,6 +306,8 @@ def read_recording_room(
     own_gaps: np.ndarray,
     least: float,
     ceiling_db: float,
+    *,
+    mode_spread_fn: Callable[[], float | None] | None = None,
 ) -> tuple[Room, RoomBasis] | None:
     """A recording's room, read once, and where it was read from; ``None`` when no frame can be.
 
@@ -304,7 +318,7 @@ def read_recording_room(
     (:func:`read_conservative_room`). ``ceiling_db`` bounds the recording's room mode,
     which gives the spread a sample that is mostly sound cannot.
     """
-    prior = mode_spread(smooth, ceiling_db, least)
+    prior = mode_spread(smooth, ceiling_db, least) if mode_spread_fn is None else mode_spread_fn()
     if np.count_nonzero(session_silent) >= _MIN_ROOM_FRAMES:
         return read_room(smooth[session_silent], least, prior), RoomBasis.SESSION_SILENCE
     if np.count_nonzero(own_gaps) >= _MIN_ROOM_FRAMES:
@@ -433,33 +447,80 @@ def lines_over(floor: np.ndarray, spread: float, room: Room) -> Lines:
     )
 
 
+def sustained_elevated_runs(
+    smooth: np.ndarray,
+    level: np.ndarray,
+    spread: np.ndarray,
+    *,
+    dip_frames: int,
+    min_frames: int,
+    per_frame: int = 1,
+) -> list[tuple[int, int]]:
+    """Bridge elevated frames and return contiguous runs exceeding sustained spread criteria."""
+    sustain = level + SUSTAIN_FLOOR_SPREADS * spread
+    elevated_mask = smooth > sustain
+    if not elevated_mask.any():
+        return []
+    elevated = bridge_short_dips(elevated_mask, dip_frames)
+    candidates = [(lo, hi) for lo, hi in bool_runs(elevated) if hi - lo >= min_frames]
+    if not candidates:
+        return []
+    if len(candidates) >= 4:
+        diff_arr = smooth - level
+        diff_cs = np.empty(smooth.size + 1, dtype=np.float64)
+        diff_cs[0] = 0.0
+        np.cumsum(diff_arr, out=diff_cs[1:])
+        spread_cs = np.empty(smooth.size + 1, dtype=np.float64)
+        spread_cs[0] = 0.0
+        np.cumsum(spread, out=spread_cs[1:])
+        kept: list[tuple[int, int]] = []
+        for lo, hi in candidates:
+            n = hi - lo
+            frames = n / per_frame
+            scale = SUSTAIN_SPREADS * math.sqrt(SUSTAIN_CORRELATED_FRAMES / frames)
+            excess = (diff_cs[hi] - diff_cs[lo]) / n
+            need = scale * ((spread_cs[hi] - spread_cs[lo]) / n)
+            if abs(excess - need) <= 1e-8:
+                exact_excess = float(np.mean(smooth[lo:hi] - level[lo:hi]))
+                exact_need = float(np.mean(spread[lo:hi])) * scale
+                if exact_excess >= exact_need:
+                    kept.append((lo, hi))
+            elif excess >= need:
+                kept.append((lo, hi))
+        return kept
+    kept = []
+    for lo, hi in candidates:
+        frames = (hi - lo) / per_frame
+        excess = float(np.mean(smooth[lo:hi] - level[lo:hi]))
+        need = (
+            SUSTAIN_SPREADS
+            * float(np.mean(spread[lo:hi]))
+            * math.sqrt(SUSTAIN_CORRELATED_FRAMES / frames)
+        )
+        if excess >= need:
+            kept.append((lo, hi))
+    return kept
+
+
 def _sustained(smooth: np.ndarray, lines: Lines, ceiling: float, levels: np.ndarray) -> list[Sound]:
     """Sounds that never cross the line but stay over the room: a run of frames all over it by
     ``SUSTAIN_FLOOR_SPREADS``, dips bridged, at least ``SUSTAIN_MIN_SEC`` long, whose mean
     stands ``SUSTAIN_SPREADS`` spreads of a mean of that many frames over the room."""
-    elevated = bridge_short_dips(
-        smooth > lines.level + SUSTAIN_FLOOR_SPREADS * lines.spread, _DIP_FRAMES
+    runs = sustained_elevated_runs(
+        smooth,
+        lines.level,
+        lines.spread,
+        dip_frames=_DIP_FRAMES,
+        min_frames=round(SUSTAIN_MIN_SEC / LEVEL_FRAME_SEC),
     )
-    found: list[Sound] = []
-    for lo, hi in bool_runs(elevated):
-        n = hi - lo
-        if n < round(SUSTAIN_MIN_SEC / LEVEL_FRAME_SEC):
-            continue
-        excess = float(np.mean(smooth[lo:hi] - lines.level[lo:hi]))
-        need = (
-            SUSTAIN_SPREADS
-            * float(np.mean(lines.spread[lo:hi]))
-            * math.sqrt(SUSTAIN_CORRELATED_FRAMES / n)
+    return [
+        Sound(
+            max(0, lo - SOUND_GUARD_FRAMES),
+            min(levels.size, hi + SOUND_GUARD_FRAMES),
+            bool(levels[lo:hi].max() < ceiling),
         )
-        if excess >= need:
-            found.append(
-                Sound(
-                    max(0, lo - SOUND_GUARD_FRAMES),
-                    min(levels.size, hi + SOUND_GUARD_FRAMES),
-                    bool(levels[lo:hi].max() < ceiling),
-                )
-            )
-    return found
+        for lo, hi in runs
+    ]
 
 
 def is_one_sound(
@@ -468,16 +529,17 @@ def is_one_sound(
     speech_db: float | None,
     breath_below_speech_db: tuple[float, float],
     gate_on_speech: bool,
+    *,
+    live_speaks: bool | None = None,
 ) -> bool:
     """Whether a recording that speaks has a room so loud that all of it is one sound to
     keep (see :func:`find_sounds`)."""
     ceiling = -math.inf if speech_db is None else speech_db - breath_below_speech_db[1]
-    return bool(
-        gate_on_speech
-        and room.level_db > DIGITAL_SILENCE_DB
-        and speaks(smooth[smooth > DIGITAL_SILENCE_DB], speech_db)
-        and room.line_db >= ceiling
-    )
+    if not (gate_on_speech and room.level_db > DIGITAL_SILENCE_DB and room.line_db >= ceiling):
+        return False
+    if live_speaks is not None:
+        return live_speaks
+    return speaks(smooth[smooth > DIGITAL_SILENCE_DB], speech_db)
 
 
 def find_sounds(
@@ -491,6 +553,7 @@ def find_sounds(
     smooth: np.ndarray | None = None,
     floor: np.ndarray | None = None,
     spread: float | None = None,
+    live_speaks: bool | None = None,
 ) -> list[Sound]:
     """The sounds in ``levels``: where the room's line is crossed, traced out to its reach.
 
@@ -513,7 +576,14 @@ def find_sounds(
     """
     resolved_smooth = smoothed(levels) if smooth is None else smooth
     ceiling = -math.inf if speech_db is None else speech_db - breath_below_speech_db[1]
-    if is_one_sound(resolved_smooth, room, speech_db, breath_below_speech_db, gate_on_speech):
+    if is_one_sound(
+        resolved_smooth,
+        room,
+        speech_db,
+        breath_below_speech_db,
+        gate_on_speech,
+        live_speaks=live_speaks,
+    ):
         return [Sound(0, levels.size, False)]
     lines = _local_lines(resolved_smooth, room, least, floor=floor, spread=spread)
     reach = bridge_short_dips(resolved_smooth > lines.reach, _DIP_FRAMES)

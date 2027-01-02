@@ -21,7 +21,7 @@ import logging
 import math
 import threading
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import cached_property, partial
 from itertools import accumulate
 from pathlib import Path
@@ -31,15 +31,9 @@ import numpy as np
 from podcast_mcp.edits.audio_cache import BandLevels, TrackAudioCache, composited_window_reader
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex
 from podcast_mcp.edits.room_model import (
-    BREATH_BELOW_SPEECH_DB,
     SMOOTH_SEC,
     Sound,
-    is_one_sound,
-    least_spread,
-    local_spread,
     merge_sounds,
-    read_recording_room,
-    read_unwatched_room,
     smoothed,
 )
 from podcast_mcp.edits.session_air_index import LaneGroups, SpanIndexes, placed_spans
@@ -50,7 +44,7 @@ from podcast_mcp.edits.session_air_types import PauseAirSkip as PauseAirSkip
 from podcast_mcp.edits.session_air_types import SessionSound as SessionSound
 from podcast_mcp.edits.session_air_types import _Reading
 from podcast_mcp.edits.session_corridor import CollarVerdict, OriginalCorridor, archived_spans
-from podcast_mcp.edits.session_speaking import Speaking, frames_in, silent_frames_for_placements
+from podcast_mcp.edits.session_speaking import Speaking, silent_frames_for_placements
 from podcast_mcp.edits.sound_window import (
     WINDOW_PAD_SEC,
     BandStats,
@@ -70,7 +64,7 @@ from podcast_mcp.engines.lane_window import (
     lane_placements,
     primary_media,
 )
-from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, speech_level_db
+from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Track, Transcript
 from podcast_mcp.util.coded_error import CodedValueError
@@ -117,6 +111,7 @@ class _Recording:
         ] = {}
         self._corridors: dict[tuple[float, float], OriginalCorridor | None] = {}
         self._anchors: dict[tuple[float, float], VoiceEdges] = {}
+        self._silent_by_size: dict[int, np.ndarray] = {}
 
     def words(self) -> CutWordIndex:
         return self._air.word_index(self.track_id, self.source_id, self.media)
@@ -289,46 +284,31 @@ class _Recording:
     def _band_levels(self, band: BandShape) -> BandLevels | None:
         return self._air.band_levels(self.track_id, self.media, band)
 
+    def _silent_frames_for(self, frames: int) -> np.ndarray:
+        if (cached := self._silent_by_size.get(frames)) is None:
+            cached = self._air.session_silent_frames(self, frames)
+            self._silent_by_size[frames] = cached
+        return cached
+
     def _stats(
-        self, band: BandShape, levels: np.ndarray, spans: list[tuple[float, float]]
+        self,
+        band: BandShape,
+        levels: np.ndarray,
+        spans: Sequence[tuple[float, float]],
     ) -> BandStats | PauseAirSkip:
         bands = self._band_levels(band)
-        least = least_spread(self._air.sample_rate, band)
-        if bands is not None:
-            smooth, floor = bands.smoothed_and_floor(levels)
-            in_words, not_padded, level_speech, sound_speech = bands.word_masks_and_speech(
-                levels, spans, WORD_PAD_SEC
-            )
-        else:
-            in_words = frames_in(spans, levels.size)
-            not_padded = ~frames_in(
-                [(a - WORD_PAD_SEC, b + WORD_PAD_SEC) for a, b in spans], levels.size
-            )
-            level_speech = speech_level_db(levels[in_words])
-            smooth, floor = smoothed(levels), None
-            sound_speech = level_speech if level_speech is not None else speech_level_db(levels)
-        if level_speech is not None:
-            silent = self._air.session_silent_frames(self, levels.size)
-            read = read_recording_room(
-                smooth, silent, not_padded, least, level_speech - BREATH_BELOW_SPEECH_DB[1]
-            )
-        else:
-            read = read_unwatched_room(smooth, least, sound_speech)
-        if read is None:
+        if bands is None:
             return PauseAirSkip.NO_ROOM
-        room, _basis = read
-        whole = is_one_sound(
-            smooth, room, sound_speech, BREATH_BELOW_SPEECH_DB, band is SPEECH_BAND
+        return bands.band_stats(
+            levels,
+            spans,
+            word_pad_sec=WORD_PAD_SEC,
+            silent_frames=self._silent_frames_for,
+            gate_on_speech=band is SPEECH_BAND,
         )
-        spread = (
-            bands.local_spread(smooth, floor, least, active=room.level_db > DIGITAL_SILENCE_DB)
-            if bands is not None
-            else local_spread(smooth, room, least, floor=floor)
-        )
-        return BandStats(band, room, level_speech, sound_speech, least, levels, spread, whole)
 
     def _read(self) -> _Reading | PauseAirSkip:
-        spans = self.spoken_spans() + self._split_words(cut=True)
+        spans = tuple(self.spoken_spans() + self._split_words(cut=True))
         sounds: list[Sound] = []
         observations: list[BandStats] = []
         for band in _BANDS:
@@ -353,6 +333,7 @@ class _Recording:
                 self._levels = None
             self._sounds.clear()
             self._corridors.clear()
+            self._silent_by_size.clear()
 
     def _dense(self) -> DenseLevels | None:
         cache = self._air.recording_cache(self.media)

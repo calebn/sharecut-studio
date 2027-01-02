@@ -382,7 +382,13 @@ def _word_indexes_for(
 
 
 def outside_ramps_encoded(
-    clip: Clip, near: Callable[..., Any], opens: bool, closes: bool
+    clip: Clip,
+    near: Callable[..., Any],
+    opens: bool,
+    closes: bool,
+    *,
+    memo: dict[tuple[Any, ...], _RampCacheEntry] | None = None,
+    idx_for: _IndexForFn | None = None,
 ) -> tuple[str, str] | None:
     """``_outside_ramps`` of ``clip`` as ``(repr, canonical JSON)``, reused inside a batch scope.
 
@@ -423,10 +429,13 @@ def outside_ramps_encoded(
         out_key,
         (type(gain_db), gain_db),
     )
-    memo: dict[tuple[Any, ...], _RampCacheEntry] = scoped("vc_outside_ramps", dict)
+    if memo is None:
+        memo = scoped("vc_outside_ramps", dict)
     held = memo.get(key)
-    raw_idx_for = getattr(near, "index_for", None)
-    idx_for: _IndexForFn | None = cast(_IndexForFn, raw_idx_for) if callable(raw_idx_for) else None
+    if idx_for is None:
+        raw_idx_for = getattr(near, "index_for", None)
+        if callable(raw_idx_for):
+            idx_for = cast(_IndexForFn, raw_idx_for)
     if held is not None:
         held_indexes, held_lookups, out_repr, out_json = held
         if (

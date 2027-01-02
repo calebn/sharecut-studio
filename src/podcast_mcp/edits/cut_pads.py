@@ -180,25 +180,26 @@ def _apply_replace_gap_pad(
         insert_gap(project, pad_start_sec, gap, defaults=defaults, shift_anchors=True, tracks=talk)
         samples = []
     pad_end_sec = pad_start_sec + gap
-    fills = [
-        clip.id
-        for clip in project.clips
-        if clip.id not in before_ids
-        and clip.timeline_start >= pad_start_sec - 1e-6
-        and clip.timeline_end <= pad_end_sec + 1e-6
-    ]
-    left_edge = [
-        clip
-        for tid in dialogue_track_ids(project)
-        for clip in clips_for_track(project, tid)
-        if abs(clip.timeline_end - pad_start_sec) <= _PAD_EDGE_MATCH_SEC
-    ]
-    right_edge = [
-        clip
-        for tid in dialogue_track_ids(project)
-        for clip in clips_for_track(project, tid)
-        if abs(clip.timeline_start - pad_end_sec) <= _PAD_EDGE_MATCH_SEC
-    ]
+    dialogue_order = {tid: idx for idx, tid in enumerate(dialogue_track_ids(project))}
+    fills: list[str] = []
+    left_edge: list[Clip] = []
+    right_edge: list[Clip] = []
+    for clip in project.clips:
+        c_start = clip.timeline_start
+        c_end = clip.timeline_end
+        if (
+            clip.id not in before_ids
+            and c_start >= pad_start_sec - 1e-6
+            and c_end <= pad_end_sec + 1e-6
+        ):
+            fills.append(clip.id)
+        if clip.track_id in dialogue_order:
+            if abs(c_end - pad_start_sec) <= _PAD_EDGE_MATCH_SEC:
+                left_edge.append(clip)
+            if abs(c_start - pad_end_sec) <= _PAD_EDGE_MATCH_SEC:
+                right_edge.append(clip)
+    left_edge.sort(key=lambda c: (dialogue_order[c.track_id], c.timeline_start))
+    right_edge.sort(key=lambda c: (dialogue_order[c.track_id], c.timeline_start))
     recorded = PadEdges(
         pad_record(sec=gap, offset_from_seam=pad_start_sec - tl_start, room_tone_clip_ids=fills),
         [*(edge_fade(c, "out") for c in left_edge), *(edge_fade(c, "in") for c in right_edge)],
