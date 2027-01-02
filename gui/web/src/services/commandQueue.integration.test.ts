@@ -177,7 +177,10 @@ describe("queued command identity and landed history", () => {
     vi.stubGlobal("fetch", fetchSpy);
     await api.submitDocumentCommand(path, "UpdateChapter", { time: 14.6 });
     expect(await execute("history.undo")).toEqual({ status: "ok" });
-    expect(JSON.parse(fetchSpy.mock.calls[1][1].body as string)).toMatchObject({
+    const body = fetchSpy.mock.calls[1]?.[1].body;
+    if (typeof body !== "string")
+      throw new Error("Expected an Undo request body");
+    expect(JSON.parse(body)).toMatchObject({
       type: "UndoHistory",
       payload: { expected_head_id: "chapter" },
     });
