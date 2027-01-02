@@ -876,20 +876,6 @@ Low-rate MP3 padding coverage lives in `test_waveform_pyramid.py`. The supported
 rejects skipped or deselected tests, and the required Python coverage gate stays
 at least 95 percent.
 
-### Decision: Failing tests are not committed
-
-<!-- decision
-id: D-no-failing-tests-committed
-status: accepted
-date: 2026-10-27
-decided-by: calebn
-evidence:
-- Owner: "I don't want to commit more failing tests"; such tests move to the follow-up issue
-manual-review: the reviewer checks that skipped or expected-failure tests are not added in place of the issue
--->
-
-Do not commit a test that would turn CI red. Move it into a follow-up issue.
-
 ### Frontend dialog tests and initial focus
 
 `useDialogModal` (behind `Dialog` and the Mix sheet) moves
@@ -967,22 +953,6 @@ the targets are installed. Python tests for the lane:
 `tests/test_ios_payload.py`, `test_ios_boot_imports.py`, `test_ios_template.py`,
 `test_ios_sim_proof.py` and `test_gui_request_audit.py`. The release tool adds `test_ios_release*.py`, `test_ios_bundle_checks.py` and `test_ios_private_paths.py`; they prove the plans, parsers, classifiers and the upload guard with the Mac tools faked. The native framework Mach-O build check (thin arm64, iOS platform, minos) is pure Python, so CI proves it over synthetic headers. The Mac-only wrappers (`decode_profile`, `check_signature`, `collect_ipa`, `unpack`, the signature, privacy and path scan steps, and a non-dry-run `build` or `validate`/`upload`) are proven only in the owner's signed session, not by CI; `make ios-release-rehearsal` is the local real-build check
 ([desktop-packaging.md § iOS release](desktop-packaging.md#ios-release)).
-
-### Decision: Phone layout and touch are checked in a cloud browser
-
-<!-- decision
-id: D-phone-checks-cloud-browser
-status: accepted
-date: 2026-12-14
-decided-by: calebn
-evidence:
-- owner, 2026-11-02: "Can we just use a cloud browser at the proper screen size?"
-- owner, 2026-12-14: "Do it", for closing the device checks cloud proof can replace
-- #5893: issues whose device checks cloud proof can replace were closed
-manual-review: whoever leaves a device check open shows that a cloud browser cannot do it
--->
-
-Check phone layout and touch in a cloud browser at phone size with touch. Only checks that truly need a device stay open, in one release-candidate checklist.
 
 ## CI
 

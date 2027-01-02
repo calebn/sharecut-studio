@@ -1188,3 +1188,33 @@ Elapsed time includes the work in each attempt and the retry sleeps, so a SQLite
 busy wait can carry it past the deadline. The note records no database path,
 SQL, or secret values. A passing native run proves non-reproduction in that run;
 it does not establish the cause of an earlier Windows failure.
+
+### Decision: Failing tests are not committed
+
+<!-- decision
+id: D-no-failing-tests-committed
+status: accepted
+date: 2026-10-27
+decided-by: calebn
+evidence:
+- Owner: "I don't want to commit more failing tests"; such tests move to the follow-up issue
+manual-review: the reviewer checks that skipped or expected-failure tests are not added in place of the issue
+-->
+
+Do not commit a test that would turn CI red. Move it into a follow-up issue.
+
+### Decision: Phone layout and touch are checked in a cloud browser
+
+<!-- decision
+id: D-phone-checks-cloud-browser
+status: accepted
+date: 2026-12-14
+decided-by: calebn
+evidence:
+- owner, 2026-11-02: "Can we just use a cloud browser at the proper screen size?"
+- owner, 2026-12-14: "Do it", for closing the device checks cloud proof can replace
+- #5893: issues whose device checks cloud proof can replace were closed
+manual-review: whoever leaves a device check open shows that a cloud browser cannot do it
+-->
+
+Check phone layout and touch in a cloud browser at phone size with touch. Only checks that truly need a device stay open, in one release-candidate checklist.
