@@ -76,6 +76,12 @@ def test_projection_types_have_no_gui_imports() -> None:
     assert not found, f"{rel} must stay GUI-free, found: {found}"
 
 
+def test_share_playback_has_no_gui_imports() -> None:
+    rel = "services/collaboration/share_playback.py"
+    found = _all_gui_imports(_SRC / rel)
+    assert not found, f"{rel} must stay GUI-free, found: {found}"
+
+
 def _cut_stack_modules() -> tuple[str, ...]:
     edits_dir = _SRC / "edits"
     cut_modules = sorted(f"podcast_mcp.edits.{path.stem}" for path in edits_dir.glob("cut_*.py"))

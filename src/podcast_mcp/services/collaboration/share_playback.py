@@ -303,7 +303,7 @@ def share_daw_audio_path(
     requested_version_id: str | None = None,
 ) -> Path:
     """Resolve guest DAW audio. Whitelists kinds; never rerenders."""
-    from podcast_mcp.gui.audio import resolve_viewer_audio
+    from podcast_mcp.services.document import PlayService
 
     kind_norm = (kind or "premix").strip().lower()
     if kind_norm not in _DAW_AUDIO_KINDS:
@@ -330,7 +330,7 @@ def share_daw_audio_path(
         known = {t.id for t in ws.project.tracks}
         if track_id not in known:
             raise CodedKeyError("track not found", code="track_not_found")
-    path = resolve_viewer_audio(ws, kind=kind_norm, track_id=track_id, rerender=False)
+    path = PlayService(ws).resolve_transport_path(kind_norm, track_id=track_id, rerender=False).path
     require_current_live_audio(ws, kind_norm, track_id)
     return path
 

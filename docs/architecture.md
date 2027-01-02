@@ -76,8 +76,8 @@ It requires the root `services/__init__.py` to stay empty, forbids flat service
 modules, and requires every context directory to be registered. All services
 are barred from `gui.routes` imports.
 The current narrow GUI dependencies are app GUI launch to `gui.bind` and
-`gui.static_assets`, document sync projection to `gui.assembler`, and collaboration share
-playback to `gui.audio`. Other service imports of CLI, MCP, or GUI adapters are rejected.
+`gui.static_assets`, and document sync projection to `gui.assembler`. Other
+service imports of CLI, MCP, or GUI adapters are rejected.
 
 The collaboration context owns the share and review stores: the sqlite share
 registry (`share_registry.py`), review share lifecycle and sidecars

@@ -32,7 +32,6 @@ _ADAPTER_EXCEPTIONS = {
         "podcast_mcp.gui.static_assets",
     },
     "podcast_mcp.services.document_sync.service": {"podcast_mcp.gui.assembler"},
-    "podcast_mcp.services.collaboration.share_playback": {"podcast_mcp.gui.audio"},
 }
 
 
@@ -441,6 +440,22 @@ def _violations(
 )
 def test_boundary_guard_checks_all_contexts(source: str, module: str, expected: set[str]) -> None:
     assert _violations(source, module, _registry(), _exports()) == expected
+
+
+def test_share_playback_has_no_adapter_imports_or_exception() -> None:
+    module = _BASE + ".collaboration.share_playback"
+    registry = _registry()
+    exports = _exports()
+    assert module not in _ADAPTER_EXCEPTIONS
+    assert (
+        _violations(
+            (_SERVICES / "collaboration/share_playback.py").read_text(), module, registry, exports
+        )
+        == set()
+    )
+    assert _violations(
+        "from podcast_mcp.gui.audio import resolve_viewer_audio", module, registry, exports
+    ) == {"podcast_mcp.gui.audio"}
 
 
 def test_service_contexts_use_public_facades_and_declared_adapter_dependencies() -> None:
