@@ -149,12 +149,17 @@ function appendShellDips(
       Number.isFinite(windowEnd) &&
       scale > 0 &&
       Number.isFinite(scale);
-    const srcLo = canSliceWindow
+    const rawLo = canSliceWindow
       ? clip.source_start + (windowStart - start) / scale
       : Number.NEGATIVE_INFINITY;
-    const srcHi = canSliceWindow
+    const rawHi = canSliceWindow
       ? clip.source_start + (windowEnd - start) / scale
       : Number.POSITIVE_INFINITY;
+    const srcSlack = canSliceWindow
+      ? Math.max(1e-9, (Math.abs(rawLo) + Math.abs(rawHi)) * 1e-12)
+      : 0;
+    const srcLo = rawLo - srcSlack;
+    const srcHi = rawHi + srcSlack;
     let muteStartIdx = 0;
     if (canSliceWindow && mute.length > 8) {
       muteStartIdx = firstMuteAtOrAfter(mute, srcLo);

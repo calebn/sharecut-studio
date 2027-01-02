@@ -393,6 +393,7 @@ describe("Round 15 FE perf & parity (#7637)", () => {
     const matches: FindHit[] = [
       { indices: [2, 3] }, // spans t0 and t2
       { indices: [7] }, // in t3
+      { indices: [8] }, // also in t3
     ];
 
     const { result, rerender } = renderHook(
@@ -420,7 +421,10 @@ describe("Round 15 FE perf & parity (#7637)", () => {
       [{ indices: [2, 3], current: true }],
       [],
       [{ indices: [2, 3], current: true }],
-      [{ indices: [7], current: false }],
+      [
+        { indices: [7], current: false },
+        { indices: [8], current: false },
+      ],
     ]);
 
     const t0AtZero = result.current.foundByTurn[0];
@@ -428,11 +432,25 @@ describe("Round 15 FE perf & parity (#7637)", () => {
     rerender({ cur: 1 });
     expect(result.current.foundByTurn[1]).toBe(t1AtZero);
     expect(result.current.foundByTurn[0]).not.toBe(t0AtZero);
+    const t0AtOne = result.current.foundByTurn[0];
+    const t2AtOne = result.current.foundByTurn[2];
     expect(result.current.foundByTurn).toEqual([
       [{ indices: [2, 3], current: false }],
       [],
       [{ indices: [2, 3], current: false }],
-      [{ indices: [7], current: true }],
+      [
+        { indices: [7], current: true },
+        { indices: [8], current: false },
+      ],
+    ]);
+
+    // Stepping between matches in t3 must keep non-empty t0 and t2 array identity despite empty t1
+    rerender({ cur: 2 });
+    expect(result.current.foundByTurn[0]).toBe(t0AtOne);
+    expect(result.current.foundByTurn[2]).toBe(t2AtOne);
+    expect(result.current.foundByTurn[3]).toEqual([
+      { indices: [7], current: false },
+      { indices: [8], current: true },
     ]);
 
     rerender({ cur: 99 });
