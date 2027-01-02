@@ -257,6 +257,14 @@ function pointerCandidate(
 }
 
 export function useClipEdgeHandles(context: Context) {
+  const projectPath = useDawStore((s) => s.projectPath);
+  const projectEpoch = useDawStore((s) => s.projectEpoch);
+  return useClipEdgeHandlesWithEnv({ ...context, projectPath, projectEpoch });
+}
+
+export function useClipEdgeHandlesWithEnv(
+  context: Context & { projectPath: string; projectEpoch: number },
+) {
   const latest = useRef(context);
   useLayoutEffect(() => {
     latest.current = context;
@@ -659,8 +667,7 @@ export function useClipEdgeHandles(context: Context) {
       focusRef.current = null;
     };
   }, []);
-  const path = useDawStore((s) => s.projectPath);
-  const epoch = useDawStore((s) => s.projectEpoch);
+  const { projectPath: path, projectEpoch: epoch } = context;
   useLayoutEffect(() => {
     const focus = focusRef.current;
     if (

@@ -39,6 +39,7 @@ import { AppliedEditOverlay } from "./AppliedEditOverlay";
 import { AppliedMuteLayer } from "./AppliedMuteLayer";
 import { BleedAttenuationOverlay } from "./BleedAttenuationOverlay";
 import { ClipBlock } from "./ClipBlock";
+import { ClipLaneEnvProvider, useClipLaneEnvBuilder } from "./clipLaneEnv";
 import { useHitRouter } from "./hitRouterContext";
 import { HIT_SURFACE_PROPS } from "./hitTargets";
 import { JoinEditor } from "./JoinEditor";
@@ -62,6 +63,10 @@ import {
   VIRTUALIZE_MIN_CLIPS,
 } from "./useLaneViewportWindow";
 import type { RangeGesture } from "./useRangeGesture";
+import {
+  LaneWaveformEnvProvider,
+  useLaneWaveformEnvBuilder,
+} from "./waveformLaneEnv";
 import "./ItemFocus.css";
 
 const NOOP = () => undefined;
@@ -294,6 +299,31 @@ export function TrackLaneView({
     () => new Map(tracks.map((t) => [t.id, t])),
     [tracks],
   );
+  const trackMetaById = useMemo(
+    () =>
+      new Map(
+        tracks.map((t) => [
+          t.id,
+          {
+            label: t.label,
+            speaker: clipSpeakerLabel({
+              trackSpeaker: t.speaker,
+              trackLabel: t.label,
+              role: t.role,
+            }),
+          },
+        ]),
+      ),
+    [tracks],
+  );
+  const trackClipColor = laneColor(track.role, trackIndex);
+  const trackGainDb = trackOutputGainDb(track);
+  const trimBoundsByClip = useMemo(
+    () => clips.map((_, idx) => trimNeighborBounds(clips, idx, TRIM_MODE)),
+    [clips],
+  );
+  const waveformEnv = useLaneWaveformEnvBuilder(laneHeight);
+  const clipEnv = useClipLaneEnvBuilder(clips);
   const retainClipIds = useMemo(() => {
     const ids = new Set<string>(selectedClipIds);
     if (selectedClipId !== null) ids.add(selectedClipId);
@@ -510,82 +540,93 @@ export function TrackLaneView({
                 </div>
               ))
             : null}
-          <PendingLaneEnvProvider value={pendingEnv}>
-            {entries.map((entry) => {
-              if (entry.kind === "pending") {
-                const edit = entry.edits[0]!;
-                return (
-                  <PendingEditOverlay
-                    key={`pending-${entry.id}`}
-                    edits={entry.edits}
-                    hitArea={pendingHitAreas.get(`${edit.id}-${entry.span}`)}
-                    onlySpan={entry.span}
-                    trackId={track.id}
-                    zoomPxPerSec={zoomPxPerSec}
-                    selected={selectedEditId === edit.id}
-                    timelineWidthPx={width}
-                    tabStop={tabStop}
-                    onSelect={selectPending}
-                  />
-                );
-              }
-              const i = entry.index;
-              const clip = clips[i]!;
-              const next = clips[i + 1];
-              const trimBounds = trimNeighborBounds(clips, i, TRIM_MODE);
-              const originId = originTrackId(clip);
-              const identityTrack =
-                (clip.origin_track_id != null
-                  ? tracksById.get(clip.origin_track_id)
-                  : undefined) ??
-                tracksById.get(clip.track_id) ??
-                track;
-              return (
-                <ClipBlock
-                  key={clip.id}
-                  clip={clip}
-                  trackId={originId}
-                  role={track.role}
-                  trackLabel={identityTrack.label}
-                  trackSpeaker={clipSpeakerLabel({
-                    trackSpeaker: identityTrack.speaker,
-                    trackLabel: identityTrack.label,
-                    role: identityTrack.role,
-                  })}
-                  zoomPxPerSec={zoomPxPerSec}
-                  color={laneColor(track.role, trackIndex)}
-                  selected={
-                    selectedClipIdSet.has(clip.id) || selectedClipId === clip.id
+          <LaneWaveformEnvProvider value={waveformEnv}>
+            <ClipLaneEnvProvider value={clipEnv}>
+              <PendingLaneEnvProvider value={pendingEnv}>
+                {entries.map((entry) => {
+                  if (entry.kind === "pending") {
+                    const edit = entry.edits[0]!;
+                    return (
+                      <PendingEditOverlay
+                        key={`pending-${entry.id}`}
+                        edits={entry.edits}
+                        hitArea={pendingHitAreas.get(
+                          `${edit.id}-${entry.span}`,
+                        )}
+                        onlySpan={entry.span}
+                        trackId={track.id}
+                        zoomPxPerSec={zoomPxPerSec}
+                        selected={selectedEditId === edit.id}
+                        timelineWidthPx={width}
+                        tabStop={tabStop}
+                        onSelect={selectPending}
+                      />
+                    );
                   }
-                  mediaRef={mediaRefs[i]!}
-                  nextClip={next ?? null}
-                  neighborSourceLo={trimBounds.neighborLo}
-                  neighborSourceHi={trimBounds.neighborHi}
-                  rollPreview={
-                    rollPreview &&
-                    (rollPreview.leftClipId === clip.id ||
-                      rollPreview.rightClipId === clip.id)
-                      ? rollPreview
-                      : null
-                  }
-                  onSelect={selectClip}
-                  onSelectClip={selectClip}
-                  canMove={canMoveClips}
-                  tabStop={tabStop}
-                  gainDb={trackOutputGainDb(track)}
-                  previewTimelineStart={previewStartById[clip.id] ?? null}
-                  previewHidden={hideClipIds?.has(clip.id) ?? false}
-                  moving={isMoving(clip.id)}
-                  onRangeGesture={onRangeGesture}
-                  onMovePreview={onClipMovePreview}
-                  onMoveCommit={onClipMoveCommit}
-                  onMoveCancel={onClipMoveCancel}
-                  onBodyStart={onClipBodyStart}
-                  onBodyEnd={onClipBodyEnd}
-                />
-              );
-            })}
-          </PendingLaneEnvProvider>
+                  const i = entry.index;
+                  const clip = clips[i]!;
+                  const next = clips[i + 1];
+                  const trimBounds = trimBoundsByClip[i]!;
+                  const originId = originTrackId(clip);
+                  const identityTrack =
+                    (clip.origin_track_id != null
+                      ? tracksById.get(clip.origin_track_id)
+                      : undefined) ??
+                    tracksById.get(clip.track_id) ??
+                    track;
+                  const identityMeta = trackMetaById.get(identityTrack.id) ?? {
+                    label: identityTrack.label,
+                    speaker: clipSpeakerLabel({
+                      trackSpeaker: identityTrack.speaker,
+                      trackLabel: identityTrack.label,
+                      role: identityTrack.role,
+                    }),
+                  };
+                  return (
+                    <ClipBlock
+                      key={clip.id}
+                      clip={clip}
+                      trackId={originId}
+                      role={track.role}
+                      trackLabel={identityMeta.label}
+                      trackSpeaker={identityMeta.speaker}
+                      zoomPxPerSec={zoomPxPerSec}
+                      color={trackClipColor}
+                      selected={
+                        selectedClipIdSet.has(clip.id) ||
+                        selectedClipId === clip.id
+                      }
+                      mediaRef={mediaRefs[i]!}
+                      nextClip={next ?? null}
+                      neighborSourceLo={trimBounds.neighborLo}
+                      neighborSourceHi={trimBounds.neighborHi}
+                      rollPreview={
+                        rollPreview &&
+                        (rollPreview.leftClipId === clip.id ||
+                          rollPreview.rightClipId === clip.id)
+                          ? rollPreview
+                          : null
+                      }
+                      onSelect={selectClip}
+                      onSelectClip={selectClip}
+                      canMove={canMoveClips}
+                      tabStop={tabStop}
+                      gainDb={trackGainDb}
+                      previewTimelineStart={previewStartById[clip.id] ?? null}
+                      previewHidden={hideClipIds?.has(clip.id) ?? false}
+                      moving={isMoving(clip.id)}
+                      onRangeGesture={onRangeGesture}
+                      onMovePreview={onClipMovePreview}
+                      onMoveCommit={onClipMoveCommit}
+                      onMoveCancel={onClipMoveCancel}
+                      onBodyStart={onClipBodyStart}
+                      onBodyEnd={onClipBodyEnd}
+                    />
+                  );
+                })}
+              </PendingLaneEnvProvider>
+            </ClipLaneEnvProvider>
+          </LaneWaveformEnvProvider>
           {coalescedPendingRuns.map((run) => (
             <div
               key={run.key}
@@ -675,26 +716,30 @@ export function TrackLaneView({
               ghost's new timeline_start would show unrelated audio. After the
               drop both lanes' stems are stale and clipMediaRef falls back to
               raw, so raw previews the post-drop waveform (docs/waveform.md). */}
-          {moveGhosts.map((ghost) => (
-            <ClipBlock
-              key={`ghost-${ghost.clip.id}`}
-              clip={ghost.clip}
-              trackId={ghost.originTrackId}
-              role={track.role}
-              zoomPxPerSec={zoomPxPerSec}
-              color={laneColor(track.role, ghost.trackIndex)}
-              gainDb={trackOutputGainDb(track)}
-              selected={selectedClipIdSet.has(ghost.clip.id)}
-              mediaRef={clipMediaRef(ghost.clip, track, "raw")}
-              nextClip={null}
-              neighborSourceLo={0}
-              neighborSourceHi={Number.POSITIVE_INFINITY}
-              rollPreview={null}
-              onSelect={NOOP}
-              interactive={false}
-              moving
-            />
-          ))}
+          <LaneWaveformEnvProvider value={waveformEnv}>
+            <ClipLaneEnvProvider value={clipEnv}>
+              {moveGhosts.map((ghost) => (
+                <ClipBlock
+                  key={`ghost-${ghost.clip.id}`}
+                  clip={ghost.clip}
+                  trackId={ghost.originTrackId}
+                  role={track.role}
+                  zoomPxPerSec={zoomPxPerSec}
+                  color={laneColor(track.role, ghost.trackIndex)}
+                  gainDb={trackGainDb}
+                  selected={selectedClipIdSet.has(ghost.clip.id)}
+                  mediaRef={clipMediaRef(ghost.clip, track, "raw")}
+                  nextClip={null}
+                  neighborSourceLo={0}
+                  neighborSourceHi={Number.POSITIVE_INFINITY}
+                  rollPreview={null}
+                  onSelect={NOOP}
+                  interactive={false}
+                  moving
+                />
+              ))}
+            </ClipLaneEnvProvider>
+          </LaneWaveformEnvProvider>
           {showLevels && (
             <LaneEnvelope
               trackId={track.id}

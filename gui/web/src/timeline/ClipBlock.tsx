@@ -34,14 +34,25 @@ import {
 } from "../waveform/mediaRef";
 import { type MediaRef, refKind } from "../waveform/types";
 import { ClipBlockView, type ClipHitHandlers } from "./ClipBlockView";
-import { clipBlockGeometry } from "./clipBlockGeometry";
+import { type ClipBlockGeometry, clipBlockGeometry } from "./clipBlockGeometry";
+import { ClipSnapTickBridge, ClipTrimCoachBridge } from "./clipLaneBridges";
+import {
+  type ClipLaneEnv,
+  EMPTY_TICKS,
+  useClipFocusMask,
+  useClipLaneEnv,
+  useLaneTrimCoach,
+} from "./clipLaneEnv";
 import { useHitRouter } from "./hitRouterContext";
 import { HIT_KINDS } from "./inputContract";
 import { laneTravel } from "./lanePointer";
 import { PieceWaveforms } from "./PieceWaveforms";
 import { snapActive } from "./snapOverlay";
 import { useHoldTimelineMetrics } from "./timelineMetrics";
-import { useClipEdgeHandles } from "./useClipEdgeHandles";
+import {
+  useClipEdgeHandles,
+  useClipEdgeHandlesWithEnv,
+} from "./useClipEdgeHandles";
 import type { RangeGesture } from "./useRangeGesture";
 import { isSplitModifier } from "./useSplitAtPointer";
 import { WaveformLayer } from "./WaveformLayer";
@@ -113,46 +124,63 @@ type BodyDrag = {
   wasSelected: boolean;
 };
 
-export function ClipBlockLive({
-  clip,
-  trackId,
-  role,
-  trackLabel,
-  trackSpeaker,
-  zoomPxPerSec,
-  color,
-  selected,
-  mediaRef,
-  nextClip,
-  neighborSourceLo,
-  neighborSourceHi,
-  rollPreview,
-  onSelect,
-  onSelectClip,
-  canMove = false,
-  gainDb = 0,
-  previewTimelineStart = null,
-  previewHidden = false,
-  moving = false,
-  interactive = true,
-  tabStop = true,
-  onMovePreview,
-  onMoveCommit,
-  onMoveCancel,
-  onBodyStart,
-  onBodyEnd,
-  onRangeGesture,
-}: ClipBlockProps) {
-  const editable = useDawStore(
-    (s) =>
-      !isShareProjectKey(s.projectPath) ||
-      hasShareCapability(s.shareCapabilities, "edit"),
-  );
-  const trimCoach = useCoachTip("trim");
-  const { release: releaseTrimCoach } = trimCoach;
-  useEffect(() => {
-    if (moving) releaseTrimCoach();
-  }, [moving, releaseTrimCoach]);
+type ClipEdgeHandlesResult = ReturnType<typeof useClipEdgeHandlesWithEnv>;
+
+function ClipBlockCore({
+  props,
+  editable,
+  snapEnabled,
+  splitting,
+  ticks,
+  ticksRef,
+  edgeHandles,
+  geometry,
+  onShowTrimCoach,
+  trimHint,
+  bridges = null,
+}: {
+  props: ClipBlockProps;
+  editable: boolean;
+  snapEnabled: boolean;
+  splitting: boolean;
+  ticks: number[];
+  ticksRef: React.MutableRefObject<number[]>;
+  edgeHandles: ClipEdgeHandlesResult;
+  geometry: ClipBlockGeometry;
+  onShowTrimCoach: () => void;
+  trimHint: {
+    text: string;
+    shown: boolean;
+    onDismiss: () => void;
+    onRelease?: () => void;
+  };
+  bridges?: React.ReactNode;
+}) {
+  const {
+    clip,
+    role,
+    trackLabel,
+    trackSpeaker,
+    zoomPxPerSec,
+    color,
+    selected,
+    mediaRef,
+    nextClip,
+    onSelect,
+    onSelectClip,
+    canMove = false,
+    gainDb = 0,
+    previewHidden = false,
+    moving = false,
+    interactive = true,
+    tabStop = true,
+    onMovePreview,
+    onMoveCommit,
+    onMoveCancel,
+    onBodyStart,
+    onBodyEnd,
+    onRangeGesture,
+  } = props;
   const bodyRef = useRef<BodyDrag | null>(null);
   const zoomNow = useRef({ zoomPxPerSec });
   useLayoutEffect(() => {
@@ -216,16 +244,6 @@ export function ClipBlockLive({
       cancelBodyDrag();
   });
 
-  const ticksRef = useRef<readonly number[]>(EMPTY_ARR);
-  const edgeHandles = useClipEdgeHandles({
-    clip,
-    trackId,
-    neighborSourceLo,
-    neighborSourceHi,
-    zoomPxPerSec,
-    getTicks: () => ticksRef.current,
-    onSelect,
-  });
   const { fadePreview, trimPreview, trimCommitting } = edgeHandles;
   const ripple = useMemo(
     () =>
@@ -263,37 +281,16 @@ export function ClipBlockLive({
     [],
   );
 
-  const geometry = clipBlockGeometry({
-    clip,
-    zoomPxPerSec,
-    rollPreview,
-    trimPreview,
-    fadePreview,
-    previewTimelineStart,
-  });
-  const { sourceStart, sourceEnd, rollActive } = geometry;
+  const { sourceStart, rollActive } = geometry;
 
   // Keep lanes still under a trim, fade or roll drag.
   useHoldTimelineMetrics(
     fadePreview != null || trimPreview != null || rollActive,
   );
 
-  const ticks = useSnapTicks({
-    clip,
-    trackId,
-    sourceStart,
-    sourceEnd,
-    trimFocusSourceSec:
-      trimPreview == null
-        ? null
-        : trimPreview.edge === "in"
-          ? trimPreview.sourceStart
-          : trimPreview.sourceEnd,
-    enabled: interactive,
-  });
   useLayoutEffect(() => {
     ticksRef.current = ticks;
-  }, [ticks]);
+  }, [ticks, ticksRef]);
   const waveKind = refKind(mediaRef);
   const waveClipGainDb = clipWaveformGainDb(clip, mediaRef);
 
@@ -325,7 +322,7 @@ export function ClipBlockLive({
       if (wasSelected) onSelect(clip.id);
       else {
         onSelectClip?.(clip.id, mods);
-        if (editable) trimCoach.show();
+        if (editable) onShowTrimCoach();
       }
     }
     if (
@@ -493,99 +490,274 @@ export function ClipBlockLive({
   // Ticks still load for the paused playhead (a body move magnets to them),
   // but draw only where they explain an edit: trimming, or the Alt-click Split
   // guide resting on this clip.
-  const splitting = useSplitGuideOnClip(clip);
-  const snapEnabled = useDawStore((st) => st.snapEnabled);
   const trimSnapping =
     trimPreview != null && snapActive(snapEnabled, edgeHandles.altHeld);
   const drawTicks = trimSnapping || splitting;
 
   return (
-    <ClipBlockView
-      clip={clip}
-      role={role}
-      trackLabel={trackLabel}
-      trackSpeaker={trackSpeaker}
-      zoomPxPerSec={zoomPxPerSec}
-      color={color}
-      selected={selected}
+    <>
+      {bridges}
+      <ClipBlockView
+        clip={clip}
+        role={role}
+        trackLabel={trackLabel}
+        trackSpeaker={trackSpeaker}
+        zoomPxPerSec={zoomPxPerSec}
+        color={color}
+        selected={selected}
+        geometry={geometry}
+        nextClip={nextClip}
+        showHandles={editable && interactive}
+        trimHint={trimHint}
+        canMove={canMove}
+        moving={moving}
+        previewHidden={previewHidden}
+        interactive={interactive}
+        tabStop={tabStop}
+        snapTicks={drawTicks ? ticks : EMPTY_ARR}
+        waveform={
+          clipDrawsPieces(clip, mediaRef) ? (
+            <PieceWaveforms
+              pieces={geometry.pieces}
+              leftCss={geometry.left}
+              zoom={zoomPxPerSec}
+              mediaRef={mediaRef}
+              kind={waveKind}
+              colorVar={color}
+              role={role}
+              gainDb={gainDb}
+              clipGainDb={waveClipGainDb}
+            />
+          ) : (
+            <WaveformLayer
+              mediaRef={mediaRef}
+              kind={waveKind}
+              mediaStartSec={clipMediaStartSec(clip, sourceStart, mediaRef)}
+              clipLeftCss={geometry.left}
+              clipWidthCss={geometry.width}
+              zoom={zoomPxPerSec}
+              colorVar={color}
+              role={role}
+              gainDb={gainDb}
+              clipGainDb={waveClipGainDb}
+            />
+          )
+        }
+        ghostWaveform={
+          geometry.ghostExtraPx > 0 ? (
+            <WaveformLayer
+              mediaRef={mediaRef}
+              kind={waveKind}
+              mediaStartSec={clipMediaStartSec(
+                clip,
+                geometry.ghostSourceStart,
+                mediaRef,
+              )}
+              clipLeftCss={geometry.left + geometry.committedWidth}
+              clipWidthCss={geometry.ghostExtraPx}
+              zoom={
+                mediaRef.startsWith("stem:")
+                  ? zoomPxPerSec
+                  : zoomPxPerSec * clipTimeScale(clip)
+              }
+              colorVar={color}
+              role={role}
+              gainDb={gainDb}
+              clipGainDb={waveClipGainDb}
+            />
+          ) : null
+        }
+        hitHandlers={interactive ? hitHandlers : undefined}
+        onHandlePointerDown={edgeHandles.onPointerDown}
+        onHandlePointerMove={edgeHandles.onPointerMove}
+        onHandlePointerUp={edgeHandles.onPointerUp}
+        onHandlePointerCancel={edgeHandles.onPointerCancel}
+        onHandleFocus={edgeHandles.onFocus}
+        onHandleBlur={edgeHandles.onBlur}
+        onHandleKeyDown={edgeHandles.onKeyDown}
+        onHandleKeyUp={edgeHandles.onKeyUp}
+        bumpedHandle={bodyBumped ? "clip" : edgeHandles.bumped}
+      />
+    </>
+  );
+}
+
+function ClipBlockInLane({
+  env,
+  ...props
+}: ClipBlockProps & { env: ClipLaneEnv }) {
+  const {
+    clip,
+    trackId,
+    neighborSourceLo,
+    neighborSourceHi,
+    zoomPxPerSec,
+    rollPreview,
+    onSelect,
+    previewTimelineStart = null,
+    moving = false,
+    interactive = true,
+  } = props;
+  const { onShowTrimCoach, trimHint, activeOwner } = useLaneTrimCoach(
+    env,
+    moving,
+  );
+  const ticksRef = useRef<number[]>(EMPTY_TICKS);
+  const [activeTicks, setActiveTicks] = useState<number[]>(EMPTY_TICKS);
+  const edgeHandles = useClipEdgeHandlesWithEnv({
+    clip,
+    trackId,
+    neighborSourceLo,
+    neighborSourceHi,
+    zoomPxPerSec,
+    getTicks: () => ticksRef.current,
+    onSelect,
+    projectPath: env.projectPath,
+    projectEpoch: env.projectEpoch,
+  });
+  const geometry = clipBlockGeometry({
+    clip,
+    zoomPxPerSec,
+    rollPreview,
+    trimPreview: edgeHandles.trimPreview,
+    fadePreview: edgeHandles.fadePreview,
+    previewTimelineStart,
+  });
+  const focusMask = useClipFocusMask(env, clip.id);
+  const splitting = (focusMask & 1) !== 0;
+  const snapFocus = (focusMask & 2) !== 0;
+  const needsSnapTicks =
+    interactive &&
+    env.canSnap &&
+    (snapFocus || edgeHandles.trimPreview != null);
+  const ticks = needsSnapTicks ? activeTicks : EMPTY_TICKS;
+
+  const bridges =
+    needsSnapTicks || activeOwner ? (
+      <>
+        {needsSnapTicks ? (
+          <ClipSnapTickBridge
+            clip={clip}
+            trackId={trackId}
+            sourceStart={geometry.sourceStart}
+            sourceEnd={geometry.sourceEnd}
+            trimFocusSourceSec={
+              edgeHandles.trimPreview == null
+                ? null
+                : edgeHandles.trimPreview.edge === "in"
+                  ? edgeHandles.trimPreview.sourceStart
+                  : edgeHandles.trimPreview.sourceEnd
+            }
+            enabled={interactive}
+            onTicks={setActiveTicks}
+          />
+        ) : null}
+        {activeOwner ? <ClipTrimCoachBridge owner={activeOwner} /> : null}
+      </>
+    ) : null;
+
+  return (
+    <ClipBlockCore
+      props={props}
+      editable={env.editable}
+      snapEnabled={env.snapEnabled}
+      splitting={splitting}
+      ticks={ticks}
+      ticksRef={ticksRef}
+      edgeHandles={edgeHandles}
       geometry={geometry}
-      nextClip={nextClip}
-      showHandles={editable && interactive}
+      onShowTrimCoach={onShowTrimCoach}
+      trimHint={trimHint}
+      bridges={bridges}
+    />
+  );
+}
+
+function ClipBlockStandalone(props: ClipBlockProps) {
+  const {
+    clip,
+    trackId,
+    neighborSourceLo,
+    neighborSourceHi,
+    zoomPxPerSec,
+    rollPreview,
+    onSelect,
+    previewTimelineStart = null,
+    moving = false,
+    interactive = true,
+  } = props;
+  const editable = useDawStore(
+    (s) =>
+      !isShareProjectKey(s.projectPath) ||
+      hasShareCapability(s.shareCapabilities, "edit"),
+  );
+  const trimCoach = useCoachTip("trim");
+  const { release: releaseTrimCoach } = trimCoach;
+  useEffect(() => {
+    if (moving) releaseTrimCoach();
+  }, [moving, releaseTrimCoach]);
+
+  const ticksRef = useRef<number[]>(EMPTY_TICKS);
+  const edgeHandles = useClipEdgeHandles({
+    clip,
+    trackId,
+    neighborSourceLo,
+    neighborSourceHi,
+    zoomPxPerSec,
+    getTicks: () => ticksRef.current,
+    onSelect,
+  });
+  const geometry = clipBlockGeometry({
+    clip,
+    zoomPxPerSec,
+    rollPreview,
+    trimPreview: edgeHandles.trimPreview,
+    fadePreview: edgeHandles.fadePreview,
+    previewTimelineStart,
+  });
+  const ticks = useSnapTicks({
+    clip,
+    trackId,
+    sourceStart: geometry.sourceStart,
+    sourceEnd: geometry.sourceEnd,
+    trimFocusSourceSec:
+      edgeHandles.trimPreview == null
+        ? null
+        : edgeHandles.trimPreview.edge === "in"
+          ? edgeHandles.trimPreview.sourceStart
+          : edgeHandles.trimPreview.sourceEnd,
+    enabled: interactive,
+  });
+  const splitting = useSplitGuideOnClip(clip);
+  const snapEnabled = useDawStore((st) => st.snapEnabled);
+
+  return (
+    <ClipBlockCore
+      props={props}
+      editable={editable}
+      snapEnabled={snapEnabled}
+      splitting={splitting}
+      ticks={ticks}
+      ticksRef={ticksRef}
+      edgeHandles={edgeHandles}
+      geometry={geometry}
+      onShowTrimCoach={trimCoach.show}
       trimHint={{
         text: trimCoach.text,
         shown: trimCoach.shown,
         onDismiss: trimCoach.dismiss,
         onRelease: trimCoach.release,
       }}
-      canMove={canMove}
-      moving={moving}
-      previewHidden={previewHidden}
-      interactive={interactive}
-      tabStop={tabStop}
-      snapTicks={drawTicks ? ticks : EMPTY_ARR}
-      waveform={
-        clipDrawsPieces(clip, mediaRef) ? (
-          <PieceWaveforms
-            pieces={geometry.pieces}
-            leftCss={geometry.left}
-            zoom={zoomPxPerSec}
-            mediaRef={mediaRef}
-            kind={waveKind}
-            colorVar={color}
-            role={role}
-            gainDb={gainDb}
-            clipGainDb={waveClipGainDb}
-          />
-        ) : (
-          <WaveformLayer
-            mediaRef={mediaRef}
-            kind={waveKind}
-            mediaStartSec={clipMediaStartSec(clip, sourceStart, mediaRef)}
-            clipLeftCss={geometry.left}
-            clipWidthCss={geometry.width}
-            zoom={zoomPxPerSec}
-            colorVar={color}
-            role={role}
-            gainDb={gainDb}
-            clipGainDb={waveClipGainDb}
-          />
-        )
-      }
-      ghostWaveform={
-        geometry.ghostExtraPx > 0 ? (
-          <WaveformLayer
-            mediaRef={mediaRef}
-            kind={waveKind}
-            mediaStartSec={clipMediaStartSec(
-              clip,
-              geometry.ghostSourceStart,
-              mediaRef,
-            )}
-            clipLeftCss={geometry.left + geometry.committedWidth}
-            clipWidthCss={geometry.ghostExtraPx}
-            zoom={
-              mediaRef.startsWith("stem:")
-                ? zoomPxPerSec
-                : zoomPxPerSec * clipTimeScale(clip)
-            }
-            colorVar={color}
-            role={role}
-            gainDb={gainDb}
-            clipGainDb={waveClipGainDb}
-          />
-        ) : null
-      }
-      hitHandlers={interactive ? hitHandlers : undefined}
-      onHandlePointerDown={edgeHandles.onPointerDown}
-      onHandlePointerMove={edgeHandles.onPointerMove}
-      onHandlePointerUp={edgeHandles.onPointerUp}
-      onHandlePointerCancel={edgeHandles.onPointerCancel}
-      onHandleFocus={edgeHandles.onFocus}
-      onHandleBlur={edgeHandles.onBlur}
-      onHandleKeyDown={edgeHandles.onKeyDown}
-      onHandleKeyUp={edgeHandles.onKeyUp}
-      bumpedHandle={bodyBumped ? "clip" : edgeHandles.bumped}
     />
+  );
+}
+
+export function ClipBlockLive(props: ClipBlockProps) {
+  const laneEnv = useClipLaneEnv();
+  return laneEnv ? (
+    <ClipBlockInLane {...props} env={laneEnv} />
+  ) : (
+    <ClipBlockStandalone {...props} />
   );
 }
 

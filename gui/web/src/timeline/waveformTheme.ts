@@ -231,6 +231,13 @@ function waveformPeakColor(theme: ResolvedTheme): string {
  * per theme once it parses). The fallback style itself is not cached, so a
  * clip-fill read before styles apply does not stick.
  */
+export function cachedWaveformStyle(
+  colorVar: string,
+  theme: ResolvedTheme,
+): WaveformStyle | null {
+  return styleByKey.get(`${theme}|${colorVar}`) ?? null;
+}
+
 export function waveformStyle(
   layerEl: Element,
   colorVar: string,

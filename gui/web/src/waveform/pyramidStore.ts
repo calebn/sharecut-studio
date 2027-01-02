@@ -247,6 +247,9 @@ export function replaceTileRequests(
   owner: string,
   requests: readonly TileQueueRequest[],
 ): void {
+  if (requests.length === 0 && !ownerTiles.has(owner)) {
+    return;
+  }
   const next = new Map<
     string,
     { source: Source; level: number; tile: number; priority: TilePriority }
