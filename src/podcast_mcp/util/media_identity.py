@@ -6,7 +6,8 @@ from pathlib import Path
 from podcast_mcp.util.batch_scope import scoped
 
 
-def _resolved(path: Path) -> Path:
+def resolved_path(path: Path) -> Path:
+    """Resolve *path*, reusing the result within an active ``batch_scope``."""
     return scoped(("resolve", str(path)), path.resolve)
 
 
@@ -15,8 +16,8 @@ def _stat(path: Path) -> os.stat_result:
 
 
 def same_recording(first: Path, second: Path) -> bool:
-    a = _resolved(first)
-    b = _resolved(second)
+    a = resolved_path(first)
+    b = resolved_path(second)
     if a == b:
         return True
     try:
