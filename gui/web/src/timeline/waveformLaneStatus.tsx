@@ -14,7 +14,7 @@ function LaneWaveformStatusBridge({
 }) {
   const kind = refKind(mediaRef);
   const entry = useWaveformStatus(projectPath, kind, mediaRef);
-  env.publishStatus(projectPath, kind, mediaRef, entry, false);
+  env.publishStatus(kind, mediaRef, entry, false);
   useLayoutEffect(() => {
     env.notifyStatus(kind, mediaRef);
   }, [env, projectPath, kind, mediaRef, entry]);

@@ -72,14 +72,13 @@ export interface LaneWaveformEnv {
   subscribeViewport: (listener: () => void) => () => void;
   getSharedEnv: (colorVar: string) => SharedWaveformEnv;
   subscribeRaster: (mediaKey: string, sub: LaneRasterSubscriber) => () => void;
-  getHeldStatus: (kind: WaveformKind, ref: MediaRef) => HeldReady | null;
+  getStatus: (kind: WaveformKind, ref: MediaRef) => StatusEntry | null;
   subscribeStatus: (
     kind: WaveformKind,
     ref: MediaRef,
     listener: () => void,
   ) => () => void;
   publishStatus: (
-    projectPath: string,
     kind: WaveformKind,
     ref: MediaRef,
     entry: StatusEntry | null,
@@ -226,13 +225,13 @@ function createLaneRasterRegistry() {
 }
 
 function createLaneStatusRegistry() {
-  const heldByKey = new Map<string, HeldReady | null>();
+  const entryByKey = new Map<string, StatusEntry | null>();
   const listenersByKey = new Map<string, Set<() => void>>();
   const keyOf = (kind: WaveformKind, ref: MediaRef) => `${kind}\0${ref}`;
 
   return {
-    getHeld: (kind: WaveformKind, ref: MediaRef): HeldReady | null =>
-      heldByKey.get(keyOf(kind, ref)) ?? null,
+    getStatus: (kind: WaveformKind, ref: MediaRef): StatusEntry | null =>
+      entryByKey.get(keyOf(kind, ref)) ?? null,
     subscribe: (
       kind: WaveformKind,
       ref: MediaRef,
@@ -251,17 +250,15 @@ function createLaneStatusRegistry() {
       };
     },
     publish: (
-      projectPath: string,
       kind: WaveformKind,
       ref: MediaRef,
       entry: StatusEntry | null,
       notify = true,
     ): boolean => {
       const k = keyOf(kind, ref);
-      const prev = heldByKey.get(k) ?? null;
-      const next = nextHeldReady(prev, projectPath, ref, entry);
-      if (next === prev) return false;
-      heldByKey.set(k, next);
+      const prev = entryByKey.get(k) ?? null;
+      if (prev === entry) return false;
+      entryByKey.set(k, entry);
       if (notify) {
         const listeners = listenersByKey.get(k);
         if (listeners) {
@@ -536,7 +533,7 @@ export function useLaneWaveformEnvBuilder(
       subscribeViewport,
       getSharedEnv,
       subscribeRaster,
-      getHeldStatus: statusRegistry.getHeld,
+      getStatus: statusRegistry.getStatus,
       subscribeStatus: statusRegistry.subscribe,
       publishStatus: statusRegistry.publish,
       notifyStatus: statusRegistry.notify,
@@ -561,14 +558,6 @@ export function useLaneWaveformEnvBuilder(
       statusRegistry,
     ],
   );
-}
-
-/** Resolve cached or DOM style and height from a lane's shared `LaneWaveformEnv`. */
-export function useLaneSharedWaveformEnv(
-  env: LaneWaveformEnv,
-  colorVar: string,
-): SharedWaveformEnv {
-  return env.getSharedEnv(colorVar);
 }
 
 /**
