@@ -723,18 +723,12 @@ function WaveformLayerInLaneBridged(props: Props & { env: LaneWaveformEnv }) {
     (listener: () => void) => env.subscribeStatus(kind, mediaRef, listener),
     [env, kind, mediaRef],
   );
-  const liveHeld = useSyncExternalStore(
+  const entry = useSyncExternalStore(
     subscribeStatus,
-    () => env.getHeldStatus(kind, mediaRef),
+    () => env.getStatus(kind, mediaRef),
     () => null,
   );
-  const heldRef = useRef<HeldReady | null>(null);
-  const held =
-    liveHeld ??
-    (heldRef.current && heldRef.current.projectPath === shared.projectPath
-      ? heldRef.current
-      : null);
-  heldRef.current = liveHeld ?? held;
+  const held = useHeldReady(shared.projectPath, mediaRef, entry);
   return renderInLaneLayer(props, shared, held);
 }
 

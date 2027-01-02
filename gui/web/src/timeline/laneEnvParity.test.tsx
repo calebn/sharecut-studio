@@ -655,4 +655,102 @@ describe("LaneWaveformEnv and DPR sharing", () => {
       ).length,
     ).toBeGreaterThan(0);
   });
+
+  it("clears bridged TrackLane waveforms on unavailable while holding across unready switches", () => {
+    stubWaveformLayerDom(vi.fn());
+    stubResizeObserver({ reportOnObserve: true });
+    const hostTrack = sampleTrack({ id: "host", label: "Host" });
+    const clipA = {
+      ...makeClip("c-avail", 0, 10),
+      track_id: "host",
+      source_id: "src-a",
+    };
+    const clipB = {
+      ...clipA,
+      source_id: "src-b",
+    };
+    const notifyEntries = () => {
+      act(() => {
+        for (const fn of state.listeners) fn();
+      });
+    };
+    state.entries["raw:source:src-a"] = ready();
+    act(() => {
+      useDawStore.setState({
+        auditionMode: "raw",
+        scrollLeft: 0,
+        timelineViewportWidth: 1000,
+      });
+      useDawStore.getState().hydrate(
+        "/tmp/p.json",
+        minimalProject({
+          project_path: "/tmp/p.json",
+          timeline_duration_sec: 30,
+          tracks: [hostTrack],
+          clips: { tracks: { host: [clipA] }, clip_count: 1 },
+        }),
+      );
+    });
+
+    const view = render(
+      <TrackLane
+        track={hostTrack}
+        trackIndex={0}
+        clips={[clipA]}
+        width={1000}
+        laneHeight={104}
+        zoomPxPerSec={20}
+        projectPath="/tmp/p.json"
+        selection={null}
+        showLevels={false}
+        envelopes={[]}
+        appliedRecords={[]}
+        pendingEdits={[]}
+        onSeek={() => {}}
+        onSelectClip={() => {}}
+        onSelectPending={() => {}}
+        onSelectSeam={() => {}}
+      />,
+    );
+    const tileCount = () =>
+      view.container.querySelectorAll(
+        `[data-clip-id="c-avail"] [data-testid="${timelineTestIds.waveformTile}"]`,
+      ).length;
+
+    expect(tileCount()).toBeGreaterThan(0);
+
+    // Same ref becoming generating keeps old pyramid tiles.
+    state.entries["raw:source:src-a"] = { status: "generating" };
+    notifyEntries();
+    expect(tileCount()).toBeGreaterThan(0);
+
+    // Switching to an unready ref holds previous tiles until unavailable arrives.
+    state.entries["raw:source:src-b"] = { status: "generating" };
+    view.rerender(
+      <TrackLane
+        track={hostTrack}
+        trackIndex={0}
+        clips={[clipB]}
+        width={1000}
+        laneHeight={104}
+        zoomPxPerSec={20}
+        projectPath="/tmp/p.json"
+        selection={null}
+        showLevels={false}
+        envelopes={[]}
+        appliedRecords={[]}
+        pendingEdits={[]}
+        onSeek={() => {}}
+        onSelectClip={() => {}}
+        onSelectPending={() => {}}
+        onSelectSeam={() => {}}
+      />,
+    );
+    expect(tileCount()).toBeGreaterThan(0);
+
+    // Unavailable clears bridged tiles immediately.
+    state.entries["raw:source:src-b"] = { status: "unavailable" };
+    notifyEntries();
+    expect(tileCount()).toBe(0);
+  });
 });
