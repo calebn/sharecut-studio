@@ -407,7 +407,7 @@ enforced-by:
 - gui/web/src/keymap/listener.test.tsx::says %s has no player on Record in the status line without a toast
 -->
 
-On the Record stage Space does nothing and J, K and L say 'Record has no player.', so no playback key starts or stops a recording.
+No playback key starts or stops a recording on the Record stage.
 
 ### Role control and hints
 

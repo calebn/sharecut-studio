@@ -357,7 +357,7 @@ enforced-by:
 - tests/test_apply_sound_actions_step.py::test_the_defaults_apply_sounds_without_turning_tighten_on
 -->
 
-The scan for non-speech sounds is kept even though it is slow, and speed is sought without dropping it. The owner then allowed it to be unchecked by default; it is on by default ([filler-cut-quality.md](filler-cut-quality.md#decision-non-speech-sounds-get-a-suggested-action-not-a-cut-or-keep-verdict)).
+The scan for non-speech sounds is kept even though it is slow, and speed is sought without dropping it. It may be unchecked by default, and today it is on by default ([filler-cut-quality.md](filler-cut-quality.md#decision-non-speech-sounds-get-a-suggested-action-not-a-cut-or-keep-verdict)).
 
 ## Resume from a step
 
