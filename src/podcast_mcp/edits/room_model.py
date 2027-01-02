@@ -366,6 +366,7 @@ def _local_lines(
     least: float,
     *,
     floor: np.ndarray | None = None,
+    spread: float | None = None,
 ) -> Lines:
     """The line and the reach at each frame of ``smooth``: ``room``'s, or lower where the
     room near the frame is quieter.
@@ -387,8 +388,8 @@ def _local_lines(
             np.full(smooth.size, room.spread_db),
         )
     resolved_floor = local_floor(smooth) if floor is None else floor
-    spread = _clipped_spread(smooth - resolved_floor, least)
-    return lines_over(resolved_floor, spread, room)
+    resolved_spread = _clipped_spread(smooth - resolved_floor, least) if spread is None else spread
+    return lines_over(resolved_floor, resolved_spread, room)
 
 
 def local_floor(smooth: np.ndarray) -> np.ndarray:
@@ -489,6 +490,7 @@ def find_sounds(
     gate_on_speech: bool = True,
     smooth: np.ndarray | None = None,
     floor: np.ndarray | None = None,
+    spread: float | None = None,
 ) -> list[Sound]:
     """The sounds in ``levels``: where the room's line is crossed, traced out to its reach.
 
@@ -513,7 +515,7 @@ def find_sounds(
     ceiling = -math.inf if speech_db is None else speech_db - breath_below_speech_db[1]
     if is_one_sound(resolved_smooth, room, speech_db, breath_below_speech_db, gate_on_speech):
         return [Sound(0, levels.size, False)]
-    lines = _local_lines(resolved_smooth, room, least, floor=floor)
+    lines = _local_lines(resolved_smooth, room, least, floor=floor, spread=spread)
     reach = bridge_short_dips(resolved_smooth > lines.reach, _DIP_FRAMES)
     crossed = resolved_smooth > lines.line
     sounds = [

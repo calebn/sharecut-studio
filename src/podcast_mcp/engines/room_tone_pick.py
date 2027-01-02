@@ -12,6 +12,7 @@ track's voice: that voice reaches this microphone as bleed under the level check
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 from collections.abc import Callable, Sequence
@@ -43,6 +44,7 @@ from podcast_mcp.engines.room_tone_floor import (
 )
 from podcast_mcp.engines.snr_adaptive import has_voiced_speech_periodicity
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole
+from podcast_mcp.util.batch_scope import scoped_by_file
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db
 from podcast_mcp.util.intervals import subtract_intervals
 from podcast_mcp.util.tracks import track_audio_path
@@ -147,13 +149,7 @@ def _no_foreign_voice(project: EpisodeProject, track_id: str) -> Callable[[Span]
             others.append((read.floor.path, floor_db, own_shift - _ingest_shift(project, other.id)))
 
     def envelope(path: Path, span: Span) -> np.ndarray:
-        audio = load_mono_window(
-            path,
-            start_sec=span[0],
-            duration_sec=span[1] - span[0],
-            sample_rate=SAMPLE_RATE,
-        )
-        return envelope_db(audio, int(FRAME_SEC * SAMPLE_RATE))
+        return _cached_envelope(path, span)
 
     def clear(span: Span) -> float | None:
         try:
@@ -277,7 +273,29 @@ def _window_nearest(run: Span, near_sec: float, duration_sec: float) -> Span:
     return start, start + length
 
 
-def _measure(track: TrackFloor, span: Span) -> Sample | None:
+def _read_envelope(path: Path, span: Span) -> np.ndarray:
+    audio = load_mono_window(
+        path,
+        start_sec=span[0],
+        duration_sec=span[1] - span[0],
+        sample_rate=SAMPLE_RATE,
+    )
+    return envelope_db(audio, int(FRAME_SEC * SAMPLE_RATE))
+
+
+def _cached_envelope(path: Path, span: Span) -> np.ndarray:
+    try:
+        return scoped_by_file(
+            "room_tone_envelope",
+            path,
+            (span[0], span[1], SAMPLE_RATE, FRAME_SEC),
+            lambda: _read_envelope(path, span),
+        )
+    except OSError:
+        return _read_envelope(path, span)
+
+
+def _measure_uncached(track: TrackFloor, span: Span) -> Sample | None:
     start, end = span
     try:
         audio = load_mono_window(
@@ -290,4 +308,23 @@ def _measure(track: TrackFloor, span: Span) -> Sample | None:
         log.warning("room tone window %.2f-%.2f unmeasurable: %s", start, end, exc)
         return None
     periodic = has_voiced_speech_periodicity(audio, SAMPLE_RATE)
+    with contextlib.suppress(OSError):
+        scoped_by_file(
+            "room_tone_envelope",
+            track.path,
+            (start, end, SAMPLE_RATE, FRAME_SEC),
+            lambda: envelope_db(audio, int(FRAME_SEC * SAMPLE_RATE)),
+        )
     return Sample(start, end, rms_db(audio, floor_db=DIGITAL_SILENCE_DB), speech_prob, periodic)
+
+
+def _measure(track: TrackFloor, span: Span) -> Sample | None:
+    try:
+        return scoped_by_file(
+            "room_tone_measure",
+            track.path,
+            (span[0], span[1], SAMPLE_RATE),
+            lambda: _measure_uncached(track, span),
+        )
+    except OSError:
+        return _measure_uncached(track, span)

@@ -43,6 +43,7 @@ from podcast_mcp.edits.room_model import (
     merge_sounds,
 )
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC
+from podcast_mcp.util.batch_scope import scoped, scoped_get
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
     DIGITAL_SILENCE_RMS,
@@ -279,7 +280,13 @@ class DenseLevels:
             if dense is None or dense.samples is not samples or dense.bands != bands:
                 dense = cls(samples, rate, bands)
                 _SHARED[key] = dense
-            return dense
+        # Keep blocks warm across repeated SessionAir instances in one batch_scope.
+        pin_state: tuple[threading.Lock, dict[object, DenseLevels]] = scoped(
+            "dense_levels_pins", lambda: (threading.Lock(), {})
+        )
+        with pin_state[0]:
+            pin_state[1][(id(samples), rate, bands)] = dense
+        return dense
 
     @cached_property
     def anchor(self) -> int:
@@ -306,6 +313,11 @@ class DenseLevels:
 
     def release(self) -> None:
         """Forget this recording's blocks now."""
+        pin_state = scoped_get("dense_levels_pins")
+        if pin_state is not None:
+            with pin_state[0]:
+                for k in [k for k, v in pin_state[1].items() if v is self]:
+                    pin_state[1].pop(k, None)
         with self._line_lock:
             self._line_blocks.clear()
         BLOCKS.drop(self._id)
