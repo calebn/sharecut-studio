@@ -359,3 +359,127 @@ def test_skipping_a_lane_pair_reads_the_same_as_comparing_it(
 
     assert read[0] == read[1]
     assert (links[0] < links[1]) == skipped
+
+
+def test_setting_aside_the_usual_reference_decodes_only_it_at_full_band(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decoded_paths: list[Path] = []
+    decode = align_lane_clock.FFmpegEngine.stream_mono_f32
+
+    def noted(self, path: Path, **kwargs):
+        decoded_paths.append(path)
+        return decode(self, path, **kwargs)
+
+    monkeypatch.setattr(align_lane_clock.FFmpegEngine, "stream_mono_f32", noted)
+    audio = bh.call(
+        latency={"caleb": 0.0, "audra": 0.1, "lana": 0.145},
+        steps={"caleb": 0.2},
+        gated=("caleb",),
+        tail_sec={"caleb": 5.0},
+        repeats=1,
+    )
+    sizes = {name: samples.size / bh.RATE for name, samples in audio.items()}
+    read = []
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = bh.workspace(tmp_path, audio, duration_sec=sizes)
+        for cores in (1, 4):
+            monkeypatch.setattr(parallel, "cpu_budget", lambda cores=cores: cores)
+            decoded_paths.clear()
+            clock = align_lane_clock.session_clock(ws.project, bleed_latency.DEFAULT_SETTINGS, None)
+            assert clock is not None and not clock.steady
+            assert clock.set_aside == "caleb"
+            assert clock.reference != "caleb"
+            assert [path.stem for path in decoded_paths] == ["caleb"]
+            read.append(_read(clock))
+    assert read[0] == read[1]
+
+
+@pytest.mark.parametrize(
+    ("stepping", "pinned", "expected_early", "expected_full"),
+    [
+        ("u", False, ["u"], ["u"]),
+        ("a", False, ["a"], ["a"]),
+        ("b", False, ["b"], ["b"]),
+        ("u", True, ["a", "b", "c"], ["a", "b", "c"]),
+    ],
+    ids=[
+        "set-aside-usual",
+        "steady-usual-with-first-guest-stepping",
+        "steady-usual-with-later-guest-stepping",
+        "pinned-usual",
+    ],
+)
+def test_solve_session_schedules_early_decode_only_where_needed(
+    monkeypatch: pytest.MonkeyPatch,
+    stepping: str,
+    pinned: bool,
+    expected_early: list[str],
+    expected_full: list[str],
+) -> None:
+    from podcast_mcp.engines.bleed_lag_path import Blocks, Evidence, LagPath
+
+    size = 800
+    blocks = Blocks.of(np.array([2, 450]), np.array([200, 700]), size)
+    blocks_count = blocks.count
+    assert blocks_count == 2
+    level = np.full(size, -20.0, dtype=np.float32)
+    wave = np.zeros(size * 2, dtype=np.float32)
+    shift = np.zeros(size, dtype=np.float32)
+    names = ("u", "a", "b", "c")
+    recordings = {
+        name: bleed_lag_session.Recording(level, blocks, float(idx), wave, shift)
+        for idx, name in enumerate(names)
+    }
+    by_ref = {float(idx): name for idx, name in enumerate(names)}
+    steady_path = LagPath(
+        levels=np.zeros(blocks_count, dtype=int),
+        rate=0.0,
+        origin_sec=0.0,
+        gain=5.0,
+        correlation=0.9,
+        step_cost=0.5,
+        weight=np.ones(blocks_count, dtype=float),
+        unsure=np.zeros(blocks_count, dtype=bool),
+        uncut=np.zeros(blocks_count, dtype=bool),
+    )
+    stepped_path = LagPath(
+        levels=np.array([0, 4], dtype=int),
+        rate=0.0,
+        origin_sec=0.0,
+        gain=5.0,
+        correlation=0.9,
+        step_cost=0.5,
+        weight=np.ones(blocks_count, dtype=float),
+        unsure=np.zeros(blocks_count, dtype=bool),
+        uncut=np.zeros(blocks_count, dtype=bool),
+    )
+    fit = np.zeros((blocks_count, 11), dtype=float)
+    fit[:, 5] = -5.0
+    evidence = Evidence(fit, np.ones_like(fit), 0)
+    events: list[tuple[str, object]] = []
+
+    def fake_link(lane, other, thirds, settings, check):
+        del thirds, settings, check
+        pair = (by_ref[lane.reference_db], by_ref[other.reference_db])
+        events.append(("link", pair))
+        path = stepped_path if stepping in pair else steady_path
+        return bleed_lag_session.Link(evidence, path, 0, mutual=True)
+
+    monkeypatch.setattr(bleed_lag_session, "link", fake_link)
+    clock = bleed_lag_session.solve_session(
+        recordings,
+        names,
+        bleed_latency.DEFAULT_SETTINGS,
+        pinned=pinned,
+        full_band=lambda track: events.append(("full", track)) or blocks,
+        expect=lambda track: events.append(("expect", track)),
+    )
+
+    early = [item for kind, item in events if kind == "expect"]
+    full = [item for kind, item in events if kind == "full"]
+    assert early == expected_early
+    assert full == expected_full
+    if stepping == "u" and not pinned:
+        assert clock.set_aside == "u"
+        assert events.index(("expect", "u")) < events.index(("link", ("c", "a")))

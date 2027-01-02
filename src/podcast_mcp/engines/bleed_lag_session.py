@@ -438,6 +438,8 @@ def solve_session(
     steady = dict.fromkeys(preferred, 0)
     steps: set[str] = set()
     moving: set[frozenset[str]] = set()
+    deferred: list[str] = []
+    usual_aside = False
     usual = preferred[0]
 
     def reached(track: str) -> bool:
@@ -456,13 +458,23 @@ def solve_session(
             links[second, first] = found
         else:
             moving.add(frozenset((first, second)))
-            if first == preferred[0]:
-                expect(second)
+            if first == usual:
+                if pinned or len(preferred) <= 2 or steady[usual]:
+                    expect(second)
+                else:
+                    deferred.append(second)
         if found.path.steps:
             steps |= {first, second}
         else:
             steady[first] += 1
             steady[second] += 1
+            if first == usual:
+                while deferred:
+                    expect(deferred.pop(0))
+            elif not pinned and not usual_aside and usual in steps and not steady[usual]:
+                usual_aside = True
+                deferred.clear()
+                expect(usual)
     reference = calmest = preferred[0]
     if reference in steps:
         calmest = max(preferred, key=lambda track: steady[track])
