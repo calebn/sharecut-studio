@@ -4,396 +4,151 @@ Cut-producing operations run a shared boundary optimizer by default so joins sta
 
 Implementation: `edits/inaudible_cuts.py`, `edits/boundary_snap.py`, `edits/join_continuity.py`, `edits/join_continuity_scoring.py`, `edits/join_splice_dsp.py`. Defaults: `.agents/defaults/pipeline.yaml` → `inaudible_cuts`.
 
-This is **not** effect/plugin smoothing — it only moves cut boundaries and fade lengths at timeline joins. Cleanup analysis and FFmpeg presets are separate (see `.agents/skills/podcast-audio-cleanup/SKILL.md` and `analysis.heuristics` in defaults).
+This is **not** effect/plugin smoothing — it moves only cut boundaries and fade lengths at timeline joins. Cleanup analysis and FFmpeg presets are separate (see `.agents/skills/podcast-audio-cleanup/SKILL.md` and `analysis.heuristics` in defaults).
 
 ## Behavior
 
-For a valid timeline range, `optimize_timeline_cut_range` preserves the requested
-timeline endpoints when optimization is disabled by configuration or an explicit
-`force_enabled=False` override. Source normalization and result diagnostics
-still run; `shifted_start_ms` and `shifted_end_ms` remain source-clock values and
-can be nonzero even when the returned timeline geometry is exact.
+For a valid timeline range, `optimize_timeline_cut_range` preserves requested timeline endpoints when optimization is disabled by config or `force_enabled=False`. Source normalization and diagnostics still run; `shifted_start_ms` and `shifted_end_ms` remain source-clock values and can be nonzero even when returned timeline geometry is exact.
 
-- **Dialogue tracks** — anchor to legal transcript word boundaries, then search locally for gain-invariant 15 ms smoothed RMS-envelope minima (normalized by `LevelProfile.speech_rms`, or local window RMS when absent) combined with zero-crossing and sample-continuity scores, followed by native 48 kHz zero-crossing refinement within ±5 ms for high-rate WAV recordings (`edits/boundary_snap.py`). `min_word_margin_ms` prevents snaps from landing too close to retained words.
-- **Short filler / NL cuts** (`duration ≤ short_cut_max_sec`) — if the cut end still sits in hot / non-quiet waveform energy (ASR often ends “um” early while the voiced blob continues), extend `end` to the **quietest** RMS hop between the naive end and `next_word_start − min_word_margin_ms`, capped by `trailing_energy_extend_ms`. This skips shallow local troughs inside a nasal coda while keeping a hard `min_word_margin_ms` ceiling before the next retained word so trailing extends and silence absorption never chew into an immediately following kept word.
-- **Trailing silence absorb** — after boundary snap, if the next transcript word is within `absorb_trailing_silence_max_sec` and the intervening audio is quiet, extend `end` to `next_word_start − retain` (default `absorb_trailing_silence_retain_sec` = 0.4s breath; when a fresh cached `ProsodyProfile` exists, `edits/pause_floor.py` adapts `retain` within `[0.22s, 0.65s]` to the speaker's articulation rate and boundary strength). Prevents restart/ripple joins from leaving a double-breath of leftover dead air. Distant next words are skipped so multitrack ripple medians stay safe.
-- **Retained breaths in Tighten proposals** — after pacing, clamps and voiced nudges, `protect_cut_breaths` preserves confirmed complete breaths at both final edges of a cut without a paced pad by shrinking the cut (a padded filler cut fades each edge against silence and is checked for the next word's onset and whole kept words instead; [filler cut quality](filler-cut-quality.md#policy) § Padded cuts). Completion includes quiet onset and tail with measured floor separators and the unchanged speech/kept-word/sibilance gates. Relevant protected or incomplete connected activity, and unavailable acoustic evidence, suppress the proposal. A pause trim does not take this path. It shrinks to the longest stretch of air inside it, measured against each recording's room tone (read once, where nobody in the session is speaking, and how far it spreads), so no edge sits inside a sound that rises out of the room on any track the ripple cuts; a pause trim that passes the current filler checks can apply, and one with an edge more than 10 ms off the span pacing proposed says `:air_edges` ([filler cut quality](filler-cut-quality.md#decision-pause-trims-cut-only-air-and-apply-when-they-pass-the-filler-checks), #1055). Silence and unrelated rejected activity stay clear. Kept-word eligibility and final scope/voice checks are revalidated before risk, pad, join and fade; a padded filler cut paces its pad from the final span, so an edge that moves resizes it (#1074). Pause trims retain enough qualified original quiet and add no replacement pad. Exact breath endpoints stay unchanged. See [filler cut quality](filler-cut-quality.md#policy) for the bounded detection contract and listening limits.
-- **Applying held proposals** — every application consumes the stored interval exactly. Optimization belongs to proposal preparation and interactive snapping; application never replays it. The cut application modules (`edits/cut_source_remove.py`, `cut_mutes.py`, `cut_pads.py`, `cut_prefix.py`, `cut_ranges.py`, `cut_trim.py`, approved as a batch by `cut_application.py`) complete source cuts, mutes, pads, and edge fades on a private project copy, then `cut_safety` assesses the actual render graph before adopting that exact candidate. Its four policies own breath/onset, both peer observations, source placement and pad hulls, and source-qualified consumption receipts. Late batch fades and GAP extensions with no removal still receive acoustic assessment. When an effect overlaps an accepted source mute on that same recording placement, acoustic checks read a private gate-off, unprocessed evidence render at the qualified BEFORE source occurrence, including its mute envelope and fill. Final post-ripple positions never index this evidence. Renderer leaves distinguish clip audio from fill tiles; source identity, physical clip occurrence and fill phase bind inherited evidence. Native splits carry child-to-parent clip facts within the edit batch, so both new-ID survivors bind to their actual BEFORE occurrence. Repeated occurrences remain separate, and an ambiguous untraced graph or duplicated binding is refused. Inherited mute recipes compare native source-sample bounds, fade lengths and gain, so re-localizing an unchanged mute after a cut does not make it a new effect. A manual clip fade of 1 s or longer (`LONG_FADE_SEC`) is not an effect either, even when the cut shortens it (the render limits a fade to the room its clip has): the cut is judged on the recording and the project keeps the fade it was given (#3732). Newly inserted pads use their own recording evidence. They retain the source recording's profile and the established analysis sample rates. A failed batch copy is discarded; partial application rebuilds survivors from the accepted mute base, without held pads, fades, or archives. Trusted manual gestures and explicit interactive approval bypass acoustic vetoes only. All paths retain structural checks. Temporary audio measurements are cleaned up without publishing render artifacts.
-- **Cuts across recordings** — if timeline endpoints map to a missing or non-increasing source range, the optimizer preserves the requested timeline boundaries. It cannot optimize across different recording clocks as one source interval. Applied removals retain cut transcript words in their matching source archive for later boundary restoration.
-- **Non-dialogue tracks** (music, sfx, intro, outro) — waveform-only snapping; no transcript dependency.
-- **Joins** — per-clip `join_in_mode` controls render behavior (see **Fade vs crossfade** below).
-
-Borrowed room-tone tiles keep their native insertion identity within the current
-edit batch. Later ripples may move those tiles away from their archive's original
-timeline position. Receipt checks follow native split descendants and still bind
-each surviving tile to its originating edit, original insertion window, and
-archived source samples. A separate copy of the same samples does not inherit
-that identity. The batch releases these facts when it ends.
+- **Dialogue tracks** — anchor to legal transcript word boundaries, snap locally to gain-invariant 15 ms smoothed RMS-envelope minima (normalized by `LevelProfile.speech_rms`, else local window RMS) combined with zero-crossing and sample-continuity scores, then run native 48 kHz zero-crossing refinement within ±5 ms for high-rate WAV recordings (`edits/boundary_snap.py`). `min_word_margin_ms` keeps snaps clear of retained words.
+- **Short filler / NL cuts** (`duration <= short_cut_max_sec`) — if the cut end sits in hot or non-quiet energy (ASR often ends "um" early), extend `end` to the quietest RMS hop between the naive end and `next_word_start - min_word_margin_ms`, capped by `trailing_energy_extend_ms`. Pacing inserts `replace_gap_sec`, but does **not** clamp away a trailing-energy extend past the next word's ASR start while keeping the `min_word_margin_ms` ceiling before the next retained word.
+- **Trailing silence absorb** — after boundary snap, if the next transcript word is within `absorb_trailing_silence_max_sec` and intervening audio is quiet, extend `end` to `next_word_start - retain` (default `absorb_trailing_silence_retain_sec = 0.4` s; when a fresh cached `ProsodyProfile` exists, `edits/pause_prosody.py::adaptive_trailing_silence_retain_sec` scales `retain` within `[0.22, 0.65]` s to articulation rate and boundary strength). Skips distant next words so multitrack ripple medians stay safe.
+- **Retained breaths in Tighten proposals** — after pacing, clamps, and voiced nudges, `protect_cut_breaths` shrinks cuts without a paced pad to preserve confirmed complete breaths at both final edges (quiet onset/tail, floor separators, speech/kept-word/sibilance gates; incomplete connected activity or missing acoustic evidence suppresses the proposal). Padded filler cuts fade each edge against silence, check the next word's acoustic onset and whole kept words, and resize their pad from the final span instead ([filler cut quality](filler-cut-quality.md#policy)). Pause trims shrink to the longest air stretch inside the pause against each recording's room tone (measured once where nobody speaks and how far it spreads), add no replacement pad, and label edges >10 ms off the pacing span `:air_edges` ([decision](filler-cut-quality.md#decision-pause-trims-cut-only-air-and-apply-when-they-pass-the-filler-checks)); kept-word eligibility and scope/voice checks revalidate before risk, pad, join, and fade.
+- **Applying held proposals** — consumes stored intervals without re-optimizing. `edits/cut_source_remove.py`, `cut_mutes.py`, `cut_pads.py`, `cut_prefix.py`, `cut_ranges.py`, and `cut_trim.py` (batch-approved by `cut_application.py`) apply cuts, mutes, pads, and edge fades on a private project copy, then `cut_safety` assesses the render graph (breath/onset, both peer observations, source placement/pad hulls, source-qualified consumption receipts) before adoption. Late batch fades and GAP extensions with no removal still receive acoustic assessment. Effects overlapping an accepted source mute on the same placement read a private gate-off, unprocessed BEFORE evidence render at that physical source occurrence (never indexed by post-ripple position). Renderer leaves distinguish clip audio from fill tiles; native splits carry child-to-parent bindings inside the batch, repeated occurrences stay separate, and untraced or duplicated bindings fail closed. Inherited mute recipes compare native source-sample bounds, fades, and gain so re-localizing an unchanged mute does not create a new effect; manual clip fades `>= 1.0` s (`LONG_FADE_SEC`) are not judged as cut effects. New pads keep their own source recording profile and analysis rates. Failed batches discard the copy; partial application rebuilds survivors from the accepted mute base without held pads, fades, or archives. Trusted manual gestures and explicit interactive approval bypass acoustic vetoes only (structural checks always run). Temp audio measurements are cleaned without publishing render artifacts.
+- **Borrowed room-tone tiles** — retain native insertion identity inside the edit batch across ripples and native splits (binding surviving tiles to their originating edit, insertion window, and archived source samples); separate copies of the same samples do not inherit that identity.
+- **Cuts across recordings** — missing or non-increasing source mappings preserve requested timeline boundaries without cross-clock optimization. Applied removals archive cut words under their source for boundary restoration ([DAW editing](daw-editing.md)).
+- **Non-dialogue tracks** (music, sfx, intro, outro) — `waveform_only` snapping; no transcript dependency.
+- **Joins** — per-clip `join_in_mode` controls render behavior (see **Fade vs crossfade**).
 
 ## DAW snap overlay
 
-ShareCut Studio paints a **quiet wash** from the loaded peak-pyramid tiles (max-pooled per CSS pixel over the mounted tile range, at 8 px/s and above) and **snap ticks** from `GET /api/waveform-snap` / guest `daw/waveform-snap` (`AnalysisService.waveform_snap_window`). That reuses `preview_inaudible_cut` and windowed `silence_islands_from_hops` — not a second snapper. Blade/trim/pending-edge drag magnets to those ticks (`snap=true` on `UpdatePendingEdit` is the same optimizer). Viewers get the wash; Commenters and Editors get ticks + magnet. Ticks load around the dragged trim edge, else the blade hover inside the clip, else the paused playhead inside it, after an 80 ms debounce; a playing playhead does not fetch ticks. Overlay fetches abort when that focus moves and must not stall pointer or play.
+ShareCut Studio paints a **quiet wash** from loaded peak-pyramid tiles (max-pooled per CSS pixel over the mounted tile range at `>= 8` px/s) and **snap ticks** from `GET /api/waveform-snap` / guest `daw/waveform-snap` (`AnalysisService.waveform_snap_window`, reusing `preview_inaudible_cut` and windowed `silence_islands_from_hops`). Blade, trim, and pending-edge drags magnet to those ticks (`snap=true` on `UpdatePendingEdit`). Viewers see the wash; Commenters and Editors get ticks + magnet. Ticks fetch after an 80 ms debounce for the dragged trim edge, else blade hover inside the clip, else the paused playhead inside it; a playing playhead never fetches, and in-flight requests abort when focus moves.
 
 ## Fade vs crossfade
 
 Each clip stores `join_in_mode` for how it meets the previous clip on the same track:
 
 | Mode | `join_in_mode` | Render | Timeline cost |
-|------|----------------|--------|---------------|
+|---|---|---|---|
 | Fade (default dialogue) | `fade` | Hard concat; per-segment `afade` declick | 0 |
-| Crossfade (opt-in overlap) | `crossfade` | FFmpeg `acrossfade` blend centred on the seam | Borrows half the overlap from each recording; no time lost |
-| Hard cut | `cut` | Plain concat; the fades at this join (left clip's fade-out, this clip's fade-in) are ignored (a track's first clip has no join, so a leftover cut mode there changes nothing) | 0 |
+| Crossfade (opt-in overlap) | `crossfade` | FFmpeg `acrossfade` blend centered on the seam | Borrows half the overlap from each recording; no time lost |
+| Hard cut | `cut` | Plain concat; left fade-out and right fade-in ignored (no-op on a track's first clip) | 0 |
 
-Normal dialogue **ripple** cuts from tighten, NL, and focus set `join_in_mode=fade`. Mute-in-place (`tighten.edit_mode: mute`) does not split clips or change joins — it writes `Clip.mute_regions` and fades the clip out into each region and back in after it with the padded cut's fades (`filler_pre_pad_fade_out_ms`, then `recommend_post_pad_fade_in_ms`), over room tone (the default `filler_pad_mode: room_tone`) or, with `filler_pad_mode: silence`, silence (see [filler-cut-quality.md](filler-cut-quality.md) § Mute vs cut).
+Normal dialogue ripple cuts (tighten, NL, focus) set `join_in_mode=fade`. Mute-in-place (`tighten.edit_mode: mute`) writes `Clip.mute_regions` without splitting clips and fades with `filler_pre_pad_fade_out_ms` / `recommend_post_pad_fade_in_ms` over `filler_pad_mode: room_tone` (default) or `silence` ([Mute vs cut](filler-cut-quality.md#mute-vs-cut)).
 
-A crossfade stores its length as the left clip's fade-out and the right clip's fade-in. When one side goes, that length does not stay behind as a fade to silence (`engines/crossfade_ends.py`): a cut that takes all of one side at the join, a passage or pause put in between, or an approved cut's pad leaves the other side a short fade; Fade on such a join seeds the default; and a copy, move or duplicate that holds only one side leaves the crossfade behind. Restore puts the length back. A clip dragged off by hand keeps its fades as drawn, so dragging it back blends again. So does the time a new take opens, until the take is kept or discarded.
-
-**When to use which:**
+A crossfade stores its length as the left clip's fade-out and right clip's fade-in (`engines/crossfade_ends.py`): deleting one side, inserting a passage/pause/pad, or copying/moving/duplicating one side leaves the survivor a short fade; Fade reseeds defaults; undo restores prior fades. Clips dragged off by hand or opened for a new take keep their fades until discarded/replaced.
 
 | Situation | Tool / behavior |
-|-----------|-----------------|
-| Normal dialogue cuts (tighten, focus, ripple, NL) | Automatic — `join_in_mode=fade`; no extra call |
-| Cuts still clicky | `fade_joins_tool` / `podcast edit fade-joins` / ShareCut Studio clip inspector |
-| Per-clip join mode **and fades** | `set_clip_join_tool` / `podcast edit set-clip-join` / ShareCut Studio join control (`fade` \| `crossfade` \| `cut`; crossfade sets left fade-out and right fade-in to `length_ms`, default `tighten.crossfade_ms`; cut zeroes both, so a later Fade/Crossfade reseeds the defaults; undo restores the earlier fades). `set_join_mode_tool` sets the mode only, so a crossfade with no fades renders as a plain join (its result reports `join_crossfade_blocked`) |
-| Re-render old project / fix multitrack sync | `fade_joins_tool` then `assemble_timeline` |
-| Music bed, intro/outro blend, explicit overlap soften | `crossfade_joins_tool` / `podcast edit crossfade-joins` |
-| Harsh boundaries from analyze | `recommend_fades_tool` → `apply_fade_recommendations_tool` (fade mode) |
+|---|---|
+| Normal dialogue cuts (tighten, focus, ripple, NL) | Automatic — `join_in_mode=fade` |
+| Cuts still clicky | `fade_joins_tool` / `podcast edit fade-joins` / Studio clip inspector |
+| Per-clip join mode **and fades** | `set_clip_join_tool` / `podcast edit set-clip-join` / Studio join control (`fade` \| `crossfade` \| `cut`: crossfade sets both fades to `length_ms`, default `tighten.crossfade_ms`; cut zeroes both; fade sets or keeps both). `set_join_mode_tool` changes mode only (`join_crossfade_blocked` if a crossfade lacks fades) |
+| Re-render old project / fix multitrack sync | `fade_joins_tool` then `assemble_timeline` pipeline step |
+| Music bed, intro/outro blend, explicit overlap | `crossfade_joins_tool` / `podcast edit crossfade-joins` |
+| Harsh boundaries from analyze | `recommend_fades_tool` → `apply_fade_recommendations_tool` (`fade` mode) |
 
-Crossfade curve for overlap mode only: `render.crossfade_curve` (default `tri`).
+Crossfade curve (`crossfade` mode only): `render.crossfade_curve` (default `tri`). Per-edge `fade_in_curve` / `fade_out_curve` (`linear` default, `equal_power`, `s`; [Clip fade curves](audio-engineering.md#clip-fade-curves)) shape only a clip's own fades, never crossfades or cut-join fades.
 
-Each clip edge fade has its own shape, `fade_in_curve` / `fade_out_curve` (`linear` default, `equal_power`, `s`; [audio-engineering.md § Clip fade curves](audio-engineering.md#clip-fade-curves)). It shapes the clip's own fade only, not a crossfade or a fade at a cut join.
-
-ShareCut Studio draws a blending crossfade join (`join_in_mode=crossfade`, not
-`join_crossfade_blocked`, `join_crossfade_ms > 0`) as two transparent waveforms
-across exactly `join_crossfade_ms`, centred on the seam: the left clip's tail
-(its recording from `source_end - join_crossfade_ms / 2`) and the right clip's
-head (from `source_start - join_crossfade_ms / 2`), both from the raw
-recording. Below 1 CSS px of overlap it draws a one-device-pixel seam hairline
-instead. Cut, fade and blocked joins draw nothing extra.
-The saved predecessor is the partner. Native sequential crossfades extend only
-that connected component, including when a short middle clip lets the next
-transition reach earlier connected audio. An unrelated enclosing clip remains
-an independent actor. The overlap is capped by half the first retained right
-source piece, with the existing 1 ms minimum, rather than the whole right body.
-For an authored playback window, that cap uses the selected first piece.
-
-Clips selecting different recordings use the same fade, cut, crossfade, gap, and
-overlap assembly graph as clips sharing one source. Segment playback preserves
-fades at real clip boundaries; seeking into the middle of a clip adds no fade at
-the playback window edge. Transcript gating runs once on the assembled segment.
-
-Future cuts only — existing committed edits are not retroactively re-optimized.
-
-If a waveform window cannot be decoded while optimizing a cut or scoring a join, the safe fallback remains in effect and the failure is recorded at debug level for diagnosis.
-
-Ordinary clip bodies that meet at their effective component ends use native
-concatenation, preserving submillisecond CUT sample boundaries. Independently
-placed overlapping actors stay outside the saved predecessor crossfade chain.
+ShareCut Studio draws an active crossfade (`join_in_mode=crossfade`, `join_crossfade_blocked == null`, `join_crossfade_ms > 0`) as two transparent waveforms across `join_crossfade_ms` centered on the seam (`source_end - join_crossfade_ms / 2` and `source_start - join_crossfade_ms / 2` from raw audio), or a 1-device-px seam hairline below 1 CSS px; cut, fade, and blocked joins draw nothing extra. Sequential crossfades extend only the saved-predecessor connected component (including through short middle clips), leave independent overlapping actors outside, and cap overlap at half the first retained right source piece (minimum 1 ms; authored playback windows cap on the selected first piece). Cross-source clips share the same assembly graph; segment playback keeps fades at real boundaries without adding edge fades on mid-clip seeks, and transcript gating runs once on the assembled segment. Ordinary abutting bodies concatenate natively at submillisecond CUT sample boundaries. Existing committed edits are not retroactively re-optimized; decode failures fall back safely at debug level.
 
 ## Covered operations
 
-- Transcript cuts: `cut_time_range`, `cut_text_match`, `cut_utterance`, `cut_words`, `apply_edit_plan`.
-- **Filler/pause tighten** — proposals use waveform optimization when `tighten.inaudible_opt: true` (default). Lexicon membership is in [filler-cut-quality.md](filler-cut-quality.md); discourse markers (`like`, `you know`, …) are demoted there and are not cut from fluent speech.
-- Timeline cuts: `ripple_delete`, `ripple_delete_text`, `shorten_gaps`, clip split/rejoin. An edge snaps to the words and sound of the recording that plays there; a cut across two recordings of one track keeps the edges it was given. `shorten_gaps` plans every track's pauses against one clip snapshot, by what still plays of each (a pause an earlier cut shortened is not cut again, and a pause in one of several files on a track is cut only where that file plays), merges them into disjoint spans, and applies them as one ripple cut so clip holes, fades, edit records, and regional render invalidations retain their usual behavior. The MCP tool submits it as the `ShortenWordGaps` command (by default an agent's call is held for the host), so it adds two history steps (before and after) and one journal row.
-- `strip_silence` takes the silences a track plays out of its clips and closes that track up (padding from silence interiors). What an earlier cut took stays out, a gap between clips stays, and `min_duration_sec` counts what still plays of a silence, across a cut too. Silence is a run of 10 ms frames, read at 16 kHz (`frame_levels_db`), under the track's own audibility floor (its voice floor) plus `over_voice_floor_db` (`engines/silence.quiet_intervals`); a track with no live audio is silence end to end, and a track whose voice does not stand out of its room has no silence to strip. It does **not** run `optimize_source_cut_range`. The joins it makes get the micro-fades of any range cut (`split_micro_fade_ms`).
+- **Transcript cuts** — `cut_time_range_tool`, `cut_text_match_tool`, `cut_utterance_tool`, `cut_words_tool`, `apply_edit_plan_tool`.
+- **Filler/pause tighten** — optimizes proposals when `tighten.inaudible_opt: true` (default). Lexicon and discourse-marker demotion live in [filler-cut-quality.md](filler-cut-quality.md).
+- **Timeline cuts** — `ripple_delete_tool`, `ripple_delete_text_tool`, `shorten_gaps_tool`, split/rejoin. Edges snap against the recording playing at each boundary; cross-recording cuts preserve requested edges. `shorten_gaps` plans all tracks against one clip snapshot of what still plays, merges spans, and ripples once (`ShortenWordGaps`, held for host approval by default for agents; records before/after history steps and one journal row).
+- **`strip_silence`** — removes silences per track (`min_duration_sec` over what still plays) and closes gaps with `split_micro_fade_ms` micro-fades. Silence is contiguous 10 ms frames at 16 kHz (`frame_levels_db`) under the recording's audibility floor + `over_voice_floor_db` (`engines/silence.quiet_intervals`); tracks with no live audio are silence end to end, and tracks whose voice does not rise above room tone strip nothing. Does **not** call `optimize_source_cut_range`.
 
-[nl-editing.md](nl-editing.md) says which tool to reach for; `podcast --help` lists the CLI commands.
+See [nl-editing.md](nl-editing.md) for NL tool selection and `podcast --help` for CLI commands.
 
 ## Narrative handoffs
 
-For narrative handoffs, omit track and speaker on `suggest_handoff_cut_tool` or CLI `suggest-handoff-cut` to require quiet across every dialogue lane, including saved-muted dialogue. Music is excluded. Explicit track or speaker selects one lane. The domain receives an explicit track collection and builds RMS caches once for the scan. Each common timeline hop reads every lane against its own voice floor (`TrackRmsCache.profile.voice_floor_db`, a `LevelProfile`), and a hop is quiet when no lane is over its floor, so any audible lane blocks that hop and the answer does not move with the recording level or with one lane being recorded quieter than another. There is no `--quiet-db`; a lane with no live audio is always quiet, and one whose floor sits over everything it recorded (a track of room tone alone) never blocks. Missing measurements or incomplete cache coverage cannot qualify a hop as quiet. Each proposed boundary must lie in a shared measured quiet island; the suggestion does not certify audio coverage throughout the removed interval. Intentional zero-filled timeline gaps remain silence. Results include `track_ids`, with `track_id` populated for one lane and null for multiple lanes. Lock approved bounds with `use_inaudible_opt=false`, then audition the join.
+Omit `track_id`/`speaker` on `suggest_handoff_cut_tool` (`podcast edit suggest-handoff-cut`, `edits/silence_islands.py::suggest_handoff_cut`) to require quiet across every dialogue lane including saved-muted dialogue (music excluded); pass a selector for one lane. Each `hop_ms` (default `20`) timeline hop reads every lane against its own `TrackRmsCache.profile.voice_floor_db` (`LevelProfile`); a hop is quiet (`<= 0` dB over floor) only when all lanes have complete, measured audio at or under their floors (missing measurements are never quiet; zero-filled timeline gaps are silence; no `--quiet-db`). Target bounds (`keep_left_end + retain_sec`, `keep_right_start - retain_sec`, clamped if the gap is shorter) snap onto measured `SilenceIsland` spans (`min_island_sec` default `0.12`). Returns `track_ids`, `track_id` (`null` if multi-lane), `timebase: "timeline"`, `use_inaudible_opt: false`, `ok`, and `warnings` (including `retained_air_after_left_short` / `retained_air_before_right_short` when retained air `< 0.45` s). Lock approved bounds with `use_inaudible_opt=false`, then audition ~10–15 s around the join.
 
-The default optimizer is a **local** boundary tool — not a multi-second transition planner:
+| Mechanism | Behavior | Handoff fit |
+|---|---|---|
+| `preview_inaudible_cut` / default opt | Local snap (`±max_shift_ms`) + word-safe anchors | Too local; does not search silence islands or plan a beat |
+| `absorb_trailing_silence` | Extends end through quiet air, retaining ~0.4 s | Removes the room-tone beat between punchline and pivot |
+| Word-aligned OUT/IN | OUT at soft-coda start, IN at pivot word start | Can nick quiet "um" blobs; sounds abrupt |
+| `suggest_handoff_cut_tool` | Retains `retain_sec` on each keep, snaps to RMS islands | Use for handoffs (`retain_sec` default `1.0` per side = ~2 s total; use `0.3`–`0.6` for tight joins; never loosen global `absorb_trailing_silence_retain_sec`) |
 
-| Mechanism | Behavior | Wrong for handoffs because… |
-|-----------|----------|------------------------------|
-| `preview_inaudible_cut` / default opt | Snap within ~`max_shift_ms` + word-safe anchors | Does not search silence islands or plan a beat |
-| `absorb_trailing_silence` | Extends cut end through quiet air, **retaining ~0.4s** before the next word | Actively removes the room-tone beat between punchline and closing pivot |
-| Word-aligned OUT/IN | OUT at soft-coda start, IN at pivot word start | Can nick quiet “um” blobs; feels abrupt |
+Prefer existing room tone over `insert_gap` silence unless requested.
 
-**Prefer:** keep about 1s of existing air after the punchline and before the pivot (`keep_left + retain` / `keep_right − retain`, snapped to local quiet), then lock bounds with `use_inaudible_opt=false`.
+**Pad source order** (`filler_pad_mode: room_tone`, shared by approved mutes):
+1. Recorded `track.room_tone` bed or extracted bed (`extract_room_tone_beds` when `room_tone.extract_bed: true`). Validated in 0.5 s windows within 6 dB of the bed's floor and passing the voice check (passes when VAD is absent; bed evaluated against its own floor regardless of track gain); usable span is the longest passing run (`>= 3.0` s or the whole live bed if shorter, stopping `0.15` s short of failed edge windows; otherwise `contaminated_bed` with failed check or `no_usable_run`). Digital silence counts as missing. A covering bed yields 1 tile; longer fills tile evenly spaced slots with 40 ms crossfades (butt-spliced if `< ~0.71` s), or synthesize a steady-spectrum replacement under `raw/room-tone-synth/` (`synth-room-tone-…`) when replay exceeds `1.0` s and the basis is `>= 1.0` s, within `3.0` dB across 0.5 s windows, and free of critical-band tones.
+2. Nearest-16 steady stretch of the track's own voice-free audio at its noise floor (`<= 6.0` dB above floor, `>= 15.0` dB under speech level; [filler-cut-quality.md](filler-cut-quality.md) § Where room tone comes from).
+3. Skip the pad rather than tiling dialogue, bleed, or digital silence (`filler_pad_mode: silence` forces a hard silent gap; pause-floor shortfalls never generate a pad, even with `silence`).
 
-Helper: `edits/silence_islands.py` → `suggest_handoff_cut` / MCP `suggest_handoff_cut_tool` / CLI `podcast edit suggest-handoff-cut`. Given timeline `keep_left_end` + `keep_right_start`, it places `cut_start` / `cut_end` at the requested beat on each keep (clamped if the gap is shorter) and snaps onto a **measured RMS silence island** across the selected lanes. Transcript word gaps are not silence — um, chair noise, and bleed with no token still block a join if they sit at the retain target. Audible junk *between* the bounds is removed with the ripple. If a bound is still in energy after snap, the suggestion is not ok.
-
-For the single-lane workflow, pass `--track host` or `--speaker Host`. A session handoff should omit both selectors.
-
-**Tune the beat with `retain_sec` / `--retain-sec`** (default `1.0`, applied on *both* sides, so a default call leaves ~2s of air at the join). That is fine for a punchline beat but too long for a tight conversational handoff; a real run needed `0.3`–`0.6` to keep the join snappy. Nothing tunes this automatically — pass it explicitly per join.
-
-Do **not** loosen global `absorb_trailing_silence_retain_sec` for this — handoffs opt out by locking suggested silence bounds.
-
-Audition ~10–15s around the join before resolving review comments. Prefer existing room tone over `insert_gap` of pure silence unless the user asks.
-
-**Pad source order** with the default `filler_pad_mode: room_tone` (an approved mute's fill uses the same order): (1) recorded `track.room_tone` bed from the lobby capture, or the bed `extract_room_tone_beds` cut from the track's own audio when `room_tone.extract_bed` is on (the default) (a fill the bed covers is one clip; a longer one repeats the bed in equal tiles, one per evenly spaced slot inside the bed and visited in an order derived from the fill's position, blended over a 40 ms crossfade that borrows only bed audio, #2699; a bed under about 0.71 s keeps butt-spliced repeats; a fill that would replay more than a second of the clean audio it is cut from (the span the tiler repeats: the requested piece of the bed, or the pooled or own quiet stretch) is instead noise synthesised to that audio's spectrum and level, read from a registered `synth-room-tone-…` source under `raw/room-tone-synth/`, so it has no repeat period, but only when that audio is steady: at least 1 s, its half-second levels within 3 dB, and no tone reaching the noise in its critical band (a hum or fan keeps the recorded audio and the tiling), #2699; fade-in on the first tile, fade-out on the last); (2) a steady stretch of the track's own audio at its noise floor, at least 15 dB under its speech level and voice-free, nearest the cut, chosen from the audio and not from word times (#1054; rules in [filler-cut-quality.md](filler-cut-quality.md) § Where room tone comes from); (3) skip the pad rather than tiling dialogue, bleed, or digital silence. Set `filler_pad_mode: silence` for a hard silent gap instead. A digitally silent recorded bed is treated as missing. The bed check reads the registered source path that clips render. A bed is also held to its own levels (#1216): in 0.5 s windows, each window must sit within 6 dB of the bed's own floor and pass the voice check, and the bed's usable part is its longest run of passing windows (at least 3 s, or the whole live bed when it is shorter, so a pad is not tiled into a stutter), stopping 0.15 s short of any failed window that overlaps its ends, so a cough or word in a long bed costs only the windows it touches (#2699). A bed with no such run is reported as `contaminated_bed` (with the failed check of its loudest window, or `no_usable_run` when that window passes) and the pad falls through to the track's own audio; the bed and `track.room_tone` are never changed, and the only source added is a generated `synth-room-tone-…` one. Without a voice detector the voice check passes, and a bed recorded at a very different gain from the track is judged against its own floor only. Manual gap fill, MUTE, and nonpause filler/NL pads retain their existing sample and unfilled-gap behavior. A pause-floor shortfall never generates a pad, including when silence is configured. Missing media, decode failure, digital silence, gated live audio, absent/short/excluded runs, CHECKS failures, unreadable windows and the nearest-sixteen limit remain distinct measurement facts. Mixed failures retain actual rejection names and unreadable-window counts; absent VAD keeps the existing level checks.
-
-Native room-tone pad tiles own their insertion fade edges. The batch generic join writer
-leaves those boundaries alone for registered pad tiles and their current split
-descendants. Later completed-effect checks still validate the actual retained edges and
-hold unsafe writes atomically. Ordinary splice joins keep their configured generic
-fades. `tests/test_filler_pacing.py::test_apply_auto_edits_preserves_native_pad_edges` checks
-the real room-tone PCM path, split descendants, stale registry scope, and ordinary joins;
-`tests/test_source_remove_geometry.py::test_completed_effect_acoustics_is_the_only_veto`
-checks that a late unsafe fade remains a veto.
-
-Each track placement graph resolves a selected source once and shares that path
-across its grid span and audio leaf construction. The next graph resolves its own
-sources against the current project. A Processed Play window keeps the full
-stem's room-tone tile and fade placement for a saved filled mute. It uses the
-lane's timeline geometry to account for crossfades and seeks only recordings
-needed to render the window.
-
-Pause retention counts current once-only original quiet on both sides of the final
-removal. Complete placed flanking words and actual sound activity bound the query.
-Exact paired mappings qualify source pieces across abutting clips, including retained
-inner pieces beside deleted source interior. Mutes, ignored regions, replay, foreign
-media, registered beds, and known pad samples earn no duration. Renderer-selected paths
-resolve aliases of the same recording. Current clip fields cannot prove the history
-of an indistinguishable replacement. A small set of right, left, and bilateral
-contractions reruns every ordinary preparation gate and finish with both bounds pinned.
-The first fully finished attempt is selected and the caller finishes it again.
-If no attempt retains enough original quiet, the pending pause holds unchanged.
-
-Pause removal still uses guarded whole sounds. Recording observations refine each
-outer edge independently with its measured voice anchor and adjacent original pause.
-The complete release-to-onset corridor is filtered and smoothed once per measurement
-with native DSP. Every frame of an outer collar, at least five complete frames,
-must lie at or below the corresponding original reach in both bands. Missing, nongrid,
-nonfinite or clipped corridor or full-guard samples preserve the guard. Refinement
-also requires one full current guard placement and no extra same-media image
-touching it. Deleted interior and replay confined to the corridor interior do not
-invalidate the measurement or supply retained duration.
-
-The final plan owns finite per-lane source fades for splices and pads. Consumption
-assigns those exact effects after the kernel instead of maxing the scalar
-recommendation onto survivors. Safe authored fades remain, while provisional split
-fades are replaced. The existing archive carries actual edge footprints and
-inserted sample tiles. See [filler cut quality](filler-cut-quality.md#policy).
+Native room-tone pad tiles own their insertion fades (protected from the batch generic join writer across splits until completed-effect checks validate final retained edges; see `tests/test_filler_pacing.py::test_apply_auto_edits_preserves_native_pad_edges` and `tests/test_source_remove_geometry.py::test_completed_effect_acoustics_is_the_only_veto`). Pause retention counts current once-only original quiet on both sides of the final removal via exact paired mappings (excluding mutes, ignored regions, replay, foreign media, beds, and pads) using bounded left/right/bilateral contractions, holding unchanged if insufficient. Pause removal refines each outer edge across its release-to-onset corridor (`>= 5` complete frames at or below original reach in both bands, preserving the guard on missing/nonfinite/clipped samples or extra touching images) and assigns finite per-lane source fades after the kernel ([filler cut quality](filler-cut-quality.md#policy)).
 
 ## Configuration
 
-| Key | Role |
-|-----|------|
-| `enabled` | Master switch (default `true`) |
-| `search_window_ms` | Local search radius around each boundary |
-| `max_shift_ms` | Maximum allowed boundary shift |
-| `min_word_margin_ms` | Minimum distance from retained word boundaries after snap |
-| `micro_fade_ms` | Default fade length at optimized joins |
-| `short_cut_max_sec` | Only apply trailing-energy end extend when cut ≤ this (default `1.2`) |
-| `trailing_energy_extend_ms` | Max forward search / chew when end is mid-filler energy (default `350`) |
-| `trailing_energy_hot_over_floor_db` / `trailing_energy_quiet_over_floor_db` | RMS thresholds for “still speaking” (default `6`) vs quiet enough to stop / skip (default `-3`), in dB over the selected recording's voice floor (`LevelProfile.voice_floor_db`). Source-aware cuts use `file_level_profile` for the selected file; primary-track cuts use `track_level_profile` and its `TrackAudioCache.profile` when available. Trailing-energy extension and trailing-silence absorption use the same profile. The offsets and optimizer, pacing, and speech-guard policies are unchanged. |
-| `absorb_trailing_silence` | Extend cut end through quiet air before the next word (default `true`) |
-| `absorb_trailing_silence_retain_sec` | Base breath left before the next word (default `0.4`; scaled by cached prosody articulation rate and boundary strength within `[0.22, 0.65]` s when fresh) |
-| `absorb_trailing_silence_max_sec` | Only absorb when next word is within this gap (default `2.0`) |
-| `absorb_trailing_silence_quiet_over_floor_db` | Max RMS in the gap, in dB over the selected recording's voice floor, to treat as absorbable silence (default `-3`) |
-| `weights.energy` / `zero_cross` / `continuity` | Candidate scoring weights |
+| Key | Role & default |
+|---|---|
+| `enabled` | Master switch (`true`) |
+| `search_window_ms` | Local waveform search radius (`40`) |
+| `max_shift_ms` | Maximum allowed boundary shift (`80`) |
+| `min_word_margin_ms` | Minimum distance from retained word boundaries after snap (`5`) |
+| `micro_fade_ms` | Default fade length at cut-time optimized joins (`10`; `render.join_fade_max_ms` caps automatic join fades at `40`) |
+| `short_cut_max_sec` | Max duration for trailing-energy end extension (`1.2`) |
+| `trailing_energy_extend_ms` | Max forward search / chew when end is mid-filler energy (`350`) |
+| `trailing_energy_hot_over_floor_db` / `trailing_energy_quiet_over_floor_db` | RMS thresholds over selected recording's `LevelProfile.voice_floor_db` (`6.0` still speaking / `-3.0` quiet; primary cuts use `track_level_profile` + `TrackAudioCache.profile`, source-aware cuts use `file_level_profile`) |
+| `trailing_energy_hop_ms` | Hop size in ms for trailing-energy and quiet-air checks (`10`) |
+| `absorb_trailing_silence` | Extend cut end through quiet air before next word (`true`) |
+| `absorb_trailing_silence_retain_sec` | Base breath left before next word (`0.4`; prosody-scaled within `[0.22, 0.65]` s when fresh) |
+| `absorb_trailing_silence_max_sec` | Max gap to next word for silence absorb (`2.0`) |
+| `absorb_trailing_silence_quiet_over_floor_db` | Max RMS over `voice_floor_db` treated as absorbable silence (`-3.0`) |
+| `weights.energy` / `zero_cross` / `continuity` | Candidate scoring weights (`0.65` / `0.2` / `0.15`) |
 
 ## Inaudible-cuts CLI
 
 ```bash
 podcast edit preview-cut --project episode.sharecut --track host --start 32.4 --end 34.8
 podcast edit suggest-handoff-cut --project ... --keep-left-end 2154.0 --keep-right-start 2167.0
-podcast edit suggest-handoff-cut --project ... --keep-left-end 2154.0 --keep-right-start 2167.0 --retain-sec 0.4  # tighter conversational join
+podcast edit suggest-handoff-cut --project ... --keep-left-end 2154.0 --keep-right-start 2167.0 --retain-sec 0.4
 podcast edit join-quality --project ... --track host --join 12.5 --timebase timeline
 podcast edit join-sweep --project ...
-podcast edit cut-range --project ... --track host --start 32.4 --end 34.8   # seconds of the recording; optimized by default
+podcast edit cut-range --project ... --track host --start 32.4 --end 34.8   # recording seconds; optimized by default
 podcast edit cut-range --project ... --no-inaudible-opt                    # exact requested boundaries
 ```
 
-Cut-producing commands that accept `--inaudible-opt` / `--no-inaudible-opt`: `cut-range`, `cut-text`, `cut-utterance`, `ripple-delete`, `shorten-gaps`.
+Commands accepting `--inaudible-opt` / `--no-inaudible-opt`: `cut-range`, `cut-text`, `cut-utterance`, `ripple-delete`, `shorten-gaps`.
 
 ## Join continuity (perceptual splice QA)
 
-Join detection shares one 50 ms tolerance (`JOIN_GAP_TOLERANCE_SEC`) and one
-predicate (`clips_abut` / `abutting_pairs` in `engines/clips_ops.py`) across
-clip editing, audio audit, and timeline rendering. Gaps at or below the
-tolerance are treated as joins for editing and audit; larger gaps remain
-intentional timeline space. Render plays every gap as silence, with a declick
-fade on each edge that faces a gap inside the tolerance, and blends only a seam
-with no gap (#2496).
-Render-side consequences (gap silence, crossfade overlap) are in
-[filler-cut-quality.md § Render joins](filler-cut-quality.md#render-joins).
+Join detection shares `JOIN_GAP_TOLERANCE_SEC` (`0.05` s) and `clips_abut` / `abutting_pairs` (`engines/clips_ops.py`) across editing, audit, and render: gaps `<= 50` ms count as joins for editing/audit; render plays every gap as silence, adds declick fades on edges facing gaps within tolerance, and blends only zero-gap seams ([Render joins](filler-cut-quality.md#render-joins)).
 
-FOSS multi-detector join scoring (`edits/join_continuity.py`, `edits/join_continuity_scoring.py`, `edits/join_splice_dsp.py`, + paper reimpl in
-`edits/join_cost_spectral.py`): post-fade/post-crossfade 48 kHz and 16 kHz click discrimination (evaluating the rendered `cut` / `fade` / `crossfade` abutment so un-faded DC/phase step clicks fail while cleanly crossfaded stop bursts pass), level, spectral flux, MFCC/LSF/MCA join
-costs (Vepa & King), `LevelProfile.room_db` noise floor (reporting the track's measured room floor and abstaining on live-room active-speech joins instead of scoring 3-frame speech dips), F0, onset, bicoherence proxy, and late-energy /
-RIR proxy (ignoring normal rising consonant-to-vowel ramps). This detector fusion is the only continuity measure: the
-neural layer (WavLM and the NISQA-named spectral proxy) was removed. It never ran in a default
-install, so default verdicts did not change. Explicit A/B labels → numpy ranker; tighten
-gate (`tighten.join_continuity_gate`) and `cut_safety` run with track-local baseline calibration (`natural_p95`), computed once per `TrackAudioCache` and config, and skip proposed cuts with verdict `fail`.
-The gate scores a butt splice, so Tighten runs it only on cuts that approve as
-one (no `replace_gap_sec`). A filler cut with a paced pad never abuts its two
-edges: each fades against silence, and the owner heard such cuts as clean that
-this gate failed (0.49–0.68 on the four lab cuts in #978), so it is skipped for them.
-The spectral scorers keep their native score formats;
-adapters implement `JoinDetector.detect()` and return weighted `DetectorHit`
-values to the fusion step. This keeps detector policy in one place while the
-published report format stays stable.
-An existing join is scored on the audio the render abuts: a timeline join that
-sits on an abutting clip splice (`clips_ops.splice_joins` filtered by `clips_abut`,
-so intentional non-abutting timeline silence gaps are excluded) reads each side
-from its own clip recording (`recording_audio_path(..., clip.source_id, from_project=True)`),
-caching decoded waveforms and open WAV readers per source path across the sweep
-(and batching multi-source non-WAV seeks in FFmpeg). On cross-source joins
-(`prev.source_id != cur.source_id`), `source_gap_sec` is `null` rather than
-subtracting timestamps from two different source files. When a join involves a
-room-tone pad clip (`room-tone-<track_id>`, `synth-room-tone-*`, or a logged
-`OwnQuietSample` pad tile) with active fades (`#978`), scoring evaluates the
-faded pad transition (post-fade `click`, 48 kHz `click_hires`, post-fade seam
-`level_jump`, and seam/bed `noise_floor` continuity) without dialogue-to-dialogue
-pitch/spectral/onset continuity detectors, while `find_speech_crossings` still
-checks the dialogue clip edge (skipping room-tone pad clip edges) so voiced
-speech sliced at a padded cut boundary never passes. Edge-tolerance placement
-search (`±edge_tolerance_ms`) never lets an out-of-bounds jitter shift drop a
-valid short clip (`>= 8` samples at the base edges) into `insufficient_audio`.
-Any timeline point not on a clip splice reads both sides of that one point from
-its covering recording. Before #775 the sweep mapped
-the join to the resume point alone and scored raw source continuity there, which
-passed a cut that resumed inside a phrase. A splice whose two sides are both below
-`join_continuity.inaudible_under_voice_floor_db` (18 dB) under the track's voice floor
-(`LevelProfile.voice_floor_db`; -60 dBFS at the lab host's -42 dBFS floor; RMS over the 45 ms side windows,
-e.g. room tone against Zoom's gated digital silence) is an **inaudible splice**: risk 0,
-verdict `pass`, one `inaudible_splice` detector carrying both levels, instead of a
-level-jump `fail` nobody can hear. On the lab tape that turned 7 of 8 sweep fails
-into passes and left the one real clipped onset. That floor is the only level rule:
-a "masked by a louder stem" pass was tried and removed, because the sweep reads raw
-source levels and what the mix plays depends on staging gain, fader, mute and the
-transcript gate (the mixer's job, not a second copy of it). The lab's caleb join at
-106.02 s (room tone at -59.5 dBFS into digital silence, 0.5 dB above the floor)
-therefore still fails after the Lana fix; the skill's loop ends there with one
-listen, then accept or waive. Each sweep row also carries `speech`
-(`edits/join_speech.py` crossings at that join: clipped onset or tail, voice
-edge, `removed_ms`, `suggested_source_sec`, `asr_disagrees`; a frame is speech within
-25 dB of the window's loud frames and no more than 8 dB under the track's voice floor, and a
-window whose loud frames stay under 7 dB over that floor holds none) and the report a
-`speech_cross_count`. A row with a `speech` crossing is never a `pass`: the
-continuity detectors score the splice's texture, and a cut through the track's own
-voice is a defect whatever they score, so such a row reads at least `review` with
-the reason `voiced speech cut through this join (see speech); never a pass`. The
-audition context raises the same crossings as
-`speech_crosses_cut` (see [audio-engineering.md](audio-engineering.md#agent-audition-context-v2)).
-The gate measures splice texture, not content: a cut that starts inside a word at
--10 dBFS and resumes inside the untranscribed onset of the next word reads as
-continuous (audra 1485.417 s on the aligned lab run scores 0.28 `review`), while
-the same cut started in the gap reads as a level and spectral jump (0.61 `fail`),
-although the second is the shape of every natural word onset. Tighten proposals
-therefore settle their edges before the gate sees them (`cut_safety.assess_voiced_edges`
-over `edits/voiced_runs.py`, [filler-cut-quality.md § Policy](filler-cut-quality.md#policy)):
-an edge inside a kept word's voice is moved out of it or the cut is reviewed, so the
-gate never gets to bless an in-speech edge for texture. The gate's verdict still
-flips at its 0.48 threshold on 3–6 ms edge shifts; that sensitivity is unchanged
-here and tracked in #815.
-The project join sweep reuses each track's decoded waveform, natural-join
-calibration, and high-rate source reader across its joins. PCM WAV checks seek
-bounded windows through one open reader. Other containers use FFmpeg to seek
-independent short source windows, two per join (one per splice side), in
-batches of at most 16 joins, each mapping `k:a:0` (the first audio stream, #2110); temporary PCM output is discarded after each
-batch, so a long source is never decoded wholesale for click checks. If a batch
-fails, each affected join is retried with the individual short-window decoder.
-Individual join scoring reads only a short window around its join.
-MFCC scoring shares an immutable mel filterbank for equal sample rates and FFT sizes.
+FOSS multi-detector scoring (`edits/join_continuity.py`, `join_continuity_scoring.py`, `join_splice_dsp.py`, `join_cost_spectral.py` via `JoinDetector.detect()` → `DetectorHit`) scores post-fade/post-crossfade 48 kHz + 16 kHz clicks, level jump, spectral flux, MFCC/LSF/MCA costs, `LevelProfile.room_db` noise floor (abstaining on live active-speech joins), F0 jump, onset collision, bicoherence proxy, and late-energy/RIR proxy (explicit A/B labels → numpy ranker). When `tighten.join_continuity_gate` is `true`, `cut_safety` and tighten calibrate against track-local `natural_p95` and skip `fail` butt splices (`replace_gap_sec` padded cuts fade against silence and skip the gate).
 
-Every report includes a disclaimer — not PEAQ/POLQA and not a human-ear guarantee.
-Fusion rule of thumb: ≥2 detectors with score ≥ 0.65 → at least `review`.
-Verdict bands (`join_continuity.pass_below` 0.28, `review_below` 0.48): risk below
-0.28 is `pass`, below 0.48 `review`, else `fail`.
+An existing join reads both sides rendered across the abutment: abutting clip splices (`splice_joins` filtered by `clips_abut`) read each clip's own `source_id` (`source_gap_sec` is `null` on cross-source joins); non-splice points read both sides of that instant. Room-tone pad joins (`room-tone-<track_id>`, `synth-room-tone-*`, `OwnQuietSample`) with active fades evaluate post-fade `click`, 48 kHz `click_hires`, `level_jump`, and `noise_floor` without dialogue spectral/F0/onset detectors, while `find_speech_crossings` still checks the dialogue edge.
 
-**Edge tolerance (#822).** Several detectors read very short windows (the click
-detector 2 ms, onset 10 ms, spectral flux one 16 ms frame), so a point score moves
-by a few hundredths when an edge moves a few milliseconds, and 16% of the lab's
-tighten candidates sat within ±0.02 of the fail line. A verdict is therefore taken
-over every edge placement within `join_continuity.edge_tolerance_ms` (3 ms): each
-edge is scored at −tol, 0 and +tol (nine placements for a proposed cut or a clip
-splice, three for a single point) and the riskiest placement decides. That fails
-closed and roughly halves the verdict flips a nudge or a re-timed word inside the
-tolerance causes; it does not remove them, since the score stays a continuous
-statistic against a hard threshold. The scorer measures each distinct side's
-spectral features once per splice. It still compares every pair in the same
-order and uses the same detector scores and weights. Measured with the real
-gate on the lab tape, shifting every gated candidate's edges by ±3 and ±6 ms
-(left, right, both): point
-scoring flips 147 of 1296 shifted scorings on the Whisper run (41 of 108
-candidates) and 643 of 5712 on the aligned run (184 of 476); the 3 ms tolerance
-flips 74 of 1296 (26 of 108) and 285 of 5712 (94 of 476). The report carries the
-worst placement's detectors and, when it is not the edges as proposed, the reason
-`worst edge placement +0/+3 ms within +-3 ms`.
-Inaudibility is decided at the proposed edges only: a splice both of whose sides
-sit below that inaudible floor there passes, whatever a placement 3 ms away reads,
-because the floor is a hard threshold and taking the worst placement across it
-would fail a clean quiet-air cut whose 45 ms window happens to catch a few louder
-samples when moved (caleb 1339.500 on the aligned lab run: −62.1 dBFS at the edge,
-−59.8 at −3 ms). Quiet air just above the floor has a second problem: the
-spectral-shape detectors (flux, MFCC / LSF / MCA join costs, F0, bicoherence)
-compare level-normalised spectra, so two windows of −48 dBFS room tone read as a
-full mismatch and a clean solo-pause cut scored 0.47 on trunk, which the worst
-placement pushed past 0.48. Their weight therefore ramps from 0 at
-the inaudible floor to full `join_continuity.spectral_audibility_db` (30 dB) above
-it, judged on the splice's louder side, while the level, noise-floor, click and
-onset detectors keep full weight (a −46 dBFS room tone cut into digital silence
-still fails on its level jump). On the aligned lab run stacked with PR #821, the
-combined changes increased decisions from 102 to 137. Of 34 same-key proposals that
-had previously been dropped, 23 graded clean, six marginal and five bad under the
-reviewer's rule; five same-key proposals disappeared and all five graded bad.
-Candidate keys also changed between runs (12 old-only and 15 new-only), so these
-are comparisons of matching keys rather than a claim that every proposal is
-unchanged. `0` keeps full spectral weight everywhere. The natural-join baseline
-below is scored the same way so calibration compares like with like. Cost: the
-complete three-by-three grid requires up to nine detector passes per splice; the
-proposed-cut report uses that full grid so its risk and detector list describe the
-same worst placement. `edge_tolerance_ms: 0` restores single-point scoring.
+- **Inaudible splice** — when both 45 ms sides at the proposed edges sit below `voice_floor_db - join_continuity.inaudible_under_voice_floor_db` (default `18.0` dB under `LevelProfile.voice_floor_db`), the splice reports risk `0`, verdict `pass`, and one `inaudible_splice` hit (no cross-stem masking exception).
+- **Speech crossings** (`edits/join_speech.py`) — frames within `25.0` dB of the window's 95th-percentile loud frames and `>= voice_floor_db - 8.0` dB (when loud frames reach `>= voice_floor_db + 7.0` dB) trigger a `speech` crossing (`clipped_onset`/`clipped_tail`, `removed_ms`, `suggested_source_sec`, `asr_disagrees`), forcing `>= review` with reason `voiced speech cut through this join (see speech); never a pass` (`speech_cross_count` on sweep, `speech_crosses_cut` in `audition_context`). Tighten settles voiced edges first (`cut_safety.assess_voiced_edges` over `edits/voiced_runs.py`).
+- **Sweeps & batching** — WAV checks seek bounded windows through one open reader; other containers batch up to 16 joins per FFmpeg pass mapping `k:a:0` (retrying individually on failure); MFCC scoring shares an immutable mel filterbank per sample rate / FFT size.
+- **Thresholds & edge tolerance** — every report carries a non-PEAQ/POLQA disclaimer. Multi-hot rule (`force_review_multi_hot: true`): `>= 2` detectors with score `>= 0.65` force at least `review`. Bands: `risk < 0.28` (`pass_below`) → `pass`, `< 0.48` (`review_below`) → `review`, else `fail`. With `join_continuity.edge_tolerance_ms` (default `3.0` ms; `0` disables), each edge scores at `-tol`, `0`, and `+tol` (9 placements per splice/cut, 3 per point, keeping valid `>= 8`-sample base edges out of `insufficient_audio`), and the worst placement decides (`worst edge placement ...` reason). Inaudibility is checked at the proposed edges only; spectral-shape detectors (`_SHAPE_DETECTORS`) ramp linearly from weight `0` at `inaudible_floor_db` to full weight `join_continuity.spectral_audibility_db` (`30.0` dB) above it on the louder side (`0` disables ramp). Calibration samples `calibrate_n` (`24`) points with a fixed seed so repeated sweeps are deterministic.
 
-**Determinism (#812).** Calibration scores `calibrate_n` natural (uncut) points
-drawn from a fixed-seed generator over the track's samples, so a sweep repeated over
-the same project reads identical verdicts and risks; there is no wall-clock or
-process state in a verdict. The run-to-run variance #812 reported came from
-comparing sweeps taken at different heads of PR #787 (the module changed between
-its review rounds), not from the baseline: five trunk sweeps over the same clone
-were byte-identical.
-
-**Audio for harvest / demos:** use the in-repo short fixture
-`tests/fixtures/join_continuity/` (~3 s stems). Do not point tools at huge
-external episode trees; copy short clips into that fixture’s `raw/` if needed.
-`scripts/harvest_join_labels.py` refuses paths outside the podcast_mcp repo root.
-
-See also [filler-cut-quality.md](filler-cut-quality.md) for gate + re-enable criteria.
+For label harvesting or demos, use `tests/fixtures/join_continuity/` (~3 s stems); `scripts/harvest_join_labels.py` refuses paths outside the repo root. See [filler-cut-quality.md](filler-cut-quality.md) for gate/re-enable criteria.
 
 ## MCP
 
 - `preview_inaudible_cut_tool` — dry-run: shifted boundaries, mode, confidence.
-- `suggest_handoff_cut_tool` — retain ~1s on each keep, snap to quiet, for narrative handoffs (timeline clock); prefer with `use_inaudible_opt=false`.
-- `join_quality_tool` / `join_qa_sweep_tool` — score one join or sweep every splice (default timebase `timeline`); sweep rows carry `speech` (voiced speech cut through at the join) and the report `speech_cross_count`.
-- `audition_context_tool` — `speech_crosses_cut` for every splice in the window plus `echo_risk` and `clip_skew`; its `evidence.fix` names the `trim_clip_edge_tool` call, already run through the trim's own audio check (`evidence.fix_check`: `passes`, `held` with the reasons, or `unchecked`; `mode=ripple` for a session-wide cut, so every track's edge moves and the episode stays in sync; `mode=gap` for a track-local punch, so only that clip's edge moves).
-- `join_label_tool` — record explicit pass/fail A/B labels into `artifacts/join_labels.jsonl` (an agent call is refused).
-- `update_pending_edit_tool` — nudge a pending decision’s source range; `expected` (required: the decision's `track_id`, `type`, `timebase`, `start` and `end` as you last read them from `list_edit_decisions_tool`) refuses the nudge with `pending_edit_changed` if the saved decision differs (for an agent, by default when the host approves); `snap=true` (default) runs `optimize_source_cut_range` before save (ShareCut Studio drag/inspector uses the same path via `UpdatePendingEdit`).
+- `suggest_handoff_cut_tool` — retain `retain_sec` (default `1.0`) on each keep, snap to RMS silence islands (timeline clock); lock returned bounds with `use_inaudible_opt=false`.
+- `join_quality_tool` / `join_qa_sweep_tool` — score one join or sweep every splice (default timebase `timeline`); sweep rows carry `speech` and reports carry `speech_cross_count`.
+- `audition_context_tool` — `speech_crosses_cut` per splice in window plus `echo_risk` and `clip_skew`; `evidence.fix` names `trim_clip_edge_tool` (`evidence.fix_check`: `passes` | `held` | `unchecked`; `mode=ripple` vs `mode=gap`).
+- `join_label_tool` — record pass/fail A/B labels into `artifacts/join_labels.jsonl` (host only; agent calls refused).
+- `update_pending_edit_tool` — nudge a pending edit's source range; `expected` (`track_id`, `type`, `timebase`, `start`, `end` from `list_edit_decisions_tool`) refuses stale edits with `pending_edit_changed` (checked on host approval when held, or immediately at agent review `off`); `snap=true` (default) runs `optimize_source_cut_range` (`override_audio_checks=true` bypasses snap/checks and logs override).
 - Cut tools accept optional `use_inaudible_opt=false` to skip optimization for one call.
 
 ## Skills
 
 - Tighten / NL cuts: `.agents/skills/podcast-tighten-dialogue/SKILL.md`, `.agents/skills/podcast-edit-natural-language/SKILL.md`
 - Join QA: `.agents/skills/podcast-inaudible-cuts/SKILL.md`
-Tighten proposals build a read-only word index per track before cut
-analysis (built on the caller's thread; the candidate analysis after it uses threads by default only with enrolled speaker profiles, otherwise only when `max_workers` is N >= 2). Boundary snapping and next-word lookups reuse it, including the
-original transcript order when words are unsorted. Candidate-specific retained
-boundary exclusions use a nearest-valid lookup against that span. The pause
-floor reads a per-proposal peer-word overlap index; acoustic gap checks read the
-peer tracks' voiced runs from the shared audio caches instead.
+
+Tighten proposals build a read-only `CutWordIndex` per track on the caller thread before cut analysis (candidate analysis uses threads by default only with enrolled speaker profiles, or when `max_workers >= 2`). Boundary snapping, next-word lookups, and retained boundary exclusions reuse that index; pause floors use a peer-word overlap index and shared `voiced_runs` audio caches.
 
 ### Cut-policy ownership
 
-`edits/cut_policy.py` owns the pure action table (join kinds, edge checks, which sound labels cut, shorten, lower or leave). `edits/cut_safety.py` owns proposed-join assessment, breath protection, and peer-speech
-disposition. `edits/cut_placement.py` owns current source-placement validation and
-original-recording pad eligibility. Only `edits/cut_inspect.py`, `edits/cut_mutes.py` and the read-only
-projection in `edits/timeline_span.py` call `inspect_source_remove_placement` directly.
-Preview and audition share that projection. `inspect_source_remove` and
-`require_source_remove` live in `cut_inspect.py` and are called from
-`decision_updates` (`update_pending_edit`) and `transcript_cuts` (#1813); `apply_edit_plan`
-lives above both in `edits/edit_plan.py`, and `edits/` forms a runtime import DAG with zero
-function-level imports in the core cut modules (`tests/test_cut_module_imports.py`).
-The detector modules supply measurements. Held application measures fixed edges without
-another optimizer. The current checked-geometry implementation is transitional. It does
-not yet assess complete final effects across every cut path. Automatic join fades now run
-on the working copy before adoption. Approval reads existing room-tone pools or measures
-a live sample without recording a pool, and a pool that appears while a batch runs is first read by the next batch.
-The pool record is a media-derived artifact outside that rule: the host's project load and a successful
-approval queue it for recording, and a rejected approval queues nothing and leaves none. The active-processing-chain evidence cache may use its existing scoped temporary
-measurement render. Such measurement must leave no durable files on rejection.
-The complete working-state owner and full two-stage proof remain pending
-in [Manual cut intent](filler-cut-quality.md#decision-manual-cut-intent-bypasses-acoustic-vetoes).
+- `edits/cut_policy.py` — pure action table (join kinds, edge checks, sound/safety disposition).
+- `edits/cut_safety.py` — proposed-join assessment, breath protection, peer-speech disposition.
+- `edits/cut_placement.py` — source-placement validation and original-recording pad eligibility. `inspect_source_remove_placement` is called directly only by `edits/cut_inspect.py`, `edits/cut_mutes.py`, `edits/cut_pads.py`, `edits/pad_settled.py`, and `edits/timeline_span.py`; `require_source_remove` (`edits/cut_inspect.py`) is called only by `edits/decision_updates.py` and `edits/transcript_cuts.py` (`tests/test_cut_module_imports.py`), with `apply_edit_plan` above both in `edits/edit_plan.py` and an import DAG with zero function-level imports across core cut modules.
+
+Held application measures fixed edges without re-optimizing. Automatic join fades run on the working copy before adoption. Approval reads existing room-tone pools or measures live samples without recording a pool (host project load and successful approvals queue pool recording; rejected approvals queue nothing). Scoped temporary measurement renders must leave no durable files on rejection. Pending two-stage proof: [Manual cut intent](filler-cut-quality.md#decision-manual-cut-intent-bypasses-acoustic-vetoes).
