@@ -18,7 +18,7 @@ MCP/CLI remain first-class agent paths to the **same** services. No OT/CRDT conc
 
 Select a clip and open its inspector: scrub **Start** to move it in time, or tap another track in the **Track** row.
 
-Comments on a moved clip go with it, and so does a social clip whose speaker's audio is all in the clips that moved. On another person's lane a clip keeps the words and the cleaned (de-bled) recording of the lane it was recorded on, and takes the gain, volume curve and effects of the lane it sits on; a lane whose last clip leaves is silent.
+Comments on a moved clip go with it, and so does a social clip whose speaker's audio is all in the clips that moved. On another person's lane a clip keeps its words, clip gain (`clip.gain_db`), user-drawn volume points over the clip (generated `mix:` auto-fades and `duck:` / `mix:duck:` speech-ducking dips stay behind), and the cleaned (de-bled) recording of the lane it was recorded on, while taking the target lane's staging gain (`gain_db`), track fader (`fader_db`, combined as `output_gain_db`), and effects; a lane whose last clip leaves is silent.
 
 ### Decision: Intro and outro segments are quick to insert and reuse
 
@@ -168,108 +168,20 @@ enforced-by:
 -->
 
 The manual-confirmation requirement in this decision is superseded by
-[D-manual-cut-intent](filler-cut-quality.md#decision-manual-cut-intent-bypasses-acoustic-vetoes).
-Trusted explicit human approval is an acoustic override, including peer speech.
-Programmatic calls retain acoustic checks, and both paths retain structural checks.
-Implementation of that distinction remains pending #1403; the tests above describe
-current behavior, not completed enforcement of the amendment.
+[D-manual-cut-intent](filler-cut-quality.md#decision-manual-cut-intent-bypasses-acoustic-vetoes):
+trusted interactive gestures and explicit human approval bypass acoustic vetoes (including peer speech),
+while programmatic calls (`agent`, `cli`, guest MCP) retain acoustic checks; both paths retain structural checks.
 
+Trim, delete, cut and paste take `mode` (`EditMode`, `ripple` | `gap`) on
+`TrimClipEdge`, `DeleteClip`, `CutRange`, and `PasteSegment`.
 
-Trim, delete, cut and paste take one `mode` (`EditMode`, `ripple` | `gap`) on
-their document commands (`TrimClipEdge`, `DeleteClip`, `CutRange`, `PasteSegment`).
+- **Ripple** closes or opens time across every track `edits/ripple.py` `ripple_track_ids` names: all dialogue tracks, inserted-segment lanes sitting between dialogue ([what stays put](segments.md#insert)), and the edited track. Ripple front-edge (`in`) trims keep `timeline_start` fixed and shift followers; on moving-edge lanes (edited track plus peer edges within 1 ms — which selects moving peer lanes, not follower membership), whole followers (`start >= old_end - 1 ns`, or `start > old_start + 1 ns` and `end > old_end + 1 ns`) shift while preserving source range, clip ID, and audio metadata, whereas nested clips, equal-start overlays, predecessors, and clips ending at the anchor edge stay put; non-edge lanes time-splice (or insert silence when extending). Any candidate moving a non-negative follower below zero (>1 ns) atomically refuses the whole trim with `ripple_before_zero` without altering source audio, project state, history, or the document journal; drag and held-key previews keep the last valid value and show the error.
+- **Edit basis:** writers read `projectEditBasis()` (the displayed project) before transforming or capturing rollback inputs. Timeline trim and fade handles validate each step against that basis before publishing gesture-local drafts, rolls recheck captured join partners after loading boundary context, and republishing the same project is a no-op.
+- **Gap** moves nothing else: a gap `in`-trim moves `timeline_start` and stops at the neighboring clip, a gap delete or cut leaves silence on the edited tracks, and a gap paste replaces the pasted span in place on the named dialogue, music, or sfx tracks.
 
-- **Ripple** closes or opens the time on every track `edits/ripple.py`
-  `ripple_track_ids` names: every dialogue track, each lane of inserted segments that
-  has a place of its own between the talk, plus the edited track when it is not one.
-  Speakers stay in sync, and an intro, ad or outro keeps its place in the show
-  (#1449): see [what stays put](segments.md#insert). A ripple trim moves the grabbed clip's edge and
-  shifts what follows by the duration change. On each other track, a clip edge at
-  the same instant (a session-wide cut) moves by the same amount, revealing or
-  hiding that track's own material; any other track loses the trimmed span, or gets
-  the same length of silence when the trim lengthens. A ripple trim keeps the clip's
-  timeline start, so trimming the front edge pulls the later material left. On an
-  edge-moving lane, classify followers against the anchor's original bounds. A
-  follower starts no earlier than the old end minus 1 ns, or starts more than
-  1 ns after the old start and extends more than 1 ns beyond the old end. Move
-  the whole follower by the trim delta and keep its source range, clip ID, and
-  audio metadata. This
-  applies to the edited lane and a lane with a moving peer. Nested clips,
-  equal-start overlays, predecessors, and clips ending at the old edge stay put.
-  Do not normalize overlaps by duration; the 1 ms peer-edge match does not set
-  follower membership. If a candidate moves a previously nonnegative follower
-  below timeline zero by more than 1 ns, refuse the whole trim with
-  `ripple_before_zero` before changing any lane. Preserve source audio,
-  project state, history, and the document journal. Drag, held keyboard, and
-  held keyboard previews keep their last valid geometry and arrows and show the
-  error. Release saves only the last valid value. A lane without a moving edge keeps the
-  existing time-splice behavior.
-- Writers read `projectEditBasis()`, the displayed project, before transforming
-  it or capturing rollback inputs. Timeline trim and fade handles validate each
-  step against that basis before publishing their gesture-local draft. A roll
-  rechecks its captured join partners after loading the boundary context.
-  Republishing the same project is a no-op.
-- **Gap** moves nothing else. A gap trim moves only the grabbed edge (the front edge
-  moves on the timeline too) and stops at the neighbouring clip. A gap delete or cut
-  leaves silence on the edited tracks. A gap paste replaces the pasted span on the
-  named dialogue, music or sound-effect tracks in place (paste-over). Copy a sound
-  from its track and paste it at each offset to keep the surrounding dialogue in place.
+Every rippling edit builds a `RippleRemoval` (`spans` plus unmerged per-track `TrackExtent` selections) and finishes on a private copy before `cut_safety._peer_policy` combines mapped-lane evidence with removed-unselected speech: unsuppressed, unignored transcript words whose own track sounds within `JoinSpeechConfig.speech_dynamic_db` (25 dB) of the word's loudest frame (`speech_energy_guard.speech_words_in` / `word_voice_sounds_in`; unreadable audio falls back to voice), or `tighten.speech_energy_guard` (`measure_peer_speech`) own-sound windows where no words exist; room tone and suppressed bleed words supply no evidence.
 
-Every rippling edit identifies its removal (`RippleRemoval`). The cut owner finishes
-the candidate privately, then `cut_safety._peer_policy` combines mapped-lane evidence
-and actual removed-unselected speech before publication. A
-removal carries its merged `spans` (the geometry) and what the edit selected, each
-`TrackExtent` on its own track and never merged across tracks: a deleted clip's own
-extent, a named track's range, the trimmed span, a suggestion's span on its track.
-Speech is any scope track's unsuppressed, unignored transcript words inside a removed
-span but outside that track's own selected extents, or, where those parts have no
-such words, its own sound at speech level in half-second windows: the
-`tighten.speech_energy_guard` level and dominance rule, so a selecting speaker's bleed
-on another mic does not count (`speech_energy_guard.measure_peer_speech`).
-A word counts only where its own voice sounds inside the removed part, because ASR
-stretches word times over the silence beside a voice
-(`speech_energy_guard.speech_words_in`, via `word_voice_sounds_in`). Its own track is read in tighten's
-20 ms frames every 10 ms. The word's loudest frame is its voice level, and a frame
-in the part is that voice when it is within the speech range of that level
-(`JoinSpeechConfig.speech_dynamic_db`, 25 dB). The selecting speaker's bleed on that
-mic is not discounted: it is no louder than the word's own quiet start or end, so a
-filter would hide real speech, and a false positive holds programmatic application. Audio that cannot be
-read counts as voice. On the lab tape this drops two medium-intensity tighten cuts
-that asked only because Whisper ran Lana's "Yes." and Audra's "And" into them while
-both tracks were digitally silent (their voices start 40 ms and 270 ms after the
-cut), and keeps the aggressive "you know" cut that clips the soft start of Lana's
-"Okay," (her frames from 200.94 to the cut end at 200.99 are within 25 dB of her
-voice). Deleting
-Host's `h1` with a touching Guest clip `gB` therefore still asks about Host's words in
-the unselected `h2` that the merged span closes over. Room tone
-and suppressed bleed words supply no removed-speech evidence.
-
-Both mapped-lane evidence and removed-unselected speech feed the one completed-effect
-peer policy. Programmatic application holds when either requires review. Saved labels,
-reason strings, capabilities and caller flags cannot authorize a cut. Trusted manual
-gestures and explicit interactive Approve bypass acoustic vetoes, including peers;
-the archive retains the observed `cut_speech`. This does not waive current source
-placement, exact selected targets, pad hulls, finite bounds or receipt integrity.
-One History Undo restores the complete action.
-
-A generated filler, NL cut or pause with peer speech remains a session-ripple
-suggestion, with `review_required`, its peer reason and observed speech. It never
-silently becomes a one-track punch. Unreadable peer audio retains the existing
-unsuppressed voiced-word fallback; failed assessment holds programmatic application.
-Offers are assessed before display and application assesses current audio again.
-
-When several removals are accepted together, `also_chosen` includes only the settled
-survivors. A held removal chooses nothing for another cut. The operation owner
-rebuilds the private candidate from its accepted mute base until no further removal
-holds; provisional pads, fades and archives from rejected copies are discarded.
-An ordinary selected approval is atomic. Explicit partial application reports each
-held edit and keeps it pending; a dependent partial batch remains atomic.
-
-Studio sends `ripple` for trims and ripple delete, and `gap` for Delete. The trusted
-interactive adapter supplies manual intent directly for those gestures and explicit
-approval. There is no second Cut anyway retry, confirmation payload flag, or offline
-replay prompt. Structural refusal remains an error and cannot be acknowledged away.
-Bulk approval still asks for the visible edit count before sending and reports its
-actual affected count and exact Undo head afterward.
+Programmatic calls hold on peer speech or failed/unreadable acoustic assessment (confirm with `override_audio_checks=true` or `--override-audio-checks`); generated suggestions with peer speech remain `review_required` session-ripple proposals rather than one-track punches. Trusted manual gestures and interactive Approve bypass acoustic vetoes and archive `cut_speech` (`CutIntent.HUMAN_BOUNDARIES` / `INTERACTIVE_COMMAND`), while placement, exact targets, pad hulls, finite bounds, and receipt integrity still apply in one History Undo step. Ordinary selected batch approvals are atomic, as are dependent partial batches; in batch approvals, `also_chosen` includes only settled survivors and discards held copies' provisional effects, while explicit partial application reports each held edit and keeps it pending. Studio sends `ripple` for trims and ripple delete and `gap` for Delete with no second confirmation prompt; structural refusals remain errors.
 
 ### Decision: Trim drags show the ripple (wave and flatline)
 
@@ -377,87 +289,31 @@ enforced-by:
 - docs-sync: decision-exact-ranges
 -->
 
-A range target is a timeline footprint plus explicit lanes, the clip
-occurrences under it and seals on their media. A Script cut (selected words, of one speaker or several, or Find's **Cut all**) sends `EditSelectedRange` with `mode: ripple`. The decision is stored with `scope="session"`, so a proposal that a Commenter or an agent makes and the host later approves ripples as well. Applying it closes the span on every dialogue track, shortens the timeline and leaves a Seam, in one History step. A cut from the timeline range selection (`mode: gap`, the default) still punches holes in place, as does Script words of several speakers once the scope chip or the Range fields leave one of those speakers out (the chip's glyph shows which a Cut will do), and so does an older pending exact cut stored with `scope="selected_tracks"`. Mute adds silence only to the selected clip occurrences, except that muting Script words also silences what the other lanes of a speaker split play of them, never another speaker's words. Repeated copies of the same recording remain separate targets. A changed clip placement or media revision rejects the whole action and asks for reselection. A pending range moves with its audio when another edit ripples. The media seal covers every recording on a selected lane. A pending range is sealed again after every edit and pipeline step that left its own audio and recording as they were, so a pickup, a paste or a split elsewhere does not reject it. A selection that is not saved as a proposal yet can still need reselection when a recording is added to that lane.
+A range target is a timeline footprint plus explicit lanes, sealed to the clip occurrences and lane recordings underneath. Script cuts (selected words or Find's **Cut all**) send `EditSelectedRange` with `mode: ripple` and store `scope="session"`, so approving a Commenter or agent proposal ripples all dialogue tracks, shortens the timeline, and leaves a Seam in one History step. Timeline range cuts (`mode: gap`, default), multi-speaker Script selections whose scope chip omits a speaker, and legacy `scope="selected_tracks"` proposals punch holes in place with canonical microfades while preserving outer fades, later placement, other copies, and other lanes.
 
-Host and Editor Cut/Mute apply; Commenters create one pending action
-(Suggest cut / Suggest mute). Offline guest range edits replay as proposals. A
-guest MCP agent follows its share's role (Editor applies, Commenter proposes); host MCP
-by default (`agent_review` `required`; the host switches it in Studio's Settings (AI assistants) or with `podcast episode set-agent-review --mode off|required`) agent edits wait for the host to approve (held or proposed, credited to the agent). Export is
-host-only; exact approval/rejection needs the host or an Editor, through trusted adapters. Guest permissions follow [the share's capabilities](share-tokens.md#decision-guest-powers-follow-the-shares-capabilities). Manual ranges and exact-only approval do not require transcript
-refinement; source and narrative workflows retain their existing gate.
+Mute adds silence only to selected clip occurrences, except muting Script words also silences sibling speaker-split lanes for those words (never another speaker). Repeated copies of a recording remain separate targets; a changed clip placement or media revision rejects the whole batch and asks for reselection. Pending ranges shift with their audio across ripples and re-seal after edits or pipeline steps that leave their own audio and recording unchanged, whereas an unsaved lane selection still requires reselection when a recording is added to that lane.
 
-Cut uses canonical microfades at new hole edges and preserves outer fades,
-later placement, other copies and other lanes. One History Undo restores the
-whole action. Bulk approval validates all exact targets against the starting
-snapshot and composes effects per clip. Any stale target rejects the batch.
-Fully removed lanes retain their timeline extent as silence.
+Host and Editor Cut/Mute apply immediately in one History Undo step, and bulk exact approval validates all targets against the starting snapshot and composes effects per clip (any stale target rejects the batch). Commenters propose (`Suggest cut` / `Suggest mute`), and offline guest range edits replay as proposals. Guest MCP agents follow their share's role (`Editor` applies, `Commenter` proposes), while host MCP edits wait for review by default (`agent_review` `required`; toggled in Studio Settings under AI assistants or via `podcast episode set-agent-review --mode off|required`; see [share-tokens.md](share-tokens.md#decision-guest-powers-follow-the-shares-capabilities)). Export is host-only; exact approval/rejection needs the host or an Editor through trusted adapters. Manual ranges and exact-only approval bypass the transcript-refinement gate, while source and narrative workflows keep it. Fully removed lanes retain their timeline extent as silence.
 
 ### Implementation notes
 
-Exact selected ranges use `edits/range_target.py` (the sealed target and its checks) and `edits/range_edits.py` (the edit). A media revision is the file's stat identity, except for an original with a bucket copy ([`podcast storage`](setup.md)): while it is freed, or while its bytes hash to the recorded sha256, the revision is that sha256, so a range selected while originals were freed stays current after they are restored. A file with other bytes, or one missing without being freed, makes the target stale. The first check of each such original in a process reads the whole file (about 1 s for a 1.4 GB WAV on a 4-core VM); later checks reuse the hash while the file's stat stamp is unchanged.
+`edits/range_target.py` owns the sealed target and checks; `edits/range_edits.py` owns the mutation. A media revision is the file's stat identity—or, for an original with a bucket copy ([`podcast storage`](setup.md)), `sha256:<digest>` while freed or matching that hash—so freed and restored originals keep one seal, while changed bytes or unfreed missing files invalidate the target.
 
-The renderer reads published clips and mute regions; a decision's `applied` label
-cannot remove audio during rendering. Placement and archive integrity always apply. Only trusted interactive intent or the
-logged `override_audio_checks` override bypasses acoustic edges and peers. A rejected cut publishes no render, export, source pool or history.
+The renderer reads published clips and mute regions (never a decision's `applied` label). Placement and archive integrity always apply; only trusted interactive intent or `override_audio_checks` bypasses acoustic checks, and a rejected cut publishes no render, export, source pool, or history.
 
 ## Export an editable DAW session from Deliver
 
-The experimental REAPER, AAF and SESX formats transfer editable clip placements and source audio. Every format leaves out the parts you muted, and words left out of the mix, by
-splitting the clip there, so after a
-speaker split each track holds only its own turns. The full recording stays in the
-package, so you can drag a clip's edge out to bring a muted part back. Where the
-format carries fades, two clips that crossfade overlap and each fades over the overlap, with
-the recording beside the join, as in the show (a shorter fade where a speaker split hands over to
-another track inside it); an AAF has them meet at the join. A mute or a
-long fade that reaches into such an overlap shortens the fades there, which plays a decibel or
-two louder than the show. A part that is
-only turned down plays at full level, and room tone under a mute is left out.
-ShareCut transcripts, comments, undo history, plugin settings and rendered
-processing stay in ShareCut. Use the WAV in **Episode file** to keep the sound
-of the rendered mix. The synthetic RPP opened, edited and
-played in REAPER 7.86 on Linux. An independent reader checked
-the SESX, and a native Audition check remains outstanding.
+The experimental REAPER (`RPP`), `AAF`, and `SESX` formats export editable clip placements and source audio, splitting clips around muted spans and words left out of the mix while keeping full recordings in the package so edges can be dragged back out. Every format omits transcripts, comments, undo history, effects/plugins, and rendered-only processing (room tone under mutes, in-place volume reductions); use the WAV in **Episode file** for rendered mix parity.
 
-Packages can be created only on a Linux or macOS host, and AAF also needs the `aaf` extra ([setup.md](setup.md)); Deliver shows why a format is unavailable.
-Only the host can start the job or access DAW packages.
-Guest links never list these archives.
+Where a format carries fades, crossfading clips overlap and fade over the join (shorter fades inside speaker-split handovers; AAF clips instead abut at the join), and a mute or long fade reaching into an overlap shortens the overlap fades there (playing 1–2 dB louder than the show). Packages build only on Linux or macOS (`owned_stage_supported()`), `AAF` also requires the `aaf` extra ([setup.md](setup.md)), and exports are host-only (hidden from guest links).
 
 ## Experimental editable REAPER export
 
-The REAPER export copies complete uncompressed WAVs and
-converts other sources to WAV, as long as the file says it is: a compressed file can hold a
-few milliseconds more or less.
-
-The editable package omits transcripts, comments, undo history, plugin and
-effect settings, and render-only features such as room tone and ranges turned down in
-place. A track's volume points, the music's dips under speech included, become its volume
-envelope (`VOLENV2`), beside the fader; how REAPER plays it back hasn't been checked in the app.
-
-The exporter carries fade lengths using linear curves. Nonlinear fade shapes
-and rendered mix parity are outside this experimental export. Use Sharecut's rendered WAV
-exports when you need the rendered sound.
+The REAPER exporter copies uncompressed WAVs and converts other sources to WAV (compressed sources can vary by a few milliseconds). It keeps track mute (`MUTESOLO`), track gain (`output_gain_db`) and clip gain (`item.gain_db`) as `VOLPAN`, clip clock-drift varispeed (`item.playrate != 1`) as `PLAYRATE` without pitch preservation, volume points—including speech-ducking dips—as `VOLENV2`, and linear fade lengths (nonlinear curves are omitted). Verified in REAPER 7.86 on Linux with a synthetic RPP; `VOLENV2` playback has not been checked in the app.
 
 ## Experimental editable AAF export
 
-16-bit and 24-bit PCM RIFF WAV files are embedded without changing their PCM
-samples. Other supported audio is converted to 24-bit PCM at its original sample
-rate and channel count. This conversion can reduce precision or clip values
-outside the 24-bit integer range.
-
-A clip with a clock-drift rate (`drift_ppm != 0`) is explicitly refused
-(`aaf_export_drift`).
-
-The AAF omits clip fades and gains, track gain, volume points and mute, effects, transcripts,
-comments, history, and rendered-only processing. Fades are not baked into the
-source audio. The AAF is an editable transfer of timeline geometry and source
-audio, not the rendered mix; use ShareCut's rendered WAV export when you need the
-saved mix. The corrected ShareCut CLI fixture was imported, edited, saved, and
-played in Logic Pro 12.4 on macOS 26.7.1 and Ardour 8.12 on Debian 13.7 arm64. These checks establish interoperability for
-that synthetic fixture and those versions only. Pro Tools and Audition remain
-unverified.
-
-The local LibAAF interop check is described in the docstring of `tests/test_aaf_export.py`.
+16-bit and 24-bit PCM RIFF WAVs embed byte-for-byte; other supported audio converts to 24-bit PCM at its native sample rate and channel count (which can clip or quantize outside 24-bit integer range). Clips with clock drift (`drift_ppm != 0`) are refused (`aaf_export_drift`), and track/clip gain, volume points, track mute, and clip fades are omitted. Verified by importing, editing, saving, and playing the CLI fixture in Logic Pro 12.4 (macOS 26.7.1) and Ardour 8.12 (Debian 13.7 arm64) plus LibAAF checks (`tests/test_aaf_export.py`); Pro Tools and Audition remain unverified.
 
 ### Decision: AAF embeds source audio and uses per-track native edit units
 
@@ -488,17 +344,7 @@ shared atomic publication stage.
 
 ## Experimental editable Adobe Audition export
 
-A clip-drift rate exports as a varispeed `<clipStretch>`. Drift rates outside Audition's
-supported `[0.01, 100]` `stretchRatio` range (or non-finite / non-positive rates)
-are explicitly refused (`sesx_export_drift`). Fade playback and varispeed
-resampling have not yet been validated in Audition (`#5893`). The exporter refuses
-nonlinear fades. Track and clip gain, volume points, track mute, effects, transcripts, comments,
-history, and rendered-only processing are omitted. The SESX path spelling and
-native media relinking, open, edit, playback, and save behavior remain
-unverified; this is an experimental editable geometry transfer, not rendered
-mix parity. Use ShareCut's rendered WAV exports when you need the saved mix.
-
-The native Audition test procedure (`#5893`) is in the docstring of `tests/test_sesx_export.py`.
+Clip clock drift exports as varispeed `<clipStretch>`, refusing non-finite/non-positive or out-of-range `[0.01, 100]` `stretchRatio` values (`sesx_export_drift`). Nonlinear fades are refused, and track/clip gain, volume points, and track mute are omitted. Only an independent parser has checked SESX (`tests/test_sesx_export.py`); native Adobe Audition open/relink/fade/varispeed/save behavior remains unverified (`#5893`).
 
 ### Decision: SESX uses one session clock and portable media references
 
