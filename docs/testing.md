@@ -1023,35 +1023,11 @@ The word-boundary benchmark and the #715 shipped pass results are in [test-resul
 
 ## Service context boundaries
 
-`tests/test_service_boundaries.py` scans production imports for the
-`services/app/`, `services/pipeline/`, and `services/support/` contexts. Callers
-use their declared facades. The check rejects external imports of context
-internals and service imports from `gui.routes`; `services/app/` owns the
-runtime bind and static-root primitives (`gui_bind.py`, `gui_assets.py`) so app
-GUI launch imports no `gui` modules, and `services/document_sync/` owns
-projection assembly, mapping, and view models (`projection_assembler.py`,
-`projection_mapper.py`, `projection_types.py`) so `_ADAPTER_EXCEPTIONS` is empty
-(`{}`). Synthetic nested and
-relative imports verify the guard. Focused pipeline tests live in
-`test_pipeline_config.py`, `test_pipeline_run_result.py`, and
-`test_bootstrap_gui.py`; support tests live in `test_diagnostics.py`,
-`test_distribution_config.py`, and `test_setup_cli.py`.
-`test_import_order.py` checks app and session-sync cold imports, lazy export
-identity, and CLI commands in fresh processes with the optional HTTP client
-unavailable.
+`tests/test_service_boundaries.py` scans production imports for the `services/app/`, `services/pipeline/`, and `services/support/` contexts. Callers use their declared facades. The check rejects external imports of context internals and service imports from `gui.routes`; `services/app/` owns the runtime bind and static-root primitives (`gui_bind.py`, `gui_assets.py`) so app GUI launch imports no `gui` modules, and `services/document_sync/` owns projection assembly, mapping, and view models (`projection_assembler.py`, `projection_mapper.py`, `projection_types.py`) so `_ADAPTER_EXCEPTIONS` is empty (`{}`). Synthetic nested and relative imports verify the guard. Focused pipeline tests live in `test_pipeline_config.py`, `test_pipeline_run_result.py`, and `test_bootstrap_gui.py`; support tests live in `test_diagnostics.py`, `test_distribution_config.py`, and `test_setup_cli.py`. `test_import_order.py` checks app and session-sync cold imports, lazy export identity, and CLI commands in fresh processes with the optional HTTP client unavailable.
 
 ### Adapter governance
 
-The same file guards the adapter seam. `cli/`, `mcp/` and `gui/` may not import
-`clips/`, `edits/`, `effects/`, `engines/`, `feed/`, `ingest/`, `pipeline/` or
-`segments/` directly (`_ADAPTER_DOMAIN_ALLOWLIST` is empty, 0 entries;
-`if TYPE_CHECKING:` imports are typed-only and exempt), adapters may not import each other beyond the two
-deletion entries and the launcher wiring, and `util/` may not import an
-adapter. Inline imports count. A new edge fails the test; the fix is a service
-or a typed contract. A phase that deletes an edge must remove its entry and
-lower `_ADAPTER_DOMAIN_ALLOWLIST_SIZE`, because the test asserts the allowlist
-matches the tree exactly. Synthetic sources (inline, relative, `TYPE_CHECKING`)
-verify the guard fails on a new edge.
+The same file guards the adapter seam. `cli/`, `mcp/` and `gui/` may not import `clips/`, `edits/`, `effects/`, `engines/`, `feed/`, `ingest/`, `pipeline/` or `segments/` directly (`_ADAPTER_DOMAIN_ALLOWLIST` is empty, 0 entries; `if TYPE_CHECKING:` imports are typed-only and exempt), adapters may not import each other beyond the two deletion entries and the launcher wiring, and `util/` may not import an adapter. Inline imports count. A new edge fails the test; the fix is a service or a typed contract. A phase that deletes an edge must remove its entry and lower `_ADAPTER_DOMAIN_ALLOWLIST_SIZE`, because the test asserts the allowlist matches the tree exactly. Synthetic sources (inline, relative, `TYPE_CHECKING`) verify the guard fails on a new edge.
 
 ## Frontend architecture governance
 
