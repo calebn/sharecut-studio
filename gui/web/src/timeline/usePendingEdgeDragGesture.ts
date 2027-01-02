@@ -46,6 +46,7 @@ export const IDLE: Gesture = { kind: "idle" };
 export interface UsePendingEdgeDragGestureOptions {
   edit: PendingEditView;
   projectPath: string;
+  projectEpoch: number;
   zoomPxPerSec: number;
   selected: boolean;
   canAdjust: boolean;
@@ -69,6 +70,7 @@ export interface UsePendingEdgeDragGestureOptions {
 export function usePendingEdgeDragGesture({
   edit,
   projectPath,
+  projectEpoch,
   zoomPxPerSec,
   selected,
   canAdjust,
@@ -84,7 +86,6 @@ export function usePendingEdgeDragGesture({
   const inFlightOwnerRef = useRef<AbortController | null>(null);
   const wasSelected = useRef(selected);
   const [gesture, setGesture] = useState<Gesture>(IDLE);
-  const projectEpoch = useDawStore((state) => state.projectEpoch);
 
   const cancelGesture = () => {
     if (currentGesture.current.kind !== "idle") {
@@ -172,24 +173,23 @@ export function usePendingEdgeDragGesture({
     );
   };
 
-  useEffect(
-    () =>
-      useDawStore.subscribe((state) => {
-        const active = currentGesture.current;
-        if (
-          active.kind !== "idle" &&
-          (state.projectPath !== active.projectPath ||
-            state.projectEpoch !== active.projectEpoch ||
-            !freshProjectAndEdit(active))
-        ) {
-          active.controller.abort();
-          currentGesture.current = IDLE;
-          commitPendingRef.current = null;
-          setGesture(IDLE);
-        }
-      }),
-    [],
-  );
+  useEffect(() => {
+    if (gesture.kind === "idle") return;
+    return useDawStore.subscribe((state) => {
+      const active = currentGesture.current;
+      if (
+        active.kind !== "idle" &&
+        (state.projectPath !== active.projectPath ||
+          state.projectEpoch !== active.projectEpoch ||
+          !freshProjectAndEdit(active))
+      ) {
+        active.controller.abort();
+        currentGesture.current = IDLE;
+        commitPendingRef.current = null;
+        setGesture(IDLE);
+      }
+    });
+  }, [gesture.kind]);
 
   useEffect(() => {
     if (

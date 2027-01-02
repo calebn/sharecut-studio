@@ -46,17 +46,14 @@ import { joinPairs, movingClipIdsKey, patchJoinsWithRoll } from "./joinPairs";
 import { LaneEnvelope } from "./LaneEnvelope";
 import { LaneRippleLayer } from "./LaneRippleLayer";
 import { laneColor, laneColorIndex } from "./laneColors";
-import {
-  drawnLaneEntries,
-  laneEntries,
-  pendingLaneEntries,
-} from "./laneEntries";
 import { laneProps } from "./laneProps";
 import { lodClipPlan, visibleJoinPairs } from "./lodLaneItems";
 import { PendingEditOverlay } from "./PendingEditOverlay";
 import { ProsodyOverlay } from "./ProsodyOverlay";
-import { lanePendingHitAreas } from "./pendingHitAreas";
-import { pendingHitMinPx } from "./pendingOverlayViewport";
+import {
+  PendingLaneEnvProvider,
+  useTrackPendingLayout,
+} from "./pendingLaneEnv";
 import { RangeEdgeTabs } from "./RangeEdgeTabs";
 import { SeamLayer } from "./SeamLayer";
 import { timelineTestIds } from "./selectors";
@@ -361,52 +358,23 @@ export function TrackLaneView({
     [visibleBaseJoins, rollPreview],
   );
 
-  const pendingEntries = useMemo(
-    () => pendingLaneEntries(pendingEdits, track.id),
-    [pendingEdits, track.id],
-  );
-  const allEntries = useMemo(
-    () => laneEntries(clips, lodPlan.clipIndices, pendingEntries),
-    [clips, lodPlan.clipIndices, pendingEntries],
-  );
-  const pendingWindow = useLaneViewportWindow(
-    pendingEntries.length > VIRTUALIZE_MIN_CLIPS,
+  const {
+    pendingEnv,
+    entries,
+    coalescedPendingRuns,
+    pendingHitAreas,
+    selectedEditId,
+  } = useTrackPendingLayout({
+    projectPath,
+    trackId: track.id,
+    clips,
+    clipIndices: lodPlan.clipIndices,
+    pendingEdits,
+    selection,
+    zoomPxPerSec,
     width,
-  );
-  const selectedEditId = selection?.kind === "pending" ? selection.id : null;
-  const retimingEditId = useDawStore((s) => s.pendingRetimeInFlight);
-  const retainEditIds = useMemo<ReadonlySet<string>>(() => {
-    if (selectedEditId === null && retimingEditId === null) return EMPTY_SET;
-    const ids = new Set<string>();
-    if (selectedEditId !== null) ids.add(selectedEditId);
-    if (retimingEditId !== null) ids.add(retimingEditId);
-    return ids;
-  }, [selectedEditId, retimingEditId]);
-  const entries = useMemo(
-    () =>
-      drawnLaneEntries({
-        entries: allEntries,
-        zoomPxPerSec,
-        window: pendingWindow,
-        retainEditIds,
-        focusedId: focusedClipId ?? focusedEditId,
-      }),
-    [
-      allEntries,
-      zoomPxPerSec,
-      pendingWindow,
-      retainEditIds,
-      focusedClipId,
-      focusedEditId,
-    ],
-  );
-
-  const pointerKind = useDawStore((state) => state.pointerKind);
-  const hitMinPx = pendingHitMinPx(pointerKind === "coarse");
-  const pendingHitAreas = useMemo(
-    () => lanePendingHitAreas(pendingEntries, zoomPxPerSec, hitMinPx, width),
-    [pendingEntries, zoomPxPerSec, hitMinPx, width],
-  );
+    focusedId: focusedClipId ?? focusedEditId,
+  });
 
   const clearDrop = () => {
     setDropOver(false);
@@ -542,79 +510,93 @@ export function TrackLaneView({
                 </div>
               ))
             : null}
-          {entries.map((entry) => {
-            if (entry.kind === "pending") {
+          <PendingLaneEnvProvider value={pendingEnv}>
+            {entries.map((entry) => {
+              if (entry.kind === "pending") {
+                const edit = entry.edits[0]!;
+                return (
+                  <PendingEditOverlay
+                    key={`pending-${entry.id}`}
+                    edits={entry.edits}
+                    hitArea={pendingHitAreas.get(`${edit.id}-${entry.span}`)}
+                    onlySpan={entry.span}
+                    trackId={track.id}
+                    zoomPxPerSec={zoomPxPerSec}
+                    selected={selectedEditId === edit.id}
+                    timelineWidthPx={width}
+                    tabStop={tabStop}
+                    onSelect={selectPending}
+                  />
+                );
+              }
+              const i = entry.index;
+              const clip = clips[i]!;
+              const next = clips[i + 1];
+              const trimBounds = trimNeighborBounds(clips, i, TRIM_MODE);
+              const originId = originTrackId(clip);
+              const identityTrack =
+                (clip.origin_track_id != null
+                  ? tracksById.get(clip.origin_track_id)
+                  : undefined) ??
+                tracksById.get(clip.track_id) ??
+                track;
               return (
-                <PendingEditOverlay
-                  key={`pending-${entry.id}`}
-                  edits={entry.edits}
-                  hitAreas={pendingHitAreas}
-                  onlySpan={entry.span}
-                  trackId={track.id}
+                <ClipBlock
+                  key={clip.id}
+                  clip={clip}
+                  trackId={originId}
+                  role={track.role}
+                  trackLabel={identityTrack.label}
+                  trackSpeaker={clipSpeakerLabel({
+                    trackSpeaker: identityTrack.speaker,
+                    trackLabel: identityTrack.label,
+                    role: identityTrack.role,
+                  })}
                   zoomPxPerSec={zoomPxPerSec}
-                  selectedId={selectedEditId}
-                  timelineWidthPx={width}
+                  color={laneColor(track.role, trackIndex)}
+                  selected={
+                    selectedClipIdSet.has(clip.id) || selectedClipId === clip.id
+                  }
+                  mediaRef={mediaRefs[i]!}
+                  nextClip={next ?? null}
+                  neighborSourceLo={trimBounds.neighborLo}
+                  neighborSourceHi={trimBounds.neighborHi}
+                  rollPreview={
+                    rollPreview &&
+                    (rollPreview.leftClipId === clip.id ||
+                      rollPreview.rightClipId === clip.id)
+                      ? rollPreview
+                      : null
+                  }
+                  onSelect={selectClip}
+                  onSelectClip={selectClip}
+                  canMove={canMoveClips}
                   tabStop={tabStop}
-                  onSelect={selectPending}
+                  gainDb={trackOutputGainDb(track)}
+                  previewTimelineStart={previewStartById[clip.id] ?? null}
+                  previewHidden={hideClipIds?.has(clip.id) ?? false}
+                  moving={isMoving(clip.id)}
+                  onRangeGesture={onRangeGesture}
+                  onMovePreview={onClipMovePreview}
+                  onMoveCommit={onClipMoveCommit}
+                  onMoveCancel={onClipMoveCancel}
+                  onBodyStart={onClipBodyStart}
+                  onBodyEnd={onClipBodyEnd}
                 />
               );
-            }
-            const i = entry.index;
-            const clip = clips[i]!;
-            const next = clips[i + 1];
-            const trimBounds = trimNeighborBounds(clips, i, TRIM_MODE);
-            const originId = originTrackId(clip);
-            const identityTrack =
-              (clip.origin_track_id != null
-                ? tracksById.get(clip.origin_track_id)
-                : undefined) ??
-              tracksById.get(clip.track_id) ??
-              track;
-            return (
-              <ClipBlock
-                key={clip.id}
-                clip={clip}
-                trackId={originId}
-                role={track.role}
-                trackLabel={identityTrack.label}
-                trackSpeaker={clipSpeakerLabel({
-                  trackSpeaker: identityTrack.speaker,
-                  trackLabel: identityTrack.label,
-                  role: identityTrack.role,
-                })}
-                zoomPxPerSec={zoomPxPerSec}
-                color={laneColor(track.role, trackIndex)}
-                selected={
-                  selectedClipIdSet.has(clip.id) || selectedClipId === clip.id
-                }
-                mediaRef={mediaRefs[i]!}
-                nextClip={next ?? null}
-                neighborSourceLo={trimBounds.neighborLo}
-                neighborSourceHi={trimBounds.neighborHi}
-                rollPreview={
-                  rollPreview &&
-                  (rollPreview.leftClipId === clip.id ||
-                    rollPreview.rightClipId === clip.id)
-                    ? rollPreview
-                    : null
-                }
-                onSelect={selectClip}
-                onSelectClip={selectClip}
-                canMove={canMoveClips}
-                tabStop={tabStop}
-                gainDb={trackOutputGainDb(track)}
-                previewTimelineStart={previewStartById[clip.id] ?? null}
-                previewHidden={hideClipIds?.has(clip.id) ?? false}
-                moving={isMoving(clip.id)}
-                onRangeGesture={onRangeGesture}
-                onMovePreview={onClipMovePreview}
-                onMoveCommit={onClipMoveCommit}
-                onMoveCancel={onClipMoveCancel}
-                onBodyStart={onClipBodyStart}
-                onBodyEnd={onClipBodyEnd}
-              />
-            );
-          })}
+            })}
+          </PendingLaneEnvProvider>
+          {coalescedPendingRuns.map((run) => (
+            <div
+              key={run.key}
+              className={`pending-overlay pending-lod-run ${run.variant}`}
+              aria-hidden="true"
+              style={{
+                left: run.startSec * zoomPxPerSec,
+                width: Math.max(1, (run.endSec - run.startSec) * zoomPxPerSec),
+              }}
+            />
+          ))}
           {lodPlan.coalescedRuns.map((run) => (
             <div
               key={run.key}

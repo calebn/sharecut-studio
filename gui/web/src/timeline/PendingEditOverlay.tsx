@@ -1,30 +1,73 @@
-import { memo, useCallback } from "react";
-import { pendingEditBaseline, updatePendingEdit } from "../api";
-import { canRetimePendingEdit, canSuggestStructural } from "../shareMode";
+import { memo } from "react";
+import { canSuggestStructural } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { useDaw } from "../state/useDaw";
-import { isPendingProposalOp } from "../utils/edits";
+import { pickDaw, useDaw } from "../state/useDaw";
 import { EMPTY_OBJ } from "../utils/empty";
 import {
   PendingEditOverlayView,
   type PendingEditOverlayViewProps,
 } from "./PendingEditOverlayView";
+import {
+  commitPendingSpan,
+  type PendingLaneEnv,
+  usePendingLaneEnv,
+} from "./pendingLaneEnv";
 
 type PendingEditOverlayProps = Omit<
   PendingEditOverlayViewProps,
-  "clipsByTrack" | "projectPath" | "canAdjust" | "onCommitSpan"
+  "clipsByTrack" | "projectPath" | "canAdjust" | "onCommitSpan" | "env"
 >;
 
-export const PendingEditOverlay = memo(function PendingEditOverlay(
-  props: PendingEditOverlayProps,
-) {
+function sameHitArea(
+  a: PendingEditOverlayProps["hitArea"],
+  b: PendingEditOverlayProps["hitArea"],
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return Object.is(a.leftPx, b.leftPx) && Object.is(a.rightPx, b.rightPx);
+}
+
+function arePendingOverlayPropsEqual(
+  prev: PendingEditOverlayProps,
+  next: PendingEditOverlayProps,
+): boolean {
+  return (
+    prev.edits === next.edits &&
+    prev.trackId === next.trackId &&
+    prev.zoomPxPerSec === next.zoomPxPerSec &&
+    prev.selectedId === next.selectedId &&
+    prev.selected === next.selected &&
+    prev.timelineWidthPx === next.timelineWidthPx &&
+    prev.tabStop === next.tabStop &&
+    prev.onlySpan === next.onlySpan &&
+    prev.hitAreas === next.hitAreas &&
+    prev.onSelect === next.onSelect &&
+    sameHitArea(prev.hitArea, next.hitArea)
+  );
+}
+
+function PendingEditOverlayFromEnv({
+  props,
+  env,
+}: {
+  props: PendingEditOverlayProps;
+  env: PendingLaneEnv;
+}) {
+  return (
+    <PendingEditOverlayView
+      {...props}
+      env={env}
+      projectPath={env.projectPath}
+      clipsByTrack={env.clipsByTrack}
+      canAdjust={env.canAdjust}
+      onCommitSpan={env.onCommitSpan}
+    />
+  );
+}
+
+function PendingEditOverlayStore(props: PendingEditOverlayProps) {
   const { projectPath, guestMode, shareCapabilities, frozenReview } = useDaw(
-    (state) => ({
-      projectPath: state.projectPath,
-      guestMode: state.guestMode,
-      shareCapabilities: state.shareCapabilities,
-      frozenReview: state.frozenReview,
-    }),
+    pickDaw("projectPath", "guestMode", "shareCapabilities", "frozenReview"),
   );
   const clipsByTrack = useDawStore(
     (state) => state.project?.clips.tracks ?? EMPTY_OBJ,
@@ -32,60 +75,23 @@ export const PendingEditOverlay = memo(function PendingEditOverlay(
   const canAdjust =
     !frozenReview &&
     canSuggestStructural(projectPath, guestMode, shareCapabilities);
-  const onCommitSpan = useCallback<PendingEditOverlayViewProps["onCommitSpan"]>(
-    async (
-      capturedPath,
-      capturedEpoch,
-      editId,
-      expectedSourceStart,
-      expectedSourceEnd,
-      sourceStart,
-      sourceEnd,
-    ) => {
-      const state = useDawStore.getState();
-      const current = state.project?.pending_edits.find(
-        (edit) => edit.id === editId,
-      );
-      if (
-        state.projectPath !== capturedPath ||
-        state.projectEpoch !== capturedEpoch ||
-        !current ||
-        !canRetimePendingEdit(
-          state.projectPath,
-          state.shareCapabilities,
-          state.shareAuthor,
-          current.author,
-          state.frozenReview,
-        ) ||
-        current.exact_range ||
-        current.timebase === "timeline" ||
-        isPendingProposalOp(current.type) ||
-        current.source_start !== expectedSourceStart ||
-        current.source_end !== expectedSourceEnd
-      ) {
-        return;
-      }
-      await updatePendingEdit(
-        capturedPath,
-        editId,
-        sourceStart,
-        sourceEnd,
-        false,
-        undefined,
-        pendingEditBaseline(current),
-        // A refused drag says so on the status line and snaps back; a Needs attention row would replace that sentence.
-        { refusalInline: true },
-      );
-    },
-    [],
-  );
   return (
     <PendingEditOverlayView
       {...props}
       projectPath={projectPath}
       clipsByTrack={clipsByTrack}
       canAdjust={canAdjust}
-      onCommitSpan={onCommitSpan}
+      onCommitSpan={commitPendingSpan}
     />
   );
-});
+}
+
+export const PendingEditOverlay = memo(function PendingEditOverlay(
+  props: PendingEditOverlayProps,
+) {
+  const env = usePendingLaneEnv();
+  if (env) {
+    return <PendingEditOverlayFromEnv props={props} env={env} />;
+  }
+  return <PendingEditOverlayStore {...props} />;
+}, arePendingOverlayPropsEqual);

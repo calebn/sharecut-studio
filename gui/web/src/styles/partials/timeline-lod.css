@@ -4,3 +4,14 @@
   cursor: default;
   padding: 0;
 }
+
+.pending-overlay.pending-lod-run {
+  pointer-events: none;
+  cursor: default;
+  transform: none;
+}
+
+.pending-overlay.pending-lod-run::before {
+  left: 0;
+  width: 100%;
+}

@@ -6,6 +6,7 @@ import { SPACE_PLAYS } from "../keymap/typing";
 import { canRetimePendingEdit } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { pickDaw, useDaw } from "../state/useDaw";
+import type { PointerKind } from "../types/pointerKind";
 import type { ClipRow, PendingEditView } from "../types/project";
 import { tip } from "../ui/tip";
 import { describedBy } from "../ui/tipStore";
@@ -28,6 +29,7 @@ import {
 } from "./pendingEdgeDrag";
 import { pendingHandleGeometry } from "./pendingHandleGeometry";
 import { type PendingHitArea, pendingHitBox } from "./pendingHitAreas";
+import type { PendingLaneEnv } from "./pendingLaneEnv";
 import {
   PENDING_EDGE_HINT,
   pendingOverlayLabel,
@@ -47,14 +49,17 @@ export interface PendingEditOverlayViewProps {
   edits: readonly PendingEditView[];
   trackId: string;
   zoomPxPerSec: number;
-  selectedId: string | null;
+  selectedId?: string | null;
+  selected?: boolean;
   projectPath: string;
   timelineWidthPx: number;
   clipsByTrack: Record<string, ClipRow[]>;
   canAdjust: boolean;
   tabStop?: boolean;
   hitAreas?: ReadonlyMap<string, PendingHitArea>;
+  hitArea?: PendingHitArea;
   onlySpan?: number;
+  env?: PendingLaneEnv;
   onSelect: (id: string) => void;
   onCommitSpan: (
     projectPath: string,
@@ -69,6 +74,14 @@ export interface PendingEditOverlayViewProps {
 
 const LABEL_INLINE_WIDTH_REM = 9;
 
+function PendingInspectorSync({ onSync }: { onSync: () => void }) {
+  const inspectorKey = useDawStore((s) => s.inspectorKey);
+  useTriggerEffect(() => {
+    onSync();
+  }, [inspectorKey]);
+  return null;
+}
+
 function PendingEditRegion({
   edit,
   span,
@@ -78,6 +91,8 @@ function PendingEditRegion({
   zoomPxPerSec,
   selected,
   projectPath,
+  projectEpoch,
+  pointerKind,
   timelineWidthPx,
   clipsByTrack,
   canAdjust,
@@ -93,6 +108,8 @@ function PendingEditRegion({
   zoomPxPerSec: number;
   selected: boolean;
   projectPath: string;
+  projectEpoch: number;
+  pointerKind: PointerKind;
   timelineWidthPx: number;
   clipsByTrack: Record<string, ClipRow[]>;
   canAdjust: boolean;
@@ -107,7 +124,6 @@ function PendingEditRegion({
   const [overlayHeightPx, setOverlayHeightPx] = useState(0);
   const [labelActive, setLabelActive] = useState(false);
   const edgeHintId = useId();
-  const pointerKind = useDawStore((state) => state.pointerKind);
 
   const isSplit = edit.type === "split";
   const isTimelineProposal =
@@ -177,6 +193,7 @@ function PendingEditRegion({
   } = usePendingEdgeDragGesture({
     edit,
     projectPath,
+    projectEpoch,
     zoomPxPerSec,
     selected,
     canAdjust,
@@ -251,10 +268,6 @@ function PendingEditRegion({
     () => scheduleResizeUpdateRef.current?.(),
     selected || labelInPortal,
   );
-  const inspectorKey = useDawStore((s) => s.inspectorKey);
-  useTriggerEffect(() => {
-    scheduleResizeUpdateRef.current?.();
-  }, [inspectorKey]);
   useEffect(() => {
     if ((!selected && !labelInPortal) || !regionRef.current) {
       return;
@@ -364,6 +377,11 @@ function PendingEditRegion({
       : null;
   return (
     <>
+      {selected || labelInPortal ? (
+        <PendingInspectorSync
+          onSync={() => scheduleResizeUpdateRef.current?.()}
+        />
+      ) : null}
       <div
         ref={regionRef}
         className={`pending-overlay ${markerVariant(pendingKind(edit.type))}${selected ? " selected" : ""}`}
@@ -419,24 +437,34 @@ function PendingEditRegion({
   );
 }
 
-export function PendingEditOverlayView({
+function PendingEditOverlayViewContent({
   edits,
   trackId,
   zoomPxPerSec,
   selectedId,
+  selected: selectedOverride,
   projectPath,
+  projectEpoch,
+  shareCapabilities,
+  shareAuthor,
+  frozenReview,
+  pointerKind,
   timelineWidthPx,
   clipsByTrack,
   canAdjust,
   tabStop = true,
   hitAreas,
+  hitArea,
   onlySpan,
   onSelect,
   onCommitSpan,
-}: PendingEditOverlayViewProps) {
-  const { projectEpoch, shareCapabilities, shareAuthor, frozenReview } = useDaw(
-    pickDaw("projectEpoch", "shareCapabilities", "shareAuthor", "frozenReview"),
-  );
+}: PendingEditOverlayViewProps & {
+  projectEpoch: number;
+  shareCapabilities: string[] | null;
+  shareAuthor: string | null;
+  frozenReview: boolean;
+  pointerKind: PointerKind;
+}) {
   const trackEdits = useMemo(
     () =>
       edits.filter(
@@ -454,11 +482,13 @@ export function PendingEditOverlayView({
               edit={edit}
               span={span}
               spanIndex={spanIndex}
-              hitArea={hitAreas?.get(`${edit.id}-${spanIndex}`)}
+              hitArea={hitArea ?? hitAreas?.get(`${edit.id}-${spanIndex}`)}
               trackId={trackId}
               zoomPxPerSec={zoomPxPerSec}
-              selected={selectedId === edit.id}
+              selected={selectedOverride ?? selectedId === edit.id}
               projectPath={projectPath}
+              projectEpoch={projectEpoch}
+              pointerKind={pointerKind}
               timelineWidthPx={timelineWidthPx}
               clipsByTrack={clipsByTrack}
               canAdjust={
@@ -485,4 +515,37 @@ export function PendingEditOverlayView({
       )}
     </>
   );
+}
+
+function PendingEditOverlayViewStore(props: PendingEditOverlayViewProps) {
+  const { projectEpoch, shareCapabilities, shareAuthor, frozenReview } = useDaw(
+    pickDaw("projectEpoch", "shareCapabilities", "shareAuthor", "frozenReview"),
+  );
+  const pointerKind = useDawStore((state) => state.pointerKind);
+  return (
+    <PendingEditOverlayViewContent
+      {...props}
+      projectEpoch={projectEpoch}
+      shareCapabilities={shareCapabilities}
+      shareAuthor={shareAuthor}
+      frozenReview={frozenReview}
+      pointerKind={pointerKind}
+    />
+  );
+}
+
+export function PendingEditOverlayView(props: PendingEditOverlayViewProps) {
+  if (props.env) {
+    return (
+      <PendingEditOverlayViewContent
+        {...props}
+        projectEpoch={props.env.projectEpoch}
+        shareCapabilities={props.env.shareCapabilities}
+        shareAuthor={props.env.shareAuthor}
+        frozenReview={props.env.frozenReview}
+        pointerKind={props.env.pointerKind}
+      />
+    );
+  }
+  return <PendingEditOverlayViewStore {...props} />;
 }
