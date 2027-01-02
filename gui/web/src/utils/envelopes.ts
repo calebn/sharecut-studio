@@ -1,5 +1,6 @@
 import type { AutomationEnvelope, AutomationPoint } from "../types/project";
 import { linearToDb } from "./audio";
+import { upperBound } from "./math";
 
 export const ENVELOPE_VALUE_MAX = 1.5;
 
@@ -110,25 +111,77 @@ export function replaceEnvelopePoint(
     .sort((a, b) => a.time - b.time);
 }
 
+interface PreparedEnvelope {
+  readonly times: readonly number[];
+  readonly values: readonly number[];
+  readonly hasNaN: boolean;
+}
+
+const preparedEnvelopeCache = new WeakMap<
+  readonly AutomationPoint[],
+  PreparedEnvelope
+>();
+
+function prepareEnvelope(points: readonly AutomationPoint[]): PreparedEnvelope {
+  const cached = preparedEnvelopeCache.get(points);
+  if (cached) return cached;
+  let sorted = true;
+  let hasNaN = false;
+  let prev = -Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const t = points[i]!.time;
+    if (Number.isNaN(t)) {
+      hasNaN = true;
+    } else if (i > 0 && t < prev) {
+      sorted = false;
+    }
+    prev = t;
+  }
+  const ordered =
+    sorted && !hasNaN ? points : [...points].sort((a, b) => a.time - b.time);
+  const times: number[] = new Array(ordered.length);
+  const values: number[] = new Array(ordered.length);
+  for (let i = 0; i < ordered.length; i++) {
+    const p = ordered[i]!;
+    times[i] = p.time;
+    values[i] = p.value;
+  }
+  const prepared: PreparedEnvelope = { times, values, hasNaN };
+  preparedEnvelopeCache.set(points, prepared);
+  return prepared;
+}
+
 export function envelopeValueAt(
   points: readonly AutomationPoint[],
   time: number,
 ): number {
   if (points.length === 0) return 1;
-  const sorted = [...points].sort((a, b) => a.time - b.time);
-  if (time < sorted[0]!.time) return sorted[0]!.value;
-  for (let i = 1; i < sorted.length; i++) {
-    const next = sorted[i]!;
-    if (time < next.time) {
-      const previous = sorted[i - 1]!;
-      return (
-        previous.value +
-        ((next.value - previous.value) * (time - previous.time)) /
-          (next.time - previous.time)
-      );
+  const prepared = prepareEnvelope(points);
+  if (prepared.hasNaN || Number.isNaN(time)) {
+    const sorted = [...points].sort((a, b) => a.time - b.time);
+    if (time < sorted[0]!.time) return sorted[0]!.value;
+    for (let i = 1; i < sorted.length; i++) {
+      const next = sorted[i]!;
+      if (time < next.time) {
+        const previous = sorted[i - 1]!;
+        return (
+          previous.value +
+          ((next.value - previous.value) * (time - previous.time)) /
+            (next.time - previous.time)
+        );
+      }
     }
+    return sorted[sorted.length - 1]!.value;
   }
-  return sorted[sorted.length - 1]!.value;
+  const { times, values } = prepared;
+  if (time < times[0]!) return values[0]!;
+  if (time >= times[times.length - 1]!) return values[values.length - 1]!;
+  const idx = upperBound(times, time);
+  const prevT = times[idx - 1]!;
+  const prevV = values[idx - 1]!;
+  const nextT = times[idx]!;
+  const nextV = values[idx]!;
+  return prevV + ((nextV - prevV) * (time - prevT)) / (nextT - prevT);
 }
 
 export function sameEnvelopePoints(

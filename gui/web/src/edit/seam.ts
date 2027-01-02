@@ -11,6 +11,7 @@ import type {
   ProjectView,
 } from "../types/project";
 import { isRemovalRecord } from "../utils/appliedRecords";
+import { lowerBound, upperBound } from "../utils/math";
 import { plainReason } from "../utils/pendingEditLabels";
 import { formatRulerTime } from "../utils/time";
 import { clipsAbut } from "./joinRender";
@@ -133,6 +134,18 @@ function assignRecords(
   trackId: string,
 ): void {
   const cuts = sourceCutsOf(drafts);
+  const joinHasNaN = drafts.some((d) => Number.isNaN(d.base.joinSec));
+  const draftsByJoin =
+    joinHasNaN || drafts.length === 0
+      ? null
+      : drafts
+          .map((draft, order) => ({
+            draft,
+            order,
+            joinSec: draft.base.joinSec,
+          }))
+          .sort((a, b) => a.joinSec - b.joinSec);
+  const joinSecs = draftsByJoin ? draftsByJoin.map((d) => d.joinSec) : null;
   for (const record of records) {
     if (!record.track_ids.includes(trackId) || !isRemovalRecord(record)) {
       continue;
@@ -141,6 +154,26 @@ function assignRecords(
     let target: Draft | null = null;
     if (pair) {
       target = nearestOverlap(cuts, pair, record.timeline_start);
+    } else if (draftsByJoin && joinSecs) {
+      let bestGap = SEAM_MATCH_SEC;
+      let bestOrder = -1;
+      for (const sec of recordSecs(record, trackId)) {
+        if (Number.isNaN(sec)) continue;
+        const lo = lowerBound(joinSecs, sec - SEAM_MATCH_SEC - 1e-9);
+        const hi = upperBound(joinSecs, sec + SEAM_MATCH_SEC + 1e-9);
+        for (let i = lo; i < hi; i++) {
+          const entry = draftsByJoin[i]!;
+          const gap = Math.abs(entry.joinSec - sec);
+          if (
+            gap < bestGap ||
+            (gap === bestGap && (target === null || entry.order >= bestOrder))
+          ) {
+            bestGap = gap;
+            bestOrder = entry.order;
+            target = entry.draft;
+          }
+        }
+      }
     } else {
       let bestGap = SEAM_MATCH_SEC;
       for (const draft of drafts) {

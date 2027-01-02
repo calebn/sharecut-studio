@@ -46,7 +46,7 @@ import {
   driverKey,
   registerPrecisionDriver,
 } from "./precision/precisionDrivers";
-import { magnetSec, snapActive } from "./snapOverlay";
+import { magnetSec, mergeTicks, snapActive } from "./snapOverlay";
 
 type Context = {
   clip: ClipRow;
@@ -192,15 +192,6 @@ function clipEdgeTicks(
     if (last == null || sec - last > TIME_EPS_SEC) out.push(sec);
   }
   return out;
-}
-
-/** `ticks` with each of `extra` that none of them already holds, sorted ascending. */
-function mergeTicks(ticks: readonly number[], extra: number[]): number[] {
-  const out = [...ticks];
-  for (const sec of extra) {
-    if (!ticks.some((t) => Math.abs(t - sec) <= TIME_EPS_SEC)) out.push(sec);
-  }
-  return out.sort((a, b) => a - b);
 }
 
 function projectEdge(draft: Draft, candidate: number): Draft {
@@ -366,6 +357,7 @@ export function useClipEdgeHandles(context: Context) {
         ? mergeTicks(
             c.getTicks(),
             clipEdgeTicks(c.clip, edge, limits?.[edge] ?? null),
+            TIME_EPS_SEC,
           )
         : [...c.getTicks()],
       projectPath: s.projectPath,

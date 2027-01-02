@@ -119,3 +119,44 @@ export function uniqueTicks(values: number[]): number[] {
   // 1 µs (contract `snap_tick_decimals`, like the server).
   return [...new Set(values.map(roundSnapTick))].sort((a, b) => a - b);
 }
+
+/** `ticks` with each of `extra` that none of them already holds within `eps`, sorted ascending. */
+export function mergeTicks(
+  ticks: readonly number[],
+  extra: readonly number[],
+  eps: number,
+): number[] {
+  let sorted = true;
+  let hasNaN = false;
+  for (let i = 0; i < ticks.length; i++) {
+    const t = ticks[i]!;
+    if (Number.isNaN(t)) {
+      hasNaN = true;
+    } else if (i > 0 && t < ticks[i - 1]!) {
+      sorted = false;
+    }
+  }
+  const base = hasNaN
+    ? null
+    : sorted
+      ? ticks
+      : [...ticks].sort((a, b) => a - b);
+  const out = [...ticks];
+  for (const sec of extra) {
+    if (base === null) {
+      if (!ticks.some((t) => Math.abs(t - sec) <= eps)) out.push(sec);
+      continue;
+    }
+    if (Number.isNaN(sec)) {
+      out.push(sec);
+      continue;
+    }
+    const lo = lowerBound(base, sec);
+    const nearPrev = lo > 0 && Math.abs(base[lo - 1]! - sec) <= eps;
+    const nearCurr = lo < base.length && Math.abs(base[lo]! - sec) <= eps;
+    if (!nearPrev && !nearCurr) out.push(sec);
+  }
+  return out.length === ticks.length && sorted && !hasNaN
+    ? out
+    : out.sort((a, b) => a - b);
+}
