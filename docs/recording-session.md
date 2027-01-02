@@ -1271,6 +1271,12 @@ A download leaves pending audio in place. It does not confirm delivery
 to the host.
 
 Keep the pending bytes and their segment records across a crash or reload.
+An older relay offers every numbered WAV without reading its metadata.
+Store a new provisional stream under `<index>.pending` with its usual
+`<index>.json` journal. Only after confirming the eligible bytes and saving
+their fingerprint may the browser rename it to `<index>.wav`. If rename is
+unavailable, current readers can still verify and offer the confirmed file
+under its original name. An older relay cannot offer it.
 Missing or unreadable timing evidence cannot authorize playback. Keep the
 browser's data. Reopen a valid link in the same browser on the same device
 when Studio is online.

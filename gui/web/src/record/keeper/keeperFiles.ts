@@ -210,7 +210,8 @@ export class KeeperFiles {
     let stream: ByteStream | null = null;
     let opened: Promise<ByteStream> | null = null;
     try {
-      opened = this.sink.open(wavPath);
+      // Opening precedes the first timestamped sample and room evidence.
+      opened = this.sink.open(wavPath, true);
       stream = await this.bounded(opened, "open");
       await this.bounded(
         stream.write(pcmWavHeader(0, KEEPER_SAMPLE_RATE, 1), 0),

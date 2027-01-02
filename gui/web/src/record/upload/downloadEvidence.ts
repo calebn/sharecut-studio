@@ -1,6 +1,7 @@
 import { PCM_WAV_HEADER_BYTES } from "../../audio/wavHeader";
 import { confirmationCopy } from "../audioConfirmation";
 import { readExclusion } from "../keeper/exclusion";
+import { keeperFileFingerprint } from "../keeper/fingerprint";
 import { pending } from "../keeper/reconcile";
 import {
   type ByteSink,
@@ -42,15 +43,20 @@ type Download =
 export async function downloadEvidence(
   sink: ByteSink,
   path: string,
+  exporting = false,
 ): Promise<Download> {
   try {
-    return await snapshot(sink, path);
+    return await snapshot(sink, path, exporting);
   } catch {
     // One unreadable file must not block confirmed copies in the same folder.
     return { kind: "unavailable", size: 0 };
   }
 }
-async function snapshot(sink: ByteSink, path: string): Promise<Download> {
+async function snapshot(
+  sink: ByteSink,
+  path: string,
+  exporting: boolean,
+): Promise<Download> {
   const sidecar = keeperMetaPath(path);
   const before = await sink.read(sidecar);
   if (readExclusion(before, path)) return { kind: "excluded" };
@@ -64,6 +70,7 @@ async function snapshot(sink: ByteSink, path: string): Promise<Download> {
         );
   if (!blob) return { kind: "absent" };
   const meta = parseKeeperMeta(before);
+  const provisional = await sink.isProvisional?.(path);
   const after = await sink.read(sidecar);
   if (
     !before ||
@@ -72,6 +79,13 @@ async function snapshot(sink: ByteSink, path: string): Promise<Download> {
     !keeperMetaMatchesPath(meta, path) ||
     before.length !== after.length ||
     !before.every((byte, i) => after[i] === byte) ||
+    (provisional &&
+      (!meta.fileSha256 ||
+        meta.byteLength !== blob.size ||
+        PCM_WAV_HEADER_BYTES + 2 * meta.samplesWritten !== blob.size ||
+        (exporting &&
+          (await keeperFileFingerprint(sink, path, blob))?.fileSha256 !==
+            meta.fileSha256))) ||
     (meta.byteLength !== undefined && meta.byteLength !== blob.size) ||
     blob.size < PCM_WAV_HEADER_BYTES + 2
   )

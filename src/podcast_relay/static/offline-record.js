@@ -107,7 +107,14 @@
 
   // The cold page cannot fetch the room clock. Match the keeper writer's
   // confirmation and the legacy partial-file format, never a waiting journal.
-  async function audioMarker({ participantHandle, segmentIndex }) {
+  async function audioMarker({ participantHandle, segmentIndex, provisional }) {
+    // A sidecar cannot grant permission for two files. Check again on click,
+    // including during a move by another tab.
+    const other = provisional ? "wav" : "pending";
+    const twin = await orMissing(
+      participantHandle.getFileHandle(`${segmentIndex}.${other}`),
+    );
+    if (twin) return null;
     const handle = await orMissing(
       participantHandle.getFileHandle(`${segmentIndex}.json`),
     );
@@ -176,17 +183,31 @@
         !validClipRegions(meta.clippingRegions) ||
         (meta.clippingTruncated !== undefined &&
           typeof meta.clippingTruncated !== "boolean") ||
+        (slot.provisional &&
+          (!meta.fileSha256 || meta.byteLength !== file.size ||
+            WAV_HEADER_BYTES + 2 * meta.samplesWritten !== file.size)) ||
         (meta.byteLength !== undefined && meta.byteLength !== file.size) ||
         (meta.fileSha256 !== undefined &&
           (typeof meta.fileSha256 !== "string" ||
             !/^[a-f0-9]{64}$/.test(meta.fileSha256))) ||
         file.size < WAV_HEADER_BYTES + 2
       ) return { state: "unknown" };
-      return { state: "available", file, marker: before };
+      return { state: "available", file, marker: before, hash: meta.fileSha256 };
     } catch {
       // A torn or unreadable sidecar must not block other confirmed files.
       return { state: "unknown" };
     }
+  }
+
+  // With no OPFS move support a confirmed WAV can retain its provisional
+  // name. Check only the requested file, never read every take into memory.
+  async function confirmedAudio(copy, provisional) {
+    if (!provisional) return playableWavBlob(copy.file);
+    const digest = await crypto.subtle.digest("SHA-256", await copy.file.arrayBuffer());
+    const hash = Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+    return hash === copy.hash ? copy.file.slice(0, copy.file.size, "audio/wav") : null;
   }
 
   async function scanOpfsKeepers() {
@@ -227,12 +248,13 @@
             if (participantHandle.kind !== "directory") continue;
             for await (const [entryName, entryHandle] of participantHandle.entries()) {
               if (entryHandle.kind !== "file") continue;
-              const segMatch = /^(\d+)\.wav$/i.exec(entryName);
+              const segMatch = /^(\d+)\.(wav|pending)$/i.exec(entryName);
               if (!segMatch) continue;
               const segmentIndex = Number(segMatch[1]);
               if (segmentIndex < 0 || segmentIndex >= MAX_SEGMENTS) continue;
               // Do not apply 1.json to 01.wav or another noncanonical alias.
-              if (entryName !== `${segmentIndex}.wav` || takeName !== String(takeIndex)) {
+              const extension = segMatch[2].toLowerCase();
+              if (entryName !== `${segmentIndex}.${extension}` || takeName !== String(takeIndex)) {
                 unknown = true;
                 continue;
               }
@@ -241,6 +263,7 @@
                 takeIndex,
                 participantId,
                 segmentIndex,
+                provisional: extension === "pending",
                 entryHandle,
                 participantHandle,
               };
@@ -883,8 +906,8 @@
               copy.file.size === entry.file.size &&
               copy.file.lastModified === entry.file.lastModified
             ) {
-              const blob = await playableWavBlob(copy.file);
-              if ((await audioMarker(entry)) === copy.marker) {
+              const blob = await confirmedAudio(copy, entry.provisional);
+              if (blob && (await audioMarker(entry)) === copy.marker) {
                 downloadFile(blob, filename);
                 saveBtn.disabled = false;
                 return;

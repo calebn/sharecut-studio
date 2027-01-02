@@ -72,6 +72,7 @@ async function seedOpfsKeeper(
     segmentIndex: number;
     pcmBytes: number;
     sampleMarker?: number;
+    provisionalName?: boolean;
   },
 ): Promise<{ byteLength: number; fileSha256: string; modified: string }> {
   const header = Array.from(
@@ -89,9 +90,13 @@ async function seedOpfsKeeper(
       for (let i = headerBytes.length; i < wavBytes.length; i += 4096) {
         wavBytes[i] = o.sampleMarker ?? 17;
       }
-      const wavHandle = await dir.getFileHandle(`${o.segmentIndex}.wav`, {
-        create: true,
-      });
+      const extension = o.provisionalName ? "pending" : "wav";
+      const wavHandle = await dir.getFileHandle(
+        `${o.segmentIndex}.${extension}`,
+        {
+          create: true,
+        },
+      );
       const wavStream = await wavHandle.createWritable();
       await wavStream.write(wavBytes);
       await wavStream.close();
@@ -946,9 +951,10 @@ test.describe("guest post-session recovery UX", () => {
         segmentIndex,
         pcmBytes: 2880,
         sampleMarker: 21 + segmentIndex,
+        provisionalName: true,
       });
     const confirmed = await seed(0);
-    for (let i = 1; i <= 6; i++) await seed(i);
+    for (let i = 1; i <= 9; i++) await seed(i);
     const change = (tab: Page, index: number, state: string) =>
       tab.evaluate(
         async ({ root, index, state }) => {
@@ -957,9 +963,20 @@ test.describe("guest post-session recovery UX", () => {
             dir = await dir.getDirectoryHandle(name);
           const name = `${index}.json`;
           if (state === "missing") return dir.removeEntry(name);
+          if (state === "duplicate") {
+            const other = await dir.getFileHandle(`${index}.wav`, {
+              create: true,
+            });
+            const stream = await other.createWritable();
+            await stream.write(new Uint8Array(2924));
+            return stream.close();
+          }
           const handle = await dir.getFileHandle(name);
           const meta = JSON.parse(await (await handle.getFile()).text());
-          if (state === "wrong-size") meta.byteLength++;
+          if (state === "no-hash") delete meta.fileSha256;
+          else if (state === "no-size") delete meta.byteLength;
+          else if (state === "wrong-hash") meta.fileSha256 = "a".repeat(64);
+          else if (state === "wrong-size") meta.byteLength++;
           else if (state === "invalid") meta.clippingRegions = "broken";
           else {
             if (state !== "conflicting") delete meta.complete;
@@ -988,6 +1005,9 @@ test.describe("guest post-session recovery UX", () => {
     await change(page, 4, "conflicting");
     await change(page, 5, "wrong-size");
     await change(page, 6, "invalid");
+    await change(page, 7, "duplicate");
+    await change(page, 8, "no-hash");
+    await change(page, 9, "no-size");
     const before = await opfsSnapshot(page);
     await page.close();
     const reopened = await context.newPage();
@@ -1013,7 +1033,28 @@ test.describe("guest post-session recovery UX", () => {
     );
     expect(await opfsSnapshot(reopened)).toEqual(before);
 
+    // A well-formed digest for different PCM cannot authorize an export.
+    await change(reopened, 0, "wrong-hash");
+    const wrong = await opfsSnapshot(reopened);
+    await reopened.reload();
+    await available.click();
+    await expect(
+      reopened.getByText(/reopen this link to check/i),
+    ).toBeVisible();
+    expect(await opfsSnapshot(reopened)).toEqual(wrong);
+
     // An inventory change in another tab must invalidate the displayed offer.
+    await seedOpfsKeeper(reopened, {
+      sessionId: "sess-local",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+      pcmBytes: 2880,
+      sampleMarker: 21,
+      provisionalName: true,
+    });
+    await reopened.reload();
+    await expect(available).toBeVisible();
     await change(reopened, 0, "waiting");
     const pending = await opfsSnapshot(reopened);
     await available.click();

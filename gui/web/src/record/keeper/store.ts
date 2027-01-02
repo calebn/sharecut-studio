@@ -33,7 +33,7 @@ export type KeeperMeta = PendingKeeperMeta | FinalizedKeeperMeta;
 
 /** Upper bounds for OPFS keeper enumeration; guards stray or hostile names. */
 export { MAX_KEEPER_SEGMENTS, MAX_KEEPER_TAKES };
-/** Incomplete WAVs without metadata remain available for manual export. */
+/** Keep metadata-free orphans for seven days. Any sidecar protects pending audio. */
 export const ORPHAN_KEEPER_RETENTION_MS = 7 * 24 * 60 * 60_000;
 
 export type ByteStream = {
@@ -76,7 +76,9 @@ export type ByteSink = {
    * access handle) so a hard tab kill keeps committed PCM; `createWritable()`
    * is the fallback.
    */
-  open(path: string): Promise<ByteStream>;
+  open(path: string, provisional?: boolean): Promise<ByteStream>;
+  isProvisional?(path: string): Promise<boolean>;
+  publishConfirmed?(path: string): Promise<void>;
   nextSegmentIndex(
     sessionId: string,
     takeIndex: number,
@@ -269,6 +271,12 @@ export async function writeKeeperMeta(
     keeperMetaPath(wavPath),
     new TextEncoder().encode(`${JSON.stringify(meta, null, 2)}\n`),
   );
+  if (
+    meta.fileSha256 &&
+    meta.byteLength &&
+    keeperMetaMatchesPath(meta, wavPath)
+  )
+    await sink.publishConfirmed?.(wavPath).catch(() => undefined);
 }
 
 /** Rewrite the WAV header and truncate `wavPath` to `byteLength` bytes. */
