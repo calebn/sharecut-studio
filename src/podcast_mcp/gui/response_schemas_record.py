@@ -719,6 +719,7 @@ class DocumentCommandResponse(BaseModel):
     idempotent: bool | None = None
     dry_run: bool | None = None
     history_head_id: str | None = None
+    can_undo: bool | None = None
     needs_confirmation: dict[str, Any] | None = None
     restore_conflicts: list[dict[str, Any]] | None = None
     review_result: DocumentReviewResultResponse | None = None

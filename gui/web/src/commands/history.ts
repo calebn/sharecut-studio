@@ -25,7 +25,7 @@ import { toastCopy } from "../utils/toastCatalog";
 import { movedText } from "../utils/undoneText";
 import { execute, registerCommand } from "./execute";
 import { historyRoleRefusal } from "./historyAvailability";
-import { knownHead } from "./historyHead";
+import { knownHead, ownHeadForDisplay } from "./historyHead";
 import { registerHistoryRestoreCommands } from "./historyRestore";
 import { restoreConsumedRange } from "./rangeUndo";
 import { flushPendingMix } from "./trackMix";
@@ -83,7 +83,8 @@ function moveHistory(
     isCurrentDocumentScope(moves.tail.scope)
       ? moves.tail.landed
       : null;
-  const knownAtPress = knownHead(projectPath);
+  const shownAtPress = useDawStore.getState().project?.history.head_id ?? null;
+  const ownAtPress = ownHeadForDisplay(projectPath, shownAtPress);
   const landedAtPress = savesLandedMark(projectPath);
   const savesAhead = editSavesInFlight(projectPath);
   const queued = documentActivityBusy(projectPath)
@@ -149,7 +150,9 @@ function moveHistory(
       const expectedHeadId =
         explicit ??
         headLandedSince(projectPath, landedAtPress, scope) ??
-        (ahead ? (aheadLanded ?? knownAtPress) : knownHead(projectPath));
+        aheadLanded ??
+        ownAtPress?.head ??
+        (ahead ? shownAtPress : knownHead(projectPath));
       if (expectedHeadId === null) {
         return { status: "disabled", reason: NO_HEAD };
       }

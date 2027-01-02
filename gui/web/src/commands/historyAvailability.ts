@@ -3,6 +3,7 @@ import { canApplyPass12 } from "../shareMode";
 import { documentActivityBusy } from "../state/documentSendOrder";
 import { HISTORY_PREVIEW_REASON } from "../state/historyPreviewSlice";
 import type { DawStore } from "../state/types";
+import { ownHeadForDisplay } from "./historyHead";
 
 export type HistoryMoveAvailability =
   | { ok: true }
@@ -81,7 +82,9 @@ export function historyAvailability(s: HistoryState): HistoryAvailability {
   }
   const words = s.guestMode != null ? NOTHING.guest : NOTHING.host;
   const history = s.project?.history;
-  const canUndo = (history?.can_undo ?? false) || editUnsaved(s.projectPath);
+  const own = history && ownHeadForDisplay(s.projectPath, history.head_id);
+  const canUndo =
+    (own?.canUndo ?? history?.can_undo ?? false) || editUnsaved(s.projectPath);
   const canRedo = history?.can_redo ?? false;
   return {
     undo: canUndo

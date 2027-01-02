@@ -220,6 +220,7 @@ class DocumentSubmitAppliedReply(DocumentAppliedEvent):
 
     ok: Literal[True]
     history_head_id: str | None
+    can_undo: NotRequired[bool]
     needs_confirmation: NotRequired[Any]
     restore_conflicts: NotRequired[list[dict[str, Any]]]
     review_result: NotRequired[DocumentReviewResult]

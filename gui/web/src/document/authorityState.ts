@@ -15,6 +15,7 @@ export type DocumentPhase =
 export type OwnCommandHeadObservation = {
   readonly seq: number;
   readonly head: HistoryEntryId;
+  readonly canUndo?: boolean;
   readonly displayedFrom: HistoryEntryId | null;
 };
 export const documentAuthority = {

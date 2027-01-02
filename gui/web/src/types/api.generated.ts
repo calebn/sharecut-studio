@@ -697,6 +697,7 @@ export interface DocumentCommandResponse {
   idempotent?: boolean | null;
   dry_run?: boolean | null;
   history_head_id?: string | null;
+  can_undo?: boolean | null;
   needs_confirmation?: Record<string, unknown> | null;
   restore_conflicts?: Array<Record<string, unknown>> | null;
   review_result?: DocumentReviewResultResponse | null;
@@ -1339,6 +1340,7 @@ export interface GuestDocumentCommandResponse {
   idempotent?: boolean | null;
   dry_run?: boolean | null;
   history_head_id?: string | null;
+  can_undo?: boolean | null;
   needs_confirmation?: Record<string, unknown> | null;
   restore_conflicts?: Array<Record<string, unknown>> | null;
   review_result?: DocumentReviewResultResponse | null;

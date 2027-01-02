@@ -9712,6 +9712,17 @@
       "GuestDocumentCommandResponse": {
         "description": "Wire payload for ``POST /api/review/{token}/daw/document/command``.",
         "properties": {
+          "can_undo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Can Undo"
+          },
           "command": {
             "$ref": "#/components/schemas/GuestDocumentCommandRecordResponse"
           },

@@ -178,6 +178,7 @@ def test_typeddict_required_and_optional_keys() -> None:
     )
     assert DocumentSubmitAppliedReply.__optional_keys__ == frozenset(
         {
+            "can_undo",
             "needs_confirmation",
             "restore_conflicts",
             "review_result",
@@ -576,11 +577,13 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         audience="host",
         head_before="h1",
         head_after="h2",
+        host_can_undo=True,
         guest_deltas=None,
         history_owners=StepOwners("guest", None),
     )
     _strict_validate(DocumentSubmitAppliedReply, host_applied)
     assert host_applied["history_head_id"] == "h2"
+    assert host_applied["can_undo"] is True
     assert host_applied["guest_step"] is True
     assert host_applied["split_outcome"] == {
         "kind": "split",
@@ -595,6 +598,7 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         audience="guest",
         head_before="h1",
         head_after="h1",
+        host_can_undo=None,
         actor=Guest("s1", "client-1", frozenset(capabilities_for_role("commenter")), None),
         guest_deltas=guest_deltas,
         history_owners=StepOwners("guest", None),

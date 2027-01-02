@@ -268,6 +268,7 @@ def build_applied_reply(
     actor: SubmitActor | None = None,
     head_before: str | None,
     head_after: str | None,
+    host_can_undo: bool | None,
     guest_deltas: GuestDeltas | None,
     history_owners: StepOwners,
 ) -> sr.DocumentSubmitAppliedReply | sr.GuestDocumentSubmitReply:
@@ -292,4 +293,6 @@ def build_applied_reply(
             sr.GuestDocumentSubmitReply,
             {"ok": True, **sanitized, "_history_owners": history_owners, **asks, **moved},
         )
+    if host_can_undo is not None:
+        asks["can_undo"] = host_can_undo
     return cast(sr.DocumentSubmitAppliedReply, {"ok": True, **event, **asks, **moved})

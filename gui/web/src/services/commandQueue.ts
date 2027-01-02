@@ -129,6 +129,7 @@ function noteOwnHeadIfSeq(
     seq,
     head,
     displayedFrom: project?.history.head_id ?? null,
+    canUndo: typeof result.can_undo === "boolean" ? result.can_undo : undefined,
   });
 }
 
