@@ -180,20 +180,37 @@ def cached_recording(
     return cache
 
 
+def _wav_window_header(recording: Path) -> tuple[int, int, int, int, str] | None:
+    """Read WAV header fields once per file revision inside a batch scope."""
+
+    def read() -> tuple[int, int, int, int, str] | None:
+        try:
+            with open_wav(recording) as wf:
+                return (
+                    int(wf.getframerate() or 0),
+                    int(wf.getnchannels() or 0),
+                    int(wf.getsampwidth() or 0),
+                    int(wf.getnframes() or 0),
+                    str(wf.getcomptype() or "NONE"),
+                )
+        except (OSError, EOFError, wave.Error):
+            return None
+
+    try:
+        return scoped_by_file("wav_window_header", recording, None, read)
+    except OSError:
+        return None
+
+
 def _wav_window_eligible(recording: Path, start_sec: float, end_sec: float) -> bool:
     if recording.suffix.lower() != ".wav":
         return False
     win_lo = max(0.0, float(start_sec) - HELD_WINDOW_MARGIN_SEC)
     win_hi = max(win_lo, float(end_sec) + HELD_WINDOW_MARGIN_SEC)
-    try:
-        with open_wav(recording) as wf:
-            in_rate = int(wf.getframerate() or 0)
-            channels = int(wf.getnchannels() or 0)
-            width = int(wf.getsampwidth() or 0)
-            nframes = int(wf.getnframes() or 0)
-            comptype = str(wf.getcomptype() or "NONE")
-    except (OSError, EOFError, wave.Error):
+    header = _wav_window_header(recording)
+    if header is None:
         return False
+    in_rate, channels, width, nframes, comptype = header
     if (
         in_rate <= 0
         or nframes <= 0
