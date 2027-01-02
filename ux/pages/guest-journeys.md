@@ -339,8 +339,10 @@ flowchart TD
    recording**, available while the room waits for a take. This holds before
    the page has reached the room: the sheet closes at once and the host sees
    the decline once the room has answered this page's Join (after a lobby
-   reconnect too). The recorder is armed on
-   joining and writes **no full-quality recording audio** until host Start. The
+   reconnect too). After joining, a guest can end consent by leaving the room.
+   There is no consent switch. Muting the mic or pausing the take keeps consent
+   in place. The recorder is armed on joining and writes **no full-quality
+   recording audio** until host Start. The
    room-tone upload waits for consent. The host re-checks consent server-side, per
    take: a full-quality recording chunk needs the guest in that take's
    consented roster, room tone needs current consent, and either miss returns

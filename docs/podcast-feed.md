@@ -203,6 +203,23 @@ Use public HTTPS addresses for feed links and keep credentials with the hosting 
 
 Studio looks for these files in `export/`, named after the project: `<name>.mp3` or `.m4a` for the enclosure (the one that holds the current export, the MP3 when both or neither do), `<name>.wav` for the duration, unless the export that wrote the enclosure left it as it was, and `<name>.feed.xml` for the feed file. A WAV alone is a blocker. When the audio is at the show's hosting address and another episode of the show has an audio file of that name, as two episodes called "Bonus" would, `item.enclosure.url` has a warning: uploading the second file would replace the first one's audio. Capital letters don't count. When the episode has chapters and the hosting address and an exported audio file are known, the feed links to `<name>.chapters.json` at the hosting address, the name the export writes. A chapters file that is missing or holds other chapters is a warning. A feed file that cannot be read as UTF-8 counts as `stale`.
 
+### Decision: RSS links captions and plain text while Markdown stays a separate export
+
+<!-- decision
+id: D-rss-transcript-formats
+status: accepted
+date: 2026-12-03
+decided-by: calebn
+evidence:
+- #2684 beta scope and closure, verified by #5238, #5239, #5241 and #5242.
+enforced-by:
+- tests/test_feed_adapters.py::test_exported_txt_is_added_to_all_feed_previews_and_the_saved_feed
+- tests/test_feed_service.py::test_read_only_links_the_nonempty_canonical_txt_export
+-->
+
+Export Markdown from Transcript to edit a copy in another app such as Google Docs.
+The feed omits Markdown. Changes to that copy never update the episode transcript.
+
 The feed links to each existing `<name>.vtt`, `<name>.srt`, and `<name>.txt` that is not empty, in that order. The TXT entry uses `text/plain`. The generated show notes link to the first available transcript in the same order.
 
 An exported transcript remains linked when its recorded language is blank or contains text XML cannot carry. Its link has no language attribute in that case. The show's language can still be set independently. Valid language tags keep their recorded spelling.

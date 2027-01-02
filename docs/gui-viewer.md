@@ -45,6 +45,28 @@ The Models sheet row uses the same titles, recovery text and setup guide link (b
 
 **Unsupported models.** The web app never shows a download for a row the server reports as `unsupported`. On a host that cannot process audio, every model row is `unsupported` with that same sentence (RNNoise runs through FFmpeg; the word aligner and speaker model need the transcription stack that host also lacks). The sheet shows the sentence once at the top, and each row reads "Not available" with no **Get**, **Try again** or Whisper size control; a need row inside a step shows the server's sentence with no **Get**. A host whose FFmpeg is linked in-process (the iPhone) never offers the word aligner or speaker model ("ShareCut can't time words or tell speakers apart on this device yet.", shown under "Not available" when it differs from the audio sentence) because their ONNX runtime is not shipped there. RNNoise is offered only once the in-process FFmpeg backend is installed; linking it is not enough. Whisper reads "can't transcribe" until the native whisper backend is installed (and the audio sentence until the FFmpeg backend is). A model with its own recovery instruction shows it in the list; on Intel Macs, Word timing and Speaker split name the custom model setting to clear before using the verified model. `tests/fixtures/bootstrap_status/unsupported.json` holds the real `/api/bootstrap/status` answer for these cases (`scripts/export_bootstrap_unsupported.py`; `--check` runs in `make generated-check`).
 
+#### Decision: Offer a recommended setup for each supported feature
+
+<!-- decision
+id: D-setup-recommended-models
+status: accepted
+date: 2026-10-21
+decided-by: calebn
+evidence:
+- #1998 owner direction for in-app setup, including optional downloads and a recommended choice per feature
+enforced-by:
+- gui/web/src/models/ModelsSheet.test.tsx::keeps an initial status failure truthful and recovers when status is retried
+- gui/web/src/models/ModelsSheet.test.tsx::says the tools are not there yet and offers no Get, size or retry on any row
+enforcement: pending #1998
+-->
+
+Setup should cover the models and runtimes each supported feature needs.
+Preselect one recommended option per feature. Let people skip the download
+or pick an alternative when one exists. Show the download size, disk space
+needed and license.
+Offer a retry after a failure. Only offer downloads the device can use.
+The [model inventory](model-inventory.md) lists current coverage.
+
 ### Models sheet
 
 `ModelsSheet` is a 420 px side sheet on desktop and a full-height bottom sheet on a phone, with one row per capability (Transcription, Word timing, Speaker split, Noise reduction, and Face framing when video is on). Each row shows size and state, with **Get**, a progress bar with Cancel, or a **More** menu (**Update** and **Remove** for out-of-date models, **Remove** for installed ones). There is no Apply; rows act as they change (**Update** is sent with `force`). Open it from the Setup card, the **Models** row of **Settings** (always there, also after **Not now**) or the **Manage models…** command (`models.open`, in a project, host only). Opening or closing never starts a download.
@@ -295,6 +317,47 @@ The Player button toggles **Play** and **Pause**. **Pause and return** (`transpo
 | Script, History, Review, Prepare | See [Script](#script-and-selection) and [History sheet](#history-sheet); the Review queue (Review → Queue) and Prepare (run and progress). Volume envelope points are edited in the Inspector (view-only shares see them read-only). |
 | Stage bar badges | Prepare (a job running, or failed), Review (undecided suggestions and open comments, plus unsure words and the transcript check for the host), Record (the room's state: live, paused, reconnecting, saving, people waiting, an alert or Mic on, and the host's camera) and Deliver (host: a check while an export is current, a dot once edits leave it behind). Whether the mix is current shows on the Player. |
 
+### Decision: Move freely between stages, including Record
+
+<!-- decision
+id: D-stages-free-navigation
+status: accepted
+date: 2026-10-25
+decided-by: calebn
+evidence:
+- #2279 owner chose Direction C, including a return to Record at any point (https://github.com/calebn/sharecut-studio/issues/2279#issuecomment-6691367991)
+- #2295 Home and Prepare scope
+enforced-by:
+- gui/web/e2e/stage-shell.spec.ts::switches stages from the Stage bar and the keys
+- gui/web/e2e/stage-shell.spec.ts::keeps the tab bar on every stage, Record included
+-->
+
+The stage bar groups work by task. The host can switch stages in any order
+without finishing the current task first. **Record** stays available for
+additional sessions in the same episode.
+
+### Decision: Keep Player actions discoverable as space changes
+
+<!-- decision
+id: D-player-fit-and-status
+status: accepted
+date: 2026-12-05
+decided-by: calebn
+evidence:
+- #4569 owner approved the four Player choices (https://github.com/calebn/sharecut-studio/issues/4569#issuecomment-7440975301)
+enforced-by:
+- gui/web/src/system/Player.test.tsx::moves focus to the twin toggle when the audio error badge expands and Collapse folds it
+- gui/web/src/system/Player.test.tsx::labels Comment and Retry in the expanded Player
+- gui/web/src/system/Player.layout.browser.test.tsx::keeps A and B while there is room, and Following marked, at 200% text
+-->
+
+Use the space available in the bar to decide when **A**, **B** and **Comment**
+move out of view. When **Retry** no longer fits, show an audio error badge
+on the expand button and include the error in its accessible name. Identify
+**Following** with a distinct icon and accessible status, plus text when
+it fits. The expanded phone Player keeps its text labels, including **Retry**
+and **Comment** when available. Let the labels wrap.
+
 ### Record has no Player
 
 Opening Record by any route stops playback and any Hear preview with the playhead kept. There is no Play or Stop; Space does nothing; J, K and L say "Record has no player." in the status line (no toast); Hear and Play range do nothing; Follow starts nothing and says "Leave Record to follow."; leaving Record never resumes playback.
@@ -324,6 +387,24 @@ The Script (Edit stage) groups consecutive same-speaker utterances into turns:
 - **A selection survives edits only when it provably still means the same words** (host and Editor guest). A retime or respelling inside the run with the same word count (your own Fix text, single replace, or phrase fix) keeps it, with focus, unless it leaves an equal-text word at or nearer the old start. A correction that changes word count or renumbers is followed only when the picked words are provably the same (only words outside moved) and cleared when a picked word was merged, removed or respelled. It is also cleared when a picked word was cut or moved to another number, recording or track, when a word inside the run was added or removed, or when an in-place change comes with any other change outside the run. A run ending on a cut, held or undrawn word waits or clears by the ordinary follow. While your own range action is in flight, or while a replacement has no words yet, the stored numbers may name other words; they are judged against the project the selection was made in once the action ends or words arrive (a selection made while words were missing is cleared then; one made while your own action was in flight with no words yet is kept as is). Guest Review follows the remembered word endpoints, across phone and wide layouts. After a host edit the selection follows identifiable words or clears.
 - A single-speaker selection highlights its audible intervals in that speaker's lane when the words resolve to one unambiguous placement. A Script cut's progress stays in the live region without adding a row.
 - The Edit Action bar ends with **Clear selection** for any selection the Script header does not already clear: it drops the armed range, selection, after-cut hint and Inspector, sends no command, and returns focus to the selected clip or seam, or the stage. Short phones hold the bar in the Tools sheet (Clear closes it); where the phone Inspector at half hides the Script header the sheet's dock ends with Clear. The Inspector dock keeps as many 48 px verbs as its width measures, folding the rest into More in bar order. It never folds the primary or end control (at 390 px a pending edit shows Hear A, Hear B, Keep, More; a word shows four verbs then More; at 320 px a pending edit keeps Hear A and B and a word three verbs). At 360 px or less it shows the object's icon without its name. When a folded non-phone Edit band cannot fit the floating track-selection row, those verbs and Clear selection move to the Tools dock (the period key and palette More open it; closing Tools after a grow restores the floating surface and focus). Snap and Clear solo stay reachable.
+
+#### Decision: Highlight selected words on the matching speaker track in Edit
+
+<!-- decision
+id: D-script-speaker-track-highlight
+status: accepted
+date: 2026-12-02
+decided-by: calebn
+evidence:
+- #3770 final owner scope for the Edit timeline and Review overview
+enforced-by:
+- gui/web/e2e/edit-action-bar.spec.ts::selected Script words highlight only their speaker's timeline lane
+-->
+
+In Edit, selecting words from one speaker highlights their audible positions
+only on that speaker's track. The host and Editor see the same highlight.
+Viewers and Commenters keep the transcript and episode overview in Review,
+without speaker lanes.
 
 ### History sheet
 
@@ -505,6 +586,27 @@ M, and #1102 added the dim: a track your solo silences goes grey like a saved
 mute, dashed rather than solid. The global Solo on button clears every solo
 in one step. The owner chose not to add a separate listen-only mute
 for editors.
+
+### Decision: Original keeps other tracks playing through a timing gap
+
+<!-- decision
+id: D-original-gap-per-track
+status: accepted
+date: 2026-12-03
+decided-by: calebn
+evidence:
+- #3062 owner choice for Original playback across a gap in one recording
+- #5243 playback of a track with a timing correction alongside another track
+enforced-by:
+- gui/web/e2e/timed-original.spec.ts::Original peer output across a timing correction of ${delta} s
+- gui/web/e2e/timed-original.spec.ts::Original seeks into a timing hole while playing and resumes through the join
+- gui/web/src/utils/clipTiming.test.ts::timelinePointToSource is null in a hole and exact after it
+-->
+
+In **Original**, a gap in one recording silences only that track. Other
+tracks continue on the timeline clock. The silent track resumes at the
+aligned source position when audio returns. This happens automatically,
+without a room-tone fill or a playback setting.
 
 ### Proposed decision: The preview plays a timing hole as silence
 

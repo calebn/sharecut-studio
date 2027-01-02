@@ -598,15 +598,71 @@ public (`support_reference` is never resolved over HTTP). The GitHub token stays
 
 ## Cross-store consistency and recovery
 
+### Decision: Episode edits share one command path while independent stores keep their locks
+
+<!-- decision
+id: D-episode-edit-command-boundary
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- #3115 owner answer (comment 7462067621), contract 2 on the boundary between episode and show data.
+enforced-by:
+- tests/test_capabilities_manifest.py::test_project_gui_row_needs_mcp_and_cli_unless_listed
+- tests/test_feed_write.py::test_a_show_value_is_saved_in_the_show_file_not_the_project
+-->
+
+Studio, the CLI and MCP must use the same named command for an episode edit
+so it has the same effect on history. Show settings, vocabulary, context and
+QA records that live outside the episode keep their own locking. A workflow
+that spans stores must define how each step recovers from failure.
+
 Independently locked non-project stores — `ShowStore` (`shows/<id>.yaml`), `SegmentStore` (`segments/`), `KitStore` (`kits/`), `DiagnosticsOutboxService` (`diagnostics_outbox/`), and the share registry (`share_registry.sqlite`) — remain independently locked. ShareCut does not fabricate distributed or cross-store transactions across these stores.
 
 All episode editorial state mutations commit through the central document command authority (`episode.sharecut` under `project_commit_lock` plus the append-only journal in `artifacts/session/document.db`). Crashes between the project save and the journal append are reconciled on the next open, snapshot, or submit via `document_sync.last_command` and `journal_saved_command`, with no second journal. A `document.db` that is damaged (cut short or partly overwritten by a sync app or a power cut) is found on its first open (`quick_check`), renamed `document.db.damaged-<time>`, and a new one is started (`document_sync/journal_file.py`). Its `server_seq` goes on above the numbers of the old one, so an open page takes the next edit as new.
 
-Where a workflow spans an auxiliary store or staging area and an episode commit, each boundary defines an explicit failure and recovery contract:
+**Recording landing and review publication (`sync.db` / `artifacts/review/` → `episode.sharecut`):** Record landing uses explicit `record_land_rollbacks` compensation on race rather than a cross-store SQLite+JSON transaction; review publication stages in a private directory and verifies canonical project landing before keeping or quarantining staged media.
 
-- **External media import (`artifacts/.uploads/import_<batch_id>/` → `raw/` → `episode.sharecut` + `document.db`):** Files upload and run `ffprobe` + streaming SHA-256 outside the project commit lock into `artifacts/.uploads/import_<batch_id>/`. Invalid files fail during staging and leave `raw/`, `episode.sharecut`, history, and `document.db` untouched. Cancelling removes only that uncommitted batch folder. `ImportMediaBatch` validates every staged item up front, publishes all files to names of their own in `raw/` (`claim_raw_path`: hardlink on same filesystem with atomic copy fallback; a name that exists on disk or that a source holds is never taken, and the claim is an exclusive create, so two imports of one name never share a file), and executes one `ProjectWorkspace.mutate` commit (one history step). If `mutate` fails before the commit lands, only newly published `raw/` files are unlinked; pre-existing `raw/` files and history remain intact. After commit, `import_<batch_id>/` is removed best-effort; if a crash occurs after `episode.sharecut` saves (before `document.db` append or before the HTTP reply), `journal_saved_command` reconciles the single journal row and reclaims `import_<batch_id>/`, and retries with the same `command_id` return an idempotent reply with zero duplicate tracks or history steps. CLI and MCP `add_track` / `set_track_media` follow the same stage-before-commit rule: probe external audio before copying into `raw/`, attach the pre-probed asset inside the commit lock, and unlink only newly copied `raw/` files if the commit fails before landing.
-- **Precorrect reports (`artifacts/precorrect/reports/v1/` → `episode.sharecut` + `document.db`):** Explicit `PrecorrectTranscript` writes its immutable versioned report artifact before the project commit and stores only a bounded reference in the project/journal; a missing report file never breaks history replay or edit validity.
-- **Recording landing and review publication (`sync.db` / `artifacts/review/` → `episode.sharecut`):** Record landing uses explicit `record_land_rollbacks` compensation on race rather than a cross-store SQLite+JSON transaction; review publication stages in a private directory and verifies canonical project landing before keeping or quarantining staged media.
+### Decision: A media import commits as one undoable edit
+
+<!-- decision
+id: D-media-import-single-edit
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- #3115 owner answer (comment 7462067621), contract 3 on adding or replacing external media.
+enforced-by:
+- tests/test_atomic_media_import.py::test_atomic_batch_import_single_multi_and_replace_with_1_step_undo_redo_across_restart
+- tests/test_atomic_media_import.py::test_cli_and_mcp_stage_before_commit_and_1_step_undo_redo
+-->
+
+Stage and validate copies in the background. Show progress and allow
+cancellation before committing. A failed or cancelled import must leave
+the originals and the existing timeline intact.
+
+**External media import (`artifacts/.uploads/import_<batch_id>/` → `raw/` → `episode.sharecut` + `document.db`):** Files upload and run `ffprobe` + streaming SHA-256 outside the project commit lock into `artifacts/.uploads/import_<batch_id>/`. Invalid files fail during staging and leave `raw/`, `episode.sharecut`, history, and `document.db` untouched. Cancelling removes only that uncommitted batch folder. `ImportMediaBatch` validates every staged item up front, publishes all files to names of their own in `raw/` (`claim_raw_path`: hardlink on same filesystem with atomic copy fallback; a name that exists on disk or that a source holds is never taken, and the claim is an exclusive create, so two imports of one name never share a file), and executes one `ProjectWorkspace.mutate` commit (one history step). If `mutate` fails before the commit lands, only newly published `raw/` files are unlinked; pre-existing `raw/` files and history remain intact. After commit, `import_<batch_id>/` is removed best-effort; if a crash occurs after `episode.sharecut` saves (before `document.db` append or before the HTTP reply), `journal_saved_command` reconciles the single journal row and reclaims `import_<batch_id>/`, and retries with the same `command_id` return an idempotent reply with zero duplicate tracks or history steps. CLI and MCP `add_track` / `set_track_media` follow the same stage-before-commit rule: probe external audio before copying into `raw/`, attach the pre-probed asset inside the commit lock, and unlink only newly copied `raw/` files if the commit fails before landing.
+
+### Decision: The edit journal links to detailed correction reports
+
+<!-- decision
+id: D-correction-report-reference
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- #3115 owner answer (comment 7462067621), contract 1 on per-word reports and deterministic replay.
+enforced-by:
+- tests/test_precorrect_report.py::test_recovery_journals_reference_without_reading_or_rerunning_report
+- tests/test_precorrect_report.py::test_cli_mcp_and_host_http_read_same_full_report
+- tests/test_precorrect_report.py::test_report_unavailable_retry_does_not_rerun_the_edit
+-->
+
+Load [per-word details](transcript-precorrect.md#report) on demand in Studio.
+The CLI and MCP expose the same result. If the report is unavailable, offer
+to retry the read without repeating the edit.
+
+**Precorrect reports (`artifacts/precorrect/reports/v1/` → `episode.sharecut` + `document.db`):** Explicit `PrecorrectTranscript` writes its immutable versioned report artifact before the project commit and stores only a bounded reference in the project/journal; a missing report file never breaks history replay or edit validity.
 
 ## Ephemeral document projection cache
 

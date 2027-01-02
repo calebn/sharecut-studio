@@ -482,6 +482,7 @@ date: 2026-10-04
 decided-by: calebn
 evidence:
 - #951: "familiar gestures paired with visible controls"
+- #3403 owner direction (2026-11-07) on visible exits, focus return and preserving saved corrections
 - #958 and #963 (#961) shipped the repair; physical device acceptance stays in #960 and #301
 - docs/gui-audit-decisions.tsv: the 2026-09-30 audit trail for edit-boundary touch drag (reflow, cancel, precision)
 - #2294 (W1a): Alt-click Split is mouse only; touch has no Alt, so its visible Split equivalent is Commands and shortcuts and create menu until the action bar's Split verb (W1b)
@@ -489,8 +490,15 @@ enforced-by:
 - gui/web/src/stage/dialogs/CommandPaletteView.test.tsx::lists two-finger Undo as an optional ShareCut shortcut among the gesture rows
 - gui/web/src/ui/BottomSheet.test.tsx::keeps fixed sheets closable without a resize action or drag cue
 - gui/web/e2e/touch-affordances.spec.ts::sheet affordances remain available at 200% text scale
+- gui/web/e2e/toast-dismiss-touch.spec.ts::Dismiss and Undo are 44 px, and Dismiss leaves the correction
 - docs-sync: decision-touch-input
 -->
+
+Provide a visible, touch-sized **Close**, **Done** or **Clear selection**
+where an exit is needed. Escape closes the active layer and returns focus
+to its opener. A tap outside a temporary popover can also dismiss it.
+Closing must preserve saved corrections and never activate a control
+underneath. See [what each exit keeps](interaction-system.md#dialogs-sheets-and-confirms).
 
 Remove the inert BottomSheet grab element and its selector. It had no pointer
 handler, while the controlled Expand/Collapse action already changes the

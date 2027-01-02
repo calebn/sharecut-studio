@@ -12,6 +12,27 @@ A paid host's guest finishes sending a lossless take while the host's Studio is 
 - The direct route is the default whenever the host answers, and the recovery token flow ([recording-session.md](recording-session.md), [share-tokens.md](share-tokens.md)) is unchanged. The inbox is only for a host that cannot be reached.
 - The lossless keeper WAV is never transcoded.
 
+## Decision: A hosted inbox receipt is separate from a project save
+
+<!-- decision
+id: D-record-inbox-receipt
+status: accepted
+date: 2026-12-04
+decided-by: calebn
+evidence:
+- #5268 owner scope for offline recovery, alongside the free direct path in #5267
+enforcement: pending #5268
+-->
+
+The planned V1 inbox is an option when Studio is unreachable and the paid
+host has enabled it. Guests need no account. A recovery link from the host must
+let them resume a private upload and see progress in bytes.
+
+**Uploaded to inbox** confirms temporary storage only. Keep the source on the
+guest's device until Studio verifies receipt and confirms **Saved to project**.
+If the inbox is unavailable, offer a local copy and let the guest wait for the
+[direct transfer](recording-session.md#post-session-upload-recovery).
+
 ## Trust model
 
 | Party | Holds | Can do | Cannot do |

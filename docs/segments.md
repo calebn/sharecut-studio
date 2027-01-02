@@ -193,7 +193,25 @@ Home lists the kits below the Segment library, and the Library sheet lists them 
 
 **New kit** opens a sheet where you name the kit and add segments, in order, each at Start or End and at its latest or a pinned version. An intro starts on Start and every other kind on End. Start entries apply in turn, each at the very start of the episode, so a Start entry that follows another one lands ahead of it; the sheet says so. The sheet adds no notes and no positions in seconds: set a position with `podcast kit save`, and a note or a position with `kit_save_tool`.
 
-#### Edit kit
+<a id="edit-kit"></a>
+
+#### Decision: Editing a kit preserves existing episodes
+
+<!-- decision
+id: D-kit-edit-versions
+status: accepted
+date: 2026-12-08
+decided-by: calebn
+evidence:
+- #1777 owner answer (comment 7504281343) on the prefilled editor, version choice and on-demand ducking.
+enforced-by:
+- gui/web/src/kits/KitEditorSheet.test.tsx::prefills exact saved entries and keeps the read-only name; Cancel saves nothing and returns focus
+- tests/test_kit_save_route.py::test_saves_a_new_kit_then_a_new_version_then_reports_unchanged
+- tests/test_kits.py::test_apply_uses_a_pinned_version_and_numeric_positions
+-->
+
+New entries use the latest segment version unless you pin one. To refresh
+[ducking](envelopes.md#ducking), use the track inspector or Commands and shortcuts.
 
 **More → Edit kit** opens the same sheet on the newest version. The name cannot change. Notes are kept, and a pinned version or a position in seconds stays unless you change it. A save that changes nothing stores nothing; a change stores the next version; a save from a draft that is out of date is refused. Existing episodes keep their copies.
 

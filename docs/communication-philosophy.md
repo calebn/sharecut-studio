@@ -419,6 +419,29 @@ the empty state, not a separate discovery task.
 
 ## Errors and confirmations
 
+### Decision: Explain what went wrong and how to continue
+
+<!-- decision
+id: D-actionable-errors-and-waits
+status: accepted
+date: 2026-10-17
+decided-by: calebn
+evidence:
+- #1444 qualified beta acceptance, with unexplained controls and the shared error boundary tracked in #1686
+enforced-by:
+- gui/web/src/ui/Button.test.tsx::describes a disabled button by its reason
+- tests/test_gui_host_error_codes_c.py::test_guest_internal_error_is_generic_and_coded
+enforcement: pending #1686
+-->
+
+Use the same plain words for the same failure. Explain the next step
+without exposing exception text or internal details. An unavailable action
+must explain why and how to make it available, even on a touchscreen.
+When waiting is enough, show what is in progress and restore the action
+automatically when the wait ends.
+
+### Messages and confirmations
+
 - **A stale Insert segment preview needs a new review.** Show the reason in
   the card and offer **Refresh preview**. Keep **Insert** disabled until the
   new summary appears. If the server refuses a queued insert after reconnect,
