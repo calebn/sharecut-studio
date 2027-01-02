@@ -87,7 +87,7 @@ const readout = (ms: number, stepMs: number) => {
 
 function useRollGesture(roll: SeamRoll, onTap?: () => void) {
   const [shown, setShown] = useState<number | null>(null);
-  const stepMs = roll.pxPerSec ? 0.1 : 1;
+  const stepMs = roll.pxPerSec || roll.getPxPerSec ? 0.1 : 1;
   const drag = useRef<{
     id: number;
     originX: number;

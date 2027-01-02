@@ -31,6 +31,7 @@ import {
 import { PENDING_EDGE_HINT } from "./pendingOverlayLabel";
 import { SeamLayer } from "./SeamLayer";
 import { timelineTestIds } from "./selectors";
+import { TrackLane } from "./TrackLane";
 import {
   buildClipTimeIndex,
   clipKeyMatches,
@@ -56,13 +57,13 @@ vi.mock("../waveform/statusStore", async (importOriginal) => {
   const { useSyncExternalStore } = await import("react");
   return {
     ...actual,
-    useWaveformStatus: (_p: string, _k: string, ref: string) =>
+    useWaveformStatus: (_p: string, k: string, ref: string) =>
       useSyncExternalStore(
         (fn: () => void) => {
           state.listeners.add(fn);
           return () => state.listeners.delete(fn);
         },
-        () => state.entries[ref] ?? null,
+        () => state.entries[`${k}:${ref}`] ?? state.entries[ref] ?? null,
       ),
     useLaneWaveformStatus: () => "ready",
   };
@@ -291,6 +292,8 @@ describe("LaneWaveformEnv and DPR sharing", () => {
 
     const { rerender, container } = render(<LaneHarness showFirst />);
     expect(FakeResizeObserver.all.length).toBe(1);
+    const firstTarget = FakeResizeObserver.all[0]!.targets[0];
+    expect(firstTarget).toBeDefined();
     expect(FakeResizeObserver.all[0]!.targets.length).toBe(1);
     expect(
       container.querySelectorAll(
@@ -299,7 +302,10 @@ describe("LaneWaveformEnv and DPR sharing", () => {
     ).toBe(3);
 
     rerender(<LaneHarness showFirst={false} />);
-    expect(FakeResizeObserver.all.at(-1)!.targets.length).toBe(1);
+    const survivingTargets = FakeResizeObserver.all.at(-1)!.targets;
+    expect(survivingTargets.length).toBe(1);
+    expect(survivingTargets[0]!.isConnected).toBe(true);
+    expect(survivingTargets[0]).not.toBe(firstTarget);
     expect(
       container.querySelectorAll(
         `[data-testid="${timelineTestIds.waveformTile}"]`,
@@ -566,5 +572,87 @@ describe("LaneWaveformEnv and DPR sharing", () => {
     expect(
       (view.container.querySelector(".seam-mark") as HTMLElement).style.left,
     ).toBe("200px");
+  });
+
+  it("bridges FX stale-stem fallback refs and moveGhosts raw refs in TrackLane", () => {
+    stubWaveformLayerDom(vi.fn());
+    stubResizeObserver({ reportOnObserve: true });
+    const hostTrack = {
+      ...sampleTrack({ id: "host", label: "Host" }),
+      fx_count: 1,
+      stem_is_fresh: false,
+    };
+    const guestTrack = sampleTrack({ id: "guest", label: "Guest" });
+    const hostClip = {
+      ...makeClip("c-host", 0, 10),
+      track_id: "host",
+      source_id: "src-host",
+    };
+    const ghostClip = {
+      ...makeClip("c-ghost", 12, 22),
+      track_id: "guest",
+      source_id: "src-guest",
+    };
+    state.entries["raw:source:src-host"] = ready();
+    state.entries["raw:source:src-guest"] = ready();
+    act(() => {
+      useDawStore.setState({
+        auditionMode: "fx",
+        scrollLeft: 0,
+        timelineViewportWidth: 1000,
+      });
+      useDawStore.getState().hydrate(
+        "/tmp/p.json",
+        minimalProject({
+          project_path: "/tmp/p.json",
+          timeline_duration_sec: 30,
+          tracks: [hostTrack, guestTrack],
+          clips: {
+            tracks: { host: [hostClip], guest: [ghostClip] },
+            clip_count: 2,
+          },
+        }),
+      );
+    });
+
+    const { container } = render(
+      <TrackLane
+        track={hostTrack}
+        trackIndex={0}
+        clips={[hostClip]}
+        width={1000}
+        laneHeight={104}
+        zoomPxPerSec={20}
+        projectPath="/tmp/p.json"
+        selection={null}
+        moveGhosts={[
+          { clip: ghostClip, originTrackId: "guest", trackIndex: 1 },
+        ]}
+        showLevels={false}
+        envelopes={[]}
+        appliedRecords={[]}
+        pendingEdits={[]}
+        onSeek={() => {}}
+        onSelectClip={() => {}}
+        onSelectPending={() => {}}
+        onSelectSeam={() => {}}
+      />,
+    );
+    const hostWave = container.querySelector(
+      `[data-clip-id="c-host"] [data-testid="${timelineTestIds.waveform}"]`,
+    );
+    const ghostWave = container.querySelector(
+      `[data-clip-id="c-ghost"].clip-move-ghost [data-testid="${timelineTestIds.waveform}"]`,
+    );
+    expect(
+      hostWave?.querySelectorAll(
+        `[data-testid="${timelineTestIds.waveformTile}"]`,
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      ghostWave?.querySelectorAll(
+        `[data-testid="${timelineTestIds.waveformTile}"]`,
+      ).length,
+    ).toBeGreaterThan(0);
   });
 });

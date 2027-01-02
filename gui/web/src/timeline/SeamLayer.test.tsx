@@ -220,6 +220,30 @@ describe("SeamLayer", () => {
     );
   });
 
+  it("preserves 0.1 ms fine Alt-roll precision and readout through getPxPerSec", async () => {
+    const { container, onRollPreview } = mount({ zoomPxPerSec: 1000 });
+    const hit = screen.getByRole("button", { name: /^Split at 0:04\.0/ });
+    fireEvent.pointerDown(hit, {
+      pointerId: 1,
+      button: 0,
+      clientX: 100,
+      altKey: true,
+    });
+    fireEvent.pointerMove(hit, { pointerId: 1, clientX: 105, altKey: true });
+    expect(container.querySelector(".sys-seam-readout")).toHaveTextContent(
+      "+0.4 ms",
+    );
+    expect(onRollPreview).toHaveBeenLastCalledWith({
+      leftClipId: "L",
+      rightClipId: "R",
+      deltaSec: 0.0004,
+    });
+    fireEvent.pointerUp(hit, { pointerId: 1, altKey: true });
+    await vi.waitFor(() => expect(api.rollClipJoin).toHaveBeenCalledTimes(1));
+    const [, , , deltaSec] = vi.mocked(api.rollClipJoin).mock.calls[0] ?? [];
+    expect(deltaSec).toBeCloseTo(0.0004, 9);
+  });
+
   it("takes no roll from an unarmed touch drag and rolls once the long press has armed it", () => {
     const { onRollPreview } = mount();
     const hit = screen.getByRole("button", { name: /^Split at 0:04\.0/ });
