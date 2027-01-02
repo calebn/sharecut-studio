@@ -319,7 +319,7 @@ No usage cap keeps a guest's recording from reaching the host. It applies to a l
 
 - With the month spent, these stay open: `GET`/`HEAD` of `/rec/{token}` and `/rec/{token}/assets/…`, the recording
   room's socket (`/api/rec/{token}/ws`, which needs `monitor`), and under `/api/rec/{token}/`: `GET bootstrap`,
-  `GET`/`POST`/`DELETE upload`, `POST upload/presign`, `POST upload/commit`, `GET video/segments`,
+  `GET`/`POST`/`DELETE upload`, `POST upload/presign`, `POST upload/commit`, `POST upload/exclude`, `GET video/segments`,
   `POST video/segments/presign` and `POST video/segments/complete`. Every other route, and every link that cannot
   record (a producer's included), gets the paused page.
 - A recording link takes no share slot, and it serves only `/rec/` and `/api/rec/` paths.
