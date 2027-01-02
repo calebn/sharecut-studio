@@ -34,12 +34,14 @@ type TurnRangeOrder = {
 
 function buildTurnRangeOrder(
   ranges: readonly { lo: number; hi: number }[],
+  piecesByTurn: readonly (readonly unknown[])[],
 ): TurnRangeOrder {
   const nonEmpty: TurnRangeEntry[] = [];
   const his: number[] = [];
   let ordered = true;
   let prevHi = Number.NEGATIVE_INFINITY;
   for (let turnAt = 0; turnAt < ranges.length; turnAt += 1) {
+    if (piecesByTurn[turnAt]!.length === 0) continue;
     const { lo, hi } = ranges[turnAt]!;
     if (lo > hi) continue;
     if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo <= prevHi) {
@@ -254,7 +256,7 @@ export function useScriptTurnModel({
         stops: all,
         stopPos: new Map(all.map((stop, at) => [stop.start, at])),
         ranges: builtRanges,
-        turnOrder: buildTurnRangeOrder(builtRanges),
+        turnOrder: buildTurnRangeOrder(builtRanges, piecesByTurn),
         markTurns: marks,
       };
     }, [piecesByTurn]);
