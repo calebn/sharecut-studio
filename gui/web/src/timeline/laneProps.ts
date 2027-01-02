@@ -1,8 +1,29 @@
 import type { LaneProps } from "../system/Lane";
 import type { TrackView } from "../types/project";
 import type { MuteState } from "../utils/audio";
+import { clipSpeakerLabel } from "../utils/clipLabels";
 import { SHRUNK_LANE_MIN_PX } from "../utils/layout";
 import { laneColorIndex } from "./laneColors";
+
+export type TrackMeta = { label: string; speaker: string };
+
+export function buildTrackMetaMap(
+  tracks: readonly TrackView[],
+): Map<string, TrackMeta> {
+  return new Map(
+    tracks.map((t) => [
+      t.id,
+      {
+        label: t.label,
+        speaker: clipSpeakerLabel({
+          trackSpeaker: t.speaker,
+          trackLabel: t.label,
+          role: t.role,
+        }),
+      },
+    ]),
+  );
+}
 
 type LaneSource = {
   track: TrackView;

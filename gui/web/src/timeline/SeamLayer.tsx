@@ -1,4 +1,11 @@
-import { memo, useCallback, useMemo } from "react";
+import {
+  memo,
+  type RefObject,
+  useCallback,
+  useInsertionEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { commitSeamRoll, seamRollLimits } from "../commands/seamRoll";
 import { clipsTouch } from "../edit/joinRender";
 import { type Seam, seamsForLane, seamTitle } from "../edit/seam";
@@ -40,9 +47,14 @@ function seamDetail(seam: Seam): string {
   return seam.kind === "cut" ? `${seamTitle(seam)} · ${join}` : join;
 }
 
-function SeamDiamond({
+function announceSeamError(message: string): void {
+  useDawStore.getState().announceStatus(message, { tone: "error" });
+}
+
+const SeamDiamond = memo(function SeamDiamond({
   seam,
   zoomPxPerSec,
+  zoomRef,
   rolledSec,
   selected,
   rollable,
@@ -51,23 +63,36 @@ function SeamDiamond({
 }: {
   seam: Seam;
   zoomPxPerSec: number;
+  zoomRef: RefObject<number>;
   rolledSec: number;
   selected: boolean;
   rollable: boolean;
   onSelect: (seamId: string) => void;
   onRollPreview: (preview: RollPreview | null) => void;
 }) {
-  const say = useCallback((message: string) => {
-    useDawStore.getState().announceStatus(message, { tone: "error" });
-  }, []);
   // A roll moves source time; the left clip's rate turns it into timeline time.
   const leftScale = clipTimeScale(seam.left);
+  const label = useMemo(() => seamLabel(seam), [seam]);
+  const detail = useMemo(() => seamDetail(seam), [seam]);
+  const hit = useMemo(
+    () =>
+      hitTargetProps("roll", seam.right.id, seam.joinSec, {
+        selected,
+        fixed: !rollable,
+      }),
+    [seam.right.id, seam.joinSec, selected, rollable],
+  );
+  const handleSelect = useCallback(
+    () => onSelect(seam.id),
+    [onSelect, seam.id],
+  );
   const roll = useMemo<SeamRoll>(
     () => ({
-      pxPerSec: zoomPxPerSec * leftScale,
+      getPxPerSec: () => zoomRef.current * leftScale,
       acceptsPointer: dragMayStart,
       limits: () => seamRollLimits(seam.id),
-      onCommit: (deltaMs) => commitSeamRoll(seam.id, deltaMs, say),
+      onCommit: (deltaMs) =>
+        commitSeamRoll(seam.id, deltaMs, announceSeamError),
       onPreview: (deltaMs) =>
         onRollPreview(
           deltaMs === null
@@ -80,38 +105,27 @@ function SeamDiamond({
               },
         ),
     }),
-    [
-      seam.id,
-      seam.left.id,
-      seam.right.id,
-      zoomPxPerSec,
-      leftScale,
-      say,
-      onRollPreview,
-    ],
+    [seam.id, seam.left.id, seam.right.id, zoomRef, leftScale, onRollPreview],
+  );
+  const style = useMemo(
+    () => ({ left: (seam.joinSec + rolledSec * leftScale) * zoomPxPerSec }),
+    [seam.joinSec, rolledSec, leftScale, zoomPxPerSec],
   );
   return (
-    <span
-      className="seam-mark"
-      data-lane-seam-id={seam.id}
-      style={{ left: (seam.joinSec + rolledSec * leftScale) * zoomPxPerSec }}
-    >
+    <span className="seam-mark" data-lane-seam-id={seam.id} style={style}>
       <SeamMark
         form="diamond"
         kind={seam.kind}
-        label={seamLabel(seam)}
-        detail={seamDetail(seam)}
+        label={label}
+        detail={detail}
         selected={selected}
         roll={roll}
-        hit={hitTargetProps("roll", seam.right.id, seam.joinSec, {
-          selected,
-          fixed: !rollable,
-        })}
-        onSelect={() => onSelect(seam.id)}
+        hit={hit}
+        onSelect={handleSelect}
       />
     </span>
   );
-}
+});
 
 export const SeamLayer = memo(function SeamLayer({
   trackId,
@@ -123,6 +137,10 @@ export const SeamLayer = memo(function SeamLayer({
   viewWindow = null,
   retainClipIds,
 }: SeamLayerProps) {
+  const zoomRef = useRef(zoomPxPerSec);
+  useInsertionEffect(() => {
+    zoomRef.current = zoomPxPerSec;
+  }, [zoomPxPerSec]);
   const { lane, boundaries, records, selectedId, canEdit } = useDaw((s) => ({
     lane: s.project?.clips.tracks[trackId],
     boundaries: s.project?.edit_boundaries,
@@ -171,6 +189,7 @@ export const SeamLayer = memo(function SeamLayer({
           key={seam.id}
           seam={seam}
           zoomPxPerSec={zoomPxPerSec}
+          zoomRef={zoomRef}
           rolledSec={
             rollPreview?.leftClipId === seam.left.id &&
             rollPreview.rightClipId === seam.right.id

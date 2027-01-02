@@ -7,6 +7,7 @@ const BOX = "data-tip-store";
 
 let box: HTMLElement | undefined;
 const ids = new Map<string, string>();
+const attrsByText = new Map<string, { "aria-describedby": string }>();
 
 /** An earlier copy of this module may have left a box, and its ids must not be given out again. */
 function store(): HTMLElement {
@@ -24,6 +25,8 @@ function store(): HTMLElement {
 /** Points a control at hidden text that says `text`. The same text always gives the same id. */
 export function describedBy(text: string): { "aria-describedby"?: string } {
   if (!text.trim() || typeof document === "undefined") return {};
+  const cached = attrsByText.get(text);
+  if (cached && box?.isConnected) return cached;
   const holder = store();
   let id = ids.get(text);
   if (!id) {
@@ -34,5 +37,7 @@ export function describedBy(text: string): { "aria-describedby"?: string } {
     holder.append(entry);
     ids.set(text, id);
   }
-  return { "aria-describedby": id };
+  const attrs = { "aria-describedby": id };
+  attrsByText.set(text, attrs);
+  return attrs;
 }

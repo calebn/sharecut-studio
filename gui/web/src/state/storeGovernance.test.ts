@@ -612,7 +612,13 @@ const HOT_FIELD_ALLOWLIST: readonly AllowEntry[] = [
   },
   {
     file: "timeline/WaveformLayer.tsx",
-    reason: "reads the current scroll position to draw only the visible chunk",
+    reason:
+      "standalone layer reads the current scroll position to draw only the visible chunk",
+  },
+  {
+    file: "timeline/waveformLaneEnv.ts",
+    reason:
+      "subscribes once per lane to scrollLeft and timelineViewportWidth so in-lane WaveformLayers do not subscribe individually to the store",
   },
   {
     file: "timeline/followTarget.ts",

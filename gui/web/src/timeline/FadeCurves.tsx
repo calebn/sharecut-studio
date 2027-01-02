@@ -4,9 +4,11 @@
  * dimmed. Paint only; the handles live in ClipBlockView.
  */
 
+import { memo } from "react";
 import { fadeCurvePaths, fadeCurveViewBox } from "./fadeCurvePaths";
 
-export function FadeCurves({
+/** Straight fade gain ramps painted over a clip waveform. */
+export const FadeCurves = memo(function FadeCurves({
   widthPx,
   inPx,
   outPx,
@@ -35,4 +37,4 @@ export function FadeCurves({
       </svg>
     </span>
   );
-}
+});

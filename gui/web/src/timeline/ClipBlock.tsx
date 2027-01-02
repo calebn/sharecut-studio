@@ -1,6 +1,5 @@
 import {
   memo,
-  type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -8,14 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { runPointerCommand } from "../commands/pointer";
-import {
-  type ClipMovePointerInfo,
-  type ClipSelectMods,
-  waveformTicksToTimeline,
-} from "../edit/clipMove";
-import { MOVE_THRESHOLD_PX } from "../hooks/gestureConstants";
-import { listenForDragInterrupt } from "../hooks/useInterruptCancel";
+import type { ClipMovePointerInfo, ClipSelectMods } from "../edit/clipMove";
 import { useSnapTicks, useSplitGuideOnClip } from "../hooks/useSnapTicks";
 import { hasShareCapability, isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -33,28 +25,36 @@ import {
   clipWaveformGainDb,
 } from "../waveform/mediaRef";
 import { type MediaRef, refKind } from "../waveform/types";
-import { ClipBlockView, type ClipHitHandlers } from "./ClipBlockView";
+import { ClipBlockView, MIN_UNSELECTED_HANDLE_WIDTH_PX } from "./ClipBlockView";
+import {
+  type ActiveEdgeDraftState,
+  type ClipEdgeControllerProps,
+} from "./ClipEdgeHandles";
 import { type ClipBlockGeometry, clipBlockGeometry } from "./clipBlockGeometry";
-import { ClipSnapTickBridge, ClipTrimCoachBridge } from "./clipLaneBridges";
+import {
+  type BodyDrag,
+  buildClipHitHandlers,
+  type LatestBodyProps,
+} from "./clipBodyHandlers";
+import {
+  ClipActiveEdgeEffects,
+  ClipSnapTickBridge,
+  ClipTrimCoachBridge,
+} from "./clipLaneBridges";
 import {
   type ClipLaneEnv,
   EMPTY_TICKS,
+  HIDDEN_TRIM_HINT,
   useClipFocusMask,
   useClipLaneEnv,
-  useLaneTrimCoach,
+  useSelectedClipTrimCoach,
 } from "./clipLaneEnv";
 import { useHitRouter } from "./hitRouterContext";
 import { HIT_KINDS } from "./inputContract";
-import { laneTravel } from "./lanePointer";
 import { PieceWaveforms } from "./PieceWaveforms";
 import { snapActive } from "./snapOverlay";
-import { useHoldTimelineMetrics } from "./timelineMetrics";
-import {
-  useClipEdgeHandles,
-  useClipEdgeHandlesWithEnv,
-} from "./useClipEdgeHandles";
+import { useClipEdgeHandles } from "./useClipEdgeHandles";
 import type { RangeGesture } from "./useRangeGesture";
-import { isSplitModifier } from "./useSplitAtPointer";
 import { WaveformLayer } from "./WaveformLayer";
 
 export interface ClipBlockProps {
@@ -107,33 +107,95 @@ export interface ClipBlockProps {
   onBodyEnd?: (clipId: string) => void;
 }
 
-type BodyDrag = {
-  clip: ClipRow;
-  projectPath: string;
-  projectEpoch: number;
-  target: HTMLElement;
-  stopListening: () => void;
-  rangeCandidate: boolean;
-  pointerId: number;
-  originX: number;
-  /** Seconds the pointer moved over the lanes since the press. */
-  travel: ReturnType<typeof laneTravel>;
-  originY: number;
-  started: boolean;
-  mods: ClipSelectMods;
-  wasSelected: boolean;
+type ClipEdgeHandlesResult = Pick<
+  ReturnType<typeof useClipEdgeHandles>,
+  | "bumped"
+  | "altHeld"
+  | "fadePreview"
+  | "trimPreview"
+  | "trimCommitting"
+  | "active"
+> &
+  Partial<
+    Pick<
+      ReturnType<typeof useClipEdgeHandles>,
+      | "onPointerDown"
+      | "onPointerMove"
+      | "onPointerUp"
+      | "onPointerCancel"
+      | "onFocus"
+      | "onBlur"
+      | "onKeyDown"
+      | "onKeyUp"
+    >
+  >;
+
+const IDLE_EDGE_HANDLES: ActiveEdgeDraftState = {
+  bumped: null,
+  altHeld: false,
+  fadePreview: null,
+  trimPreview: null,
+  trimCommitting: false,
+  active: false,
 };
 
-type ClipEdgeHandlesResult = ReturnType<typeof useClipEdgeHandlesWithEnv>;
+function ClipBodyDragGuard({
+  bodyRef,
+  zoomNow,
+  zoomPxPerSec,
+  useSharedZoom,
+  ticks,
+  ticksRef,
+  bodyProps,
+  latestBodyProps,
+  canMove,
+  cancelBodyDrag,
+}: {
+  bodyRef: React.MutableRefObject<BodyDrag | null>;
+  zoomNow: React.MutableRefObject<{ zoomPxPerSec: number }>;
+  zoomPxPerSec: number;
+  useSharedZoom: boolean;
+  ticks: number[];
+  ticksRef: React.MutableRefObject<number[]>;
+  bodyProps: LatestBodyProps;
+  latestBodyProps: React.MutableRefObject<LatestBodyProps>;
+  canMove: boolean;
+  cancelBodyDrag: () => void;
+}) {
+  useLayoutEffect(() => () => cancelBodyDrag(), [cancelBodyDrag]);
+  useLayoutEffect(() => {
+    if (!useSharedZoom) zoomNow.current = { zoomPxPerSec };
+    ticksRef.current = ticks;
+    latestBodyProps.current = bodyProps;
+    const drag = bodyRef.current;
+    if (!drag) return;
+    const state = useDawStore.getState();
+    const { clip } = bodyProps;
+    if (
+      state.projectPath !== drag.projectPath ||
+      state.projectEpoch !== drag.projectEpoch ||
+      clip.id !== drag.clip.id ||
+      clip.track_id !== drag.clip.track_id ||
+      clip.source_start !== drag.clip.source_start ||
+      clip.source_end !== drag.clip.source_end ||
+      clip.timeline_start !== drag.clip.timeline_start ||
+      (!canMove && !drag.rangeCandidate)
+    )
+      cancelBodyDrag();
+  });
+  return null;
+}
 
-function ClipBlockCore({
+function useClipBlockBodyAndView({
   props,
   editable,
   snapEnabled,
   splitting,
   ticks,
   ticksRef,
+  sharedZoomNow,
   edgeHandles,
+  edgeController,
   geometry,
   onShowTrimCoach,
   trimHint,
@@ -145,7 +207,9 @@ function ClipBlockCore({
   splitting: boolean;
   ticks: number[];
   ticksRef: React.MutableRefObject<number[]>;
+  sharedZoomNow?: React.MutableRefObject<{ zoomPxPerSec: number }>;
   edgeHandles: ClipEdgeHandlesResult;
+  edgeController?: ClipEdgeControllerProps | null;
   geometry: ClipBlockGeometry;
   onShowTrimCoach: () => void;
   trimHint: {
@@ -182,16 +246,13 @@ function ClipBlockCore({
     onRangeGesture,
   } = props;
   const bodyRef = useRef<BodyDrag | null>(null);
-  const zoomNow = useRef({ zoomPxPerSec });
-  useLayoutEffect(() => {
-    zoomNow.current = { zoomPxPerSec };
-  }, [zoomPxPerSec]);
+  const localZoomNow = useRef({ zoomPxPerSec });
+  const zoomNow = sharedZoomNow ?? localZoomNow;
   const bodyMovedRef = useRef(false);
   const pointerHandledRef = useRef(false);
-  const router = useHitRouter();
-  /** A move is pressed against the session start, a clip's hard limit. */
   const bodyAtLimit = useRef(false);
   const [bodyBumped, setBodyBumped] = useState(false);
+  const [bodyActive, setBodyActive] = useState(false);
   const markBodyLimit = useCallback((limited: boolean) => {
     if (limited === bodyAtLimit.current) return;
     bodyAtLimit.current = limited;
@@ -203,45 +264,79 @@ function ClipBlockCore({
           toastCopy("timeline.targetAtLimit", HIT_KINDS.clip.label),
         );
   }, []);
+  const wrappedOnBodyStart = useCallback(
+    (id: string) => {
+      if (onBodyStart?.(id) === false) return false;
+      setBodyActive(true);
+      return true;
+    },
+    [onBodyStart],
+  );
+  const wrappedOnBodyEnd = useCallback(
+    (id: string) => {
+      setBodyActive(false);
+      onBodyEnd?.(id);
+    },
+    [onBodyEnd],
+  );
+  const bodyProps = useMemo<LatestBodyProps>(
+    () => ({
+      clip,
+      selected,
+      canMove,
+      interactive,
+      editable,
+      onSelect,
+      onSelectClip,
+      onShowTrimCoach,
+      onMovePreview,
+      onMoveCommit,
+      onMoveCancel,
+      onBodyStart: wrappedOnBodyStart,
+      onBodyEnd: wrappedOnBodyEnd,
+      onRangeGesture,
+      edgeActive: edgeHandles.active,
+    }),
+    [
+      clip,
+      selected,
+      canMove,
+      interactive,
+      editable,
+      onSelect,
+      onSelectClip,
+      onShowTrimCoach,
+      onMovePreview,
+      onMoveCommit,
+      onMoveCancel,
+      wrappedOnBodyStart,
+      wrappedOnBodyEnd,
+      onRangeGesture,
+      edgeHandles.active,
+    ],
+  );
+  const latestBodyProps = useRef<LatestBodyProps>(bodyProps);
+  const router = useHitRouter();
   const cancelBodyDrag = useStableCallback(() => {
     const drag = bodyRef.current;
     if (!drag) return;
     bodyRef.current = null;
+    setBodyActive(false);
     markBodyLimit(false);
     drag.stopListening();
     if (drag.target.hasPointerCapture?.(drag.pointerId))
       drag.target.releasePointerCapture(drag.pointerId);
     router?.disarm(drag.target);
+    const p = latestBodyProps.current;
     if (drag.rangeCandidate) {
       if (drag.started)
-        onRangeGesture?.(
+        p.onRangeGesture?.(
           "cancel",
-          {
-            clientX: drag.originX,
-            clientY: drag.originY,
-          },
+          { clientX: drag.originX, clientY: drag.originY },
           drag,
         );
-    } else onMoveCancel?.(drag.clip.id);
-    onBodyEnd?.(drag.clip.id);
-  });
-  useLayoutEffect(() => () => cancelBodyDrag(), [cancelBodyDrag]);
-
-  useLayoutEffect(() => {
-    const drag = bodyRef.current;
-    if (!drag) return;
-    const state = useDawStore.getState();
-    if (
-      state.projectPath !== drag.projectPath ||
-      state.projectEpoch !== drag.projectEpoch ||
-      clip.id !== drag.clip.id ||
-      clip.track_id !== drag.clip.track_id ||
-      clip.source_start !== drag.clip.source_start ||
-      clip.source_end !== drag.clip.source_end ||
-      clip.timeline_start !== drag.clip.timeline_start ||
-      (!canMove && !drag.rangeCandidate)
-    )
-      cancelBodyDrag();
+    } else p.onMoveCancel?.(drag.clip.id);
+    p.onBodyEnd?.(drag.clip.id);
   });
 
   const { fadePreview, trimPreview, trimCommitting } = edgeHandles;
@@ -250,246 +345,30 @@ function ClipBlockCore({
       trimPreview ? rippleTrimOf(clip, trimPreview, trimPreview.mode) : null,
     [clip, trimPreview],
   );
-  // Every lane the trim ripples draws it from the store; only the clip that
-  // published a ripple clears it, so other clips mounting mid-drag cannot.
-  const publishedRipple = useRef(false);
-  const wasCommittingRef = useRef(false);
-  useLayoutEffect(() => {
-    if (trimCommitting) wasCommittingRef.current = true;
-  }, [trimCommitting]);
-  useLayoutEffect(() => {
-    const store = useDawStore.getState();
-    if (ripple) {
-      if (!publishedRipple.current) {
-        wasCommittingRef.current = trimCommitting;
-      }
-      publishedRipple.current = true;
-      store.setRippleTrim(ripple);
-    } else if (publishedRipple.current) {
-      publishedRipple.current = false;
-      const settle = wasCommittingRef.current;
-      wasCommittingRef.current = false;
-      store.setRippleTrim(null, settle);
-    }
-  }, [ripple, trimCommitting]);
-  useLayoutEffect(
-    () => () => {
-      if (publishedRipple.current) {
-        useDawStore.getState().setRippleTrim(null, wasCommittingRef.current);
-      }
-    },
-    [],
-  );
-
   const { sourceStart, rollActive } = geometry;
+  const needsEdgeEffects =
+    fadePreview != null || trimPreview != null || rollActive || ripple != null;
 
-  // Keep lanes still under a trim, fade or roll drag.
-  useHoldTimelineMetrics(
-    fadePreview != null || trimPreview != null || rollActive,
-  );
-
-  useLayoutEffect(() => {
-    ticksRef.current = ticks;
-  }, [ticks, ticksRef]);
   const waveKind = refKind(mediaRef);
   const waveClipGainDb = clipWaveformGainDb(clip, mediaRef);
 
-  const extraTicks = () => waveformTicksToTimeline(clip, ticks);
+  const hitHandlers = useMemo(
+    () =>
+      buildClipHitHandlers({
+        bodyRef,
+        zoomNow,
+        bodyMovedRef,
+        pointerHandledRef,
+        ticks,
+        ticksRef,
+        bodyProps,
+        latestBodyProps,
+        cancelBodyDrag,
+        markBodyLimit,
+      }),
+    [bodyProps, cancelBodyDrag, markBodyLimit, ticks, ticksRef, zoomNow],
+  );
 
-  const onBodyDown = (e: ReactPointerEvent) => {
-    if (
-      bodyRef.current ||
-      isSplitModifier(e) ||
-      !interactive ||
-      edgeHandles.active ||
-      (e.pointerType === "mouse" && e.button !== 0)
-    ) {
-      return;
-    }
-    e.stopPropagation();
-    pointerHandledRef.current = true;
-    const mods: ClipSelectMods = {
-      shift: e.shiftKey,
-      mod: e.metaKey || e.ctrlKey,
-    };
-    const wasSelected = selected;
-    const rangeCandidate = e.shiftKey && Boolean(onRangeGesture);
-    const ownsGesture =
-      (canMove || rangeCandidate) &&
-      !useDawStore.getState().joinMutationInFlight;
-    if (ownsGesture && onBodyStart?.(clip.id) === false) return;
-    if (!rangeCandidate) {
-      if (wasSelected) onSelect(clip.id);
-      else {
-        onSelectClip?.(clip.id, mods);
-        if (editable) onShowTrimCoach();
-      }
-    }
-    if (
-      (!canMove && !rangeCandidate) ||
-      useDawStore.getState().joinMutationInFlight
-    )
-      return;
-    e.preventDefault();
-    try {
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    } catch {
-      // optional
-    }
-    const target = e.currentTarget as HTMLElement;
-    const onOwnedKey = (event: KeyboardEvent) => {
-      if (
-        ![
-          "Escape",
-          "ArrowLeft",
-          "ArrowRight",
-          "ArrowUp",
-          "ArrowDown",
-          "Home",
-          "End",
-          "Enter",
-          " ",
-        ].includes(event.key)
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.key === "Escape") cancelBodyDrag();
-    };
-    document.addEventListener("keydown", onOwnedKey, true);
-    const interrupts = new AbortController();
-    listenForDragInterrupt(cancelBodyDrag, interrupts.signal);
-    bodyMovedRef.current = false;
-    bodyRef.current = {
-      clip,
-      projectPath: useDawStore.getState().projectPath,
-      projectEpoch: useDawStore.getState().projectEpoch,
-      target,
-      stopListening: () => {
-        document.removeEventListener("keydown", onOwnedKey, true);
-        interrupts.abort();
-      },
-      rangeCandidate,
-      pointerId: e.pointerId,
-      originX: e.clientX,
-      travel: laneTravel(target, e.clientX, zoomNow),
-      originY: e.clientY,
-      started: false,
-      mods,
-      wasSelected,
-    };
-  };
-
-  const onBodyMove = (e: ReactPointerEvent) => {
-    const d = bodyRef.current;
-    if (!d || d.pointerId !== e.pointerId) {
-      return;
-    }
-    const dist = Math.hypot(e.clientX - d.originX, e.clientY - d.originY);
-    if (!d.started) {
-      if (dist < MOVE_THRESHOLD_PX) {
-        return;
-      }
-      d.started = true;
-      bodyMovedRef.current = true;
-      if (d.rangeCandidate)
-        onRangeGesture?.(
-          "start",
-          { clientX: d.originX, clientY: d.originY },
-          d,
-        );
-    }
-    if (d.rangeCandidate) {
-      onRangeGesture?.("move", e, d);
-      return;
-    }
-    const deltaSec = d.travel(e.clientX);
-    const held = onMovePreview?.(clip.id, {
-      deltaSec,
-      clientX: e.clientX,
-      clientY: e.clientY,
-      extraTicks: extraTicks(),
-      altKey: e.altKey,
-    });
-    markBodyLimit(held ?? clip.timeline_start + deltaSec < 0);
-  };
-
-  const endBodyDrag = (e: ReactPointerEvent, cancelled: boolean) => {
-    const d = bodyRef.current;
-    if (!d || d.pointerId !== e.pointerId) {
-      return;
-    }
-    if (cancelled) {
-      cancelBodyDrag();
-      return;
-    }
-    bodyRef.current = null;
-    markBodyLimit(false);
-    d.stopListening();
-    onBodyEnd?.(d.clip.id);
-    if (d.rangeCandidate) {
-      (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
-      if (d.started) onRangeGesture?.(cancelled ? "cancel" : "end", e, d);
-      else if (!cancelled) onSelectClip?.(clip.id, d.mods);
-      return;
-    }
-    try {
-      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-    } catch {
-      // already released
-    }
-    if (
-      cancelled ||
-      !d.started ||
-      useDawStore.getState().joinMutationInFlight
-    ) {
-      onMoveCancel?.(d.clip.id);
-      if (!cancelled && d.wasSelected && (d.mods.shift || d.mods.mod)) {
-        onSelectClip?.(clip.id, d.mods);
-      }
-      return;
-    }
-    onMoveCommit?.(clip.id, {
-      deltaSec: d.travel(e.clientX),
-      clientX: e.clientX,
-      clientY: e.clientY,
-      extraTicks: extraTicks(),
-      altKey: e.altKey,
-    });
-  };
-
-  const hitHandlers: ClipHitHandlers = {
-    onPointerDown: onBodyDown,
-    onPointerMove: onBodyMove,
-    onPointerUp: (e) => endBodyDrag(e, false),
-    onPointerCancel: (e) => endBodyDrag(e, true),
-    onLostPointerCapture: (e) => endBodyDrag(e, true),
-    onBlur: cancelBodyDrag,
-    onClick: (e) => {
-      e.stopPropagation();
-      e.currentTarget.focus({ preventScroll: true });
-      if (bodyMovedRef.current) {
-        bodyMovedRef.current = false;
-        pointerHandledRef.current = false;
-        return;
-      }
-      if (!pointerHandledRef.current) {
-        onSelectClip?.(clip.id, {
-          shift: e.shiftKey,
-          mod: e.metaKey || e.ctrlKey,
-        });
-      }
-      pointerHandledRef.current = false;
-    },
-    onDoubleClick: (e) => {
-      e.stopPropagation();
-      runPointerCommand("edit.inspect", { open: true });
-    },
-  };
-
-  // Ticks still load for the paused playhead (a body move magnets to them),
-  // but draw only where they explain an edit: trimming, or the Alt-click Split
-  // guide resting on this clip.
   const trimSnapping =
     trimPreview != null && snapActive(snapEnabled, edgeHandles.altHeld);
   const drawTicks = trimSnapping || splitting;
@@ -497,6 +376,29 @@ function ClipBlockCore({
   return (
     <>
       {bridges}
+      {bodyActive || !sharedZoomNow ? (
+        <ClipBodyDragGuard
+          bodyRef={bodyRef}
+          zoomNow={zoomNow}
+          zoomPxPerSec={zoomPxPerSec}
+          useSharedZoom={sharedZoomNow != null}
+          ticks={ticks}
+          ticksRef={ticksRef}
+          bodyProps={bodyProps}
+          latestBodyProps={latestBodyProps}
+          canMove={canMove}
+          cancelBodyDrag={cancelBodyDrag}
+        />
+      ) : null}
+      {needsEdgeEffects ? (
+        <ClipActiveEdgeEffects
+          holdingMetrics={
+            fadePreview != null || trimPreview != null || rollActive
+          }
+          ripple={ripple}
+          trimCommitting={trimCommitting}
+        />
+      ) : null}
       <ClipBlockView
         clip={clip}
         role={role}
@@ -568,6 +470,7 @@ function ClipBlockCore({
           ) : null
         }
         hitHandlers={interactive ? hitHandlers : undefined}
+        edgeController={edgeController}
         onHandlePointerDown={edgeHandles.onPointerDown}
         onHandlePointerMove={edgeHandles.onPointerMove}
         onHandlePointerUp={edgeHandles.onPointerUp}
@@ -582,10 +485,45 @@ function ClipBlockCore({
   );
 }
 
-function ClipBlockInLane({
+type SelectedTrimHintState = {
+  trimHint: {
+    text: string;
+    shown: boolean;
+    onDismiss: () => void;
+    onRelease?: () => void;
+  };
+  activeOwner: symbol | null;
+};
+
+function SelectedTrimCoachObserver({
+  env,
+  clipId,
+  moving,
+  onChange,
+}: {
+  env: ClipLaneEnv;
+  clipId: string;
+  moving: boolean;
+  onChange: (next: SelectedTrimHintState | null) => void;
+}) {
+  const { trimHint, activeOwner } = useSelectedClipTrimCoach(
+    env,
+    clipId,
+    moving,
+  );
+  useLayoutEffect(() => {
+    onChange(trimHint.shown || activeOwner ? { trimHint, activeOwner } : null);
+    return () => onChange(null);
+  }, [trimHint, activeOwner, onChange]);
+  return null;
+}
+
+function ClipBlockInLaneCore({
   env,
   ...props
-}: ClipBlockProps & { env: ClipLaneEnv }) {
+}: ClipBlockProps & {
+  env: ClipLaneEnv;
+}) {
   const {
     clip,
     trackId,
@@ -598,23 +536,64 @@ function ClipBlockInLane({
     moving = false,
     interactive = true,
   } = props;
-  const { onShowTrimCoach, trimHint, activeOwner } = useLaneTrimCoach(
-    env,
-    moving,
+  const onShowTrimCoach = useCallback(
+    () => env.showTrimCoachFor(clip.id),
+    [env, clip.id],
   );
+  const [selectedTrim, setSelectedTrim] =
+    useState<SelectedTrimHintState | null>(null);
+  const trimHint =
+    props.selected && selectedTrim ? selectedTrim.trimHint : HIDDEN_TRIM_HINT;
+  const activeOwner = props.selected
+    ? (selectedTrim?.activeOwner ?? null)
+    : null;
   const ticksRef = useRef<number[]>(EMPTY_TICKS);
   const [activeTicks, setActiveTicks] = useState<number[]>(EMPTY_TICKS);
-  const edgeHandles = useClipEdgeHandlesWithEnv({
-    clip,
-    trackId,
-    neighborSourceLo,
-    neighborSourceHi,
-    zoomPxPerSec,
-    getTicks: () => ticksRef.current,
-    onSelect,
-    projectPath: env.projectPath,
-    projectEpoch: env.projectEpoch,
-  });
+  const getTicks = useCallback(() => ticksRef.current, []);
+  const [activeEdgeState, setActiveEdgeState] =
+    useState<ActiveEdgeDraftState | null>(null);
+  const edgeHandles = activeEdgeState ?? IDLE_EDGE_HANDLES;
+  const handlesNeeded =
+    activeEdgeState !== null ||
+    (env.editable &&
+      interactive &&
+      (props.selected ||
+        moving ||
+        (clip.timeline_end - clip.timeline_start) * zoomPxPerSec >=
+          MIN_UNSELECTED_HANDLE_WIDTH_PX ||
+        clip.fade_in_ms > 0 ||
+        clip.fade_out_ms > 0));
+  const edgeController = useMemo<ClipEdgeControllerProps | null>(
+    () =>
+      handlesNeeded
+        ? {
+            clip,
+            trackId,
+            neighborSourceLo,
+            neighborSourceHi,
+            zoomPxPerSec,
+            getTicks,
+            onSelect,
+            projectPath: env.projectPath,
+            projectEpoch: env.projectEpoch,
+            registerPrecision: env.registerPrecision,
+            onActiveStateChange: setActiveEdgeState,
+          }
+        : null,
+    [
+      handlesNeeded,
+      clip,
+      trackId,
+      neighborSourceLo,
+      neighborSourceHi,
+      zoomPxPerSec,
+      getTicks,
+      onSelect,
+      env.projectPath,
+      env.projectEpoch,
+      env.registerPrecision,
+    ],
+  );
   const geometry = clipBlockGeometry({
     clip,
     zoomPxPerSec,
@@ -633,8 +612,16 @@ function ClipBlockInLane({
   const ticks = needsSnapTicks ? activeTicks : EMPTY_TICKS;
 
   const bridges =
-    needsSnapTicks || activeOwner ? (
+    props.selected || needsSnapTicks || activeOwner ? (
       <>
+        {props.selected ? (
+          <SelectedTrimCoachObserver
+            env={env}
+            clipId={clip.id}
+            moving={moving}
+            onChange={setSelectedTrim}
+          />
+        ) : null}
         {needsSnapTicks ? (
           <ClipSnapTickBridge
             clip={clip}
@@ -656,21 +643,21 @@ function ClipBlockInLane({
       </>
     ) : null;
 
-  return (
-    <ClipBlockCore
-      props={props}
-      editable={env.editable}
-      snapEnabled={env.snapEnabled}
-      splitting={splitting}
-      ticks={ticks}
-      ticksRef={ticksRef}
-      edgeHandles={edgeHandles}
-      geometry={geometry}
-      onShowTrimCoach={onShowTrimCoach}
-      trimHint={trimHint}
-      bridges={bridges}
-    />
-  );
+  return useClipBlockBodyAndView({
+    props,
+    editable: env.editable,
+    snapEnabled: env.snapEnabled,
+    splitting,
+    ticks,
+    ticksRef,
+    sharedZoomNow: env.zoomNow,
+    edgeHandles,
+    edgeController,
+    geometry,
+    onShowTrimCoach,
+    trimHint,
+    bridges,
+  });
 }
 
 function ClipBlockStandalone(props: ClipBlockProps) {
@@ -698,13 +685,14 @@ function ClipBlockStandalone(props: ClipBlockProps) {
   }, [moving, releaseTrimCoach]);
 
   const ticksRef = useRef<number[]>(EMPTY_TICKS);
+  const getTicks = useCallback(() => ticksRef.current, []);
   const edgeHandles = useClipEdgeHandles({
     clip,
     trackId,
     neighborSourceLo,
     neighborSourceHi,
     zoomPxPerSec,
-    getTicks: () => ticksRef.current,
+    getTicks,
     onSelect,
   });
   const geometry = clipBlockGeometry({
@@ -731,31 +719,29 @@ function ClipBlockStandalone(props: ClipBlockProps) {
   const splitting = useSplitGuideOnClip(clip);
   const snapEnabled = useDawStore((st) => st.snapEnabled);
 
-  return (
-    <ClipBlockCore
-      props={props}
-      editable={editable}
-      snapEnabled={snapEnabled}
-      splitting={splitting}
-      ticks={ticks}
-      ticksRef={ticksRef}
-      edgeHandles={edgeHandles}
-      geometry={geometry}
-      onShowTrimCoach={trimCoach.show}
-      trimHint={{
-        text: trimCoach.text,
-        shown: trimCoach.shown,
-        onDismiss: trimCoach.dismiss,
-        onRelease: trimCoach.release,
-      }}
-    />
-  );
+  return useClipBlockBodyAndView({
+    props,
+    editable,
+    snapEnabled,
+    splitting,
+    ticks,
+    ticksRef,
+    edgeHandles,
+    geometry,
+    onShowTrimCoach: trimCoach.show,
+    trimHint: {
+      text: trimCoach.text,
+      shown: trimCoach.shown,
+      onDismiss: trimCoach.dismiss,
+      onRelease: trimCoach.release,
+    },
+  });
 }
 
 export function ClipBlockLive(props: ClipBlockProps) {
   const laneEnv = useClipLaneEnv();
   return laneEnv ? (
-    <ClipBlockInLane {...props} env={laneEnv} />
+    <ClipBlockInLaneCore {...props} env={laneEnv} />
   ) : (
     <ClipBlockStandalone {...props} />
   );

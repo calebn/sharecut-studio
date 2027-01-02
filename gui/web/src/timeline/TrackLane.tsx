@@ -47,7 +47,7 @@ import { joinPairs, movingClipIdsKey, patchJoinsWithRoll } from "./joinPairs";
 import { LaneEnvelope } from "./LaneEnvelope";
 import { LaneRippleLayer } from "./LaneRippleLayer";
 import { laneColor, laneColorIndex } from "./laneColors";
-import { laneProps } from "./laneProps";
+import { buildTrackMetaMap, laneProps } from "./laneProps";
 import { lodClipPlan, visibleJoinPairs } from "./lodLaneItems";
 import { PendingEditOverlay } from "./PendingEditOverlay";
 import { ProsodyOverlay } from "./ProsodyOverlay";
@@ -55,6 +55,7 @@ import {
   PendingLaneEnvProvider,
   useTrackPendingLayout,
 } from "./pendingLaneEnv";
+import { PENDING_EDGE_HINT } from "./pendingOverlayLabel";
 import { RangeEdgeTabs } from "./RangeEdgeTabs";
 import { SeamLayer } from "./SeamLayer";
 import { timelineTestIds } from "./selectors";
@@ -67,9 +68,11 @@ import {
   LaneWaveformEnvProvider,
   useLaneWaveformEnvBuilder,
 } from "./waveformLaneEnv";
+import { LaneWaveformStatusBridges } from "./waveformLaneStatus";
 import "./ItemFocus.css";
 
 const NOOP = () => undefined;
+const WAVEFORM_ENV_OPTIONS = { bridgedStatus: true } as const;
 
 /**
  * How long, after a ripple trim's preview ends, its lane's clips glide to
@@ -248,10 +251,11 @@ export function TrackLaneView({
     () => clips.map((clip) => clipMediaRef(clip, track, waveKind)),
     [clips, track, waveKind],
   );
-  const refsKey = useMemo(
-    () => [...new Set(mediaRefs)].sort().join("\n"),
+  const uniqueMediaRefs = useMemo(
+    () => [...new Set(mediaRefs)].sort(),
     [mediaRefs],
   );
+  const refsKey = useMemo(() => uniqueMediaRefs.join("\n"), [uniqueMediaRefs]);
   const waveformStatus = useLaneWaveformStatus(projectPath, refsKey);
 
   const trackId = track.id;
@@ -299,31 +303,18 @@ export function TrackLaneView({
     () => new Map(tracks.map((t) => [t.id, t])),
     [tracks],
   );
-  const trackMetaById = useMemo(
-    () =>
-      new Map(
-        tracks.map((t) => [
-          t.id,
-          {
-            label: t.label,
-            speaker: clipSpeakerLabel({
-              trackSpeaker: t.speaker,
-              trackLabel: t.label,
-              role: t.role,
-            }),
-          },
-        ]),
-      ),
-    [tracks],
-  );
+  const trackMetaById = useMemo(() => buildTrackMetaMap(tracks), [tracks]);
   const trackClipColor = laneColor(track.role, trackIndex);
   const trackGainDb = trackOutputGainDb(track);
   const trimBoundsByClip = useMemo(
     () => clips.map((_, idx) => trimNeighborBounds(clips, idx, TRIM_MODE)),
     [clips],
   );
-  const waveformEnv = useLaneWaveformEnvBuilder(laneHeight);
-  const clipEnv = useClipLaneEnvBuilder(clips);
+  const waveformEnv = useLaneWaveformEnvBuilder(
+    laneHeight,
+    WAVEFORM_ENV_OPTIONS,
+  );
+  const clipEnv = useClipLaneEnvBuilder(clips, zoomPxPerSec);
   const retainClipIds = useMemo(() => {
     const ids = new Set<string>(selectedClipIds);
     if (selectedClipId !== null) ids.add(selectedClipId);
@@ -540,9 +531,20 @@ export function TrackLaneView({
                 </div>
               ))
             : null}
+          <LaneWaveformStatusBridges
+            env={waveformEnv}
+            projectPath={projectPath}
+            kind={waveKind}
+            refs={uniqueMediaRefs}
+          />
           <LaneWaveformEnvProvider value={waveformEnv}>
             <ClipLaneEnvProvider value={clipEnv}>
               <PendingLaneEnvProvider value={pendingEnv}>
+                {entries.some((entry) => entry.kind === "pending") ? (
+                  <span id={pendingEnv.edgeHintId} className="sr-only">
+                    {PENDING_EDGE_HINT}
+                  </span>
+                ) : null}
                 {entries.map((entry) => {
                   if (entry.kind === "pending") {
                     const edit = entry.edits[0]!;

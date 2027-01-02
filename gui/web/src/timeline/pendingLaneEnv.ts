@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useContext, useId, useMemo } from "react";
 import { pendingEditBaseline, updatePendingEdit } from "../api";
 import { canRetimePendingEdit, canSuggestStructural } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -41,6 +41,7 @@ export interface PendingLaneEnv {
   readonly pointerKind: PointerKind;
   readonly clipsByTrack: Record<string, ClipRow[]>;
   readonly onCommitSpan: PendingLaneCommitSpan;
+  readonly edgeHintId: string;
 }
 
 export async function commitPendingSpan(
@@ -146,6 +147,7 @@ export function useTrackPendingLayout(opts: {
   const canAdjust =
     !frozenReview &&
     canSuggestStructural(projectPath, guestMode, shareCapabilities);
+  const edgeHintId = useId();
   const pendingEnv = useMemo<PendingLaneEnv>(
     () => ({
       projectPath,
@@ -157,6 +159,7 @@ export function useTrackPendingLayout(opts: {
       pointerKind,
       clipsByTrack,
       onCommitSpan: commitPendingSpan,
+      edgeHintId,
     }),
     [
       projectPath,
@@ -167,6 +170,7 @@ export function useTrackPendingLayout(opts: {
       canAdjust,
       pointerKind,
       clipsByTrack,
+      edgeHintId,
     ],
   );
 

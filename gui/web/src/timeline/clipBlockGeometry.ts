@@ -33,6 +33,8 @@ export interface ClipBlockGeometry {
   durationSec: number;
   spanSec: number;
   pieces: VirtualPiece[];
+  /** Live (preview-aware) timeline start (s). */
+  timelineStart?: number;
   /** Timeline x and width of the clip's border box (css px). */
   left: number;
   width: number;
@@ -175,6 +177,7 @@ export function clipBlockGeometry(input: {
     durationSec,
     spanSec,
     pieces,
+    timelineStart,
     left,
     width,
     committedWidth,

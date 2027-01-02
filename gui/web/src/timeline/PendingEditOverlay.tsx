@@ -7,11 +7,7 @@ import {
   PendingEditOverlayView,
   type PendingEditOverlayViewProps,
 } from "./PendingEditOverlayView";
-import {
-  commitPendingSpan,
-  type PendingLaneEnv,
-  usePendingLaneEnv,
-} from "./pendingLaneEnv";
+import { commitPendingSpan, usePendingLaneEnv } from "./pendingLaneEnv";
 
 type PendingEditOverlayProps = Omit<
   PendingEditOverlayViewProps,
@@ -46,25 +42,6 @@ function arePendingOverlayPropsEqual(
   );
 }
 
-function PendingEditOverlayFromEnv({
-  props,
-  env,
-}: {
-  props: PendingEditOverlayProps;
-  env: PendingLaneEnv;
-}) {
-  return (
-    <PendingEditOverlayView
-      {...props}
-      env={env}
-      projectPath={env.projectPath}
-      clipsByTrack={env.clipsByTrack}
-      canAdjust={env.canAdjust}
-      onCommitSpan={env.onCommitSpan}
-    />
-  );
-}
-
 function PendingEditOverlayStore(props: PendingEditOverlayProps) {
   const { projectPath, guestMode, shareCapabilities, frozenReview } = useDaw(
     pickDaw("projectPath", "guestMode", "shareCapabilities", "frozenReview"),
@@ -91,7 +68,16 @@ export const PendingEditOverlay = memo(function PendingEditOverlay(
 ) {
   const env = usePendingLaneEnv();
   if (env) {
-    return <PendingEditOverlayFromEnv props={props} env={env} />;
+    return (
+      <PendingEditOverlayView
+        {...props}
+        env={env}
+        projectPath={env.projectPath}
+        clipsByTrack={env.clipsByTrack}
+        canAdjust={env.canAdjust}
+        onCommitSpan={env.onCommitSpan}
+      />
+    );
   }
   return <PendingEditOverlayStore {...props} />;
 }, arePendingOverlayPropsEqual);

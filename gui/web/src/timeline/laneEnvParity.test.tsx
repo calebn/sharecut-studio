@@ -2,6 +2,12 @@ import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDevicePixelRatio } from "../hooks/useDevicePixelRatio";
 import { useDawStore } from "../state/dawStore";
+import {
+  editBoundaries,
+  minimalProject,
+  pendingEditView,
+  sampleTrack,
+} from "../test/fixtures";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import {
   CLIP_FILL,
@@ -17,6 +23,13 @@ import { replaceTileRequests } from "../waveform/pyramidStore";
 import type { MediaRef } from "../waveform/types";
 import { ClipBlock } from "./ClipBlock";
 import { ClipLaneEnvProvider, useClipLaneEnvBuilder } from "./clipLaneEnv";
+import { PendingEditOverlay } from "./PendingEditOverlay";
+import {
+  PendingLaneEnvProvider,
+  useTrackPendingLayout,
+} from "./pendingLaneEnv";
+import { PENDING_EDGE_HINT } from "./pendingOverlayLabel";
+import { SeamLayer } from "./SeamLayer";
 import { timelineTestIds } from "./selectors";
 import {
   buildClipTimeIndex,
@@ -372,5 +385,186 @@ describe("LaneWaveformEnv and DPR sharing", () => {
     expect(coachTipOwner()).not.toBeNull();
     unmount();
     expect(coachTipOwner()).toBeNull();
+  });
+
+  it("mounts ClipEdgeHandlesLive across the 16px threshold without remounting the clip block or waveform", () => {
+    const TRACK_ROLE = "dialogue";
+    const mediaRef: MediaRef = "track:m1";
+    const clip = makeClip("c-edge-threshold", 0, 10);
+    const clips = [clip];
+
+    function ThresholdHarness({ zoom }: { zoom: number }) {
+      const env = useClipLaneEnvBuilder(clips, zoom);
+      return (
+        <ClipLaneEnvProvider value={env}>
+          <ClipBlock
+            clip={clip}
+            trackId="t1"
+            role={TRACK_ROLE}
+            zoomPxPerSec={zoom}
+            color="var(--color-clip-dialogue-0)"
+            selected={false}
+            mediaRef={mediaRef}
+            nextClip={null}
+            neighborSourceLo={0}
+            neighborSourceHi={100}
+            rollPreview={null}
+            onSelect={() => {}}
+            onSelectClip={() => {}}
+            canMove
+          />
+        </ClipLaneEnvProvider>
+      );
+    }
+
+    const view = render(<ThresholdHarness zoom={1} />);
+    const blockBefore = view.container.querySelector(".clip-block");
+    const waveBefore = view.container.querySelector(".clip-waveform");
+    expect(blockBefore).not.toBeNull();
+    expect(waveBefore).not.toBeNull();
+    expect(view.container.querySelectorAll(".trim-handle")).toHaveLength(0);
+
+    view.rerender(<ThresholdHarness zoom={2} />);
+    expect(view.container.querySelector(".clip-block")).toBe(blockBefore);
+    expect(view.container.querySelector(".clip-waveform")).toBe(waveBefore);
+    expect(view.container.querySelectorAll(".trim-handle")).toHaveLength(2);
+  });
+
+  it("renders a single shared pending-edge hint element across multiple pending overlays in a lane", () => {
+    const clips = [makeClip("c1", 0, 60)];
+    const pendingEdits = [
+      pendingEditView({
+        id: "p1",
+        track_id: "t1",
+        track_ids: ["t1"],
+        timeline_start: 5,
+        timeline_end: 8,
+        timeline_spans: [{ start: 5, end: 8 }],
+      }),
+      pendingEditView({
+        id: "p2",
+        track_id: "t1",
+        track_ids: ["t1"],
+        timeline_start: 20,
+        timeline_end: 23,
+        timeline_spans: [{ start: 20, end: 23 }],
+      }),
+    ];
+
+    function PendingHarness() {
+      const { pendingEnv, entries } = useTrackPendingLayout({
+        projectPath: "/tmp/p.json",
+        trackId: "t1",
+        clips,
+        clipIndices: [0],
+        pendingEdits,
+        selection: null,
+        zoomPxPerSec: 10,
+        width: 600,
+        focusedId: null,
+      });
+      return (
+        <PendingLaneEnvProvider value={pendingEnv}>
+          <span id={pendingEnv.edgeHintId} className="sr-only">
+            {PENDING_EDGE_HINT}
+          </span>
+          {entries.map((entry) =>
+            entry.kind === "pending" ? (
+              <PendingEditOverlay
+                key={entry.id}
+                edits={entry.edits}
+                onlySpan={entry.span}
+                trackId="t1"
+                zoomPxPerSec={10}
+                selected={false}
+                timelineWidthPx={600}
+                onSelect={() => {}}
+              />
+            ) : null,
+          )}
+        </PendingLaneEnvProvider>
+      );
+    }
+
+    const { container } = render(<PendingHarness />);
+    const srHints = container.querySelectorAll("span.sr-only");
+    expect(srHints).toHaveLength(1);
+    expect(srHints[0]).toHaveTextContent(PENDING_EDGE_HINT);
+    expect(container.querySelectorAll(".pending-overlay")).toHaveLength(2);
+  });
+
+  it("shares waveform fallback style lookup and null-meta layer parity inside LaneWaveformEnvProvider", () => {
+    const styleSpy = vi.spyOn(window, "getComputedStyle");
+
+    function DualWaveformHarness() {
+      const env = useLaneWaveformEnvBuilder(80, { bridgedStatus: true });
+      return (
+        <LaneWaveformEnvProvider value={env}>
+          <WaveformLayer {...WAVEFORM_LAYER_PROPS} />
+          <WaveformLayer {...WAVEFORM_LAYER_PROPS} clipLeftCss={200} />
+        </LaneWaveformEnvProvider>
+      );
+    }
+
+    const { container } = render(<DualWaveformHarness />);
+    const layers = container.querySelectorAll(
+      `[data-testid="${timelineTestIds.waveform}"]`,
+    );
+    expect(layers).toHaveLength(2);
+    expect(styleSpy.mock.calls.length).toBeLessThanOrEqual(3);
+    styleSpy.mockRestore();
+  });
+
+  it("keeps SeamLayer zoom-invariant while computing roll px/sec at the live zoom", () => {
+    const left = { ...makeClip("seam-l", 0, 10), source_duration_sec: 60 };
+    const right = {
+      ...makeClip("seam-r", 10, 20),
+      source_start: 10,
+      source_end: 20,
+      source_duration_sec: 60,
+    };
+    act(() => {
+      useDawStore.getState().hydrate(
+        "/tmp/p.json",
+        minimalProject({
+          project_path: "/tmp/p.json",
+          timeline_duration_sec: 30,
+          tracks: [sampleTrack({ id: "t1" })],
+          clips: { tracks: { t1: [left, right] }, clip_count: 2 },
+          edit_boundaries: editBoundaries([left, right]),
+        }),
+      );
+    });
+
+    const view = render(
+      <SeamLayer
+        trackId="t1"
+        zoomPxPerSec={10}
+        rollPreview={null}
+        onRollPreview={() => {}}
+        isMoving={() => false}
+        onSelectSeam={() => {}}
+        viewWindow={null}
+        retainClipIds={new Set()}
+      />,
+    );
+    const mark = view.container.querySelector(".seam-mark") as HTMLElement;
+    expect(mark.style.left).toBe("100px");
+
+    view.rerender(
+      <SeamLayer
+        trackId="t1"
+        zoomPxPerSec={20}
+        rollPreview={null}
+        onRollPreview={() => {}}
+        isMoving={() => false}
+        onSelectSeam={() => {}}
+        viewWindow={null}
+        retainClipIds={new Set()}
+      />,
+    );
+    expect(
+      (view.container.querySelector(".seam-mark") as HTMLElement).style.left,
+    ).toBe("200px");
   });
 });
