@@ -6,6 +6,7 @@ import type {
   ProjectView,
   TrackView,
 } from "../../../types/project";
+import { getHostExtras } from "./scriptBaseCache";
 import {
   buildScriptBase,
   type ScriptBase,
@@ -60,12 +61,10 @@ export function personOf(
 
 type HostBase = Omit<ScriptHostModel, "model"> & { base: ScriptBase };
 
-function hostBaseOf(
-  source: Pick<ScriptModelSource, "utterances" | "boundaries">,
-  person: (trackId: string, speaker: string) => PersonData,
-): HostBase {
-  const { utterances, boundaries } = source;
-  const base = buildScriptBase({ utterances, boundaries, person });
+function fallbackExtrasOf(
+  base: ScriptBase,
+  utterances: readonly CombinedUtterance[],
+) {
   const silent = new Set<number>();
   const cutAway = new Set<string>();
   for (const utterance of utterances) {
@@ -107,13 +106,37 @@ function hostBaseOf(
     }
   }
   return {
-    base,
     texts,
     silent,
     unsure,
     cutAway,
     hasWords: base.refs.length > 0,
   };
+}
+
+const MAX_RECENT_BASES = 4;
+const recentBaseByKey = new Map<string, ScriptBase>();
+
+function rememberRecentBase(key: string, base: ScriptBase): void {
+  recentBaseByKey.delete(key);
+  recentBaseByKey.set(key, base);
+  if (recentBaseByKey.size > MAX_RECENT_BASES) {
+    const oldest = recentBaseByKey.keys().next().value;
+    if (oldest !== undefined) recentBaseByKey.delete(oldest);
+  }
+}
+
+function hostBaseOf(
+  source: Pick<ScriptModelSource, "utterances" | "boundaries">,
+  person: (trackId: string, speaker: string) => PersonData,
+  peopleKey: string,
+): HostBase {
+  const { utterances, boundaries } = source;
+  const previous = recentBaseByKey.get(peopleKey);
+  const base = buildScriptBase({ utterances, boundaries, person }, previous);
+  rememberRecentBase(peopleKey, base);
+  const extras = getHostExtras(base) ?? fallbackExtrasOf(base, utterances);
+  return { base, ...extras };
 }
 
 type PeopleModel = { key: string; model: ScriptHostModel };
@@ -164,7 +187,7 @@ export function scriptModelForInputs(
   const shown = layers.byPending.get(pending);
   if (shown?.key === key) return shown.model;
   if (layers.latest?.key !== key)
-    layers.latest = { key, base: hostBaseOf(source, personOf(people)) };
+    layers.latest = { key, base: hostBaseOf(source, personOf(people), key) };
   const { base, ...rest } = layers.latest.base;
   const model = { ...rest, model: withSuggestions(base, pending) };
   layers.byPending.set(pending, { key, model });
